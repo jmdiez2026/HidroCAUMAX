@@ -1,7 +1,8 @@
 """Event losses and Clark/ModClark direct runoff. No QGIS or file side effects.
 
 HEC-HMS Technical Reference Manual, Clark/ModClark Unit Hydrograph and
-SCS Curve Number Loss Model. Time steps represent interval-average flow.
+SCS Curve Number Loss Model. Time steps represent interval-average flow,
+reported at each interval's start. The initial condition is not a time step.
 P0 is the SCS initial abstraction, with S=5*P0 (Ia/S=0.2).
 """
 from dataclasses import dataclass
@@ -202,7 +203,7 @@ def reservoir(arrivals_m3, n, dt, r_seconds, generated_m3, cancelled):
     peak=int(np.argmax(q))
     return dict(q=q,arrival=incoming,volume_m3=volume,generated_m3=generated_m3,
                 storage_m3=storage,transit_m3=transit,error_m3=error,
-                peak_m3s=float(q[peak]),peak_seconds=(peak+.5)*dt if volume>0 else None)
+                peak_m3s=float(q[peak]),peak_seconds=peak*dt if volume>0 else None)
 
 
 def _convolve(rain, weights, area, dt):
@@ -281,7 +282,7 @@ def _ki_route(rain,pc,weights,travel,dt,tc,r,area,cancelled,progress):
     peak=int(np.argmax(q))
     return dict(q=q,arrival=arrival,volume_m3=volume,generated_m3=generated,
                 storage_m3=storage,transit_m3=transit,error_m3=error,
-                peak_m3s=float(q[peak]),peak_seconds=(peak+.5)*dt if volume>0 else None,
+                peak_m3s=float(q[peak]),peak_seconds=peak*dt if volume>0 else None,
                 excess_mm=ep,time_area=_histogram(travel,dt,weights/area),
                 po_mean_mm=float(np.average(pc,weights=weights)),
                 ki_min_h=float(ki.min()/3600),ki_max_h=float(ki.max()/3600),

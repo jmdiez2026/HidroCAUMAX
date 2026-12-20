@@ -9,7 +9,7 @@ import tempfile
 import zipfile
 import numpy as np
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import Qt,QDateTime,QDate,QTime,QSize,QAbstractTableModel,QModelIndex,QLocale,QItemSelection,QItemSelectionModel,pyqtSignal
+from qgis.PyQt.QtCore import Qt,QTimer,QDateTime,QDate,QTime,QSize,QAbstractTableModel,QModelIndex,QLocale,QItemSelection,QItemSelectionModel,pyqtSignal
 from qgis.PyQt.QtGui import QColor,QIcon,QFont,QKeySequence
 from qgis.PyQt.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QGroupBox,
     QLabel,QComboBox,QCheckBox,QPushButton,QDoubleSpinBox,QSpinBox,QDateTimeEdit,QDateEdit,
@@ -77,6 +77,16 @@ class ResultModel(QAbstractTableModel):
         if role==Qt.FontRole:
             font=QFont();font.setBold(False);return font
         return None
+
+
+class _SeriesModel(ResultModel):
+    """Row zero is a boundary condition, rows 1..n are interval means."""
+    def headerData(self,index,orientation,role=Qt.DisplayRole):
+        if orientation==Qt.Vertical and role==Qt.DisplayRole:
+            return 'Origen' if index==0 else index
+        if orientation==Qt.Horizontal and role==Qt.ToolTipRole and index==0:
+            return 'Inicio de cada intervalo. El origen representa el caudal inicial antes de la lluvia.'
+        return super().headerData(index,orientation,role)
 
 
 class _SelectableHeader(QHeaderView):
@@ -353,13 +363,26 @@ class ClarkDialog(QDialog):
         self.save.setStyleSheet('QPushButton {background:#286b9b;color:white;font-weight:bold;padding:5px 12px;border-radius:4px;} QPushButton:disabled {background:#d5dfe6;color:#78858c;}')
         self.run.setIcon(QIcon(str(Path(__file__).parent/'assets'/'calcular_q_vs_t_modelo2.svg')))
         self.save.setIcon(self.style().standardIcon(QStyle.SP_DialogSaveButton))
-        self.run.ensurePolished();button_height=max(1,round(self.run.sizeHint().height()*.95))
+        self.run.ensurePolished()
+        previous_height=round(self.run.sizeHint().height()*.95)
+        button_height=max(1,round(previous_height*.90))
         self.run.setFixedHeight(button_height);self.save.setFixedHeight(button_height)
         self.export=QPushButton('Exportar Hidrograma');self.export.setEnabled(False)
         self.export.setToolTip('Exportar el hidrograma, las series temporales, el balance y los productos espaciales.')
         self.export.setStyleSheet('QPushButton {background:#218c45;color:white;font-weight:bold;padding:5px 10px;border:1px solid #176c34;border-radius:3px;} QPushButton:disabled {background:#d5ded8;color:#78857c;}')
         self.map_button=QPushButton('Cargar isocronas en QGIS');self.map_button.setEnabled(False);self.map_button.setVisible(False)
-        row.addWidget(self.run);row.addWidget(self.save);row.addStretch()
+        self.auto_recalculate=QCheckBox('Recálculo automático')
+        self.auto_recalculate.setToolTip('Tras pulsar Calcular por primera vez, actualizar los hidrogramas al cambiar datos o parámetros.')
+        self._calculated_once=False
+        self._recalc_timer=QTimer(self)
+        self._recalc_timer.setSingleShot(True)
+        self._recalc_timer.setInterval(250)
+        self._recalc_timer.timeout.connect(self._recalculate)
+        self.auto_recalculate.toggled.connect(self._auto_changed)
+        self.finished.connect(lambda *_:self._recalc_timer.stop())
+        for field in (self.tc,self.c,self.recession,self.iso,self.sim_end):
+            field.setKeyboardTracking(False)
+        row.addWidget(self.run);row.addWidget(self.save);row.addWidget(self.auto_recalculate);row.addStretch()
         results_layout.addLayout(row)
         self.progress=QProgressBar();self.progress.setRange(0,100);self.progress.hide();results_layout.addWidget(self.progress)
         self.status=QLabel('Seleccione una consulta de cuenca.');self.status.setWordWrap(True);results_layout.addWidget(self.status)
@@ -368,13 +391,14 @@ class ClarkDialog(QDialog):
         hydro_panel=QWidget();hydro_layout=QVBoxLayout(hydro_panel);hydro_layout.setContentsMargins(2,2,2,2)
         hydro_controls=QHBoxLayout();hydro_controls.addWidget(QLabel('Eje temporal · intervalo'))
         self.axis_minutes=QSpinBox();self.axis_minutes.setRange(1,1440);self.axis_minutes.setValue(30);self.axis_minutes.setSuffix(' min')
+        self.axis_minutes.setToolTip('Separación de las marcas secundarias. Las horas en punto se mantienen siempre.')
         self.axis_minutes.valueChanged.connect(self.plot.set_axis_minutes)
         hydro_controls.addWidget(self.axis_minutes);hydro_controls.addStretch();hydro_controls.addWidget(self.export)
         hydro_scroll=QScrollArea();hydro_scroll.setFrameShape(QScrollArea.NoFrame)
         hydro_scroll.setWidgetResizable(True);hydro_scroll.setWidget(self.plot)
         hydro_layout.addLayout(hydro_controls);hydro_layout.addWidget(hydro_scroll,1)
         self.tabs.addTab(hydro_panel,'Hidrogramas')
-        self.model=ResultModel(self);self.table=_table(self.model,copyable=True);self.tabs.addTab(self.table,'Series temporales')
+        self.model=_SeriesModel(self);self.table=_table(self.model,copyable=True);self.tabs.addTab(self.table,'Series temporales')
         self.balance_model=ResultModel(self);self.balance_table=_table(self.balance_model)
         self.balance_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tabs.addTab(self.balance_table,'Resumen')
@@ -406,7 +430,7 @@ class ClarkDialog(QDialog):
         self.tabs.addTab(self.comparison,'Comparar hidrogramas')
         self.animation=AnimationPanel(self)
         self.tabs.addTab(self.animation,'Animación QGIS')
-        self.animation.frameChanged.connect(lambda row:self._link_plot_row(self.table,row))
+        self.animation.frameChanged.connect(lambda row:self._link_plot_row(self.table,row+1))
         self.area_amplitude.valueChanged.connect(self._render_area)
         self.area_mode.currentIndexChanged.connect(lambda *_:self.time_area_plot.set_histogram(bool(self.area_mode.currentData())))
         self.plot.rowHovered.connect(lambda row:self._link_plot_row(self.table,row))
@@ -786,8 +810,23 @@ class ClarkDialog(QDialog):
         # The two-decimal display must not quantize the basin mean.
         return self.po_threshold.value() if self._po_edited else self._context.po_mean
 
-    def invalidate(self,*_):
-        if self._updating or self._task is not None:return
+    def _auto_changed(self,enabled):
+        if not enabled:
+            self._recalc_timer.stop()
+        elif self._calculated_once and self._result is None and self._task is None:
+            self._recalc_timer.start()
+
+    def _recalculate(self):
+        if (self._disposed or not self._calculated_once or not self.auto_recalculate.isChecked()
+                or self._task is not None or not self.run.isEnabled() or self._result is not None):
+            return
+        self.calculate()
+
+    def invalidate(self,*_,recalculate=True):
+        if self._disposed or self._updating or self._task is not None:return
+        # A single edit can also change K, the simulation end and the isochrones.
+        if recalculate and not self._sync and self._calculated_once and self.auto_recalculate.isChecked():
+            self._recalc_timer.start()
         self._result=None;self._grid=None;self._folder=None;self._travel_cache_dir=None;self._iso_cache_dir=None
         self.travel_button.setEnabled(False)
         self.export.setEnabled(False);self.save.setEnabled(False);self._update_spatial_buttons()
@@ -862,7 +901,8 @@ class ClarkDialog(QDialog):
         if self._task is not None:self._task.cancel();self.status.setText('Cancelando…')
 
     def calculate(self,*_):
-        if self._task is not None:return
+        if self._disposed or self._task is not None:return
+        self._recalc_timer.stop()
         try:
             if not self._context:raise ValueError('Seleccione una consulta de cuenca.')
             c=_capture_source(self._dialogs[self.basin.currentIndex()])
@@ -885,7 +925,7 @@ class ClarkDialog(QDialog):
             if not self.recession_mode.currentData():self.sim_end.setDateTime(_qt_datetime(event.end))
             if event.step_seconds>7200*r and set(selected)-{'modclark_ki'}:
                 raise ValueError('Δt debe ser ≤ 2K. Reduzca el intervalo de cómputo.')
-            self.invalidate()
+            self.invalidate(recalculate=False)
             use_d8='modclark_ki' in selected
             def work(task):
                 grid=None
@@ -907,12 +947,16 @@ class ClarkDialog(QDialog):
                     self.status.setText('Cálculo cancelado.' if job.isCanceled() else 'No se pudo calcular: '+str(error or 'sin resultado'))
                 else:
                     self._result,self._grid,self._context,self._storm_label=out
+                    self._calculated_once=True
                     self.render()
                 self._ready()
             job=_Job('HidroCAUMAX · Hidrogramas Clark / ModClark',work,done)
             self._busy(job,'Preparando isocronas y calculando escorrentía directa…')
         except (ValueError,RuntimeError,TypeError,KeyError,OverflowError) as error:
             self.status.setText(str(error))
+        finally:
+            # Snapping the manual simulation end can emit dateTimeChanged.
+            self._recalc_timer.stop()
 
     def render(self):
         r=self._result
@@ -939,23 +983,29 @@ class ClarkDialog(QDialog):
                 'modclark_ki':('ModClark-Escorrentía (mm)','ModClark-Caudal (m³/s)')}
         for method in display_methods:columns.extend(labels.get(method,(NAMES[method]+'-Escorrentía (mm)',NAMES[method]+'-Caudal (m³/s)')))
         data=[methods[method] for method in display_methods]
-        def cell(i,j):
-            if j==0:return (event.start+timedelta(seconds=(i+1)*dt)).strftime('%d/%m/%Y %H:%M:%S')
-            if j==1:return float(r['rain'][i])
+        def cell(row,j):
+            i=row-1
+            if j==0:return (event.start+timedelta(seconds=max(i,0)*dt)).strftime('%d/%m/%Y %H:%M')
+            if j==1:return float(r['rain'][i]) if row else None
             method_index,idx=divmod(j-2,2)
+            if row==0:return 0. if idx==1 else None
             return float(data[method_index]['excess_mm' if idx==0 else 'q'][i])
-        self.model.fill(columns,len(r['rain']),cell)
-        for column,width in enumerate([120,85,118,105,128,110]):self.table.setColumnWidth(column,width)
-        for column in range(6,len(columns)):self.table.setColumnWidth(column,118)
+        self.model.fill(columns,len(r['rain'])+1,cell)
+        metrics=self.table.horizontalHeader().fontMetrics()
+        for column,title in enumerate(columns):
+            width=metrics.horizontalAdvance(title)+18
+            if column==0:width=max(width,self.table.fontMetrics().horizontalAdvance('00/00/0000 00:00')+16)
+            self.table.setColumnWidth(column,width)
         rows=[]
         for m,v in methods.items():
             peak=v['peak_seconds']
             rows.append((NAMES[m],v['po_mean_mm'],float(v['excess_mm'].sum()),v['peak_m3s'],
-                         (event.start+timedelta(seconds=peak)).strftime('%d/%m %H:%M:%S') if peak is not None else '—',
+                         (event.start+timedelta(seconds=peak)).strftime('%d/%m %H:%M') if peak is not None else '—',
                          v['generated_m3'],v['volume_m3'],v['storage_m3']+v['transit_m3'],v['error_m3']))
-        self.balance_model.fill(['Método','P₀ (mm)','Escorrentía (mm)','Qp (m³/s)','Qp · centro del intervalo','Generado (m³)','Salida (m³)','Pendiente (m³)','Error (m³)'],len(rows),lambda i,j:rows[i][j])
+        self.balance_model.fill(['Método','P₀ (mm)','Escorrentía (mm)','Qp (m³/s)','Qp · inicio del intervalo','Generado (m³)','Salida (m³)','Pendiente (m³)','Error (m³)'],len(rows),lambda i,j:rows[i][j])
         self._render_area()
         self.animation.set_result(r,self._context,self._grid)
+        self._link_plot_row(self.table,0)
         summary=' · '.join(f'{NAMES[m]} Qp={_fmt(v["peak_m3s"])} m³/s' for m,v in methods.items())
         warnings=[]
         if any(v['generated_m3']>0 and (v['storage_m3']+v['transit_m3'])/v['generated_m3']>.005 for v in methods.values()):
@@ -1245,6 +1295,7 @@ class ClarkDialog(QDialog):
     def dispose(self):
         if self._disposed:return
         self._disposed=True
+        self._recalc_timer.stop()
         self.animation.dispose()
         if self._task is not None:
             self._task.cancel();self._task=None

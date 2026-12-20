@@ -8,7 +8,7 @@ import numpy as np
 from qgis.PyQt.QtCore import Qt,QPointF,QRectF,pyqtSignal
 from qgis.PyQt.QtGui import QPainter,QPainterPath,QPen,QColor
 from qgis.PyQt.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QFileDialog,
-    QInputDialog,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView,QSpinBox,QStyle)
+    QInputDialog,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView,QSpinBox,QStyle,QToolTip)
 from .clark_engine import MAX_STEPS
 from .clark_output import NAMES as CURRENT_NAMES
 
@@ -25,7 +25,7 @@ class SavedHydrograph:
     discharge:np.ndarray
 
     @property
-    def times(self):return (np.arange(len(self.discharge),dtype=float)+.5)*self.step
+    def times(self):return np.arange(len(self.discharge),dtype=float)*self.step
 
 
 def _number(text):
@@ -92,7 +92,9 @@ class ComparePlot(QWidget):
     def mouseMoveEvent(self,event):
         if not self.series or not len(self.axis):return
         r=self._rect()
-        if not r.contains(QPointF(event.pos())):return
+        if not r.contains(QPointF(event.pos())):
+            self.setToolTip('')
+            return
         maximum=max(len(s.discharge)*s.step for s in self.series)
         t=(event.pos().x()-r.left())/r.width()*maximum
         i=min(len(self.axis)-1,int(np.searchsorted(self.axis,t)))
@@ -100,12 +102,15 @@ class ComparePlot(QWidget):
         self.set_row(i);self.rowHovered.emit(i)
         lines=[f'Tiempo transcurrido: {_fmt(self.axis[i]/3600,3)} h']
         for s in self.series:
-            j=int(round(self.axis[i]/s.step-.5))
-            if 0<=j<len(s.discharge) and math.isclose((j+.5)*s.step,self.axis[i],abs_tol=.001):
-                lines.append(f'{s.name}: {_fmt(s.discharge[j])} m³/s')
+            j=int(round(self.axis[i]/s.step))
+            if 0<=j<len(s.discharge) and math.isclose(j*s.step,self.axis[i],abs_tol=.001):
+                lines.append(f'{s.name}: {_fmt_compact(s.discharge[j])} m³/s')
         self.setToolTip('\n'.join(lines))
 
-    def mousePressEvent(self,event):self.mouseMoveEvent(event)
+    def mousePressEvent(self,event):
+        self.mouseMoveEvent(event)
+        if self.series and self.toolTip() and event.button()==Qt.LeftButton:
+            QToolTip.showText(event.globalPos(),self.toolTip(),self)
 
     def paintEvent(self,event):
         p=QPainter(self);p.setRenderHint(QPainter.Antialiasing);p.fillRect(self.rect(),QColor('white'))
@@ -133,11 +138,10 @@ class ComparePlot(QWidget):
         legend_x=r.left()
         for k,s in enumerate(self.series):
             color=QColor(('#145eaa','#307dc3')[k]);style=Qt.SolidLine if k==0 else Qt.DashLine
-            path=QPainterPath()
-            for i,(t,q) in enumerate(zip(s.times,s.discharge)):
+            path=QPainterPath(QPointF(r.left(),r.bottom()))
+            for t,q in zip(s.times,s.discharge):
                 pt=QPointF(r.left()+r.width()*t/seconds,r.bottom()-r.height()*q/ytop)
-                if i:path.lineTo(pt)
-                else:path.moveTo(pt)
+                path.lineTo(pt)
             p.setPen(QPen(color,2.2,style));p.drawPath(path)
             p.drawLine(QPointF(legend_x,24),QPointF(legend_x+15,24))
             p.setPen(QColor('#344e61'));p.drawText(QPointF(legend_x+19,28),f'{k+1} · {s.name}')
@@ -199,8 +203,8 @@ class ComparisonPanel(QWidget):
             self.table.setItem(i,0,QTableWidgetItem(_fmt_compact(t/3600,4)))
             for k,s in enumerate(self.slots):
                 if s is None:continue
-                j=int(round(t/s.step-.5))
-                if 0<=j<len(s.discharge) and math.isclose((j+.5)*s.step,t,abs_tol=.001):
+                j=int(round(t/s.step))
+                if 0<=j<len(s.discharge) and math.isclose(j*s.step,t,abs_tol=.001):
                     self.table.setItem(i,k+1,QTableWidgetItem(_fmt_compact(s.discharge[j],2)))
         for col,width in enumerate((105,112,112)):self.table.setColumnWidth(col,width)
         info=[f'{i+1} · {s.name} ({s.start:%d/%m/%Y %H:%M}; Δt={s.step:g} s) · {Path(s.path).parent.name}'

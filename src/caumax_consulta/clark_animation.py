@@ -222,8 +222,8 @@ class AnimationPanel(QWidget):
             self.note.setText('Las pérdidas P₀ son precipitación no convertida en escorrentía directa (infiltración y demás abstracciones). '
                 'Los rásteres muestran generación local, no lámina hidráulica propagada. El símbolo del cierre muestra el caudal enrutado.')
         data=self.result['methods'][m];dt=self.result['event'].step_seconds
-        end=self.result['event'].start+timedelta(seconds=(i+1)*dt)
-        self.frame_summary.setText(f'{end:%d/%m/%Y %H:%M:%S} · intervalo {i+1}/{len(self.result["rain"])} · '
+        start=self.result['event'].start+timedelta(seconds=i*dt)
+        self.frame_summary.setText(f'{start:%d/%m/%Y %H:%M} · intervalo {i+1}/{len(self.result["rain"])} · '
             f'Lluvia = {_fmt(self.result["rain"][i])} mm · Q = {_fmt(data["q"][i])} m³/s · '
             f'{"P₀ distribuido · D8 + Kᵢ" if m=="modclark_ki" else "P₀ medio uniforme"}')
         if variable=='routed_q':

@@ -219,7 +219,7 @@ class RainPreview(QWidget):
         self.ends=();self.depths=();self.cumulative=();self.selected=-1
         self.show_cumulative=False
         self._peak=0.
-        self.setMinimumHeight(3*78);self.setMaximumHeight(3*95)
+        self.setMinimumHeight(211);self.setMaximumHeight(257)
         self.setMouseTracking(True)
 
     def set_rain(self,ends,depths):
@@ -244,7 +244,7 @@ class RainPreview(QWidget):
         top=line+9
         height=max(1,self.height()-top-2*line-14)
         digit_height=metrics.tightBoundingRect('0123456789').height()
-        capacity=max(2,min(14,int(height/max(15,digit_height+4))))
+        capacity=max(2,min(14,int(height/max(13,digit_height+3))))
         left_ticks=_depth_ticks(self._peak,capacity)
         right_ticks=(_depth_ticks(self.cumulative[-1],capacity)
                      if self.show_cumulative and self.cumulative else ())

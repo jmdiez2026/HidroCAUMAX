@@ -42,7 +42,7 @@ def export_run(parent,result,context,grid,storm_label,iso_counts,cancelled=lambd
                     row.extend([pe,max(0.,float(depth)-pe),data['arrival'][i],data['q'][i]])
                 w.writerow(row)
         fields=('metodo','po_mm','nc_equiv','lluvia_efectiva_mm','volumen_generado_m3','volumen_salida_m3',
-                'almacenado_final_m3','en_transito_m3','error_balance_m3','pico_m3s','fecha_pico_intervalo_centro')
+                'almacenado_final_m3','en_transito_m3','error_balance_m3','pico_m3s','fecha_pico_intervalo_inicio')
         with (stage/'resumen.csv').open('w',encoding='utf-8-sig',newline='') as f:
             w=_SpanishWriter(f);w.writerow(fields)
             for m,d in methods.items():
@@ -79,7 +79,7 @@ def export_run(parent,result,context,grid,storm_label,iso_counts,cancelled=lambd
                   R_h=result['r_h'],C_R_Tc=result['r_h']/result['tc_h'],po_mean_mm=result['po_mean_mm'],
                   po_assumption='P0 inicial; Ia/S=0.2; sin beta del Método Racional',
                   baseflow='No incluido: caudal de escorrentía directa',
-                  time_convention='Hora local fija; caudal medio por intervalo; pico en centro del intervalo',
+                  time_convention='Hora local fija. El caudal medio y el pico se fechan al inicio de su intervalo.',
                   spatial_sampling=grid.po_sampling if grid else None,
                   po_grid_coverage_pct=grid.po_coverage_pct if grid else None,
                   po_gap_fill_mm=None,

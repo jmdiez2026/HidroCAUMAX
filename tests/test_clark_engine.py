@@ -83,7 +83,7 @@ class EngineTests(unittest.TestCase):
         # The slides assign each mean ordinate to the end of its interval.
         self.assertAlmostEqual((np.argmax(v['arrival'])+1)*dt/3600,1.2)
         self.assertAlmostEqual((np.argmax(v['q'])+1)*dt/3600,1.4)
-        self.assertAlmostEqual(v['peak_seconds']/3600,1.35)  # interval centre
+        self.assertAlmostEqual(v['peak_seconds']/3600,1.3)  # start of the peak interval
         self.assertAlmostEqual(v['generated_m3'],v['volume_m3']+v['storage_m3']+v['transit_m3'])
         self.assertLess(abs(v['error_m3']),1e-8)
 

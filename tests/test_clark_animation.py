@@ -166,6 +166,8 @@ class AnimationTests(unittest.TestCase):
             values=read_hydrographs(p)
             panel=ComparisonPanel();panel.slots=[values['clark'],values['modclark']];panel.refresh()
             self.assertEqual(panel.table.rowCount(),2)
+            self.assertEqual(panel.table.item(0,0).text(),'0')
+            self.assertEqual(list(values['clark'].times),[0.,300.])
             self.assertEqual(panel.table.item(1,2).text(),'9,2')
             panel.plot.rowHovered.emit(1)
             self.assertEqual(panel.table.currentRow(),1)

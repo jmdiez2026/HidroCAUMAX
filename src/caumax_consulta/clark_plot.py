@@ -4,7 +4,8 @@ from datetime import timedelta
 import numpy as np
 from qgis.PyQt.QtCore import Qt,QPointF,QRectF,pyqtSignal
 from qgis.PyQt.QtGui import QPainter,QColor,QPen,QPainterPath,QFont
-from qgis.PyQt.QtWidgets import QWidget
+from qgis.PyQt.QtWidgets import QWidget,QToolTip
+from .clark_rain_table import _depth_ticks
 from .clark_output import NAMES
 
 COLORS={'clark':'#135eae','clark_d8':'#287cce','modclark_ki':'#0088bb'}
@@ -19,79 +20,256 @@ def axis_fmt(value):
     return f'{value:.1f}'.rstrip('0').rstrip('.').replace('.',',')
 
 
+def _time_ticks(start, seconds, minutes, width):
+    """Civil hours and midnights, plus a separate grid anchored at event start."""
+    clock = (start - start.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds()
+
+    def positions(period, first=0., resolution=1):
+        # Bound drawing work when many ticks would occupy a single pixel.
+        stride = max(1, math.ceil(resolution * seconds / (width * period)))
+        count = math.floor((seconds - first + 1.e-6) / period)
+        return tuple(first + k * period for k in range(0, count + 1, stride))
+
+    hours = positions(3600, (-clock) % 3600)
+    # A midnight exactly at the end does not begin a new visible day.
+    midnights = tuple(t for t in positions(86400, 86400-clock) if t < seconds-1.e-6)
+    majors = sorted({0., *hours, *midnights})
+    major_pixels = {round(t*width/seconds) for t in majors}
+    minors = [t for t in positions(60*minutes, resolution=2)
+              if round(t*width/seconds) not in major_pixels]
+    return majors, minors, midnights
+
+
+def _vertical_scale(peak, height, digit_height):
+    """Use whole ticks without flattening small discharges into the baseline."""
+    exponent = math.floor(math.log10(peak)) if 0 < peak < 1 or peak >= 100000 else 0
+    unit = 10. ** exponent
+    capacity = max(2, min(12, int(height / max(15, digit_height+4))))
+    ticks = _depth_ticks(peak / unit, capacity)
+    return ticks, unit, exponent
+
+
+def _draw_vertical(p, rect, title, peak):
+    metrics = p.fontMetrics()
+    ticks, unit, exponent = _vertical_scale(peak, rect.height(), metrics.tightBoundingRect('0123456789').height())
+    line = metrics.height()
+    left = rect.left()
+    ink = QColor('#375465')
+    for value in ticks:
+        y = rect.bottom() - rect.height()*value/ticks[-1]
+        p.setPen(QPen(QColor('#dce6eb'), 1))
+        p.drawLine(QPointF(left,y), QPointF(rect.right(),y))
+        p.setPen(ink)
+        p.drawLine(QPointF(left-5,y), QPointF(left+4,y))
+        p.drawText(QRectF(19,y-line/2,left-28,line), Qt.AlignRight|Qt.AlignVCenter, str(value))
+        if value:
+            mid = y + rect.height() / (2*(len(ticks)-1))
+            p.drawLine(QPointF(left-3,mid), QPointF(left,mid))
+    if exponent:
+        power = str(exponent).translate(str.maketrans('-0123456789','⁻⁰¹²³⁴⁵⁶⁷⁸⁹'))
+        p.drawText(QRectF(12,rect.top()-line-5,left-17,line), Qt.AlignRight|Qt.AlignVCenter, '×10'+power)
+    p.save()
+    p.translate(10,rect.center().y())
+    p.rotate(-90)
+    length = rect.height()+15
+    font = p.font()
+    if metrics.horizontalAdvance(title)>length:
+        font.setPixelSize(max(9, int(metrics.ascent()*length/metrics.horizontalAdvance(title))))
+        p.setFont(font)
+    p.drawText(QRectF(-length/2,-10,length,20),Qt.AlignCenter,title)
+    p.restore()
+    return ticks[-1]*unit
+
+
+def _draw_clock(p, rects, start, duration, ticks):
+    """Draw ticks over the bars, and give each date its own band below the clock."""
+    upper, lower = rects
+    hours, minor, midnights = ticks
+    scale = lower.width()/duration
+    def x(t):
+        return lower.left()+scale*t
+
+    p.save()
+    ink = QColor('#284959')
+    accent = QColor('#12506c')
+    for rect in rects:
+        y = rect.bottom()
+        p.setPen(QPen(QColor('#7794a1'),1))
+        for t in minor:
+            p.drawLine(QPointF(x(t),y),QPointF(x(t),y+3))
+        p.setPen(QPen(ink,1.4))
+        for t in hours:
+            p.drawLine(QPointF(x(t),y-6),QPointF(x(t),y+6))
+
+    line = p.fontMetrics().height()
+    label_width = p.fontMetrics().horizontalAdvance('00:00')+5
+    bottom = lower.bottom()
+    p.setPen(ink)
+    # Prioritise full hours. Show secondary labels only when space permits.
+    label_times = hours
+    if len(hours)==1 and not minor and duration>=60:
+        label_times = [0.,duration]
+    elif minor and (len(hours)==1 or minor[0]*scale >= label_width):
+        label_times = sorted(hours+minor)
+    major_set = set(hours)
+    previous = -label_width
+    next_hour = iter(hours)
+    upcoming = next(next_hour,None)
+    for t in label_times:
+        if t in major_set:
+            upcoming = next(next_hour,None)
+        elif upcoming is not None and (upcoming-t)*scale < label_width:
+            continue
+        if x(t)-previous < label_width:
+            continue
+        stamp = start + timedelta(seconds=t)
+        p.drawText(QRectF(x(t)-label_width/2,bottom+7,label_width,line),Qt.AlignCenter,stamp.strftime('%H:%M'))
+        previous = x(t)
+
+    band = bottom+line+9
+    p.setPen(QPen(accent,2))
+    for t in midnights:
+        p.drawLine(QPointF(x(t),upper.top()),QPointF(x(t),bottom+6))
+        p.drawLine(QPointF(x(t),band),QPointF(x(t),band+line))
+    font = p.font()
+    font.setBold(True)
+    p.setFont(font)
+    width = p.fontMetrics().horizontalAdvance('00/00')+6
+    last = -width
+    for a,b in zip((0.,)+midnights,midnights+(duration,)):
+        center = (x(a)+x(b))/2
+        # Keep dates on the correct side even when midnight is near the edge.
+        if x(b)-x(a)<width:
+            if a==0: center=x(b)-width/2
+            elif b==duration: center=x(a)+width/2
+        center = min(p.device().width()-width/2,max(width/2,center))
+        if center-last<width:
+            continue
+        date = (start+timedelta(seconds=a)).strftime('%d/%m')
+        p.setPen(QPen(QColor('#b2c7d2'),1))
+        if x(b)-x(a)>width+20:
+            p.drawLine(QPointF(x(a)+4,band+line/2),QPointF(center-width/2,band+line/2))
+            p.drawLine(QPointF(center+width/2,band+line/2),QPointF(x(b)-4,band+line/2))
+        p.setPen(accent)
+        p.drawText(QRectF(center-width/2,band,width,line),Qt.AlignCenter,date)
+        last = center
+    p.restore()
+
+
 class HydrographPlot(QWidget):
-    rowHovered=pyqtSignal(int)
+    rowHovered = pyqtSignal(int)
+
     def __init__(self,parent=None):
         super().__init__(parent)
-        self.result=None;self.selected=-1;self.axis_minutes=30
+        self.result=None
+        self.selected=-1
+        self.axis_minutes=30
         self.setMinimumSize(520,270)
         self.setMouseTracking(True)
 
     def set_result(self,result):
-        self.result=result;self.selected=-1;self.update()
+        self.result=result
+        self.selected=-1
+        self._clear_tip()
+        hours=len(result['rain'])*result['event'].step_seconds/3600 if result else 0
+        spacing=self.fontMetrics().horizontalAdvance('00:00')+6
+        self.setMinimumWidth(max(520,min(8192,110+math.ceil(hours*spacing))))
+        self.update()
 
     def set_axis_minutes(self,value):
-        self.axis_minutes=value;self.update()
+        self.axis_minutes=max(1,value)
+        self.update()
 
     def set_row(self,row):
-        if self.selected!=row:self.selected=row;self.update()
+        if self.selected!=row:
+            self.selected=row
+            self.update()
 
     def _plot_rects(self):
-        left,right=78,self.width()-24
-        available=self.height()-114
-        upper=QRectF(left,36,right-left,available*.41)
-        lower=QRectF(left,upper.bottom()+24,right-left,available*.59)
+        left,right=78,self.width()-max(25,self.fontMetrics().horizontalAdvance('00:00')//2+5)
+        available=self.height()-78-3*self.fontMetrics().height()
+        upper=QRectF(left,34,right-left,available*.435)
+        lower=QRectF(left,upper.bottom()+26,right-left,available*.565)
         return upper,lower
 
-    def mouseMoveEvent(self,event):
+    def _clear_tip(self):
+        if self.toolTip():
+            self.setToolTip('')
+            QToolTip.hideText()
+
+    def _inspect(self,event,click=False):
         if not self.result:return
         point=QPointF(event.pos())
         upper,lower=self._plot_rects()
-        if not upper.contains(point) and not lower.contains(point):
-            self.setToolTip('')
+        rain=upper.contains(point)
+        if not rain and not lower.contains(point):
+            self._clear_tip()
             return
-        r=self.result;n=len(r['rain'])
-        x=event.pos().x()
-        i=min(n-1,max(0,int(n*(x-upper.left())/max(1,upper.width()))))
-        start=r['event'].start+timedelta(seconds=i*r['event'].step_seconds)
-        end=start+timedelta(seconds=r['event'].step_seconds)
-        at=start+timedelta(seconds=.5*r['event'].step_seconds)
-        self.set_row(i);self.rowHovered.emit(i)
-        lines=[f"Intervalo: {start.strftime('%d/%m/%Y %H:%M:%S')} – {end.strftime('%H:%M:%S')}",
-               f"Tiempo central: {at.strftime('%d/%m/%Y %H:%M:%S')}"]
-        if upper.contains(point):
-            lines.append(f"Precipitación: {fmt(r['rain'][i],3)} mm")
+        r=self.result
+        n=len(r['rain'])
+        pos=n*(point.x()-upper.left())/upper.width()
+        # Rainfall occupies the full block. Pick the nearest ordinate on the curve.
+        i=min(n-1,max(0,int(pos) if rain else round(pos)))
+        origin=(not rain and point.x()-lower.left()<=4 and abs(point.y()-lower.bottom())<=5)
+        row=0 if origin else i+1
+        if click or self.selected!=row:
+            self.set_row(row)
+            self.rowHovered.emit(row)
+        dt=r['event'].step_seconds
+        start=r['event'].start+timedelta(seconds=i*dt)
+        end=r['event'].start+timedelta(seconds=(i+1)*dt)
+        end_text=end.strftime('%H:%M' if start.date()==end.date() else '%d/%m/%Y %H:%M')
+        lines=[f'Inicio: {start:%d/%m/%Y %H:%M}' if origin else
+               f'Intervalo: {start:%d/%m/%Y %H:%M} – {end_text}']
+        if rain:
+            lines.append(f"Precipitación: {fmt(r['rain'][i])} mm")
             for method,data in r['methods'].items():
                 label=NAMES[method]+' · ' if len(r['methods'])>1 else ''
-                lines.append(f"{label}Escorrentía: {fmt(data['excess_mm'][i],3)} mm")
+                lines.append(f"{label}Escorrentía: {fmt(data['excess_mm'][i])} mm")
         else:
             for method,data in r['methods'].items():
-                lines.append(f"{NAMES[method]}: {fmt(data['q'][i],3)} m³/s")
-        self.setToolTip('\n'.join(lines))
+                lines.append(f"{NAMES[method]}: {fmt(0 if origin else data['q'][i])} m³/s")
+        info='\n'.join(lines)
+        self.setToolTip(info)
+        if click or QToolTip.isVisible():
+            QToolTip.showText(event.globalPos(),info,self)
 
-    def mousePressEvent(self,event):self.mouseMoveEvent(event)
+    def mouseMoveEvent(self,event):
+        self._inspect(event)
+
+    def mousePressEvent(self,event):
+        if event.button()==Qt.LeftButton:
+            self._inspect(event,True)
+        else:
+            super().mousePressEvent(event)
 
     def leaveEvent(self,event):
-        self.setToolTip('')
+        self._clear_tip()
         super().leaveEvent(event)
-
-    @staticmethod
-    def _line(painter,a,b,color,width=1):
-        painter.setPen(QPen(QColor(color),width));painter.drawLine(a,b)
 
     def paintEvent(self,event):
         p=QPainter(self)
+        try:
+            self._draw(p)
+        finally:
+            p.end()
+
+    def _draw(self,p):
         p.setRenderHint(QPainter.Antialiasing,True)
         p.fillRect(self.rect(),QColor('#ffffff'))
         p.setPen(QColor('#264353'))
         if self.result is None:
             p.drawText(self.rect(),Qt.AlignCenter,'Calcule un episodio para ver el pluviograma y los hidrogramas.')
             return
-        r=self.result;dt=r['event'].step_seconds;n=len(r['rain'])
-        hours=n*dt/3600
-        left,right=78,self.width()-24
+        r=self.result
+        n=len(r['rain'])
+        duration=n*r['event'].step_seconds
         upper,lower=self._plot_rects()
-        width=upper.width()
+        left,width=upper.left(),upper.width()
+        ticks=_time_ticks(r['event'].start,duration,self.axis_minutes,width)
+        font=p.font()
+        font.setPointSizeF(max(7.5,font.pointSizeF()-.75))
+        p.setFont(font)
         legend_x=left
         legend_items=[(RAIN,'Precipitación')]
         # The raster P₀ can produce different runoff from a basin-wide threshold.
@@ -105,35 +283,18 @@ class HydrographPlot(QWidget):
         for color,label in legend_items:
             p.fillRect(QRectF(legend_x,9,13,10),QColor(color));p.setPen(QColor('#334553'))
             p.drawText(QPointF(legend_x+17,19),label);legend_x+=p.fontMetrics().horizontalAdvance(label)+34
-        rainmax=max(.01,float(np.max(r['rain'])),*(float(np.max(v['excess_mm'])) for v in r['methods'].values()))
-        qmax=max(.01,*(float(np.max(v['q'])) for v in r['methods'].values()))
-        # Rainfall, excess and discharge all rise from a zero baseline.
-        for rect,maximum in ((upper,rainmax),(lower,qmax)):
-            p.setPen(QPen(QColor('#dce6eb'),1))
-            divisions=4 if rect.height()>=78 else 2
-            for j in range(divisions+1):
-                ratio=j/divisions;y=rect.bottom()-rect.height()*ratio
-                p.drawLine(QPointF(left,y),QPointF(right,y))
-                value=maximum*ratio
-                p.setPen(QColor('#45616e'))
-                label=axis_fmt(value) if maximum>=1 else fmt(value,3)
-                p.drawText(QRectF(18,y-8,left-26,16),Qt.AlignRight|Qt.AlignVCenter,label)
-                p.setPen(QPen(QColor('#dce6eb'),1))
-            ticks=max(1,int(math.ceil(hours*60/self.axis_minutes)))
-            stride=max(1,math.ceil(ticks/500))
-            for j in range(0,ticks+1,stride):
-                fraction=j*self.axis_minutes/(hours*60)
-                if fraction>1:break
-                x=left+width*fraction
-                p.drawLine(QPointF(x,rect.top()),QPointF(x,rect.bottom()))
-            p.setPen(QPen(QColor('#6f8b96'),1));p.drawRect(rect)
-
-        # Vertical axis titles; numeric tick labels remain horizontal.
-        for rect,label in ((upper,'Volumen (mm)'),(lower,'Caudal (m³/s)')):
-            p.save();p.translate(11,rect.center().y());p.rotate(-90)
-            p.drawText(QRectF(-rect.height()/2-8,-10,rect.height()+16,20),Qt.AlignCenter,
-                       label if p.fontMetrics().horizontalAdvance(label)<=rect.height()+16 else label.split()[-1])
-            p.restore()
+        rain_peak=max(float(np.max(r['rain'])),*(float(np.max(v['excess_mm'])) for v in r['methods'].values()))
+        q_peak=max(float(np.max(v['q'])) for v in r['methods'].values())
+        rainmax=_draw_vertical(p,upper,'Volumen (mm)',rain_peak)
+        qmax=_draw_vertical(p,lower,'Caudal (m³/s)',q_peak)
+        for rect in (upper,lower):
+            for positions,color in ((ticks[1],'#edf2f5'),(ticks[0],'#cedee6')):
+                p.setPen(QPen(QColor(color),1))
+                for t in positions:
+                    x=left+width*t/duration
+                    p.drawLine(QPointF(x,rect.top()),QPointF(x,rect.bottom()))
+            p.setPen(QPen(QColor('#7996a3'),1))
+            p.drawRect(rect)
 
         # Bin only the drawing when there are more intervals than pixels.
         # The CSV/model retains the original computational ordinates.
@@ -150,38 +311,32 @@ class HydrographPlot(QWidget):
                 w=barw/len(runoff_series)
                 p.fillRect(QRectF(x+j*w,upper.bottom()-vv,w,vv),QColor(color))
         for m,v in r['methods'].items():
-            q=v['q'];path=QPainterPath()
+            q=v['q']
+            # The initial condition and the first interval mean share x=0.
+            path=QPainterPath(QPointF(left,lower.bottom()))
             for k in range(count):
                 a,b=boundaries[k:k+2]
                 if b<=a:continue
                 i=a+int(np.argmax(q[a:b]))
-                pos=QPointF(left+width*(i+.5)/n,lower.bottom()-lower.height()*float(q[i])/qmax)
-                if k==0:path.moveTo(pos)
-                else:path.lineTo(pos)
-            p.setPen(QPen(QColor(COLORS[m]),2.1,STYLES[m]));p.drawPath(path)
-        # Time-axis labels carry date and clock for multi-day events.
-        font=p.font();font.setPointSizeF(max(7.5,font.pointSizeF()-.75));p.setFont(font)
-        p.setPen(QColor('#334553'))
-        ticks=max(1,int(math.ceil(hours*60/self.axis_minutes)))
-        label_stride=max(1,math.ceil(ticks*95/max(1,width)))
-        for j in range(0,ticks+1,label_stride):
-            seconds=j*self.axis_minutes*60
-            if seconds>n*dt:break
-            at=r['event'].start+timedelta(seconds=seconds)
-            x=left+width*seconds/(n*dt)
-            text=at.strftime('%d/%m %H:%M')
-            p.drawText(QRectF(x-43,lower.bottom()+4,86,17),Qt.AlignCenter,text)
-        if 0<=self.selected<n:
-            x=left+width*(self.selected+.5)/n
+                path.lineTo(left+width*i/n,lower.bottom()-lower.height()*float(q[i])/qmax)
+            p.setPen(QPen(QColor(COLORS[m]),2.1,STYLES[m]))
+            p.drawPath(path)
+        _draw_clock(p,(upper,lower),r['event'].start,duration,ticks)
+        if 0<=self.selected<=n:
+            i=max(0,self.selected-1)
+            x=left+width*i/n
             p.setPen(QPen(QColor('#596771'),1,Qt.DashLine))
             p.drawLine(QPointF(x,upper.top()),QPointF(x,lower.bottom()))
             for method,data in r['methods'].items():
-                y=lower.bottom()-lower.height()*float(data['q'][self.selected])/qmax
-                p.setBrush(QColor(COLORS[method]));p.drawEllipse(QPointF(x,y),3,3)
+                q=float(data['q'][i]) if self.selected else 0.
+                y=lower.bottom()-lower.height()*q/qmax
+                p.setPen(QPen(QColor('#ffffff'),1))
+                p.setBrush(QColor(COLORS[method]))
+                p.drawEllipse(QPointF(x,y),3.5,3.5)
         legend_x=left
         for m in r['methods']:
             p.setPen(QPen(QColor(COLORS[m]),2.5,STYLES[m]))
-            y=lower.bottom()+35;p.drawLine(QPointF(legend_x,y),QPointF(legend_x+16,y))
+            y=lower.bottom()+2*p.fontMetrics().height()+21;p.drawLine(QPointF(legend_x,y),QPointF(legend_x+16,y))
             p.setPen(QColor('#334553'));p.drawText(QPointF(legend_x+21,y+4),NAMES[m])
             legend_x+=p.fontMetrics().horizontalAdvance(NAMES[m])+35
 

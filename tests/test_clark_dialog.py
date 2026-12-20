@@ -14,7 +14,7 @@ class ClarkDialogTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app=QgsApplication.instance() or QgsApplication([],False)
 
-    def test_select_context_and_run_both_methods(self):
+    def _dialog_with_storm(self):
         fixture=spatial.SpatialTests();fixture.setUp();self.addCleanup(fixture.doCleanups)
         a=fixture.a;a.values={'tc_h':1.}
         path=fixture.raster('d8.tif',[[2,4],[1,0]])
@@ -33,6 +33,58 @@ class ClarkDialogTests(unittest.TestCase):
         dialog=ClarkDialog(SimpleNamespace(mainWindow=lambda:main),lambda:[source])
         self.addCleanup(dialog.dispose);self.addCleanup(dialog.close)
         dialog.show();self.app.processEvents()
+        return dialog,fixture
+
+    def test_auto_recalculation_requires_first_run_and_coalesces_edits(self):
+        from unittest.mock import patch
+        dialog,_=self._dialog_with_storm()
+        self.assertEqual(dialog.run.height(),round(round(dialog.run.sizeHint().height()*.95)*.90))
+        self.assertEqual(dialog.run.height(),dialog.save.height())
+        self.assertEqual(dialog.auto_recalculate.text(),'Recálculo automático')
+        self.assertGreater(dialog.auto_recalculate.x(),dialog.save.x())
+        self.assertFalse(dialog.auto_recalculate.isChecked())
+        dialog.auto_recalculate.click()
+        dialog.c.stepUp()
+        self.assertFalse(dialog._recalc_timer.isActive())
+        self.assertIsNone(dialog._result)
+        def wait_for_result():
+            deadline=time.monotonic()+10
+            while (dialog._recalc_timer.isActive() or dialog._task is not None) and time.monotonic()<deadline:
+                QTest.qWait(20)
+            self.assertIsNotNone(dialog._result,dialog.status.text())
+            self.assertFalse(dialog._recalc_timer.isActive())
+        dialog.run.click()
+        wait_for_result()
+        with patch.object(dialog,'calculate',wraps=dialog.calculate) as automatic:
+            dialog.axis_minutes.setValue(8)
+            dialog.rain_cumulative.click()
+            self.assertFalse(dialog._recalc_timer.isActive())
+            dialog.tc.setValue(2.)
+            dialog.c.setValue(.5)
+            dialog.po_threshold.setValue(33.)
+            self.assertIsNone(dialog._result)
+            self.assertTrue(dialog._recalc_timer.isActive())
+            wait_for_result()
+            self.assertEqual(automatic.call_count,1)
+            self.assertEqual(dialog._result['po_mean_mm'],33.)
+            self.assertEqual(dialog._result['r_h'],1.)
+            dialog.storm_mode.setCurrentIndex(1)
+            dialog.end_time.setCurrentIndex(10)
+            dialog.rain_table.paste_text('12,3\n48')
+            wait_for_result()
+            self.assertEqual(automatic.call_count,2)
+            self.assertAlmostEqual(dialog._result['rain'].sum(),60.3)
+            dialog.c.stepUp()
+            dialog.auto_recalculate.click()
+            self.assertFalse(dialog._recalc_timer.isActive())
+            self.assertIsNone(dialog._result)
+            dialog.auto_recalculate.click()
+            self.assertTrue(dialog._recalc_timer.isActive())
+            dialog.close()
+            self.assertFalse(dialog._recalc_timer.isActive())
+
+    def test_select_context_and_run_both_methods(self):
+        dialog,fixture=self._dialog_with_storm()
         self.assertFalse(hasattr(dialog,'source_summary'));self.assertTrue(dialog.modclark.isChecked())
         self.assertFalse(hasattr(dialog,'clark_d8'))
         self.assertEqual([dialog.model_box.layout().itemAtPosition(0,col).widget().text() for col in (0,1)],['Clark estándar HEC','ModClark distribuido'])
@@ -161,7 +213,26 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertEqual([dialog.model.headerData(i,Qt.Horizontal) for i in range(6)],['Intervalo','Precipitación (mm)','Clark-Escorrentía (mm)','Clark-Caudal (m³/s)','ModClark-Escorrentía (mm)','ModClark-Caudal (m³/s)'])
         self.assertEqual(dialog.table.selectionBehavior(),QTableView.SelectItems)
         self.assertEqual(dialog.table.selectionMode(),QTableView.ExtendedSelection)
-        self.assertEqual(dialog.model.data(dialog.model.index(0,1)),'30')
+        model=dialog.model
+        self.assertEqual(model.rowCount(),len(dialog._result['rain'])+1)
+        self.assertEqual(model.headerData(0,Qt.Vertical),'Origen')
+        self.assertEqual(model.headerData(1,Qt.Vertical),1)
+        def series(row,col):return model.data(model.index(row,col))
+        self.assertEqual(series(0,0),dialog._result['event'].start.strftime('%d/%m/%Y %H:%M'))
+        self.assertEqual(series(0,0),series(1,0))
+        self.assertTrue(series(0,0).endswith('00:00'))
+        self.assertTrue(series(2,0).endswith('00:05'))
+        self.assertEqual([series(0,j) for j in (3,5)],['0','0'])
+        self.assertEqual(series(1,1),'30')
+        self.assertEqual(dialog.plot.selected,0)
+        for col,method in ((3,'clark'),(5,'modclark_ki')):
+            values=dialog._result['methods'][method]
+            self.assertEqual([model.cell(i+1,col) for i in range(len(values['q']))],list(values['q']))
+            if values['peak_seconds'] is not None:
+                self.assertEqual(values['peak_seconds'],int(values['q'].argmax())*dialog._result['event'].step_seconds)
+        dialog.animation.frameChanged.emit(0)
+        self.assertEqual(dialog.table.currentIndex().row(),1)
+        self.assertEqual(dialog.plot.selected,1)
         from qgis.PyQt.QtCore import QPoint
         dialog.tabs.setCurrentWidget(dialog.table);self.app.processEvents()
         header=dialog.table.horizontalHeader()
@@ -173,7 +244,7 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertEqual({index.column() for index in dialog.table.selectionModel().selectedIndexes()},{1,2})
         dialog.table.setFocus();QTest.keyClick(dialog.table,Qt.Key_C,Qt.ControlModifier)
         self.assertIn('Precipitación (mm)',QApplication.clipboard().text())
-        self.assertTrue(QApplication.clipboard().text().startswith('Precipitación (mm)\tClark-Escorrentía (mm)\n30\t'))
+        self.assertTrue(QApplication.clipboard().text().startswith('Precipitación (mm)\tClark-Escorrentía (mm)\n—\t—\n30\t'))
         dialog.tabs.setCurrentIndex(0);self.app.processEvents()
         upper,lower=dialog.plot._plot_rects()
         QTest.mouseClick(dialog.plot,Qt.LeftButton,pos=QPoint(int(upper.left()+upper.width()*.5),int(upper.center().y())))
@@ -188,11 +259,11 @@ class ClarkDialogTests(unittest.TestCase):
         result=dialog._result
         input_before=dialog.storm_data()
         self.assertFalse(dialog.rain_cumulative.isChecked())
-        self.assertEqual(dialog.rain_preview.minimumHeight(),234)
-        self.assertEqual(dialog.rain_preview.maximumHeight(),285)
+        self.assertEqual(dialog.rain_preview.minimumHeight(),211)
+        self.assertEqual(dialog.rain_preview.maximumHeight(),257)
         self.assertEqual(dialog.input_splitter.count(),2)
         self.assertFalse(dialog.input_splitter.childrenCollapsible())
-        self.assertGreaterEqual(dialog.rain_preview.height(),234)
+        self.assertGreaterEqual(dialog.rain_preview.height(),211)
         dialog.rain_cumulative.click();self.app.processEvents()
         self.assertTrue(dialog.rain_preview.show_cumulative)
         self.assertEqual(dialog.rain_preview.cumulative,(30.,80.))
@@ -268,6 +339,8 @@ class ClarkDialogTests(unittest.TestCase):
         anim.method.setCurrentIndex(anim.method.findData('modclark_ki'))
         self.assertGreaterEqual(anim.variable.findData('routed_q'),0)
         self.assertIn('Kᵢ',anim.frame_summary.text())
+        self.assertIn('inicio',meta['time_convention'])
+        self.assertIn('fecha_pico_intervalo_inicio',(exported/'resumen.csv').read_text(encoding='utf-8-sig'))
         self.assertEqual(meta['rainfall_input_mm'],[30.,50.])
         self.assertEqual(meta['po_grid_coverage_pct'],100.)
         self.assertAlmostEqual(meta['C_R_Tc'],.50)
@@ -313,7 +386,7 @@ class ClarkDialogTests(unittest.TestCase):
         from caumax_consulta.clark_rain_table import RainPreview,_depth_ticks
         from qgis.PyQt.QtCore import QPointF
         preview=RainPreview()
-        preview.resize(375,234)
+        preview.resize(375,211)
         ends=tuple(285.701*60*i/12 for i in range(1,13))
         depths=(3.15,3.77,4.67,6.11,8.87,17.06,49.44,11.56,7.23,5.29,4.17,3.44)
         preview.set_rain(ends,depths)
@@ -382,6 +455,53 @@ class ClarkDialogTests(unittest.TestCase):
         table.item(3,1).setText('7')
         self.assertAlmostEqual(preview.cumulative[-1],8.234567)
         self.assertIn('8,23 mm',dialog.storm_summary.text())
+
+    def test_clock_midnight_and_secondary_ticks(self):
+        from datetime import datetime
+        from caumax_consulta.clark_plot import _time_ticks,_vertical_scale
+        start=datetime(2026,12,20,23,17)
+        hours,minor,midnights=_time_ticks(start,7200,8,900)
+        self.assertEqual(hours,[0,43*60,103*60])
+        self.assertEqual(midnights,(43*60,))
+        self.assertEqual(minor,list(range(480,7201,480)))
+        hours,minor,midnights=_time_ticks(datetime(2026,12,20),86400,90,1200)
+        self.assertEqual(hours,list(range(0,86401,3600)))
+        self.assertEqual(midnights,())
+        self.assertIn(5400,minor)
+        self.assertFalse(set(hours)&set(minor))
+        for peak in (0.,.0047,10.,49.44,130.49):
+            values,unit,exponent=_vertical_scale(peak,100,10)
+            self.assertTrue(all(isinstance(t,int) for t in values))
+            self.assertGreaterEqual(values[-1]*unit,peak)
+            self.assertEqual(values[0],0)
+
+    def test_ordinate_start_and_tooltip_on_click(self):
+        from datetime import datetime
+        from unittest.mock import patch
+        from qgis.PyQt.QtCore import Qt,QPoint
+        from caumax_consulta.clark_plot import HydrographPlot
+        plot=HydrographPlot()
+        plot.resize(880,318)
+        plot.set_result({'event':SimpleNamespace(start=datetime(2026,12,20,23,50),step_seconds=1428.5),
+                         'rain':[4.568,8.,0.],
+                         'methods':{'modclark_ki':{'excess_mm':[1.239,2.,0.],'q':[1.234,8.678,3.]}}})
+        upper,lower=plot._plot_rects()
+        with patch('caumax_consulta.clark_plot.QToolTip.showText') as show:
+            QTest.mouseClick(plot,Qt.LeftButton,pos=QPoint(round(upper.left()+10),round(upper.center().y())))
+            self.assertEqual(show.call_args[0][1],plot.toolTip())
+            self.assertIn('20/12/2026 23:50 – 21/12/2026 00:13',plot.toolTip())
+            self.assertIn('4,57 mm',plot.toolTip())
+            self.assertIn('1,24 mm',plot.toolTip())
+            self.assertNotIn('central',plot.toolTip())
+            self.assertNotRegex(plot.toolTip(),r'\d\d:\d\d:\d\d')
+            QTest.mouseClick(plot,Qt.LeftButton,pos=lower.bottomLeft().toPoint())
+            self.assertEqual(plot.selected,0)
+            self.assertIn('0,00 m³/s',plot.toolTip())
+            QTest.mouseClick(plot,Qt.LeftButton,pos=QPoint(round(lower.left()+lower.width()/3),round(lower.center().y())))
+            self.assertEqual(plot.selected,2)
+            self.assertIn('8,68 m³/s',plot.toolTip())
+            self.assertEqual(show.call_count,3)
+            self.assertFalse(plot.grab().isNull())
 
     def test_hydrograph_rain_and_runoff_rise_from_bottom(self):
         from datetime import datetime
