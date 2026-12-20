@@ -273,7 +273,7 @@ class ClarkDialog(QDialog):
         self.po_threshold.setToolTip('Valor inicial de la fuente de la cuenca. Al editarlo se modifica únicamente el umbral uniforme de Clark (discreto). ModClark mantiene el P₀ de cada celda.')
         for spin in (self.tc,self.c,self.r,self.po_threshold):spin.setLocale(QLocale(QLocale.Spanish,QLocale.Spain))
         self.r.setReadOnly(True);self.r.setButtonSymbols(QAbstractSpinBox.NoButtons)
-        self.r.setToolTip('K es el coeficiente de almacenamiento de Clark (h). A mayor K, más lenta es la recesión. K = C · Tc.')
+        self.r.setToolTip('K es el parámetro de almacenamiento de Clark (h). A mayor K, más lenta es la recesión. K = C · Tc.')
         self._sync=False
         self._manual_period=None
         self._imported=None
@@ -292,7 +292,7 @@ class ClarkDialog(QDialog):
         self.tc.setToolTip('Tiempo de concentración de Análisis Cuenca, editable en horas.')
         for control in (self.tc,self.c,self.r,self.po_threshold):control.setMinimumWidth(100)
         self.po_threshold.setStyleSheet('QDoubleSpinBox {background:#fff8df;}')
-        parameter_fields=(('Tc (h)',self.tc),('Coeficiente C',self.c),('Coeficiente de Almacenamiento K = C · Tc',self.r),('Umbral P₀',self.po_threshold))
+        parameter_fields=(('Tc (h)',self.tc),('Coeficiente C',self.c),('Parámetro de Almacenamiento K = C · Tc',self.r),('Umbral P₀',self.po_threshold))
         for col,(name,control) in enumerate(parameter_fields):
             caption=QLabel(name)
             caption.setBuddy(control)

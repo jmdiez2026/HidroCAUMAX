@@ -151,7 +151,8 @@ class ClarkDialogTests(unittest.TestCase):
         dialog.recession.stepDown()
         from qgis.PyQt.QtWidgets import QLabel
         storage=next(label for label in dialog.model_box.findChildren(QLabel) if label.buddy() is dialog.r)
-        self.assertEqual(storage.text(),'Coeficiente de Almacenamiento K = C · Tc')
+        self.assertEqual(storage.text(),'Parámetro de Almacenamiento K = C · Tc')
+        self.assertIn('parámetro de almacenamiento',dialog.r.toolTip())
         self.assertIn('K = C · Tc',dialog.r.toolTip())
         self.assertEqual(dialog.tc.mapTo(dialog,dialog.tc.rect().center()).y(),
                          dialog.r.mapTo(dialog,dialog.r.rect().center()).y())
