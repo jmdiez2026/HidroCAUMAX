@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.276 · Instalador para Windows (20/12/2026)
+
+- El instalador EXE distribuye las funciones de la versión 1.0.275 en el perfil `default` de QGIS 3 y registra el desinstalador en Windows.
+- El desinstalador conserva los datos de `C:\HidroCAUMAX`, las copias de seguridad y el complemento oficial CAUMAX.
+- Se mantiene la instalación por ZIP desde QGIS.
+
 # HidroCAUMAX 1.0.254 · Guardar proyecto y cálculo desde Clark y ModClark (19/12/2026)
 
 - Se recupera la apertura de la ventana y del gráfico de hidrogramas. «Umbral P₀» aparece junto a Tc, C y K. Al cambiarlo solo se modifica Clark estándar. ModClark distribuido mantiene su ráster.
