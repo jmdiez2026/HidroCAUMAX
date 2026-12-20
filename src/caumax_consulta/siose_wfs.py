@@ -59,7 +59,7 @@ CONTEXT_ONLY = {
     tagged(111): 'La morfología de casco no cuantifica el sellado. CLC2018 111/112 es contexto de una unidad 1:100.000, no medición del recinto WFS.',
     tagged(112): 'La trama de ensanche no cuantifica el sellado. CLC2018 111/112 es contexto de una unidad 1:100.000, no medición del recinto WFS.',
     tagged(113): 'La separación del núcleo no cuantifica el sellado. CLC2018 111/112 no distingue 11200, 11210 y 11220 en el recinto WFS.',
-    tagged(121): 'Verificar actividad, patios, naves, sellado y drenaje. 12100-granjas es provisional; 12100 industrial/comercial exige justificación. No es el 121 nativo SNE. Separar agua solo con geometría o fracción identificada.',
+    tagged(121): 'Verificar actividad, patios, naves, sellado y drenaje. 12100-granjas es provisional; 12100 industrial/comercial exige justificación. WFS no declara 27 nativo; Catastro currentUse es dominante de parcela y no prueba actividad de cada nave. No es 121 nativo SNE. Separar agua solo con geometría o fracción identificada.',
     tagged(122): 'Instalación forestal, no el 122 nativo ZAB sin cubierta específica. 12100 provisional; 12120 y 21100-viveros exigen justificación. CLC 211 no acredita vivero de secano. Excluir bosque anexo.',
     tagged(123): 'La extracción CODIIGE incluye instalaciones y depósitos de residuos. 13100 para extracción y tratamiento primario; 13200 solo depósito de estériles identificado. CLC2018 no acredita este desglose, agua libre ni restauración.',
     tagged(140): 'Distinguir equipamiento, jardín urbano y recinto deportivo; CLC 141/142 no identifica las superficies ni el subtipo del recinto WFS.',
@@ -131,7 +131,7 @@ def profile_status(code):
 # any single-profile functional class, not just water.
 WATER_GUIDANCE = {
     tagged(114): '14100 representa el jardín urbano funcional, no solo el césped. Pueden existir caminos y estanques asociados; no deducir compactación, riego o sellado ni extenderlo a un recinto deportivo.',
-    tagged(130): '12110 corresponde al uso industrial identificado. No mide la fracción sellada; distinguir instalaciones, patios y zonas verdes, y verificar la cubierta de instalaciones abandonadas.',
+    tagged(130): '12110 corresponde al uso industrial identificado. No mide la fracción sellada ni recupera el atributo 27 nativo. Distinguir tejados, patios y zonas verdes; comprobar actividad y cubierta actual si existe abandono. La huella y el uso dominante catastral no determinan drenaje ni actividad de cada nave.',
     tagged(162): '12300 es el perfil funcional portuario. CLC 123 puede incluir dársenas por generalización. Separar agua solo por una cubierta identificada y su fracción o geometría; no aplicar cero a todo el puerto.',
     tagged(233): '22100/22110/22120 tienen el mismo P₀. No inferir riego, laboreo, cubierta de calles ni abandono. 221 admite viñedo recientemente abandonado con estructura reconocible; comprobar cubierta y fecha si cambió.',
     tagged(234): '22300/22310/22320 tienen el mismo P₀. No inferir riego o cubierta de calles. Si se acredita abandono, revisar formación actual (323 o 322 en el norte ibérico); no convertir automáticamente en tierra de labor.',

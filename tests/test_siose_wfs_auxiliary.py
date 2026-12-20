@@ -1077,14 +1077,52 @@ class AuxiliaryTests(unittest.TestCase):
 
     def test_nave_requires_evidence_without_inferring_activity(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required, nave_review, propose
-        for uses in ((), (1120,), (4200,)):
+        for uses in ((), (1120,), (4200,), (2310,), (1120,2310)):
             key=(101,(27,),uses)
             self.assertTrue(native_review_required(key))
             self.assertIsNone(propose(key)[1])
-            self.assertEqual(candidate_keys(key),candidate_keys((101,(),uses)))
+            self.assertTrue({'12100-granjas','12100','12110','12120'} <= set(candidate_keys(key)))
+            self.assertTrue(set(candidate_keys((101,(),uses))) <= set(candidate_keys(key)))
+        for c in (102,104,111,121,122):
+            self.assertEqual(candidate_keys((c,(27,))),candidate_keys((c,())))
+        self.assertEqual(candidate_keys((101,(27,28))),['13300'])
+        self.assertFalse(candidate_keys((101,(26,27,28))))
+        self.assertFalse(candidate_keys((210,(27,))))
+        self.assertFalse(candidate_keys((101,(27,47))))
+        self.assertFalse(candidate_keys((210,(27,47))))
         self.assertFalse(nave_review((101,())))
         self.assertFalse(nave_review((tagged(121),(27,))))
         self.assertTrue(nave_review((101,(27,29))))
+
+    def test_nave_profiles_notes_and_declared_fraction(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        from caumax_consulta.siose_wfs import default_rule, choice_reason, profile_status
+        nave=(101,(27,)); grass=(300,())
+        original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                  {'x':[(nave,.2),(grass,.8)]},{nave:2000.,grass:8000.},10000.)
+        for rule,flat,steep in [('12100-granjas',[68.8,30.8,15.2,9.2],[47.2,21.2,12.8,8.4]),
+                                ('12100',[65.2,28.8,14.2,8.6],[43.6,19.2,11.8,7.8]),
+                                ('12110',[66.4,29.4,14.6,8.8],[44.8,19.8,12.2,8.])]:
+            selected={nave:rule,grass:'32100'}
+            self._check_four_groups(original,selected,((.5,flat),(.75,steep),(1.,steep)),fractional=True)
+            with TemporaryDirectory() as folder:
+                target=Path(folder)/'po.tif'
+                for note in ('','Auxiliar WFS · Catastro currentUse 2_agriculture','Hipótesis WFS · anterior'):
+                    with self.assertRaisesRegex(ValueError,'27'):
+                        write_approved_po(None,None,None,None,original,None,selected,{nave:note},target,0,lambda:False)
+                    self.assertFalse(target.exists())
+        for code,initial,status in [(121,'12100-granjas','provisional'),(130,'12110','stable')]:
+            source=inv([('x',self.one,[(code,1.)])])
+            result=refine_inventory(source,{'features':{'x':{'observation_date':'2017-01-01'}},
+                'auxiliary_clc2018':data([('121',self.one)])},self.analysis)
+            key=result[1]['x'][0][0]
+            key_rule,note=recommend(key[0],context_info(key))
+            self.assertEqual(default_rule(tagged(code)),initial)
+            self.assertEqual(profile_status(tagged(code)),status)
+            self.assertEqual(key_rule,initial)
+            self.assertFalse(has_user_evidence(note))
+            self.assertEqual(result[0],source[0])
+        self.assertIn('27',choice_reason(tagged(130),'12110'))
 
     def test_special_crop_signatures_and_legacy_evidence(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required, propose

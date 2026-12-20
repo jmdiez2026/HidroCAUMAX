@@ -322,9 +322,12 @@ ARTIFICIAL_STATE_GUIDANCE = ('26 (abandono artificial), 29 (ruinas) y 28 (en con
     'identificarla con evidencia de fecha, superficie y fuente. 13300 solo para obra activa.')
 
 
-NAVE_GUIDANCE = ('27 (nave) describe la forma de la construcción. Verifique la actividad antes de '
-    'elegir un perfil agrario o industrial. Delimite la superficie impermeable y su drenaje '
-    'sin extender la cubierta de la nave a toda la parcela. Indique geometría, fecha y fuente.')
+NAVE_GUIDANCE = ('27 (nave) describe una tipología, no la actividad. En EDF 101: 12100-granjas, '
+    '12110 industrial y 12100 industrial/comercial son alternativas condicionadas, incluso si falta uso. '
+    'El uso 1120 incluye granjas, bodegas y viviendas; Catastro currentUse resume el uso dominante de la '
+    'parcela, no necesariamente el de esa nave. En otras cubiertas, 27 no cambia la identidad física. '
+    'Delimite cubierta, patios, sellado y drenaje; no extender la huella a toda la parcela ni deducir '
+    'P₀ de material o pendiente del tejado. Justifique actividad, geometría, fecha y fuente.')
 
 
 def nave_review(key):
@@ -445,6 +448,10 @@ def conflicts(key):
 def propose(key):
     """Physical cover first; a parcel declaration is context, not a component."""
     cov, attrs = key[:2]
+    if 27 in attrs and conflicts(key):
+        # Do not let an explicit fire (47) resolve a contradictory nave
+        # signature as burnt vegetation before checking the physical cover.
+        return [], None
     if over_water_review(key):
         if conflicts(key):
             return [], None
@@ -612,6 +619,13 @@ def _propose_cover(key):
             # turn an identified separate footpath/road into that complex.
             context = [c for c in context if c == '12200']
         codes = list(dict.fromkeys(context + codes))
+    if cov == 101 and 27 in flags:
+        # A nave may be agricultural, industrial, commercial or another
+        # type of building. No parcel-level use is required to list an
+        # alternative; a decision always needs independent justification.
+        # Do not extend these alternatives to adjacent pavement/green
+        # cover or other structures merely carrying the attribute.
+        codes = list(dict.fromkeys(codes + ['12100']))
     return codes, None
 
 
@@ -644,7 +658,8 @@ def candidate_keys(key):
         elif code == '23100':
             keys = ['23100-arbolados'] if cov == 302 else ['23100']
         elif code == '12100':
-            keys = (['12100-granjas','12100'] if len(key)>2 and 1120 in key[2] else ['12100'])
+            keys = (['12100-granjas','12100'] if (len(key)>2 and 1120 in key[2])
+                    or (cov == 101 and 27 in attrs) else ['12100'])
         elif code == '32400':
             keys = ['32400']
         result.extend(keys)

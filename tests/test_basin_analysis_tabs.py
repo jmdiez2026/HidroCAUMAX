@@ -451,29 +451,32 @@ class BasinAnalysisTabTests(unittest.TestCase):
     def test_nave_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from qgis.PyQt.QtWidgets import QDialog,QTableWidget,QDialogButtonBox,QMessageBox
-        key=(101,(27,),(4200,))
-        inventory=({}, {}, {key:2500.},2500.)
-        def inspect(dlg):
-            table=dlg.findChild(QTableWidget)
-            box=table.cellWidget(0,3)
-            self.assertIsNone(box.currentData())
-            box.setCurrentIndex(box.findData('12100'))
-            field=table.cellWidget(0,5)
-            self.assertTrue(field.property('required'))
-            ok=dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok)
-            with patch.object(QMessageBox,'warning') as warning:
+        for key,rule,evidence in [
+                ((101,(27,),(4200,)),'12100','Ensayo 2017, nave logística, cubierta sellada y drenaje según plano.'),
+                ((101,(27,)),'12100-granjas','Ensayo 2017, explotación ganadera acreditada, cubierta y drenaje según plano.')]:
+            inventory=({}, {}, {key:2500.},2500.)
+            def inspect(dlg):
+                table=dlg.findChild(QTableWidget)
+                box=table.cellWidget(0,3)
+                self.assertIsNone(box.currentData())
+                self.assertGreaterEqual(box.findData(rule),0)
+                box.setCurrentIndex(box.findData(rule))
+                field=table.cellWidget(0,5)
+                self.assertTrue(field.property('required'))
+                ok=dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok)
+                with patch.object(QMessageBox,'warning') as warning:
+                    ok.click()
+                    warning.assert_called_once()
+                    self.assertNotEqual(dlg.result(),QDialog.Accepted)
+                field.setText(evidence)
                 ok.click()
-                warning.assert_called_once()
-                self.assertNotEqual(dlg.result(),QDialog.Accepted)
-            field.setText('Ensayo 2017, nave industrial, cubierta sellada y drenaje según plano.')
-            ok.click()
-            return dlg.result()
-        for dialog in self.dialogs:
-            with self.subTest(source=dialog.query.source_kind),patch.object(QDialog,'exec_',inspect):
-                notes={}
-                selected=review(dialog,inventory,notes,approved={key:'12100'},prior_reasons={key:''})
-                self.assertEqual(selected,{key:'12100'})
-                self.assertIn('industrial',notes[key])
+                return dlg.result()
+            for dialog in self.dialogs:
+                with self.subTest(source=dialog.query.source_kind,rule=rule),patch.object(QDialog,'exec_',inspect):
+                    notes={}
+                    selected=review(dialog,inventory,notes,approved={key:rule},prior_reasons={key:''})
+                    self.assertEqual(selected,{key:rule})
+                    self.assertEqual(notes[key],evidence)
 
     def test_siose_channel_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review

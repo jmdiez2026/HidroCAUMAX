@@ -7,7 +7,7 @@ The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
 from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE, ROAD_COVERS, ROAD_GUIDANCE
-from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE
+from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
@@ -22,12 +22,12 @@ CONTEXT={
 311:'Caducifolias, perennifolias, plantación 40, ribera 41',312:'Coníferas; 310 solo si se verifica especie',313:'Mezcla real de frondosas y coníferas',320:'Bioclima, pastizal natural y abandono; no es prado de siega 240',330:'Densidad y bioclima del matorral',340:'Fracciones de arbolado, matorral, herbazal y suelo desnudo; no incluye mosaicos agrícolas',351:'Arenales, playas o dunas',352:'Litología, afloramiento y pendiente',353:'Incendio 47; fecha, fuente y estado de recuperación obligatorios',354:'Sustrato, erosión, vegetación escasa',411:'Tipo y permanencia del humedal',412:'Turbera',413:'Marisma',414:'Salina',511:'Curso natural o canal',512:'Lago o laguna; naturaleza y permanencia',513:'Embalse',514:'Balsa, piscina, estanque o pequeña canalización; verificar tipo',515:'Mar',516:'Glaciar o nieve perpetua',}
 
 CONTEXT.update({
-    121: 'Granjas/instalaciones del sector primario: actividad, drenaje y sellado. 12100-granjas provisional; 12100 justificada. No confundir con SNE nativo; agua separada solo si está identificada.',
+    121: 'Granjas/instalaciones del sector primario: actividad, drenaje y sellado. 12100-granjas provisional; 12100 justificada. WFS no declara 27; currentUse catastral resume uso dominante de parcela. No confundir con SNE nativo; agua separada solo si está identificada.',
     122: 'Instalaciones forestales, incluidos viveros, sin bosque anexo. 12100 provisional; 12120/21100-viveros solo justificadas. 122 nativo ZAB no indica instalación.',
     354: 'Sustrato, erosión, vegetación escasa, relieve. No inferir suelo natural desnudo de SNE/ZAB urbanos.',
     114: 'Jardín urbano funcional; no inferir riego, compactación ni sellado',
     123: 'Extracción/primera transformación o depósito de estériles; 13200 requiere fuente, geometría y fecha',
-    130: 'Uso industrial funcional; verificar sellado y cubierta en instalaciones abandonadas',
+    130: 'Uso industrial funcional: no recupera 27 ni conectividad; verificar actividad, sellado, patios, drenaje y cubierta actual. Catastro currentUse no acredita uso de cada nave.',
     140: 'Actividad, perímetro, jardín o deporte; CLC2018 solo como contexto',
     150: 'Fracciones y disposición de huerta/vivienda, riego, laboreo y sellado; verificar toda alternativa',
     161: '12200 provisional; 12210/12220 con fuente. Firme, tipo, cubierta, geometría, fecha y fracciones; BTN/IGR lineal no mide sellado; no inferir 33300 por suelo sin asfalto.',
@@ -81,6 +81,10 @@ def rows():
             row[5] = DEHESA_GUIDANCE
         if row[0] in ('101','104','111'):
             row[5] = RURAL_GUIDANCE + ' ' + ARTIFICIAL_STATE_GUIDANCE
+        if row[0] == '101':
+            row[5] += ' ' + NAVE_GUIDANCE
+        elif row[0] in ('104','111'):
+            row[5] += ' 27 no identifica EDF ni permite extender un perfil de nave a esta cubierta.'
         if row[0] in ('121','122'):
             row[5] = OPEN_URBAN_GUIDANCE
         if int(row[0]) in ROAD_COVERS:
@@ -278,3 +282,36 @@ def native_channel_rows():
             r=RULES[k]
             result.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
     return result
+
+
+def native_nave_rows():
+    """Representative native 27 signatures, all under supervision."""
+    scenarios = [
+        ((101,(27,)), '27 nave, actividad no declarada'),
+        ((101,(27,),(1120,)), '27 nave, contexto agrícola 1120'),
+        ((101,(27,),(4200,)), '27 nave, contexto logístico 4200'),
+        ((101,(27,),(2310,)), '27 nave, contexto de fabricación 2310'),
+        ((101,(27,),(1120,2310)), '27 nave, usos agrícola y de fabricación'),
+        ((101,(26,27),(1120,)), '26 abandono + 27 nave, verificar cubierta'),
+        ((101,(27,29)), '27 nave + 29 ruinas, verificar cubierta'),
+        ((101,(27,28)), '27 nave + 28 obra activa'),
+        ((101,(26,27,28)), '26/28 estados contradictorios'),
+        ((101,(27,47)), '27 nave e incendio vegetal 47, discordante'),
+        ((210,(27,47)), '27 artificial e incendio vegetal sobre cultivo, discordante'),
+        ((104,(27,)), '27 con pavimento, no reconstruir EDF'),
+        ((111,(27,)), '27 en otras construcciones, verificar cubierta'),
+        ((102,(27,)), '27 en zona verde, no convertir en edificación'),
+        ((121,(27,)), '27 en SNE, no convertir en edificación'),
+        ((122,(27,)), '27 con ZAB, identificar cubierta'),
+        ((210,(27,)), '27 artificial sobre cultivo, discordante'),
+    ]
+    rows = []
+    for sig,description in scenarios:
+        c = str(sig[0]); label = f'{NAMES[c]}, {description}; supervisar'
+        keys = candidate_keys(sig)
+        if not keys:
+            rows.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            rows.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return rows
