@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.277 · Cuenca y episodio en un solo proyecto (20/12/2026)
+
+- En Clark y ModClark, **Guardar** y **Abrir** permiten retomar un episodio completo desde un único archivo `.hidrocuenca`. Se conservan la malla, los umbrales de partida y ajustados por humedad, el pluviograma, las fechas y las series calculadas. Las cuencas anteriores y los ZIP editables siguen siendo compatibles.
+- El botón inferior **Exportar ZIP** prepara una copia opcional de tablas y capas. Se elimina el botón de restauración del umbral.
+- La fila de fechas incluye los intervalos y su duración. Las horas y el número de isocronas comparten la segunda fila. El resumen de lluvia ocupa una línea y la casilla de lluvia acumulada se sitúa dentro del gráfico.
+- El recálculo automático se activa de inicio y conserva la elección de cada episodio.
+
 # HidroCAUMAX 1.0.276 · Instalador para Windows (20/12/2026)
 
 - El instalador EXE distribuye las funciones de la versión 1.0.275 en el perfil `default` de QGIS 3 y registra el desinstalador en Windows.
