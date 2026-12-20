@@ -494,6 +494,11 @@ class ClarkDialogTests(unittest.TestCase):
         main=QMainWindow()
         dialog=ClarkDialog(SimpleNamespace(mainWindow=lambda:main),lambda:[])
         self.addCleanup(dialog.dispose);self.addCleanup(dialog.close)
+        modes=dialog.storm_mode
+        self.assertEqual([(modes.itemText(i),modes.itemData(i)) for i in range(modes.count())],[
+            ('Sintético · bloques alternos','synthetic'),
+            ('Entrada manual · copiar/pegar','manual'),
+        ])
         dialog.storm_mode.setCurrentIndex(1)
         dialog.end_time.setCurrentIndex(60)
         dialog.count.setEditText('3')
