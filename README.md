@@ -19,9 +19,13 @@ En **Satélite**, termina la supervisión y utiliza **Generar capa P₀ supervis
 - **Guardar P₀ inicial (.tif)** y **Guardar P₀ supervisado (.tif)** conservan toda la cuenca, la referencia espacial, la malla y los valores sin datos. Se puede guardar antes de adoptar el cambio.
 - Para cambiar el valor aplicado, pulsa **Aplicar P₀ supervisado** y confirma. Al finalizar el reprocesado, **Umbral Po** muestra la nueva media y QGIS activa **Umbral Po interno // Reclasificado · Recorte cuenca** en **HidroCAUMAX · Umbral Po**. La rampa de ceniza, rojos, ámbar y verdes representa el umbral en milímetros. Consulta la severidad del incendio en dNBR. Al restaurar el escenario inicial se recupera la paleta habitual.
 
-Al guardar el proyecto tras aplicar el P₀ supervisado, se conservan el perímetro, las fechas y la media revisada. El proyecto portátil **.hidrocuenca** incluye también el ráster. Para recuperar una revisión de una sesión anterior, usa **Abrir revisión de incendio**, selecciona la carpeta guardada y vuelve a aplicar el P₀ en la misma cuenca.
+Al guardar el proyecto tras aplicar el P₀ supervisado, se conservan el perímetro, las fechas y la media revisada. El proyecto portátil **.hidrocuenca** incluye también el ráster. Para recuperar una revisión de una sesión anterior, usa **Abrir Reclasificación de Imágenes**, selecciona el ZIP o el archivo **revision.json** y vuelve a aplicar el P₀ en la misma cuenca.
 
 En **Umbral Po**, pulsa **Recortar** para mostrar la capa seleccionada con la divisoria activa. **Editar** se habilita cuando la copia recortada está disponible. Si falta espacio, los controles de transparencia y fondo de satélite pasan debajo de los botones.
+
+## Guardar y abrir una consulta de Satélite
+
+Después de descargar las imágenes, pulsa **Guardar satélite** y elige el nombre y la carpeta. El archivo **.hidrosat** conserva los GeoTIFF, la divisoria, los ajustes de búsqueda, las estadísticas, la vista y la revisión de incendio asociada. Pulsa **Abrir satélite** para recuperarlos sin conexión. Desde un proyecto vacío, utiliza **Complementos → HidroCAUMAX → Abrir satélite**. El P₀ de la cuenca solo cambia cuando confirmas su aplicación.
 
 ## Supervisión de incendios en Satélite
 
@@ -30,7 +34,7 @@ Una clasificación nueva se abre en **Automática**, en modo de solo lectura. Al
 - En **Por clase**, elige **Asignar clase** o **Revertir**. Para aceptar la propuesta sin cambiar los valores, selecciona la misma clase de origen y destino.
 - En **Por polígono**, marca al menos tres vértices y elige **Confirmar** o **Revertir**.
 - **Aplicar Re-clasificación** ejecuta la operación y confirma todos los píxeles válidos pendientes, también fuera de la selección. Actualiza la alternativa de P₀ y conserva la clasificación automática original. Las clases **Probable** y **Altamente probable** modifican el P₀ posincendio. Las otras dos conservan el P₀ de partida.
-- Para usar la alternativa en la cuenca, pulsa **Aplicar P₀ supervisado**. Puedes consultar el perímetro en QGIS junto a **Transparencia**. Cambiar la transparencia o la vista conserva los resultados.
+- Cuando **Aplicar P₀ supervisado** se ilumine en verde claro, púlsalo y confirma para usar la alternativa en la cuenca. Puedes consultar el perímetro en QGIS junto a **Transparencia**. Cambiar la transparencia o la vista conserva los resultados.
 
 ## Umbral de escorrentía de la cuenca
 
@@ -39,11 +43,12 @@ Al cambiar de fuente, la pestaña **Umbral Po** conserva en rojo y negrita las �
 ## Hidrogramas, hidráulica y gestión de resultados
 
 - **Hidrograma ModClark** permite calcular Clark y ModClark, restaurar el P₀ de la cuenca y exportar el pluviograma, la escorrentía y los hidrogramas a un libro XLS de tres hojas. El XLS requiere openpyxl en QGIS y Excel o LibreOffice para la conversión.
-- **13. Hidráulica** se encuentra junto a **Satélite**. Con el estudio abierto, elige el caudal punta del método racional para el perfil permanente o un hidrograma completo para simular una crecida. Define la longitud fluvial o marca un punto aguas abajo antes de preparar el MDT de 5 m y las secciones.
+- En **Pluviograma de cálculo**, pulsa **Guardar pluviograma** (nube con disquete) para guardar la lluvia sintética o manual en un XLS de dos columnas. **Abrir pluviograma** (nube con carpeta) recupera los intervalos en modo manual. La lectura del XLS requiere `xlrd` en el Python de QGIS.
+- Abre **13. Hidráulica** desde **Complementos → HidroCAUMAX**. Con el estudio abierto, elige el caudal punta del método racional para el perfil permanente o un hidrograma completo para simular una crecida. Define la longitud fluvial o marca un punto aguas abajo antes de preparar el MDT de 5 m y las secciones.
 - En la simulación transitoria, el control de tiempo sincroniza los perfiles con la extensión del agua, el calado y la velocidad en QGIS. Las velocidades se interpolan entre las medias de las secciones del modelo 1D. Revisa la geometría, los límites del tramo y la rugosidad de Manning. El MDT puede ocultar el lecho sumergido.
 - **Limpiar** permite revisar los archivos de trabajo de Animación Clark-ModClark y Umbral Po que se pueden borrar. La opción predeterminada solo retira las capas de QGIS.
 
-El [manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) explica la hidráulica en la página 76 y las equivalencias de SIOSE a CLC para los cuatro grupos hidrológicos en las páginas 77 a 84.
+El [manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) explica Satélite en las páginas 64 a 67, el pluviograma en la página 72, la hidráulica en la página 77 y las equivalencias de SIOSE a CLC para los cuatro grupos hidrológicos en las páginas 78 a 85.
 
 ## HidroCAUMAX 1.0.195 · Umbral de escorrentía P₀
 
