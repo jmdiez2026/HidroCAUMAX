@@ -328,6 +328,23 @@ def dehesa_review(key):
     return cov < 10000 and (cov == 302 or 42 in attrs or (1600 in uses and 200 <= cov <= 320))
 
 
+# The native parcel-use taxonomy distinguishes extractive activity from
+# basic metallurgy / non-metallic manufacture. It is not a land-cover map.
+MINING_USE_CODES = frozenset((1300,1310,1320,1330))
+MINING_GUIDANCE = ('132 ZEX identifica la superficie de extracción; 1300–1330 son usos de parcela, no superficie activa ni proyección del subsuelo. '
+    '13100 para extracción activa o instalaciones de preparación primaria vinculadas, con actividad, cubierta y geometría acreditadas. '
+    '133 ZEV puede incluir acopio: 13100 solo para material útil extraído en almacenamiento asociado, 13200 para residuos/estériles. '
+    'No inferir acopio útil de uso minero ni de la apariencia. 132+26/29: identificar cobertura vigente; no proponer 13100 por la antigua actividad. '
+    'Una fábrica independiente, cubierta restaurada o hueco inundado en desuso exige identificar la cobertura efectiva. '
+    'No extender el derecho minero ni un plan de restauración a la superficie realmente explotada o rehabilitada. '
+    'Justificar estado, actividad, cubierta, geometría, fecha y fuente; preservar fracciones.')
+
+def mining_review(key):
+    cov, attrs = key[:2]
+    uses = key[2] if len(key)>2 else ()
+    return ((cov == 132 and (bool(attrs) or bool(uses) or crop_group(key) is not None))
+            or (cov in (101,104,111,121,133) and bool(set(uses) & MINING_USE_CODES)))
+
 RURAL_USE_CODES = frozenset((1120,1200,1410))
 RURAL_ARTIFICIAL = frozenset((101,104,111,121))
 RURAL_GUIDANCE = ('1120 infraestructuras agrícolas incluye viviendas, granjas, bodegas y almacenes; '
@@ -383,7 +400,7 @@ def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -479,9 +496,9 @@ def conflicts(key):
 def propose(key):
     """Physical cover first; a parcel declaration is context, not a component."""
     cov, attrs = key[:2]
-    if (27 in attrs or energy_review(key) or cov in (105,106,133)) and conflicts(key):
+    if (27 in attrs or energy_review(key) or mining_review(key) or cov in (105,106,132,133)) and conflicts(key):
         # Explicit fire cannot resolve a contradictory construction or
-        # waste-deposit signature as burnt vegetation.
+        # mineral-extraction or waste-deposit signature as burnt vegetation.
         return [], None
     if over_water_review(key):
         if conflicts(key):
@@ -628,6 +645,17 @@ def _propose_cover(key):
             if cov == 224:
                 codes = codes + ['31100']
             return codes, None
+    if cov == 132 and flags & {26,29}:
+        # CLC 131 excludes reclaimed/abandoned extraction sites. The old
+        # activity cannot identify the new cover; document a manual choice.
+        return [], None
+    if cov == 133 and set(uses) & MINING_USE_CODES and not flags & {26,29}:
+        # ZEV also includes material storage. CLC 131 includes stockpiled
+        # extracted product, CLC 132 barren residues. Never infer the
+        # material from extractive parcel use, nor offer product storage
+        # based on a waste-treatment parcel code.
+        if not set(uses) & {4321,4322,4331,4332,4340}:
+            return ['13200','13100'], None
     if cov == 106:
         # A treatment lagoon is a functional CLC 121 possibility only
         # with explicit activity; a parcel code alone is not enough.
@@ -642,6 +670,9 @@ def _propose_cover(key):
     if cov in (101,102,104,111,112,121,122,140,142,143,144,145):
         context = [code for use in uses if use not in ENERGY_USE_CODES
                    for code in USES.get(use,'').split()]
+        if flags & {26,29} and set(uses) & MINING_USE_CODES:
+            # Abandonment/ruins do not prove an active extraction facility.
+            context = [code for code in context if code != '13100']
         if cov in (101,111) and set(uses) & ENERGY_USE_CODES:
             # Functional 121 candidates for identified structures, not for
             # each ground component of a renewable-energy parcel.

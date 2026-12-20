@@ -273,7 +273,7 @@ class SioseTests(unittest.TestCase):
     def test_fire_priority_and_explicit_review(self):
         for code in NAMES:
             self.assertEqual(propose((int(code),(31,47),(1600,))),
-                             ([],None) if code in ('105','106','111','133') else (['33400'],None))
+                             ([],None) if code in ('105','106','111','132','133') else (['33400'],None))
         self.assertNotIn('33400',propose((330,()))[0])
         self.assertNotIn('33400',propose((316,(45,)))[0])
         for band in (RULES['33400'].flat,RULES['33400'].steep):
@@ -310,7 +310,7 @@ class SioseTests(unittest.TestCase):
                 auto = propose(k)[1]
                 if auto:
                     self.assertIn(auto,keys)
-                self.assertEqual('33400' in keys,47 in a and code not in ('105','106','111','133'))
+                self.assertEqual('33400' in keys,47 in a and code not in ('105','106','111','132','133'))
         for u in USES:
             self.assertTrue(set(candidate_keys((101,(),(u,)))) <= RULES.keys())
         self.assertEqual(candidate_keys((999,())),[])
@@ -379,4 +379,4 @@ class SioseTests(unittest.TestCase):
                     if default:
                         self.assertIn(default,keys)
                         self.assertFalse(conflicts(k))
-                    self.assertEqual('33400' in keys,47 in attrs and k[0] not in (105,106,111,133),k)
+                    self.assertEqual('33400' in keys,47 in attrs and k[0] not in (105,106,111,132,133),k)

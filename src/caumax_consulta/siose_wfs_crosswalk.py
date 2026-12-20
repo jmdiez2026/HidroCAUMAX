@@ -7,7 +7,7 @@ The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
 from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE, ROAD_COVERS, ROAD_GUIDANCE
-from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE
+from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
@@ -26,7 +26,7 @@ CONTEXT.update({
     122: 'Instalaciones forestales, incluidos viveros, sin bosque anexo. 12100 provisional; 12120/21100-viveros solo justificadas. 122 nativo ZAB no indica instalación.',
     354: 'Sustrato, erosión, vegetación escasa, relieve. No inferir suelo natural desnudo de SNE/ZAB urbanos.',
     114: 'Jardín urbano funcional; no inferir riego, compactación ni sellado',
-    123: 'Extracción/primera transformación o depósito de estériles; 13200 requiere fuente, geometría y fecha',
+    123: '13100 provisional (extracción, preparación primaria, acopio útil); 13200 residuo acreditado. Resto, incluido terreno restaurado, requiere elección manual con evidencia. Derecho minero no prueba cubierta.',
     130: 'Uso industrial funcional: no recupera 27 ni conectividad; verificar actividad, sellado, patios, drenaje y cubierta actual. Catastro currentUse no acredita uso de cada nave.',
     140: 'Actividad, perímetro, jardín o deporte; CLC2018 solo como contexto',
     150: 'Fracciones y disposición de huerta/vivienda, riego, laboreo y sellado; verificar toda alternativa',
@@ -65,7 +65,7 @@ def rows():
             *(r.flat.values if r else (None,)*4),*(r.steep.values if r else (None,)*4),candidates,CONTEXT[code]])
         for k in keys:
             r=RULES[k]
-            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (171,172) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
+            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (123,171,172) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
     native=[]
     for c,label in sorted(NAMES.items(),key=lambda x:int(x[0])):
         codes=[str(code) for code,values in NATIVE.items() if c in values.split()]
@@ -100,6 +100,14 @@ def rows():
             row[5] += ' Con 46 (sobre agua), revisar cauce/suelo y superficie; no inferir fracciones ni aplicar 51110 automáticamente.'
         if row[0] in ('106','133'):
             row[5] = VESSEL_GUIDANCE
+        if row[0] == '132':
+            row[5] = MINING_GUIDANCE
+        elif row[0] == '133':
+            row[5] += ' Con uso 1300–1330, 13100 solo para acopio de producto útil acreditado, no vertido. Supervisar.'
+        elif row[0] in ('101','104','111'):
+            row[5] += ' Usos 1300–1330 no prueban superficie activa: 13100 solo para preparación primaria vinculada, si es compatible con la cubierta y el estado. Supervisar.'
+        elif row[0] == '121':
+            row[5] += ' Usos 1300–1330 no convierten SNE en extracción: identificar la cubierta efectiva.'
         if row[0] == '511':
             row[5] = TEMPORARY_STREAM_GUIDANCE
         if row[0] == '999':
@@ -378,6 +386,50 @@ def native_vessel_rows():
         ((111,(),(4321,)), 'estructura separada de depuración, no lámina libre'),
         ((104,(),(4321,)), 'pavimento separado, no lámina libre'),
         ((999,(),(4321,)), 'desconocido, uso de depuración insuficiente'),
+    ]
+    rows = []
+    for sig,description in scenarios:
+        c=str(sig[0]); label=f'{NAMES[c]}, {description}'
+        keys=candidate_keys(sig)
+        if not keys:
+            rows.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            rows.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return rows
+
+def native_mining_rows():
+    """Explicit mine-cover and parcel context; no inferred restoration fractions."""
+    scenarios = [
+        ((132,()), 'extracción identificada, correspondencia directa'),
+        *[((132,(),(u,)), f'uso extractivo {u}, corroborar actividad y cubierta')
+          for u in (1300,1310,1320,1330)],
+        ((132,(26,)), 'abandono, identificar cubierta efectiva'),
+        ((132,(29,)), 'ruinas, identificar cubierta efectiva'),
+        ((132,(28,)), 'obra activa, justificar construcción'),
+        ((132,(26,28)), 'estados contradictorios'),
+        ((132,(47,)), 'incendio sobre extracción, discordante'),
+        ((132,(),(2160,)), 'metalurgia, distinguir uso y superficie extractiva'),
+        ((132,(),(2170,)), 'fabricación de minerales no metálicos, verificar actividad'),
+        ((132,(26,),(1330,)), 'cantera abandonada pese al uso de parcela'),
+        ((132,(),(1330,2170)), 'extracción y fabricación declaradas, verificar componente'),
+        *[((133,(),(u,)), f'uso minero {u}, distinguir acopio útil de residuo; supervisar')
+          for u in (1300,1310,1320,1330)],
+        ((133,(),(1330,4331)), 'extracción y vertido declarados, no inferir acopio útil'),
+        ((133,(26,),(1330,)), 'depósito abandonado, revisar cubierta'),
+        ((133,(28,),(1330,)), 'obra activa en recinto minero'),
+        ((101,(),(1330,)), 'edificio en parcela minera, preparación primaria solo si acreditada'),
+        ((104,(),(1330,)), 'pavimento en parcela minera, no trasladar a todo recinto'),
+        ((111,(),(1330,)), 'estructura auxiliar, verificar preparación primaria'),
+        ((101,(26,),(1330,)), 'edificio abandonado, no proponer extracción activa'),
+        ((111,(29,),(1330,)), 'estructura en ruinas, no proponer extracción activa'),
+        ((101,(),(1330,2170)), 'edificación, extracción más industria declaradas'),
+        ((104,(),(1330,2170)), 'pavimento, extracción más industria declaradas'),
+        ((121,(),(1330,)), 'suelo no edificado, no inferir extracción'),
+        ((999,(),(1330,)), 'cubierta desconocida, derecho/uso minero insuficiente'),
+        ((290,(),(1330,)), 'prado separado, no hereda uso minero; verificar manejo'),
+        ((513,(),(1330,)), 'agua separada, no hereda actividad ni prueba abandono'),
+        ((514,(),(1330,)), 'embalse separado, no hereda actividad minera'),
     ]
     rows = []
     for sig,description in scenarios:

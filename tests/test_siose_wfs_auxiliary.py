@@ -299,6 +299,79 @@ class AuxiliaryTests(unittest.TestCase):
             flat,steep=vectors[rule]
             self._check_four_groups(original,{native:rule},((.5,flat),(.75,steep)))
 
+    def test_native_mine_restoration_and_product_stockpile(self):
+        from caumax_consulta.siose_ar import propose, candidate_keys, mining_review, native_review_required
+        self.assertEqual(propose((132,())),(['13100'],'13100'))
+        self.assertFalse(mining_review((132,())))
+        self.assertEqual(propose((133,())),(['13200'],'13200'))
+        for u in (1300,1310,1320,1330):
+            self.assertEqual(propose((132,(),(u,))),(['13100'],None))
+            self.assertEqual(propose((133,(),(u,))),(['13200','13100'],None))
+            self.assertTrue(native_review_required((133,(),(u,))))
+            for cov in (101,104,111):
+                key=(cov,(),(u,))
+                self.assertIn('13100',candidate_keys(key))
+                self.assertIsNone(propose(key)[1])
+                self.assertTrue(native_review_required(key))
+                for flag in (26,29):
+                    self.assertNotIn('13100',candidate_keys((cov,(flag,),(u,))))
+            for cov in (121,290,300,320,330,513,514,999):
+                self.assertNotIn('13100',candidate_keys((cov,(),(u,))))
+        for flags in ((26,),(29,),(26,28),(47,)):
+            self.assertEqual(propose((132,flags,(1330,))),([],None))
+            self.assertTrue(native_review_required((132,flags,(1330,))))
+        self.assertEqual(propose((132,(28,),(1330,))),(['13300'],None))
+        self.assertEqual(propose((133,(26,),(1330,))),(['13200'],None))
+        self.assertEqual(propose((133,(28,),(1330,))),(['13300'],None))
+        for u in (4321,4322,4331,4332,4340):
+            self.assertEqual(propose((133,(),(1330,u))),(['13200'],None))
+        self.assertIn('12110',candidate_keys((101,(),(1330,2170))))
+        self.assertNotIn('12110',candidate_keys((132,(),(2170,))))
+
+    def test_mine_recalculation_requires_specific_evidence_and_preserves_fractions(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        from caumax_consulta.siose_wfs import needs_justification
+        active=(132,()); former=(132,(26,),(1330,))
+        original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                  {'x':[(active,.6),(former,.4)]},{active:6000.,former:4000.},10000.)
+        cases=[('23100',[57.6,27.4,12.4,8.6],[37.6,18.6,10.8,8.2]),
+               ('33300',[32.8,15.4,8.4,5.8],[19.2,11.,6.8,5.4])]
+        for rule,flat,steep in cases:
+            self._check_four_groups(original,{active:'13100',former:rule},
+                ((.5,flat),(.75,steep),(1.,steep)),fractional=True)
+        for key,rule in [(former,'13100'),((133,(),(1330,)),'13100'),
+                        ((133,(),(1330,)),'13200'),((101,(),(1330,)),'13100'),
+                        ((104,(),(1330,)),'12100')]:
+            for note in ('','Auxiliar WFS · CLC2018 131','Hipótesis WFS · anterior'):
+                with TemporaryDirectory() as folder:
+                    target=Path(folder)/'po.tif'
+                    with self.assertRaisesRegex(ValueError,'132 ZEX'):
+                        write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                            {key:rule},{key:note},target,0,lambda:False)
+                    self.assertFalse(target.exists())
+        with TemporaryDirectory() as folder:
+            old=Path(folder)/'old.json'
+            old.write_text(json.dumps({'rules':[dict(coverage=132,attributes=[26],uses=[1330],
+                rule='13100',proposed_rules=['13100'])]}))
+            self.assertEqual(read_approved_rules(old)[1],{former:'13100'})
+        code=tagged(123)
+        original=inv([('x',self.one,[(123,1.)])])
+        for family in ('121','231','324','333','512'):
+            result=refine_inventory(original,{'auxiliary_clc2018':data([(family,self.one)])},self.analysis)
+            rule,note=recommend(code,context_info(result[1]['x'][0][0]))
+            self.assertEqual(rule,'13100')
+            self.assertFalse(has_user_evidence(note))
+            self.assertEqual(result[0],original[0])
+            self.assertEqual(sum(result[2].values()),10000.)
+        self.assertFalse(needs_justification(code,'13100'))
+        for rule in ('13200','12110','23100','32400','33300','51210'):
+            self.assertTrue(needs_justification(code,rule))
+            for note in ('','Auxiliar WFS · CLC2018 231','Hipótesis WFS'):
+                with self.assertRaisesRegex(ValueError,'depósito de estériles'):
+                    decision_note(code,rule,note,manual=True)
+            reason='Ensayo: cubierta actual identificada y geometría concordante 2017'
+            self.assertEqual(decision_note(code,rule,reason,manual=True),reason)
+
     def test_mining_waste_requires_observed_deposit(self):
         from caumax_consulta.siose_wfs import candidate_rules, needs_justification, profile_status
         code=tagged(123)

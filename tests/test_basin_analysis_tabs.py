@@ -614,6 +614,41 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertEqual(selected,old)
                 self.assertEqual(decision_status(farm[0],selected[farm],notes[farm]),'supervisada')
 
+    def test_native_mining_review_reopens_old_profile_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from qgis.PyQt.QtWidgets import QDialog,QTableWidget,QDialogButtonBox,QMessageBox
+        for key,old_rule,choice,other in [((132,(26,),(1330,)),'13100','23100','33300'),
+                                         ((133,(),(1330,)),'13200','13100','13200'),
+                                         ((101,(),(1330,)),'13100','12110','13100')]:
+            inventory=({}, {}, {key:10000.},10000.)
+            reason='Ensayo: actividad, material y cubierta efectiva delimitados, dato 2017.'
+            def inspect(dlg):
+                table=dlg.findChild(QTableWidget)
+                box,field=table.cellWidget(0,3),table.cellWidget(0,5)
+                self.assertIsNone(box.currentData())
+                box.setCurrentIndex(box.findData(choice))
+                self.assertTrue(field.property('required'))
+                self.assertFalse(field.text())
+                ok=dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok)
+                with patch.object(QMessageBox,'warning') as warning:
+                    ok.click()
+                    warning.assert_called_once()
+                    self.assertNotEqual(dlg.result(),QDialog.Accepted)
+                field.setText(reason)
+                box.setCurrentIndex(box.findData(other))
+                self.assertFalse(field.text())
+                box.setCurrentIndex(box.findData(choice))
+                self.assertEqual(field.text(),reason)
+                ok.click()
+                return dlg.result()
+            for dialog in self.dialogs:
+                with self.subTest(source=dialog.query.source_kind,key=key),patch.object(QDialog,'exec_',inspect):
+                    notes={}
+                    chosen=review(dialog,inventory,notes,approved={key:old_rule},
+                        prior_reasons={key:'Auxiliar WFS · CLC2018 131'})
+                    self.assertEqual(chosen,{key:choice})
+                    self.assertEqual(notes[key],reason)
+
     def test_siose_mining_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from caumax_consulta.siose_wfs import tagged, decision_status

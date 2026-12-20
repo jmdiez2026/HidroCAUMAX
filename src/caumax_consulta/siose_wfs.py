@@ -61,7 +61,7 @@ CONTEXT_ONLY = {
     tagged(113): 'La separación del núcleo no cuantifica el sellado. CLC2018 111/112 no distingue 11200, 11210 y 11220 en el recinto WFS.',
     tagged(121): 'Verificar actividad, patios, naves, sellado y drenaje. 12100-granjas es provisional; 12100 industrial/comercial exige justificación. WFS no declara 27 nativo; Catastro currentUse es dominante de parcela y no prueba actividad de cada nave. No es 121 nativo SNE. Separar agua solo con geometría o fracción identificada.',
     tagged(122): 'Instalación forestal, no el 122 nativo ZAB sin cubierta específica. 12100 provisional; 12120 y 21100-viveros exigen justificación. CLC 211 no acredita vivero de secano. Excluir bosque anexo.',
-    tagged(123): 'La extracción CODIIGE incluye instalaciones y depósitos de residuos. 13100 para extracción y tratamiento primario; 13200 solo depósito de estériles identificado. CLC2018 no acredita este desglose, agua libre ni restauración.',
+    tagged(123): '123 incluye extracción, preparación primaria e instalaciones/depósitos asociados. 13100 provisional; 13200 solo residuo/estéril acreditado, no acopio útil. Superficies restauradas, huecos inundados en desuso o transformación industrial independiente: identificar cubierta y actividad, elección manual justificada; no deducir fracciones del CLC2018 ni del derecho minero.',
     tagged(140): 'Distinguir equipamiento, jardín urbano y recinto deportivo; CLC 141/142 no identifica las superficies ni el subtipo del recinto WFS.',
     tagged(150): 'Huerta y poblamiento disperso: 21210 hipótesis herbácea; 24120 asociación anual/permanente, 24223 mosaico; 112x requiere tejido residencial y sellado acreditados. No confundir invernadero con edificación ni inventar fracciones.',
     tagged(161): '12200 es hipótesis funcional (1 mm), no acredita sellado: CODIIGE 161 incluye caminos y terrenos anexos. 12210 autopista y 12220 complejo ferroviario solo con evidencia. No inferir 33300 por falta de asfalto ni fracciones de una línea BTN/IGR.',
@@ -188,8 +188,8 @@ def decision_note(code, rule, note='', *, manual=False):
         raise ValueError('Justifique la vegetación y el régimen hídrico de la zona empantanada.')
     if rule == '21100-viveros' and not has_user_evidence(note):
         raise ValueError('Justifique el vivero de secano antes de aplicar el P₀ histórico de 0 mm.')
-    if code == tagged(123) and rule == '13200' and not has_user_evidence(note):
-        raise ValueError('Justifique depósito de estériles o residuos mineros, geometría y fecha, no solo la actividad extractiva.')
+    if code == tagged(123) and needs_justification(code,rule) and not has_user_evidence(note):
+        raise ValueError('Justifique depósito de estériles, acopio útil, transformación independiente o cubierta restaurada/inundada, actividad, geometría, fecha y fuente; no solo derecho minero.')
     if code in (tagged(121),tagged(122)) and needs_justification(code,rule) and not has_user_evidence(note):
         raise ValueError('Justifique actividad, cubierta, sellado, drenaje, geometría, fecha y fuente de la instalación.')
     if code == tagged(171) and needs_justification(code,rule) and not has_user_evidence(note):
@@ -230,7 +230,7 @@ def needs_justification(code, rule=None):
     # A family-level overlay cannot prove these specific historical rows.
     return (rule in ('21100-viveros', '21220', '32400-empantanadas')
             or (code in (tagged(121),tagged(122),tagged(171),tagged(172)) and rule is not None and rule != default_rule(code))
-            or (code == tagged(123) and rule == '13200')
+            or (code == tagged(123) and rule is not None and rule != default_rule(code))
             or (code == tagged(161) and rule is not None and rule != '12200')
             or (code == tagged(163) and rule is not None and rule != '12400')
             or (code in (tagged(311),tagged(312),tagged(313),tagged(320),tagged(330)) and rule is not None and rule != default_rule(code))

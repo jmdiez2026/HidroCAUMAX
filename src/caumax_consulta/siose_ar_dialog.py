@@ -13,7 +13,7 @@ from .siose_ar import (VEGETATION_GUIDANCE, WOODY_GUIDANCE, abandoned_woody_crop
     woody_association, unidentified_abandoned_crop, native_review_required, protected_crop,
     HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, special_crop, FOREST_GUIDANCE, forest_review,
     MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, multifunction_review, dehesa_review,
-    nave_review, NAVE_GUIDANCE, energy_review, ENERGY_GUIDANCE, vessel_review, VESSEL_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE,
+    nave_review, NAVE_GUIDANCE, energy_review, ENERGY_GUIDANCE, vessel_review, VESSEL_GUIDANCE, mining_review, MINING_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE,
     rural_review, open_urban_review, artificial_state_review, road_review, ROAD_GUIDANCE,
     channel_review, over_water_review, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE)
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
@@ -112,6 +112,8 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             info.append(ENERGY_GUIDANCE)
         if vessel_review(key):
             info.append(VESSEL_GUIDANCE)
+        if mining_review(key):
+            info.append(MINING_GUIDANCE)
         if rural_review(key):
             info.append(RURAL_GUIDANCE)
         if open_urban_review(key):
@@ -215,8 +217,6 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                 guidance = GREEN_GUIDANCE
                 if value == '14210':
                     field.setPlaceholderText('Fuente, fecha y campo de golf')
-            if source[0] == OFFSET+123 and required:
-                field.setPlaceholderText('Fuente, fecha y depósito de estériles')
             if source[0] == 145:
                 guidance = RAIL_GUIDANCE
                 if value == '12220':
@@ -248,6 +248,10 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                 if required:
                     field.setPlaceholderText('Tipo de vaso/residuo, actividad, estado, superficie, fecha y fuente')
                 guidance = VESSEL_GUIDANCE if vessel_review(source) else guidance
+            if mining_review(source) or source[0] == OFFSET+123:
+                if required:
+                    field.setPlaceholderText('Actividad, material, cubierta actual, geometría, fecha y fuente')
+                guidance = MINING_GUIDANCE if mining_review(source) else guidance
             field.setStyleSheet('background:#ffecd5;color:#452100' if required else '')
             combo.setToolTip(combo.currentText()+('\n\n'+guidance if guidance else ''))
             rule = RULES.get(combo.currentData())
@@ -264,7 +268,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             box.setCurrentIndex(box.findData(default))
         _isolate_rule_note(box, note, woody or association or cov,
                            forest=forest_review(key) or multifunction_review(key) or dehesa_review(key)
-                           or nave_review(key) or energy_review(key) or vessel_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key)
+                           or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key)
                            or road_review(key) or channel_review(key)
                            or cov in (OFFSET+121,OFFSET+122,OFFSET+161,OFFSET+171,OFFSET+172,OFFSET+311,OFFSET+312,OFFSET+313))
         table.setCellWidget(i,3,box)
@@ -307,6 +311,9 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                         return
                     if energy_review(key) or key[0] == OFFSET+171:
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. {ENERGY_GUIDANCE}')
+                        return
+                    if mining_review(key) or key[0] == OFFSET+123:
+                        QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. {MINING_GUIDANCE}')
                         return
                     if vessel_review(key) or key[0] == OFFSET+172:
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. {VESSEL_GUIDANCE}')
@@ -426,6 +433,8 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
             raise ValueError('Falta la justificación de la cubierta actual del cultivo leñoso abandonado en Ajustar uso.')
         if forest_review(key) and not has_user_evidence(note):
             raise ValueError('Falta la justificación de la cubierta actual forestal, fase de turno, geometría y fecha en Ajustar uso.')
+        if mining_review(key) and not has_user_evidence(note):
+            raise ValueError(MINING_GUIDANCE)
         if vessel_review(key) and not has_user_evidence(note):
             raise ValueError(VESSEL_GUIDANCE)
         if (rural_review(key) or open_urban_review(key) or artificial_state_review(key)) and not has_user_evidence(note):
@@ -516,7 +525,7 @@ def read_approved_rules(log):
         if key[0] == 241 and RULES[value].code in ('22200','24100'):
             historical = value in item.get('proposed_rules', ())
         if (protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key)
-                or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key) or road_review(key) or channel_review(key)
+                or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key) or road_review(key) or channel_review(key)
                 or key[0] == 280) and value in item.get('proposed_rules', ()):
             # An old approved profile can be viewed but does not bypass the
             # new evidence gate before any recalculation.
