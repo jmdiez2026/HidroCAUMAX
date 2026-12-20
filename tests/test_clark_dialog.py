@@ -226,8 +226,7 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertEqual(dialog.run.height(),dialog.save.height())
         self.assertEqual(dialog.auto_recalculate.text(),'Recálculo automático')
         self.assertGreater(dialog.auto_recalculate.x(),dialog.save.x())
-        self.assertFalse(dialog.auto_recalculate.isChecked())
-        dialog.auto_recalculate.click()
+        self.assertTrue(dialog.auto_recalculate.isChecked())
         dialog.c.stepUp()
         self.assertFalse(dialog._recalc_timer.isActive())
         self.assertIsNone(dialog._result)
@@ -367,10 +366,10 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertEqual(dialog._effective_po(),25.004321)
         dialog.po_threshold.setValue(32.5)
         self.assertEqual(dialog._effective_po(),32.5)
-        self.assertTrue(dialog.restore_po.isEnabled())
-        dialog.restore_po.click()
+        self.assertFalse(hasattr(dialog,'restore_po'))
+        dialog._restore_po()
         self.assertEqual(dialog._effective_po(),25.004321)
-        self.assertFalse(dialog.restore_po.isEnabled())
+        self.assertFalse(dialog._po_edited)
         dialog._context=original
         dialog._restore_po()
         dialog.po_threshold.setValue(32.5);dialog.suggest_end();dialog.calculate()
@@ -385,7 +384,7 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertAlmostEqual(dialog._result['methods']['modclark_ki']['po_mean_mm'],25.)
         self.assertTrue(dialog.export.isEnabled())
         self.assertEqual(dialog.run.text(),'Calcular')
-        self.assertEqual(dialog.save.text(),'Guardar')
+        self.assertEqual(dialog.save.text(),'Exportar ZIP')
         self.assertFalse(hasattr(dialog,'cancel'))
         self.assertTrue(dialog.save.isEnabled())
         self.assertEqual(dialog.run.height(),dialog.save.height())
@@ -925,49 +924,72 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertIn('simulacion.json',names);self.assertIn('hidrogramas.csv',names)
         self.assertIn('resumen.csv',names);self.assertIn('tiempo_area_intervalos.csv',names)
 
-    def test_basin_only_menu_preserves_native_project(self):
+    def test_upper_save_promotes_json_to_a_complete_editable_project(self):
         from unittest.mock import patch
-        from qgis.PyQt.QtWidgets import QPushButton,QFileDialog
+        from qgis.PyQt.QtWidgets import QFileDialog
         from caumax_consulta.session_store import load_session
         from test_session_store import SessionStoreTests
         fx=SessionStoreTests();fx.setUp();self.addCleanup(fx.tearDown)
-        state=fx.dual_po_fixture()
-        fx.save(state=state)
-        main=QMainWindow();live=QDialog(main)
-        live._disposed=False;live.analysis=fx.analysis;live.query=fx.query
-        live._surface_valid=True;live.save_project_button=QPushButton('Guardar',live)
-        live.basin_hydrology_widget=SimpleNamespace(snapshot=lambda:state['basin_hydrology'])
-        live.rational_p0_input=lambda:(basin_fingerprint(live.analysis),'miteco500',18.22)
-        received=[]
-        live.save_project_button.clicked.connect(lambda:received.append('live'))
-        dialog=ClarkDialog(SimpleNamespace(mainWindow=lambda:main),lambda:[live])
+        fx.save(state=fx.dual_po_fixture())
+        main=QMainWindow()
+        dialog=ClarkDialog(SimpleNamespace(mainWindow=lambda:main),lambda:[])
         self.addCleanup(dialog.dispose);self.addCleanup(dialog.close)
         dialog.show();self.app.processEvents()
-        self.assertFalse(dialog.save.isEnabled())
-        self.assertTrue(dialog.save_project_button.isEnabled())
-        self.assertTrue(dialog.save_project_button.isVisible())
-        self.assertTrue(dialog.open_project_button.isVisible())
-        for button in dialog.findChildren(QPushButton):
-            if button.text():self.assertFalse(button.icon().pixmap(16,16).isNull(),button.text())
-        dialog.basin_only_action.trigger()
-        self.assertEqual(received,['live'])
-        live.save_project_button.setEnabled(False)
-        dialog.basin_only_action.trigger()
-        self.assertEqual(received,['live'])
         dialog.load_saved_project(fx.path)
         self.assertEqual(dialog.po_threshold.value(),18.22)
+        self.assertIsNone(dialog.save_project_button.menu())
         before=fx.path.read_bytes()
         dialog.po_threshold.setValue(42.)
-        dest=fx.folder/'otra'
-        with patch.object(QFileDialog,'getSaveFileName',return_value=(str(dest),'')):
-            dialog.basin_only_action.trigger()
-        self.assertEqual(fx.path.read_bytes(),before)
-        copied=load_session(dest.with_suffix('.json'))
-        self.assertEqual(copied.smoothing_state['basin_hydrology']['po_miteco_result']['mean_mm'],18.22)
+        dialog.auto_recalculate.setChecked(False)
+        dest=fx.folder/'otra.hidrocuenca'
+        def wait():
+            deadline=time.monotonic()+15
+            while dialog._task is not None and time.monotonic()<deadline:QTest.qWait(20)
+            self.assertIsNone(dialog._task)
+        with patch.object(QFileDialog,'getSaveFileName',return_value=(str(dest),'')), \
+                patch('caumax_consulta.portable_project.results_directory',return_value=fx.folder):
+            dialog.save_project_button.click()
+            wait()
+            self.assertTrue(dest.exists(),dialog.status.text())
+            self.assertEqual(fx.path.read_bytes(),before)
+            copied=load_session(dest)
+            self.assertEqual(copied.smoothing_state['basin_hydrology']['po_miteco_result']['mean_mm'],18.22)
+            dialog.po_threshold.setValue(11.)
+            dialog.auto_recalculate.setChecked(True)
+            dialog.load_saved_project(dest)
+            wait()
         self.assertEqual(dialog.po_threshold.value(),42.)
-        self.assertEqual(received,['live'])
+        self.assertFalse(dialog.auto_recalculate.isChecked())
 
-    def test_both_save_buttons_reopen_and_recalculate_without_source(self):
+    def test_compact_interval_and_time_controls_and_preview_header(self):
+        from qgis.PyQt.QtWidgets import QLabel
+        dialog,_=self._dialog_with_storm()
+        dialog.storm_mode.setCurrentIndex(1)
+        dialog.rain_table.paste_text('12\n6\n3')
+        dialog.resize(950,860)
+        self.app.processEvents()
+        labels={w.buddy():w for w in dialog.model_box.findChildren(QLabel) if w.buddy()}
+        for field in (dialog.count,dialog.minutes):
+            self.assertLess(labels[field].geometry().right(),field.x())
+            self.assertAlmostEqual(labels[field].geometry().center().y(),field.geometry().center().y(),delta=2)
+        self.assertEqual(labels[dialog.iso].text(),'Nº de isocronas')
+        self.assertEqual(labels[dialog.sim_end].text(),'Fin simlación')
+        self.assertEqual(labels[dialog.count].text(),'Nº de intervalos')
+        self.assertEqual(dialog.count.x(),dialog.iso.x())
+        self.assertGreater(labels[dialog.count].x(),dialog.end.geometry().right())
+        self.assertGreater(labels[dialog.iso].x(),dialog.end_time.geometry().right())
+        self.assertAlmostEqual(dialog.count.geometry().center().y(),dialog.end.geometry().center().y(),delta=2)
+        self.assertAlmostEqual(dialog.iso.geometry().center().y(),dialog.end_time.geometry().center().y(),delta=2)
+        fields=(dialog.dt,dialog.recession_mode,dialog.recession,dialog.sim_end)
+        for field in fields:
+            self.assertAlmostEqual(field.geometry().center().y(),dialog.dt.geometry().center().y(),delta=2)
+        preview=dialog.rain_preview
+        self.assertIs(dialog.rain_cumulative.parent(),preview)
+        self.assertLessEqual(dialog.rain_cumulative.geometry().bottom(),preview._plot_rect().top())
+        self.assertLess(preview.width()-dialog.rain_cumulative.geometry().right(),12)
+        self.assertNotIn('\n',dialog.storm_summary.text())
+
+    def test_project_and_optional_zip_reopen_and_recalculate_without_source(self):
         from unittest.mock import patch
         from qgis.PyQt.QtWidgets import QFileDialog
         from tempfile import TemporaryDirectory
@@ -1000,7 +1022,7 @@ class ClarkDialogTests(unittest.TestCase):
             self.assertEqual(view.moisture.currentIndex(),2)
             return view
         with TemporaryDirectory() as folder, patch('caumax_consulta.storage_layout.results_directory',return_value=Path(folder)):
-            draft=Path(folder)/'borrador.zip'
+            draft=Path(folder)/'borrador.hidrocuenca'
             with patch.object(QFileDialog,'getSaveFileName',return_value=(str(draft),'')):
                 d.save_project_button.click()
                 wait(d)
@@ -1014,7 +1036,7 @@ class ClarkDialogTests(unittest.TestCase):
             q=view._result['methods'][method]['q'].copy()
             base=view._grid.po_ii.copy()
             for i,button in enumerate((view.save,view.save_project_button)):
-                target=Path(folder)/f'episodio_{i}.zip'
+                target=Path(folder)/('exportado.zip' if not i else 'proyecto.hidrocuenca')
                 with patch.object(QFileDialog,'getSaveFileName',return_value=(str(target),'')):
                     button.click()
                     wait(view)

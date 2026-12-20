@@ -323,8 +323,12 @@ class RainPreview(QWidget):
         p.setPen(QColor('#286996'))
         p.drawText(QRectF(5,2,self.width()-10,line),Qt.AlignLeft|Qt.AlignVCenter,'Lluvia (mm/intervalo)')
         if right:
-            p.setPen(orange)
-            p.drawText(QRectF(5,2,self.width()-10,line),Qt.AlignRight|Qt.AlignVCenter,'Acumulada (mm)')
+            toggle=getattr(self,'accumulation_toggle',None)
+            edge=toggle.x()-8 if toggle else self.width()-5
+            start=self.fontMetrics().horizontalAdvance('Lluvia (mm/intervalo)')+16
+            if edge-start>=self.fontMetrics().horizontalAdvance('Acumulada (mm)'):
+                p.setPen(orange)
+                p.drawText(QRectF(start,2,edge-start,line),Qt.AlignRight|Qt.AlignVCenter,'Acumulada (mm)')
 
         # Use the exact storm end for every time transform. No invented dry
         # interval between the last observation and the next whole hour.

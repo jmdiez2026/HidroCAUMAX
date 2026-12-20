@@ -5416,6 +5416,8 @@ class BasinDialog(QDialog):
         return saved
 
     def _restore_session(self, saved):
+        self._clark_project_path = None
+        self._clark_episode_dir = None
         self._project_panel_cache = {}
         self._preserve_working_crops()
         self._clear_interpretations()

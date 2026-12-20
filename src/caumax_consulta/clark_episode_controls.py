@@ -156,7 +156,6 @@ def restore_controls(d, s):
         d.modclark.setChecked(s['modclark'])
         d._po_edited = s['po_edited']
         d.po_threshold.setValue(s['po_ii_mm'] or 0.)
-        d.restore_po.setEnabled(d._po_edited)
         d.moisture.setCurrentIndex(d.moisture.findData(s['po_factor']))
         d.storm_mode.setCurrentIndex(d.storm_mode.findData(s['mode']))
         d.storm_mode.setToolTip(d.storm_mode.currentText())

@@ -1,0 +1,50 @@
+name: Validar proyectos de Clark y ModClark
+
+on:
+  push:
+    paths:
+      - 'src/caumax_consulta/clark_*.py'
+      - 'src/caumax_consulta/portable_project.py'
+      - 'src/caumax_consulta/project_files.py'
+      - 'tests/test_clark_*.py'
+      - 'tests/test_portable_episode.py'
+      - '.github/workflows/clark-projects.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  proyectos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar PyQGIS
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends python3-qgis python3-gdal python3-openpyxl python3-xlrd python3-xlwt fonts-dejavu-core
+      - name: Guardar y reabrir proyectos con el diálogo de QGIS
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QGIS_PREFIX_PATH: /usr
+          PYTHONPATH: src:tests
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import unittest
+          from qgis.core import QgsApplication
+          from qgis.PyQt.QtGui import QFont
+          app = QgsApplication([], False)
+          app.setFont(QFont("DejaVu Sans", 8))
+          app.initQgis()
+          names = ['test_clark_unified', 'test_portable_episode', 'test_clark_live_project',
+                   'test_clark_episode_archive', 'test_clark_episode_controls',
+                   'test_clark_dialog.ClarkDialogTests.test_compact_interval_and_time_controls_and_preview_header',
+                   'test_clark_dialog.ClarkDialogTests.test_upper_save_promotes_json_to_a_complete_editable_project',
+                   'test_clark_dialog.ClarkDialogTests.test_project_and_optional_zip_reopen_and_recalculate_without_source',
+                   'test_clark_dialog.ClarkDialogTests.test_auto_recalculation_requires_first_run_and_coalesces_edits']
+          suite = unittest.defaultTestLoader.loadTestsFromNames(names)
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          raise SystemExit(0 if result.wasSuccessful() else 1)
+          PY

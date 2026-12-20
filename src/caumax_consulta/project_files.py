@@ -22,6 +22,14 @@ _SHAPE = ('.dbf', '.shx', '.prj', '.qpj', '.cpg', '.sbn', '.sbx', '.qix')
 _AUX = ('.aux.xml', '.msk', '.ovr', '.shp.xml', '.tfw', '.tifw', '.wld',
         '.prj', '.hdr', '.ige', '.sgrd', '.rdc', '.clr', '.stx')
 _MAX_MANIFEST = 2 * MAX_FILE_BYTES
+_EPISODE_REQUIRED = {'episodio/estado.json', 'episodio/cuenca.wkb'}
+_EPISODE_FILES = _EPISODE_REQUIRED | {
+    'episodio/' + name + '.bin' for name in ('rain', 'travel_seconds', 'mask', 'distances', 'po', 'po_ii')
+} | {
+    'episodio/' + method + '/' + series + '.bin'
+    for method in ('clark', 'clark_d8', 'modclark_ki')
+    for series in ('q', 'excess_mm', 'arrival', 'time_area')
+}
 
 
 def is_portable(path):
@@ -40,6 +48,8 @@ def _siose_json(path):
 
 
 def _check_name(name):
+    if isinstance(name, str) and name in _EPISODE_FILES:
+        return
     if not isinstance(name, str) or not re.fullmatch(r'datos/[0-9]{4}/[^/\\:*?"<>|\x00-\x1f]+', name):
         raise ValueError('Ruta de archivo no permitida en el proyecto.')
     leaf = name.rsplit('/', 1)[-1]
@@ -88,11 +98,12 @@ class _Collector:
         self.files = {}
         self.total = 0
 
-    def _add(self, path):
+    def _add(self, path, name=None):
         if path in self.members:
             return self.members[path]
-        index = self.parents.setdefault(path.parent, len(self.parents))
-        name = f'datos/{index:04d}/{path.name}'
+        if name is None:
+            index = self.parents.setdefault(path.parent, len(self.parents))
+            name = f'datos/{index:04d}/{path.name}'
         _check_name(name)
         before = path.stat()
         self.total += before.st_size
@@ -107,6 +118,22 @@ class _Collector:
         self.files[name] = dict(size=size, sha256=digest, mtime_ns=before.st_mtime_ns)
         self.members[path] = name
         return name
+
+    def add_episode(self, directory):
+        """Only the fixed Clark members can accompany a re-saved consultation."""
+        folder = Path(directory)
+        if not folder.is_dir() or folder.is_symlink():
+            raise ValueError('No se encuentra el episodio de la cuenca.')
+        for name in sorted(_EPISODE_FILES):
+            path = folder / name.split('/', 1)[1]
+            if path.parent.is_symlink() or path.is_symlink():
+                raise ValueError('Enlace no admitido en el episodio de la cuenca.')
+            if path.is_file():
+                if folder.resolve() not in path.resolve().parents:
+                    raise ValueError('Archivo de episodio fuera de la carpeta de la cuenca.')
+                self._add(path, name)
+        if not _EPISODE_REQUIRED <= self.files.keys():
+            raise ValueError('El episodio de la cuenca está incompleto.')
 
     def reference(self, raw, *, required=False, raster=False, siose_json=False):
         if not isinstance(raw, str) or len(raw) > 32767 or '\0' in raw or raw.startswith(_PREFIX):
@@ -160,7 +187,7 @@ def _map_references(payload, convert):
                 panels=_walk(payload['panels'], convert), map=_walk(payload['map'], convert))
 
 
-def write_archive(destination, payload):
+def write_archive(destination, payload, *, episode_dir=None):
     """Stream each input once and replace the previous project only after success."""
     destination = Path(destination)
     if not destination.parent.is_dir() or destination.is_symlink() or destination.is_dir():
@@ -173,6 +200,8 @@ def write_archive(destination, payload):
             with ZipFile(handle, 'w', compression=ZIP_DEFLATED, compresslevel=1, allowZip64=True) as archive:
                 collect = _Collector(archive)
                 data = _map_references(payload, collect.reference)
+                if episode_dir is not None:
+                    collect.add_episode(episode_dir)
                 if len({k.casefold() for k in collect.files}) != len(collect.files):
                     raise ValueError('Hay dos archivos con nombres iguales en la misma carpeta.')
                 document = dict(format=FORMAT, version=1, files=collect.files, **data)
@@ -204,6 +233,9 @@ def _manifest(archive):
             _check_name(info.filename)
     if MANIFEST not in archive.namelist() or archive.getinfo(MANIFEST).file_size > _MAX_MANIFEST:
         raise ValueError('No se encuentra una ficha de proyecto válida.')
+    episode = _EPISODE_FILES.intersection(archive.namelist())
+    if episode and not _EPISODE_REQUIRED <= episode:
+        raise ValueError('El episodio de la cuenca está incompleto.')
     def invalid(_):
         raise ValueError('Número no válido en el proyecto.')
     data = json.loads(archive.read(MANIFEST).decode('utf-8'), object_pairs_hook=_no_duplicates,
@@ -234,7 +266,8 @@ def read_archive(path, folder):
                         raise ValueError('El proyecto contiene una referencia externa sin incrustar.')
                     return raw
                 name, sep, options = raw[len(_PREFIX):].partition('|')
-                if (name not in data['files'] or not (Path(name).suffix.lower() in (_RASTERS if raster else _DATA) or (siose_json and _siose_json(name)))
+                if (not name.startswith('datos/') or name not in data['files']
+                        or not (Path(name).suffix.lower() in (_RASTERS if raster else _DATA) or (siose_json and _siose_json(name)))
                         or (raster and sep)):
                     raise ValueError('Falta el archivo de una de las capas guardadas.')
                 return str(folder / name) + sep + options

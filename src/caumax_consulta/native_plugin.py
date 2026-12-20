@@ -743,6 +743,11 @@ class NativeCaumaxPlugin(QObject):
             if source.lower().endswith('.hidrocuenca'):
                 from .project_files import is_portable
                 if is_portable(source):
+                    from .clark_project import project_has_episode
+                    if project_has_episode(source, standalone_only=True):
+                        self._show_clark()
+                        self._clark_dialog.load_saved_project(source)
+                        return
                     from .portable_project import unpack_project
                     from .project_native_restore import open_native_session
                     project = unpack_project(source)

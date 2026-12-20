@@ -5,7 +5,9 @@ never paths to load. Numeric arrays use little-endian binary64, masks one byte p
 """
 from contextlib import ExitStack
 from datetime import datetime
+import hashlib
 import json
+import time
 import math
 from types import SimpleNamespace
 from zipfile import BadZipFile, ZipFile, ZipInfo, ZIP_DEFLATED, ZIP_STORED
@@ -73,7 +75,7 @@ def copy_basin_project(archive, original, cancelled):
                 out.write(block)
 
 
-def write_episode(archive, context, grid, result, state, cancelled=lambda:False):
+def write_episode(archive, context, grid, result, state, cancelled=lambda:False, *, inventory=None):
     """Add the editable state to an already open output ZIP, including drafts."""
     _check(cancelled)
     _require(isinstance(state, dict))
@@ -84,7 +86,13 @@ def write_episode(archive, context, grid, result, state, cancelled=lambda:False)
                grid=None, result=None, state=state)
     wkb = bytes(a.geometry_wkb)
     _require(0 < len(wkb) <= _MAX_WKB and basin_fingerprint(a) == context.fingerprint)
+    def record(name, raw):
+        if inventory is not None:
+            inventory[_PREFIX + name] = dict(size=len(raw), sha256=hashlib.sha256(raw).hexdigest(),
+                                             mtime_ns=time.time_ns())
+
     archive.writestr(_PREFIX + 'cuenca.wkb', wkb)
+    record('cuenca.wkb', wkb)
 
     def array(name, data, mask=False):
         _check(cancelled)
@@ -95,6 +103,7 @@ def write_episode(archive, context, grid, result, state, cancelled=lambda:False)
             for offset in range(0, len(view), 1024**2):
                 _check(cancelled)
                 stream.write(view[offset:offset+1024**2])
+        record(name + '.bin', view)
 
     if grid is not None:
         doc['grid'] = {k: getattr(grid, k) for k in _GRID}
@@ -128,6 +137,7 @@ def write_episode(archive, context, grid, result, state, cancelled=lambda:False)
                      separators=(',', ':')).encode('utf-8')
     _require(len(raw) <= _MAX_JSON)
     archive.writestr(_PREFIX + _MANIFEST, raw)
+    record(_MANIFEST, raw)
     _check(cancelled)
 
 
@@ -248,7 +258,12 @@ def _result(data, context, grid, array):
 
 def _read(archive, cancelled):
     names = archive.namelist()
-    _require(len(names) <= 512 and len(set(names)) == len(names))
+    project = None
+    if 'hidrocaumax.json' in names:
+        from .project_files import _manifest
+        project = _manifest(archive)
+    else:
+        _require(len(names) <= 512 and len(set(names)) == len(names))
     for info in archive.infolist():
         name = info.filename
         _require(name == info.orig_filename and not name.startswith('/') and ':' not in name
@@ -264,7 +279,10 @@ def _read(archive, cancelled):
         info = archive.getinfo(key)
         _require(info.compress_type in (ZIP_DEFLATED, ZIP_STORED) and not info.flag_bits & 1
                  and 0 < info.file_size <= limit)
-        return archive.read(info)
+        raw = archive.read(info)
+        if project is not None:
+            _require(hashlib.sha256(raw).hexdigest() == project['files'][key]['sha256'])
+        return raw
 
     def array(name, count, mask=False):
         itemsize = 1 if mask else 8
@@ -284,9 +302,13 @@ def _read(archive, cancelled):
                      parse_float=finite, parse_constant=finite)
     _require(doc['version'] == 1 and isinstance(doc['state'], dict))
     context = _context(doc, read('cuenca.wkb', _MAX_WKB))
+    if project is not None:
+        from .clark_project import check_basin
+        check_basin(project, context)
     factor = doc['state'].get('grid_factor')
     if 'grid_factor' in doc['state']:
         _require(_number(factor) and factor in (1., 2.4191, .4417))
+        _require(doc['state'].get('po_factor', factor) == factor)
         if doc['result'] is not None:
             _require(factor == doc['result'].get('po_factor',1.))
     grid = _grid(doc['grid'], context, array, factor)

@@ -4,7 +4,6 @@ from pathlib import Path
 from dataclasses import dataclass,replace
 import math
 import os
-import shutil
 import tempfile
 import zipfile
 import numpy as np
@@ -14,7 +13,7 @@ from qgis.PyQt.QtGui import QColor,QIcon,QFont,QKeySequence,QPainter,QPen
 from qgis.PyQt.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QGroupBox,
     QLabel,QLineEdit,QComboBox,QCheckBox,QPushButton,QDoubleSpinBox,QSpinBox,QDateTimeEdit,QDateEdit,
     QTabWidget,QTableView,QHeaderView,QProgressBar,QFileDialog,QMessageBox,QAbstractSpinBox,
-    QWidget,QToolButton,QMenu,QSplitter,QSplitterHandle,QScrollArea,QApplication,QStyle)
+    QWidget,QSizePolicy,QSplitter,QSplitterHandle,QScrollArea,QApplication,QStyle)
 from qgis.core import QgsApplication,QgsTask,QgsProject,QgsVectorLayer,QgsRasterLayer
 from .clark_context import capture,capture_saved
 from .session_store import load_session
@@ -283,6 +282,8 @@ class _EpisodeSource:
     context: object
     grid: object
     file_stamp: tuple
+    result: object
+    state: dict
 
     @property
     def analysis(self):
@@ -321,7 +322,7 @@ class ClarkDialog(QDialog):
         self.setObjectName('HidroCAUMAXClarkModClark')
         self.setWindowFlags(self.windowFlags()|Qt.WindowMinimizeButtonHint|Qt.WindowMaximizeButtonHint)
         self.setModal(False);self.resize(1020,900)
-        self._disposed=False;self._task=None;self._dialogs=[];self._context=None;self._saved_source=None
+        self._disposed=False;self._task=None;self._cancel_preparation=None;self._dialogs=[];self._context=None;self._saved_source=None
         self._result=None;self._grid=None;self._folder=None;self._travel_cache_dir=None;self._iso_cache_dir=None;self._updating=False
         self._storm_label=''
         layout=QVBoxLayout(self);layout.setContentsMargins(8,7,8,7)
@@ -338,19 +339,13 @@ class ClarkDialog(QDialog):
         self.refresh_button.clicked.connect(self.refresh_context)
         self.open_project_button=QPushButton('Abrir')
         self.open_project_button.setIcon(QIcon(str(Path(__file__).parent/'assets'/'abrir_consulta_modelo2.svg')))
-        self.open_project_button.setToolTip('Abrir un episodio completo (.zip) o un proyecto de cuenca.')
+        self.open_project_button.setToolTip('Abrir una cuenca con su episodio de Clark o ModClark, una consulta anterior o un ZIP de cálculo.')
         self.open_project_button.clicked.connect(self.open_saved_project)
-        self.save_project_button=QToolButton()
-        self.save_project_button.setText('Guardar')
-        self.save_project_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.save_project_button.setPopupMode(QToolButton.MenuButtonPopup)
-        project_menu=QMenu(self.save_project_button)
-        self.basin_only_action=project_menu.addAction('Guardar solo la cuenca…',self.save_basin_project)
-        self.save_project_button.setMenu(project_menu)
+        self.save_project_button=QPushButton('Guardar')
         self.save_project_button.setIcon(QIcon(str(Path(__file__).parent/'assets'/'guardar_consulta_modelo3.svg')))
         self.save_project_button.setIconSize(QSize(16,16))
-        self.save_project_button.setToolTip('Guardar el episodio completo, incluso antes de calcular. La flecha permite guardar solo la cuenca.')
-        self.save_project_button.clicked.connect(self.save_calculation)
+        self.save_project_button.setToolTip('Guardar la cuenca, los parámetros, la lluvia y los resultados en un único archivo .hidrocuenca.')
+        self.save_project_button.clicked.connect(self.save_basin_project)
         self.close_button=QPushButton('Cerrar')
         self.close_button.clicked.connect(self.reject)
         self.close_button.setIcon(self.style().standardIcon(QStyle.SP_DialogCloseButton))
@@ -364,13 +359,9 @@ class ClarkDialog(QDialog):
         self.clark=QCheckBox(NAMES['clark']);self.clark.setChecked(True)
         self.modclark=QCheckBox(NAMES['modclark_ki']);self.modclark.setChecked(True)
         self.modclark.setToolTip('P₀ distribuido por celda, traslado D8 y almacenamiento espacial Kᵢ = C · tᵢ, con tᵢ = Tc · Dᵢ/Dmáx.')
-        form.addWidget(self.clark,0,0);form.addWidget(self.modclark,0,1)
-        self.restore_po=QPushButton('Restaurar P₀')
-        self.restore_po.setToolTip('Recuperar el valor original de la cuenca sin redondearlo para el cálculo.')
-        self.restore_po.setEnabled(False)
-        self.restore_po.setIcon(self.style().standardIcon(QStyle.SP_BrowserReload))
-        self.restore_po.clicked.connect(self._restore_po)
-        form.addWidget(self.restore_po,0,2,1,2)
+        methods=QHBoxLayout();methods.setSpacing(18)
+        methods.addWidget(self.clark);methods.addWidget(self.modclark);methods.addStretch()
+        form.addLayout(methods,0,0,1,4)
         self._po_edited=False
         self.tc=QDoubleSpinBox();self.tc.setDecimals(3);self.tc.setRange(0,10000);self.tc.setSuffix(' h')
         self.c=QDoubleSpinBox();self.c.setObjectName('HidroCAUMAXClarkStorageCoefficient')
@@ -430,34 +421,51 @@ class ClarkDialog(QDialog):
         for hour in (self.start_time,self.end_time):
             hour.addItems([f'{i//60:02d}:{i%60:02d}' for i in range(1440)])
             hour.setMaxVisibleItems(12);hour.setStyleSheet('QComboBox {combobox-popup: 0;}')
-        form.addWidget(QLabel('Fecha Inicio'),2,0);form.addWidget(self.start,2,1)
-        form.addWidget(QLabel('Fecha Final'),2,2);form.addWidget(self.end,2,3)
-        form.addWidget(QLabel('Hora Inicio'),3,0);form.addWidget(self.start_time,3,1)
-        form.addWidget(QLabel('Hora Final'),3,2);form.addWidget(self.end_time,3,3)
-        self.manual_box=QWidget();m=QGridLayout(self.manual_box);m.setContentsMargins(0,0,0,0);m.setVerticalSpacing(1)
+        dates=QGridLayout();dates.setContentsMargins(0,0,0,0)
+        dates.setVerticalSpacing(3);dates.setHorizontalSpacing(5)
+        for row,pair in enumerate(((('Fecha Inicio',self.start),('Fecha Final',self.end)),
+                                   (('Hora Inicio',self.start_time),('Hora Final',self.end_time)))):
+            for col,(text,field) in enumerate(pair):
+                caption=QLabel(text);caption.setBuddy(field)
+                dates.addWidget(caption,row,2*col);dates.addWidget(field,row,2*col+1)
+        for col,stretch in ((1,4),(3,4),(5,3),(7,3)):dates.setColumnStretch(col,stretch)
+        form.addLayout(dates,2,0,1,4)
+        self.manual_fields=[]
         self.count=QComboBox();self.minutes=QComboBox()
-        for col,(label,field,items) in enumerate((('N.º de intervalos',self.count,[1,2,3,4,5,6,8,10,12,15,20,24,30,48,60,96,120,144,288]),
+        for col,(label,field,items) in enumerate((('Nº de intervalos',self.count,[1,2,3,4,5,6,8,10,12,15,20,24,30,48,60,96,120,144,288]),
                 ('Duración (min)',self.minutes,[1,2,5,10,15,20,30,45,60,90,120,180,360,720,1440]))):
             field.setEditable(True);field.setInsertPolicy(QComboBox.NoInsert);field.addItems(list(map(str,items)))
             field.setStyleSheet('QComboBox, QLineEdit {background-color:#dcf6e1; color:#163c26;}')
             field.setToolTip('El número de intervalos y su duración determinan la columna «Fecha y hora».')
-            m.addWidget(QLabel(label),0,col);m.addWidget(field,1,col)
+            caption=QLabel(label);caption.setBuddy(field)
+            self.manual_fields.extend((caption,field))
+            dates.addWidget(caption,0,4+col*2);dates.addWidget(field,0,5+col*2)
             field.activated.connect(lambda _,f=field:self._choose_interval(f,True))
             field.lineEdit().editingFinished.connect(lambda f=field:self._choose_interval(f))
         self.count.setEditText('12');self.minutes.setEditText('5');self._by_count=False
-        form.addWidget(self.manual_box,4,0,1,4)
-        self.period_note=QLabel();self.period_note.setWordWrap(True);form.addWidget(self.period_note,5,0,1,4)
-        form.addWidget(QLabel('Intervalo de cómputo (Δt)'),6,0);form.addWidget(self.dt,6,1)
-        form.addWidget(QLabel('Número de isocronas'),6,2);form.addWidget(self.iso,6,3)
-        recession_row=QHBoxLayout()
+        iso_label=QLabel('Nº de isocronas');iso_label.setBuddy(self.iso)
+        dates.addWidget(iso_label,1,4);dates.addWidget(self.iso,1,5)
+        self.imported_note=QLabel('Fechas importadas')
+        self.imported_note.setStyleSheet('color:#295c76;')
+        dates.addWidget(self.imported_note,1,6,1,2)
+        self.period_note=QLabel();self.period_note.setWordWrap(True);form.addWidget(self.period_note,3,0,1,4)
+        timing=QHBoxLayout();timing.setSpacing(4)
+        self.dt.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
+        self.dt.setMinimumWidth(self.dt.fontMetrics().horizontalAdvance('10,00 min')+30)
         self.recession_mode=QComboBox();self.recession_mode.addItem('Tc + n · K',True);self.recession_mode.addItem('Fin manual',False)
         self.recession=QSpinBox();self.recession.setRange(0,9999);self.recession.setSingleStep(1);self.recession.setValue(5)
         self.recession.setToolTip('Multiplicador n de K. Tras la lluvia se añaden Tc + n · K y se completa el último paso.')
-        recession_row.addWidget(self.recession_mode,1);recession_row.addWidget(self.recession)
-        form.addWidget(QLabel('Recesión'),7,0);form.addLayout(recession_row,7,1,1,3)
         self.sim_end=QDateTimeEdit();self.sim_end.setCalendarPopup(True);self.sim_end.setDisplayFormat('dd/MM/yyyy HH:mm:ss');self.sim_end.setEnabled(False)
         self.sim_end.setToolTip('El fin manual se ajusta hacia arriba a un paso de cómputo completo.')
-        form.addWidget(QLabel('Fin de simulación'),8,0);form.addWidget(self.sim_end,8,1,1,3)
+        self.recession.setFixedWidth(self.recession.sizeHint().width())
+        for title,field,weight in (('Intervalo de cómputo (Δt)',self.dt,2),
+                                   ('Recesión',self.recession_mode,2),
+                                   ('Fin simlación',self.sim_end,3)):
+            if timing.count():timing.addSpacing(5)
+            caption=QLabel(title);caption.setBuddy(field)
+            timing.addWidget(caption);timing.addWidget(field,weight)
+            if field is self.recession_mode:timing.addWidget(self.recession)
+        form.addLayout(timing,4,0,1,4)
         self.modclark.setToolTip(self.modclark.toolTip()+' Los huecos de P₀ se completan por rondas con la media de las vecinas D8 válidas de la cuenca.')
         for col in (1,3):form.setColumnStretch(col,1)
         inputs.addWidget(self.model_box)
@@ -485,12 +493,16 @@ class ClarkDialog(QDialog):
         self.save_rain.clicked.connect(self._save_rain)
         storm_row.addWidget(self.save_rain)
         left_layout.addLayout(storm_row)
-        self.storm_summary=QLabel();self.storm_summary.setWordWrap(True);left_layout.addWidget(self.storm_summary)
+        self.storm_summary=QLabel();self.storm_summary.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
+        left_layout.addWidget(self.storm_summary)
         self.rain_cumulative=QCheckBox('Pluviograma acumulado')
         self.rain_cumulative.setObjectName('HidroCAUMAXClarkCumulativeRain')
         self.rain_cumulative.setToolTip('Superpone la lluvia acumulada (mm) en el eje derecho, sin cambiar las barras ni el cálculo.')
-        left_layout.addWidget(self.rain_cumulative)
         self.rain_preview=RainPreview();left_layout.addWidget(self.rain_preview,1)
+        self.rain_cumulative.setStyleSheet('QCheckBox {background:white;} QCheckBox:checked {color:#aa5312;}')
+        header_overlay=QHBoxLayout(self.rain_preview);header_overlay.setContentsMargins(4,0,5,0)
+        header_overlay.addWidget(self.rain_cumulative,0,Qt.AlignTop|Qt.AlignRight)
+        self.rain_preview.accumulation_toggle=self.rain_cumulative
         self.rain_cumulative.toggled.connect(self.rain_preview.set_cumulative)
         right_panel=QWidget();right_layout=QVBoxLayout(right_panel);right_layout.setContentsMargins(0,0,0,0);right_layout.setSpacing(2)
         self.rain_table=RainTable();right_layout.addWidget(self.rain_table,1)
@@ -520,8 +532,8 @@ class ClarkDialog(QDialog):
         layout.addWidget(self.input_splitter,1)
         row=QHBoxLayout();self.run=QPushButton('Calcular')
         self.run.setStyleSheet('QPushButton {background:#13745f;color:white;font-weight:bold;padding:5px 12px;border-radius:4px;} QPushButton:disabled {background:#a9b5b4;}')
-        self.save=QPushButton('Guardar');self.save.setEnabled(False)
-        self.save.setToolTip('Guardar el episodio completo con sus datos y resultados. Recupéralo con Abrir.')
+        self.save=QPushButton('Exportar ZIP');self.save.setEnabled(False)
+        self.save.setToolTip('Exportación opcional del cálculo, tablas y capas. Para guardar el proyecto completo, usa Guardar arriba.')
         self.save.setStyleSheet('QPushButton {background:#286b9b;color:white;font-weight:bold;padding:5px 12px;border-radius:4px;} QPushButton:disabled {background:#d5dfe6;color:#78858c;}')
         self.run.setIcon(QIcon(str(Path(__file__).parent/'assets'/'calcular_q_vs_t_modelo2.svg')))
         self.save.setIcon(self.style().standardIcon(QStyle.SP_DialogSaveButton))
@@ -534,6 +546,7 @@ class ClarkDialog(QDialog):
         self.export.setStyleSheet('QPushButton {background:#218c45;color:white;font-weight:bold;padding:5px 10px;border:1px solid #176c34;border-radius:3px;} QPushButton:disabled {background:#d5ded8;color:#78857c;}')
         self.map_button=QPushButton('Cargar isocronas en QGIS');self.map_button.setEnabled(False);self.map_button.setVisible(False)
         self.auto_recalculate=QCheckBox('Recálculo automático')
+        self.auto_recalculate.setChecked(True)
         self.auto_recalculate.setToolTip('Tras pulsar Calcular por primera vez, actualizar los hidrogramas al cambiar datos o parámetros.')
         self._calculated_once=False
         self._recalc_timer=QTimer(self)
@@ -656,7 +669,7 @@ class ClarkDialog(QDialog):
         if self._task is not None or self._disposed:return
         from .storage_layout import results_root
         path,_=QFileDialog.getOpenFileName(self,'Abrir proyecto HidroCAUMAX',str(results_root()),
-            'Episodios y cuencas (*.zip *.hidrocuenca *.json);;Episodio Clark y ModClark (*.zip);;Cuenca completa (*.hidrocuenca);;Consultas (*.json)')
+            'Proyectos y episodios (*.hidrocuenca *.zip *.json);;Cuenca y episodio (*.hidrocuenca);;Episodio anterior (*.zip);;Consultas (*.json)')
         if not path:return
         try:self.load_saved_project(path)
         except Exception as error:
@@ -672,15 +685,19 @@ class ClarkDialog(QDialog):
             from .project_files import is_portable
             if not is_portable(path):
                 raise ValueError('Este archivo contiene capas de mapa, no un proyecto de cálculo con cuenca.')
+            from .clark_project import project_has_episode
+            if project_has_episode(path):
+                self._open_episode(path)
+                return
         saved=load_session(path,allow_manual=False)
         capture_saved(saved)  # Validate the new source before discarding a result.
         source=_SavedSource(str(path),saved,self._file_stamp(path) if Path(path).suffix.lower()=='.hidrocuenca' else None)
         self._saved_source=source
         self.refresh_context(preferred=source)
 
-    def _open_episode(self,path):
+    def _open_episode(self,path,expected=None):
         from .clark_episode_archive import read_episode
-        from .clark_episode_controls import validate_controls,restore_controls,restore_view
+        from .clark_episode_controls import validate_controls
         def work(task):
             stamp=self._file_stamp(path)
             context,grid,result,state=read_episode(path,task.isCanceled)
@@ -693,7 +710,11 @@ class ClarkDialog(QDialog):
             if grid is not None and not hasattr(grid,'po_ii'):
                 grid.po_ii=grid.po.copy()
                 grid.po_ii[grid.mask]/=factor
-            return _EpisodeSource(str(path),context,grid,stamp),result,state
+            if expected is not None and (expected.fingerprint!=context.fingerprint
+                    or expected.po_mean!=context.po_mean or expected.po_label!=context.po_label
+                    or expected.analysis.cell_width!=context.analysis.cell_width):
+                raise ValueError('El episodio guardado corresponde a otra cuenca o a otro P₀.')
+            return _EpisodeSource(str(path),context,grid,stamp,result,state)
 
         def done(error,out=None):
             if self._disposed or sip.isdeleted(self) or self._task is not job:return
@@ -705,17 +726,8 @@ class ClarkDialog(QDialog):
                 if error or out is None:
                     self.status.setText('No se pudo abrir el episodio. '+str(error or 'Archivo no válido.'))
                     return
-                source,result,state=out
-                self._saved_source=source
-                self.refresh_context(preferred=source)
-                restore_controls(self,state)
-                self._result=result
-                if result is not None:
-                    self._grid=source.grid if 'modclark_ki' in result['methods'] else None
-                    self.render()
-                else:
-                    self.status.setText('Borrador recuperado. Complete los datos y pulse Calcular.')
-                restore_view(self,state)
+                self._saved_source=out
+                self.refresh_context(preferred=out)
             except (TypeError,AttributeError,KeyError,ValueError,RuntimeError,IndexError,OverflowError) as exc:
                 self.status.setText('No se pudo mostrar el episodio. '+str(exc))
             finally:
@@ -726,60 +738,113 @@ class ClarkDialog(QDialog):
 
     @staticmethod
     def _file_stamp(path):
-        st=Path(path).stat()
-        return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns)
-
-    def _can_save_basin(self):
-        i=self.basin.currentIndex()
-        if self._task is not None or not 0<=i<len(self._dialogs):return False
-        source=self._dialogs[i]
-        if isinstance(source,_EpisodeSource):return False
-        if isinstance(source,_SavedSource):return True
-        from .flow_quantiles import is_free_basin_query
-        return (not sip.isdeleted(source) and not getattr(source,'_disposed',False)
-                and not is_free_basin_query(source.query) and hasattr(source,'save_project_button'))
+        from .clark_project import file_stamp
+        return file_stamp(path)
 
     def save_basin_project(self,*_):
-        if self._disposed or not self._can_save_basin():return
+        """One destination, including the native project and the editable episode."""
+        if self._disposed or self._task is not None or self._context is None:return
+        from .clark_project import save_project,file_stamp
+        from .clark_episode_controls import capture_controls,validate_controls
+        from .storage_layout import results_directory
         source=self._dialogs[self.basin.currentIndex()]
+        stored=isinstance(source,(_SavedSource,_EpisodeSource))
+        original=Path(source.path) if stored and source.file_stamp else None
+        original_stamp=source.file_stamp if original else None
         try:
-            if not isinstance(source,_SavedSource):
-                # Use the basin's native preparation, validation and export sequence.
-                if not source.save_project_button.isEnabled():
-                    self.status.setText('Espere a que se habilite Guardar en Análisis Cuenca.')
-                    return
-                source.save_project_button.click()
-                return
-            original=Path(source.path)
-            portable=original.suffix.lower()=='.hidrocuenca'
-            kind='Proyecto de cuenca (*.hidrocuenca)' if portable else 'Consulta HidroCAUMAX (*.json)'
-            suggested=original.with_name(original.stem+'_copia'+original.suffix)
-            selected,_=QFileDialog.getSaveFileName(self,'Guardar proyecto de cuenca como',str(suggested),kind,
-                                                   options=QFileDialog.DontConfirmOverwrite)
-            if not selected:return
-            dest=Path(selected)
-            if dest.suffix.lower()!=original.suffix.lower():dest=Path(str(dest)+original.suffix)
-            if dest.resolve()==original.resolve() or dest.is_symlink():
-                raise ValueError('Elija un nombre nuevo para la copia del proyecto.')
-            if dest.exists() and QMessageBox.question(self,'Guardar proyecto',
-                    f'¿Desea reemplazar «{dest.name}»?',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
-            if portable:
-                # Preserve every resolution, original raster, map and panel in the archive.
-                if self._file_stamp(original)!=source.file_stamp:
-                    raise ValueError('El proyecto ha cambiado en disco. Vuelva a abrirlo antes de guardar una copia.')
-                with tempfile.TemporaryDirectory(dir=str(dest.parent)) as tmp:
-                    copy=Path(tmp)/dest.name
-                    shutil.copyfile(original,copy)
-                    if self._file_stamp(original)!=source.file_stamp:
-                        raise ValueError('El proyecto cambió durante la copia. Vuelva a abrirlo.')
-                    os.replace(copy,dest)
+            if stored:
+                suggested=Path(source.path).with_suffix('.hidrocuenca')
             else:
-                from .session_store import save_session
-                saved=source.saved
-                save_session(dest,saved.analysis,saved.query,saved.smoothing_state,saved.resolution_state)
-            self.status.setText(f'Proyecto de cuenca guardado en {dest}')
-        except (OSError,ValueError,RuntimeError) as error:
-            self.status.setText('No se pudo guardar el proyecto de cuenca. '+str(error))
+                folder=results_directory('Hidrogramas',create=True)
+                suggested=folder/('HidroCAUMAX_'+self._instant().strftime('%Y%m%d_%H%M%S')+'.hidrocuenca')
+            selected,_=QFileDialog.getSaveFileName(self,'Guardar cuenca y episodio Clark / ModClark',
+                str(suggested),'Proyecto completo HidroCAUMAX (*.hidrocuenca)',
+                options=QFileDialog.DontConfirmOverwrite)
+            if not selected:return
+            destination=Path(selected)
+            if destination.suffix.lower()!='.hidrocuenca':
+                destination=Path(str(destination)+'.hidrocuenca')
+            if destination.is_symlink() or destination.is_dir():
+                raise ValueError('Destino de proyecto incorrecto.')
+            target_stamp=file_stamp(destination) if destination.exists() else None
+            if target_stamp and QMessageBox.question(self,'Guardar cuenca y episodio',
+                    f'¿Reemplazar «{destination.name}» con la cuenca y el episodio actual?',
+                    QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+            if self._disposed or self._task is not None or self._context is None:return
+            if self._dialogs[self.basin.currentIndex()] is not source:
+                raise ValueError('Ha cambiado la cuenca seleccionada. Vuelve a guardar.')
+            context,result,grid=self._context,self._result,self._grid
+            saved_grid=self._stored_grid()
+            state=capture_controls(self)
+            state['grid_factor']=state['po_factor']
+            validate_controls(state,context,result)
+            live=not stored and hasattr(source,'save_project')
+            promote=isinstance(source,_SavedSource) and original is None
+            temporary=None
+            if live or promote:
+                temporary=tempfile.TemporaryDirectory(prefix='.hc-basin-',dir=str(destination.parent))
+                original=Path(temporary.name)/'cuenca.hidrocuenca'
+                if promote:
+                    from .portable_project import save_saved_basin
+                    save_saved_basin(source.saved,original)
+                    original_stamp=file_stamp(original)
+        except Exception as error:
+            self.status.setText('No se pudo preparar el proyecto. '+str(error))
+            return
+
+        def work(task):
+            try:
+                episode_grid=grid
+                if grid is None and (saved_grid is not None or (context.directions and context.po_path)):
+                    try:
+                        episode_grid=_episode_grid(context,saved_grid,state['grid_factor'],task)
+                    except (ValueError,RuntimeError,OSError):
+                        if task.isCanceled() or state['modclark']:raise
+                stamp=save_project(destination,original,original_stamp,target_stamp,context,episode_grid,
+                                   result,state,task.isCanceled,task.setProgress)
+                return stamp,episode_grid
+            finally:
+                if temporary is not None:temporary.cleanup()
+
+        def done(error,out=None):
+            if self._disposed or sip.isdeleted(self) or self._task is not job:return
+            self._task=None
+            self._ready()
+            if error or out is None:
+                self.status.setText('No se guardó el proyecto. '+str(error or 'Operación cancelada.'))
+                return
+            stamp,episode_grid=out
+            if stored:
+                saved=_EpisodeSource(str(destination),context,episode_grid,stamp,result,state)
+                index=self.basin.currentIndex()
+                self._saved_source=saved
+                self._dialogs[index]=saved
+                self.basin.setItemText(index,f'Proyecto · {destination.stem} · '+self._basin_item_text(saved))
+            self.status.setText('Cuenca y episodio guardados en '+str(destination))
+
+        job=_Job('HidroCAUMAX · Guardar cuenca y episodio',work,done)
+        self._set_busy(job,'Preparando la cuenca, el pluviograma y los resultados…')
+        def ready(error=None):
+            nonlocal original_stamp
+            self._cancel_preparation=None
+            if self._disposed or self._task is not job or error:
+                if temporary is not None:temporary.cleanup()
+                if not self._disposed:done(error)
+                return
+            try:
+                if live:original_stamp=file_stamp(original)
+                self._submit_job(job)
+            except Exception as exc:
+                if temporary is not None:temporary.cleanup()
+                done(exc)
+
+        if live:
+            from .clark_live_project import prepare_live_basin
+            self._cancel_preparation=lambda:None
+            cancel=prepare_live_basin(source,original,context,ready)
+            if self._cancel_preparation is not None:self._cancel_preparation=cancel
+        else:
+            ready()
 
     @staticmethod
     def _basin_item_text(source):
@@ -829,6 +894,10 @@ class ClarkDialog(QDialog):
         if isinstance(selected,_EpisodeSource) and old is selected and preferred is None:
             return
         self._select_basin()
+        if preferred is None and old is None and self._context is not None and candidates:
+            linked=getattr(candidates[self.basin.currentIndex()],'_clark_project_path',None)
+            if linked and Path(linked).is_file():
+                self._open_episode(linked,expected=self._context)
 
     def _stored_grid(self):
         index=self.basin.currentIndex()
@@ -840,7 +909,6 @@ class ClarkDialog(QDialog):
     def _select_basin(self,*_):
         if self._task is not None:return
         self._context=None;self.invalidate()
-        self.basin_only_action.setEnabled(self._can_save_basin())
         self.save_project_button.setEnabled(False)
         i=self.basin.currentIndex()
         try:
@@ -869,6 +937,19 @@ class ClarkDialog(QDialog):
         self.storm_mode.setCurrentIndex(0 if c.storm_ends else 1)
         self._updating=False
         self._storm_mode_changed()
+        source=self._dialogs[i]
+        if isinstance(source,_EpisodeSource):
+            from .clark_episode_controls import restore_controls,restore_view
+            restore_controls(self,source.state)
+            self._result=source.result
+            if self._result is not None:
+                self._grid=source.grid if 'modclark_ki' in self._result['methods'] else None
+                self.render()
+            else:
+                self.status.setText('Borrador recuperado. Complete los datos y pulse Calcular.')
+            restore_view(self,source.state)
+            if self._task is None:self._ready()
+            return
         if c.po_mean is None:self.status.setText('P₀ pendiente o no calculable. Calcule y guarde el P₀ en Análisis Cuenca, o actualice los datos.')
         elif not c.tc:self.status.setText('Tc no disponible: introduzca un Tc justificado antes de calcular.')
         else:self.status.setText('Revise C, fechas y paso de cómputo. K=C·Tc; C=0,213 por defecto es una hipótesis inicial.')
@@ -884,7 +965,7 @@ class ClarkDialog(QDialog):
     def _storm_mode_changed(self,*_,imported=None):
         if self._updating:return
         manual=self.storm_mode.currentData()=='manual'
-        for field in (self.manual_box,self.instructions,self.rain_clear):field.setVisible(manual)
+        for field in (*self.manual_fields,self.instructions,self.rain_clear):field.setVisible(manual)
         for field in (self.end,self.end_time):
             field.setEnabled(manual)
             field.setToolTip('' if manual else 'Fin determinado por los bloques importados. El cálculo conserva los tiempos exactos.')
@@ -967,9 +1048,7 @@ class ClarkDialog(QDialog):
                 self.iso.setValue(len(ends))
             self._iso_default=len(ends)
             notes=[]
-            if manual and self._imported:
-                notes.append('Fechas importadas')
-            elif len(ends)>1 and abs(ends[-1]-ends[-2]-step)>.001:
+            if not (manual and self._imported) and len(ends)>1 and abs(ends[-1]-ends[-2]-step)>.001:
                 notes.append(f'Último intervalo de {_fmt((ends[-1]-ends[-2])/60,3)} min')
             if manual and self.rain_table.hidden_rain():
                 notes.append('Hay valores fuera del periodo. Amplíe los intervalos para recuperarlos.')
@@ -979,6 +1058,7 @@ class ClarkDialog(QDialog):
             self.period_note.setText('Revise el periodo y los intervalos.')
             self.rain_table.setEnabled(False)
         finally:self._sync=False
+        self.imported_note.setVisible(bool(manual and self._imported))
         self.period_note.setVisible(bool(self.period_note.text()))
         self.rain_table.setEnabled(not self._error)
         self._refresh_rain_preview()
@@ -995,12 +1075,15 @@ class ClarkDialog(QDialog):
             intensity=np.asarray(depths)/duration
             if self.storm_mode.currentData()=='manual':
                 label=f'{len(depths)} intervalos · {_fmt(sum(depths))} mm · {_fmt(ends[-1]/3600)} h'
-            self.storm_summary.setText(f'{label}\nI máx. {_fmt(float(intensity.max()))} mm/h')
+            self.storm_summary.setWordWrap(False)
+            self.storm_summary.setText(f'{label} · I máx. {_fmt(float(intensity.max()))} mm/h')
         except (ValueError,TypeError,ArithmeticError) as error:
             ends,depths=(),()
             if not self._error and self.storm_mode.currentData()=='manual':
                 ends,depths=self.rain_table.partial_preview()
+            self.storm_summary.setWordWrap(True)
             self.storm_summary.setText(str(error))
+        self.storm_summary.setToolTip(self.storm_summary.text())
         self._rain_plot_rows=self.rain_table.interval_rows() if ends else ()
         self._rain_row_index={row:i for i,row in enumerate(self._rain_plot_rows)}
         self.rain_preview.set_rain(ends,depths)
@@ -1033,7 +1116,6 @@ class ClarkDialog(QDialog):
 
     def _edit_po(self,*_):
         self._po_edited=True
-        self.restore_po.setEnabled(True)
         self._update_moisture()
 
     def _restore_po(self,*_):
@@ -1044,7 +1126,6 @@ class ClarkDialog(QDialog):
         finally:
             self.po_threshold.blockSignals(previous)
         self.po_threshold.setEnabled(mean is not None)
-        self.restore_po.setEnabled(False)
         self._po_edited=False
         self.moisture.setEnabled(mean is not None)
         self._update_moisture()
@@ -1126,6 +1207,10 @@ class ClarkDialog(QDialog):
         self.invalidate()
 
     def _busy(self,task,label):
+        self._set_busy(task,label)
+        self._submit_job(task)
+
+    def _set_busy(self,task,label):
         self._task=task
         self.inputs.setEnabled(False);self.basin.setEnabled(False);self.run.setEnabled(False);self.save.setEnabled(False);self.open_project_button.setEnabled(False)
         self.travel_button.setEnabled(False)
@@ -1134,6 +1219,9 @@ class ClarkDialog(QDialog):
         self.progress.setValue(0);self.progress.show()
         self.status.setText(label)
         task.progressChanged.connect(lambda value:self.progress.setValue(int(value)) if not self._disposed else None)
+        self._recalc_timer.stop()
+
+    def _submit_job(self,task):
         if not QgsApplication.taskManager().addTask(task):
             self._task=None;self._ready();self.status.setText('No se pudo iniciar la tarea.')
 
@@ -1142,7 +1230,6 @@ class ClarkDialog(QDialog):
         self.run.setEnabled(self._context is not None and self._context.po_mean is not None)
         self.progress.hide()
         self.save_project_button.setEnabled(self._context is not None);self.refresh_button.setEnabled(True)
-        self.basin_only_action.setEnabled(self._can_save_basin())
         self.save.setEnabled(self._result is not None and self._task is None)
         self.export.setEnabled(self._result is not None)
         self._update_spatial_buttons()
@@ -1159,6 +1246,9 @@ class ClarkDialog(QDialog):
         self.travel_button.setEnabled(has_modclark and self._grid is not None and self._task is None)
 
     def cancel_task(self,*_):
+        if self._cancel_preparation:
+            self._cancel_preparation()
+            return
         if self._task is not None:self._task.cancel();self.status.setText('Cancelando…')
 
     def calculate(self,*_):
@@ -1670,6 +1760,7 @@ class ClarkDialog(QDialog):
         self._disposed=True
         self._recalc_timer.stop()
         self.animation.dispose()
+        if self._cancel_preparation:self._cancel_preparation()
         if self._task is not None:
             self._task.cancel();self._task=None
         self.provider=lambda:()

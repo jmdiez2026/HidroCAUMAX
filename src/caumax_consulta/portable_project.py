@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import shutil
 import tempfile
+from types import SimpleNamespace
 
 from qgis.core import QgsProject
 
@@ -11,8 +12,36 @@ from . import project_calculation_settings as settings_api
 from .project_files import read_archive, write_archive
 from .project_map import capture_map, restore_map, validate_map
 from .project_panels import capture_panels, restore_panels, validate_panels
-from .session_store import save_session, _decode
+from .session_store import save_session, _decode, _no_duplicates
 from .storage_layout import results_directory
+
+
+def _retained_episode(dialog, session):
+    """Keep the original calculation only while its catchment and base P₀ still apply."""
+    directory = getattr(dialog, '_clark_episode_dir', None)
+    analysis = getattr(dialog, 'analysis', None)
+    if directory is None or analysis is None:
+        return None
+    from .clark_episode_archive import _MAX_JSON
+    from .clark_context import capture_saved
+    from .basin_hydrology import basin_fingerprint
+    state_path = Path(directory) / 'estado.json'
+    if state_path.is_symlink() or state_path.stat().st_size > _MAX_JSON:
+        raise ValueError('Ficha de episodio no válida.')
+    doc = json.loads(state_path.read_text(encoding='utf-8'), object_pairs_hook=_no_duplicates)
+    context, basin = doc['context'], doc['basin']
+    if (context['fingerprint'] != basin_fingerprint(analysis)
+            or any(basin[key] != getattr(analysis, key)
+                   for key in ('cell_width', 'cell_height', 'outlet_x', 'outlet_y'))):
+        return None
+    # Compare P₀-II, not the episode's optional override or moisture correction.
+    hydrology = session.get('smoothing_state', {}).get('basin_hydrology')
+    if hydrology:
+        current = capture_saved(SimpleNamespace(analysis=analysis, query=dialog.query,
+                                smoothing_state={'basin_hydrology': hydrology}))
+        if current.po_mean != context['po_mean'] or current.po_label != context['po_label']:
+            return None
+    return directory
 
 
 def _save(dialog, destination, session, staging):
@@ -22,7 +51,7 @@ def _save(dialog, destination, session, staging):
                    map=capture_map(QgsProject.instance(), staging, dialog),
                    tab=tabs.currentIndex() if tabs is not None else -1)
     validate_panels(payload['panels'])
-    return write_archive(destination, payload)
+    return write_archive(destination, payload, episode_dir=_retained_episode(dialog, session))
 
 
 def save_basin(dialog, destination, analysis, query, state, resolution_state=None):
@@ -34,6 +63,17 @@ def save_basin(dialog, destination, analysis, query, state, resolution_state=Non
         session = json.loads(filename.read_text(encoding='utf-8'))
         _identify_legacy_po(session)
         return _save(dialog, destination, session, staging)
+
+
+def save_saved_basin(saved, destination):
+    """Promote a validated JSON consultation to a portable project without using live QGIS data."""
+    with tempfile.TemporaryDirectory(prefix='hc-basin-') as staging:
+        filename = save_session(Path(staging) / 'session.json', saved.analysis, saved.query,
+                                saved.smoothing_state, saved.resolution_state)
+        session = json.loads(filename.read_text(encoding='utf-8'))
+        _identify_legacy_po(session)
+        empty_map = dict(version=1, crs='', rotation=0., extent=None, layers=[], groups=[])
+        return write_archive(destination, dict(settings={}, session=session, panels={}, map=empty_map, tab=-1))
 
 
 def _identify_legacy_po(session):
@@ -166,6 +206,7 @@ class PortableProject:
     panels: dict
     tab: int
     po_previews: tuple = ()
+    source_path: str = ''
 
     def apply_settings(self):
         if not self.settings:
@@ -185,6 +226,9 @@ class PortableProject:
         tabs = getattr(dialog, 'analysis_tabs', None)
         if tabs is not None and 0 <= self.tab < tabs.count():
             tabs.setCurrentIndex(self.tab)
+        episode = self.folder / 'episodio'
+        dialog._clark_episode_dir = episode if (episode / 'estado.json').is_file() else None
+        dialog._clark_project_path = self.source_path if dialog._clark_episode_dir else None
 
 
 def unpack_project(path, *, allow_manual=True):
@@ -210,7 +254,8 @@ def unpack_project(path, *, allow_manual=True):
             if saved.resolution_state:
                 from .resolution_controller import mark_portable_resolutions
                 saved = mark_portable_resolutions(saved, folder, data['files'])
-        return PortableProject(saved, folder, settings, data['map'], data['panels'], data['tab'], po_previews)
+        return PortableProject(saved, folder, settings, data['map'], data['panels'], data['tab'], po_previews,
+                               source_path=str(Path(path).absolute()))
     except Exception:
         if folder.resolve().parent == parent and folder.name.startswith('hc-'):
             shutil.rmtree(folder, ignore_errors=True)

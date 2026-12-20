@@ -168,7 +168,7 @@ class EpisodeControlsTests(unittest.TestCase):
         target._restore_po()
         restored = self.recover(target)
         self.assertEqual(restored._effective_po(), 24.6012379*.4417)
-        self.assertFalse(restored.restore_po.isEnabled())
+        self.assertFalse(restored._po_edited)
 
     def test_inconsistent_data_rejected_before_restore(self):
         d = self.dialog()
