@@ -930,7 +930,14 @@ class ClarkDialogTests(unittest.TestCase):
         from caumax_consulta.session_store import load_session
         from test_session_store import SessionStoreTests
         fx=SessionStoreTests();fx.setUp();self.addCleanup(fx.tearDown)
-        fx.save(state=fx.dual_po_fixture())
+        from osgeo import gdal
+        import numpy as np
+        state=fx.dual_po_fixture()
+        for kind,clip in state['hydrology_clips'].items():
+            depth={'po':15.25,'pd':90.,'po500':18.22}[kind]
+            for key in ('path','source_path'):
+                fx.raster(clip[key],np.full((5,5),depth),gdal.GDT_Float64,-9999.)
+        fx.save(state=state)
         main=QMainWindow()
         dialog=ClarkDialog(SimpleNamespace(mainWindow=lambda:main),lambda:[])
         self.addCleanup(dialog.dispose);self.addCleanup(dialog.close)
