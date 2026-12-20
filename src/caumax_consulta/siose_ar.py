@@ -421,11 +421,34 @@ def port_air_review(key):
     return key[0] in PORT_AIR_COMPONENTS and len(key)>2 and bool(set(key[2]) & PORT_AIR_USES)
 
 
+# IGN v3.9 pp.45-46,62-63: parcel use does not measure continuous
+# urban fabric, sealed share of real ground, or drainage connectivity.
+URBAN_USE_CODES = frozenset((5000,3110,3120,3131,3132,3140))
+COMMERCIAL_USE_CODES = URBAN_USE_CODES - {5000}
+URBAN_COMPONENTS = frozenset((101,102,104,111,112,121,122,290,300,301,302,330))
+URBAN_PROFILES = frozenset(('11100','11200','11210','11220'))
+URBAN_GUIDANCE = ('5000 residencial y 3110/3120/3131/3132/3140 comerciales identifican usos de parcela, no el sellado del recinto. '
+    '11100 solo con tejido residencial continuo y >80 % sellado real; 11200 con tejido discontinuo y 30–80 %. '
+    '11210/11220 españoles no son las clases de densidad homónimas de Urban Atlas; comparten P₀ con 11200. '
+    '12100/12120 solo si se verifica unidad de actividad comercial/equipamiento; alojamiento recreativo exclusivo puede corresponder a 142. '
+    'EDF, PAV y copa de árbol no demuestran densidad o conectividad hidráulica del recinto. '
+    'No transmitir el perfil a jardín, vía, agua o cultivo separados ni deducir fracciones. '
+    'Justificar actividad, cubierta, sellado del suelo, geometría, fecha y fuente.')
+
+def urban_review(key):
+    return key[0] in URBAN_COMPONENTS and len(key)>2 and bool(set(key[2]) & URBAN_USE_CODES)
+
+
+def urban_profile_review(code, rule):
+    # A building or pavement by itself cannot identify a settlement profile.
+    return code in (101,104,111,121) and rule in URBAN_PROFILES
+
+
 def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or wetland_review(key) or port_air_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or wetland_review(key) or port_air_review(key) or urban_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -523,7 +546,7 @@ def conflicts(key):
 def propose(key):
     """Physical cover first; a parcel declaration is context, not a component."""
     cov, attrs = key[:2]
-    if (27 in attrs or energy_review(key) or mining_review(key) or cov in (105,106,132,133) or cov in WETLAND_COVERS or (cov < 200 and port_air_review(key))) and conflicts(key):
+    if (27 in attrs or energy_review(key) or mining_review(key) or cov in (105,106,132,133) or cov in WETLAND_COVERS or (cov < 200 and (port_air_review(key) or urban_review(key)))) and conflicts(key):
         # Explicit fire cannot resolve a contradictory construction or
         # mineral-extraction or waste-deposit signature as burnt vegetation.
         return [], None
@@ -695,7 +718,7 @@ def _propose_cover(key):
         return [code], code if not flags and not uses and crop is None and len(options_for(code)) == 1 else None
     codes = SUGGEST.get(cov,'').split()
     if cov in (101,102,104,111,112,121,122,140,142,143,144,145):
-        context = [code for use in uses if use not in (ENERGY_USE_CODES | PORT_AIR_USES)
+        context = [code for use in uses if use not in (ENERGY_USE_CODES | PORT_AIR_USES | URBAN_USE_CODES)
                    for code in USES.get(use,'').split()]
         if flags & {26,29} and set(uses) & MINING_USE_CODES:
             # Abandonment/ruins do not prove an active extraction facility.
@@ -729,7 +752,19 @@ def _propose_cover(key):
             transport.append('12400')
             if not flags & {26,29}:
                 transport.extend(('14200','14220','12100'))
-        codes = list(dict.fromkeys(transport + context + codes))
+        # Native covers are components, not a reconstruction of CLC.
+        # Only compatible artificial components receive new conditional
+        # complex-level candidates. Explicit green/road/water stays separate.
+        urban = []
+        if cov in (101,104) and 5000 in uses:
+            urban.extend(('11100','11200','11210','11220'))
+        if cov in (101,104,111,121) and set(uses) & COMMERCIAL_USE_CODES:
+            urban.extend(('12100','12120'))
+        if cov in (101,104,111) and 3131 in uses:
+            # 3131 includes hotels and holiday resorts; not proof of
+            # an independently mapped, exclusively recreational unit.
+            urban.extend(('14200','14220'))
+        codes = list(dict.fromkeys(transport + urban + context + codes))
     if cov == 101 and 27 in flags:
         # A nave may be agricultural, industrial, commercial or another
         # type of building. No parcel-level use is required to list an

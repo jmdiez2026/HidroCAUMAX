@@ -318,6 +318,28 @@ class SioseTests(unittest.TestCase):
         self.assertEqual(candidate_keys((302,(),(1600,)))[0],'24410')
         self.assertEqual(candidate_keys((210,(),(1600,)))[0],'24420')
 
+    def test_native_urban_signatures(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required
+        from caumax_consulta.siose_wfs_crosswalk import native_urban_rows
+        for c in (101,104):
+            sig=(c,(),(5000,))
+            self.assertTrue(set(('11100','11200','11210','11220')) <= set(candidate_keys(sig)))
+            self.assertIsNone(propose(sig)[1])
+            self.assertTrue(native_review_required(sig))
+            self.assertEqual(candidate_keys((c,(47,),(5000,))),[])
+            self.assertEqual(candidate_keys((c,(28,),(5000,))),['13300'])
+        self.assertEqual(candidate_keys((121,(),(5000,))),['11200'])
+        self.assertEqual(candidate_keys((122,(),(5000,))),[])
+        for c in (101,104,111,121):
+            for u in (3110,3120,3131,3132,3140):
+                self.assertTrue({'12100','12120'} <= set(candidate_keys((c,(),(u,)))))
+        for c in (101,104,111):
+            self.assertTrue({'14200','14220'} <= set(candidate_keys((c,(),(3131,)))))
+        for c in (102,105,112,143,290,300,301,302,330,999):
+            for u in (5000,3110,3131):
+                self.assertEqual(candidate_keys((c,(),(u,))),candidate_keys((c,())))
+        self.assertEqual(len(native_urban_rows()),118)
+
     def test_native_port_air_components(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required
         for c in (101,104,111):

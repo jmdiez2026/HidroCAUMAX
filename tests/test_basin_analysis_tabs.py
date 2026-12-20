@@ -649,6 +649,37 @@ class BasinAnalysisTabTests(unittest.TestCase):
                     self.assertEqual(chosen,{key:choice})
                     self.assertEqual(notes[key],reason)
 
+    def test_urban_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from caumax_consulta.siose_wfs import tagged
+        from qgis.PyQt.QtWidgets import QDialog,QTableWidget,QDialogButtonBox,QMessageBox
+        for key,initial,choice,other in [((104,(),(5000,)),None,'11100','11200'),
+                ((tagged(113),()),'11200','11210','11100')]:
+            inventory=({}, {}, {key:10000.},10000.)
+            reason='Ensayo sintético: actividad y cubierta delimitadas, fecha y fuente.'
+            def inspect(dlg):
+                table=dlg.findChild(QTableWidget)
+                box,field=table.cellWidget(0,3),table.cellWidget(0,5)
+                self.assertEqual(box.currentData(),initial)
+                box.setCurrentIndex(box.findData(choice))
+                self.assertTrue(field.property('required'))
+                with patch.object(QMessageBox,'warning') as warning:
+                    dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+                    warning.assert_called_once()
+                field.setText(reason)
+                box.setCurrentIndex(box.findData(other))
+                self.assertFalse(field.text())
+                box.setCurrentIndex(box.findData(choice))
+                self.assertEqual(field.text(),reason)
+                dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+                return dlg.result()
+            for dialog in self.dialogs:
+                with self.subTest(source=dialog.query.source_kind,key=key),patch.object(QDialog,'exec_',inspect):
+                    notes={}
+                    self.assertEqual(review(dialog,inventory,notes,approved={key:choice},
+                        prior_reasons={key:'Auxiliar WFS · CLC2018 112'}),{key:choice})
+                    self.assertEqual(notes[key],reason)
+
     def test_port_air_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from caumax_consulta.siose_wfs import tagged

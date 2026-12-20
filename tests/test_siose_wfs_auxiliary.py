@@ -1489,6 +1489,40 @@ class AuxiliaryTests(unittest.TestCase):
         cases=((.5,[80,35,17,10]),(.75,[53,23,14,9]),(1.,[53,23,14,9]))
         self._check_four_groups(original,{(tagged(260),()):'24420'},cases)
 
+    def test_urban_residential_commercial_gate(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        from caumax_consulta.siose_wfs import needs_justification
+        road=(143,(),(5000,)); garden=(102,(),(5000,))
+        original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                  {'x':[(road,.6),(garden,.4)]},{road:6000.,garden:4000.},10000.)
+        expected=[21.8,9.8,6.2,4.6]
+        self._check_four_groups(original,{road:'12200',garden:'14100'},
+              ((.5,expected),(.75,expected),(1.,expected)),fractional=True)
+        for key,rule in [((104,(),(5000,)),'11200'),((101,(),(3110,)),'12100'),
+                         ((101,()),'11100'),(garden,'14100'),((tagged(113),()),'11210')]:
+            for note in ('','Auxiliar WFS · CLC2018 112','Hipótesis WFS'):
+                with TemporaryDirectory() as folder:
+                    target=Path(folder)/'po.tif'
+                    with self.assertRaisesRegex(ValueError,'5000 residencial'):
+                        write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                            {key:rule},{key:note},target,0,lambda:False)
+                    self.assertFalse(target.exists())
+        for code,initial in ((111,'11100'),(112,'11200'),(113,'11200')):
+            tagged_code=tagged(code)
+            self.assertFalse(needs_justification(tagged_code,initial))
+            for alt in ('11100' if code!=111 else '11200','11210','11220','12100'):
+                self.assertTrue(needs_justification(tagged_code,alt))
+                with self.assertRaisesRegex(ValueError,'Justifique'):
+                    decision_note(tagged_code,alt,'Auxiliar WFS · CLC2018 112',manual=True)
+            source=inv([('x',self.one,[(code,1.)])])
+            for family in ('111','112','121'):
+                refined=refine_inventory(source,{'auxiliary_clc2018':data([(family,self.one)])},self.analysis)
+                choice,note=recommend(tagged_code,context_info(refined[1]['x'][0][0]))
+                self.assertEqual(choice,initial)
+                self.assertFalse(has_user_evidence(note))
+                self.assertEqual(refined[0],source[0])
+                self.assertEqual(sum(refined[2].values()),10000.)
+
     def test_port_air_four_groups_and_supervision(self):
         from caumax_consulta.siose_ar_dialog import write_approved_po
         from caumax_consulta.siose_wfs import needs_justification

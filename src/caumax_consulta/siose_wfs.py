@@ -56,9 +56,9 @@ def is_wfs_code(code): return int(code) >= OFFSET
 # nor a SIGPAC declaration proves irrigation at observation, species
 # or the internal makeup of a mosaic. Keep context for human review.
 CONTEXT_ONLY = {
-    tagged(111): 'La morfología de casco no cuantifica el sellado. CLC2018 111/112 es contexto de una unidad 1:100.000, no medición del recinto WFS.',
-    tagged(112): 'La trama de ensanche no cuantifica el sellado. CLC2018 111/112 es contexto de una unidad 1:100.000, no medición del recinto WFS.',
-    tagged(113): 'La separación del núcleo no cuantifica el sellado. CLC2018 111/112 no distingue 11200, 11210 y 11220 en el recinto WFS.',
+    tagged(111): 'La morfología de casco no cuantifica el sellado. 11100 inicial provisional; cambiar a 11200 exige evidencia de tejido y sellado real. CLC2018 111/112 es contexto, no medición del recinto WFS. Copa de árbol no acredita suelo permeable.',
+    tagged(112): 'La trama de ensanche no cuantifica el sellado. 11200 inicial provisional; 11100 exige uso residencial continuo y >80 % de sellado real. CLC2018 111/112 solo contexto. Toda alternativa necesita fuente y fecha.',
+    tagged(113): 'La separación del núcleo no cuantifica el sellado. 11200 inicial provisional; 11210/11220 españoles tienen igual P₀ pero no equivalen a clases de densidad homónimas de Urban Atlas. 11100 solo con >80 % sellado y tejido residencial continuo. Toda alternativa exige evidencia.',
     tagged(121): 'Verificar actividad, patios, naves, sellado y drenaje. 12100-granjas es provisional; 12100 industrial/comercial exige justificación. WFS no declara 27 nativo; Catastro currentUse es dominante de parcela y no prueba actividad de cada nave. No es 121 nativo SNE. Separar agua solo con geometría o fracción identificada.',
     tagged(122): 'Instalación forestal, no el 122 nativo ZAB sin cubierta específica. 12100 provisional; 12120 y 21100-viveros exigen justificación. CLC 211 no acredita vivero de secano. Excluir bosque anexo.',
     tagged(123): '123 incluye extracción, preparación primaria e instalaciones/depósitos asociados. 13100 provisional; 13200 solo residuo/estéril acreditado, no acopio útil. Superficies restauradas, huecos inundados en desuso o transformación industrial independiente: identificar cubierta y actividad, elección manual justificada; no deducir fracciones del CLC2018 ni del derecho minero.',
@@ -183,6 +183,8 @@ def decision_status(code, rule, note):
 def decision_note(code, rule, note='', *, manual=False):
     if (rule == '21220' or code == tagged(220)) and not has_user_evidence(note):
         raise ValueError('Justifique material, fracción cubierta, captación, drenaje, fecha y fuente; 21220 histórico asigna 0 mm.')
+    if code in (tagged(111),tagged(112),tagged(113)) and needs_justification(code,rule) and not has_user_evidence(note):
+        raise ValueError('Justifique tejido urbano, sellado real, actividad, geometría, fecha y fuente; Urban Atlas no identifica el subtipo CLC español.')
     if code == tagged(150) and needs_justification(code, rule) and not has_user_evidence(note):
         raise ValueError('Justifique composición, sellado, geometría, riego y laboreo cuando proceda, fecha y fuente de la huerta.')
     if rule == '32400-empantanadas' and not has_user_evidence(note):
@@ -233,7 +235,10 @@ def decision_note(code, rule, note='', *, manual=False):
 
 def needs_justification(code, rule=None):
     # A family-level overlay cannot prove these specific historical rows.
+    from .siose_ar import urban_profile_review
     return (rule in ('21100-viveros', '21220', '32400-empantanadas')
+            or urban_profile_review(code,rule)
+            or (code in (tagged(111),tagged(112),tagged(113)) and rule is not None and rule != default_rule(code))
             or (code in (tagged(121),tagged(122),tagged(171),tagged(172)) and rule is not None and rule != default_rule(code))
             or (code in (tagged(123),tagged(411),tagged(412)) and rule is not None and rule != default_rule(code))
             or (code == tagged(161) and rule is not None and rule != '12200')
