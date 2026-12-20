@@ -10,7 +10,7 @@ from osgeo import gdal
 from qgis.core import QgsApplication,QgsProject
 from qgis.PyQt.QtWidgets import QMessageBox
 from caumax_consulta.clark_engine import Event,solve
-from caumax_consulta.clark_animation import spatial_frame,AnimationPanel
+from caumax_consulta.clark_animation import spatial_frame,AnimationPanel,_contribution_stops,BLUES,REDS,GREENS
 from caumax_consulta.clark_routed_frames import ModClarkFrames,ROUTED_VARIABLES
 from caumax_consulta.clark_spatial import read_travel_grid,read_po_grid,NODATA,TravelGrid
 from caumax_consulta.clark_compare import read_hydrographs,ComparisonPanel
@@ -35,6 +35,79 @@ class AnimationTests(unittest.TestCase):
                 self.assertEqual(pe[1,1],NODATA)
             if rain[i]==0:self.assertTrue(np.all(pe[mask]>=0))
 
+    def test_relative_flow_ramp_and_motion_against_travel_time(self):
+        for cells in ([0.,0.],[.004,.004],[1.e-9,1.e-8,.003,.5]):
+            data=np.array([NODATA,*cells],dtype=np.float32)
+            before=data.copy()
+            stops=_contribution_stops(data)
+            np.testing.assert_array_equal(data,before)
+            self.assertEqual(stops[0],(0.,BLUES[0]))
+            if max(cells)==0:
+                self.assertEqual(len(stops),1)
+            else:
+                self.assertEqual(stops[-1],(float(data.max()),BLUES[-1]))
+                self.assertTrue(all(a[0]<b[0] for a,b in zip(stops,stops[1:])))
+
+        # A pulse travels from cells with delays of 0, 6 and 12 steps.
+        grid=TravelGrid(np.array([[0.,100.,200.]]),np.ones((1,3),bool),
+                        (0.,25.,0.,0.,0.,-25.),'',625.,np.zeros((1,3)))
+        start=datetime(2026,12,20)
+        event=Event(start,start+timedelta(hours=2),300,(300,),(30.,))
+        result=solve(event,1875.,1.,.16,0.,['modclark_ki'],distances=grid.cells,
+                     cell_areas=grid.areas,po_cells=grid.po[grid.mask])
+        frames=ModClarkFrames(result,grid)
+        for i,peak_cell in [(0,0),(6,1),(12,2),(6,1),(0,0)]:
+            data=frames.frame(i,'routed_q',NODATA)
+            self.assertEqual(int(data.argmax()),peak_cell)
+            self.assertEqual(_contribution_stops(data)[-1][0],float(data.max()))
+            self.assertAlmostEqual(float(data.sum()),result['methods']['modclark_ki']['q'][i],places=7)
+
+    def test_rain_and_discharge_chart_labels(self):
+        from unittest.mock import MagicMock
+        from caumax_consulta.clark_hydrograph import draw_chart,draw_rain
+        from qgis.PyQt.QtGui import QPainter
+        panel=SimpleNamespace(result={'event':SimpleNamespace(step_seconds=60),
+            'rain':np.array([.125,1.25,0.]),
+            'methods':{'modclark_ki':{'q':[0.,1.234,2.567],'peak_m3s':2.567}}},
+            _cumulative=np.array([.125,1.375,1.375]))
+        def texts(draw,frame):
+            painter=MagicMock(spec=QPainter)
+            draw(painter,panel,frame)
+            return [call.args[-1] for call in painter.drawText.call_args_list]
+        self.assertEqual(texts(draw_chart,1),['ModClark (distribuido)','Q = 1,23 m³/s','Qp = 2,57 m³/s','Tiempo 0,02 / 0,05 h'])
+        self.assertEqual(texts(draw_rain,1),['Lluvia','P = 1,25 mm','Acumulada = 1,38 mm','Tiempo 0,02 / 0,05 h'])
+        self.assertIn('P = 0,00 mm',texts(draw_rain,2))
+
+    def test_icons_and_playback_states(self):
+        panel=AnimationPanel()
+        self.addCleanup(panel.dispose)
+        panel.resize(900,280)
+        panel.show()
+        self.app.processEvents()
+        self.assertLess(panel.variable.x(),panel.method.x())
+        self.assertEqual(panel.variable.iconSize().width(),16)
+        def colors(icon):
+            image=icon.pixmap(16,16).toImage()
+            return {image.pixelColor(x,y).name() for x in range(16) for y in range(16)
+                    if image.pixelColor(x,y).alpha()>200}
+        for i,color in enumerate(('#d22d32','#118148','#0756af','#d22d32','#118148')):
+            palette=colors(panel.variable.itemIcon(i))
+            self.assertIn(color,palette)
+            self.assertEqual('#1b364d' in palette,i>=3)
+        panel.set_result(dict(methods={'modclark_ki':{'q':[0.,1.]}},rain=[0.,2.],
+            event=SimpleNamespace(start=datetime(2026,12,20),step_seconds=300)),None,None)
+        panel.play.click()
+        self.assertTrue(panel.timer.isActive())
+        self.assertIn('#07873e',colors(panel.play.icon()))
+        panel.play.click()
+        self.assertFalse(panel.timer.isActive())
+        self.assertIn('#d32231',colors(panel.play.icon()))
+        panel.play.click()
+        panel.home.click()
+        self.assertEqual(panel.play.text(),'Reproducir')
+        self.assertFalse(panel.timer.isActive())
+        panel.close()
+
     def test_qgis_frames_and_user_removal(self):
         fixture=spatial.SpatialTests();fixture.setUp();self.addCleanup(fixture.doCleanups)
         grid=read_travel_grid(fixture.raster('d8.tif',[[2,4],[1,0]]),fixture.a)
@@ -57,15 +130,38 @@ class AnimationTests(unittest.TestCase):
         project=QgsProject.instance()
         canvas=QgsMapCanvas()
         canvas.resize(900,600)
+        canvas.show()
+        self.app.processEvents()
+        self.addCleanup(canvas.close)
         canvas.setDestinationCrs(project.mapLayer(panel._point_id).crs())
-        canvas.setExtent(project.mapLayer(panel._raster_id).extent())
+        extent=project.mapLayer(panel._raster_id).extent()
+        extent.scale(3.)
+        canvas.setExtent(extent)
         panel._chart=OutletChart(canvas,panel)
-        self.assertFalse(panel._chart.grab().isNull())
+        chart=panel._chart
+        self.assertFalse(chart.grab().isNull())
+        self.assertFalse(chart.rain_chart.grab().isNull())
+        self.assertTrue(chart.rain_chart.isVisible())
+        self.assertFalse(chart.geometry().intersects(chart.rain_chart.geometry()))
+        rain_start=chart.rain_chart.grab().toImage()
+        canvas.setRotation(15.)
+        chart.reposition()
+        self.assertFalse(chart.geometry().intersects(chart.rain_chart.geometry()))
+        from qgis.core import QgsCoordinateReferenceSystem
+        canvas.setDestinationCrs(QgsCoordinateReferenceSystem('EPSG:3857'))
+        canvas.setExtent(canvas.mapSettings().layerExtentToOutputExtent(project.mapLayer(panel._raster_id),extent))
+        chart.reposition()
+        self.assertTrue(chart.rain_chart.isVisible())
+        self.assertTrue(canvas.viewport().rect().contains(chart.rain_chart.geometry()))
         layer=project.mapLayer(panel._raster_id)
         self.assertTrue(layer.isValid())
         self.assertEqual(panel.method.currentData(),'modclark_ki')
+        self.assertEqual(panel.method.currentText(),'ModClark (distribuido)')
         self.assertEqual(panel.variable.currentData(),'routed_q')
+        self.assertEqual(layer.renderer().legendSymbologyItems()[0][0],'Sin aporte')
         panel.slider.setValue(10)
+        self.assertNotEqual(chart.rain_chart.grab().toImage(),rain_start)
+        self.assertEqual(layer.renderer().legendSymbologyItems()[-1][1].name(),BLUES[-1])
         ds=gdal.Open(str(panel._file))
         frame=ds.ReadAsArray()
         self.assertEqual(ds.GetRasterBand(1).GetUnitType(),'m³/s por celda')
@@ -74,11 +170,13 @@ class AnimationTests(unittest.TestCase):
         self.assertGreater(frame[grid.mask].sum(),0)
         panel.variable.setCurrentIndex(panel.variable.findData('runoff_inc'))
         panel.slider.setValue(1)
+        self.assertEqual(layer.renderer().legendSymbologyItems()[-1][1].name(),REDS[-1])
         self.assertEqual(panel._raster_id,layer.id())
         ds=gdal.Open(str(panel._file))
         frame=ds.ReadAsArray();ds=None
         np.testing.assert_allclose(frame[grid.mask].mean(),result['methods']['modclark_ki']['excess_mm'][1],rtol=1e-6)
         panel.variable.setCurrentIndex(panel.variable.findData('loss_cum'))
+        self.assertEqual(layer.renderer().legendSymbologyItems()[-1][1].name(),GREENS[-1])
         ds=gdal.Open(str(panel._file));loss=ds.ReadAsArray();ds=None
         self.assertAlmostEqual(float(np.mean(loss[grid.mask])),
                                float(result['rain'][:2].sum()-result['methods']['modclark_ki']['excess_mm'][:2].sum()),places=5)
@@ -88,7 +186,7 @@ class AnimationTests(unittest.TestCase):
         self.assertEqual(panel.method.count(),1)
         self.assertEqual(panel.method.findData('clark'),-1)
         self.assertEqual([panel.variable.itemData(i) for i in range(panel.variable.count())],
-                         ['routed_q','runoff_inc','runoff_cum','loss_inc','loss_cum'])
+                         ['runoff_inc','loss_inc','routed_q','runoff_cum','loss_cum'])
         self.assertEqual((panel.stride.value(),panel.speed.value()),(1,500))
         for button in (panel.home,panel.loop,panel.record):
             self.assertFalse(button.icon().isNull())
@@ -114,8 +212,12 @@ class AnimationTests(unittest.TestCase):
             start=video.index(b'\xff\xd8\xff')
             self.assertEqual(QImage.fromData(video[start:],'JPEG').width(),1280)
             self.assertEqual(panel.slider.value(),0)
+        self.assertEqual(chart.rain_chart.grab().toImage(),rain_start)
         old_id=panel._raster_id
         project.removeMapLayer(old_id)
+        self.assertIsNone(panel._chart)
+        self.assertTrue(chart.isHidden())
+        self.assertTrue(chart.rain_chart.isHidden())
         self.assertIsNone(panel._raster_id)
         panel.slider.setValue(2)
         self.assertIsNone(panel._raster_id)

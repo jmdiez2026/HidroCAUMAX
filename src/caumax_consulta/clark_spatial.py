@@ -230,7 +230,7 @@ def export_travel_layers(folder,grid,result,*,cancelled=lambda:False):
         ki=np.full(grid.mask.shape,NODATA,dtype=np.float32)
         ki[grid.mask]=result['travel_seconds']*(result['r_h']/result['tc_h'])/3600
         _write(folder/'ki_modclark_h.tif',grid,ki,gdal.GDT_Float32,NODATA,
-               'ModClark distribuido · Kᵢ','h')
+               'ModClark (distribuido) · Kᵢ','h')
     b._check_cancel(cancelled)
     return folder
 
@@ -293,8 +293,8 @@ def export_hec_schematic(folder,analysis,tc_h,class_count=10,*,cancelled=lambda:
     grid,time=schematic_hec_grid(analysis,tc_h,cancelled=cancelled)
     classes=np.where(grid.mask,np.clip(np.ceil(time/tc_h*class_count),1,class_count),0).astype(np.int16)
     _write(folder/'clark_hec_tiempo_orientativo_h.tif',grid,time,gdal.GDT_Float32,NODATA,
-           'Clark HEC: tiempo orientativo por distancia y cuantiles, no tiempo de flujo real','h')
-    _write(folder/'clark_hec_isocronas_orientativas.tif',grid,classes,gdal.GDT_Int16,0,'Clark HEC: isocronas orientativas')
+           'Clark (discreto) · tiempo orientativo por distancia y cuantiles, no tiempo de flujo real','h')
+    _write(folder/'clark_hec_isocronas_orientativas.tif',grid,classes,gdal.GDT_Int16,0,'Clark (discreto) · isocronas orientativas')
     return _polygonize(folder/'clark_hec_isocronas_orientativas.tif',folder/'clark_hec_isocronas_orientativas.gpkg',
                        grid,tc_h,class_count,cancelled)
 

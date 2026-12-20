@@ -47,6 +47,16 @@ def _fmt_table(value):
     return text.rstrip('0').rstrip(',') if ',' in text else text
 
 
+def _event_summary(result):
+    methods=result['methods']
+    parts=[f"Precipitación = {_fmt(float(np.sum(result['rain'])))} mm"]
+    for key,values in methods.items():
+        if len(methods)>1:parts.append(NAMES[key])
+        parts.append(f"Escorrentía = {_fmt(float(np.sum(values['excess_mm'])))} mm")
+        parts.append(f"Qp = {_fmt(values['peak_m3s'])} m³/s")
+    return ' · '.join(parts)
+
+
 class MinuteStep(QDoubleSpinBox):
     def textFromValue(self,value):
         text=super().textFromValue(value)
@@ -222,23 +232,27 @@ class ClarkDialog(QDialog):
         self.refresh_button.setIcon(refresh_icon);self.refresh_button.setIconSize(QSize(16,16))
         self.refresh_button.setToolTip('Actualizar la información de la cuenca, el P₀ y el pluviograma de entrada.')
         self.refresh_button.clicked.connect(self.refresh_context)
-        self.open_project_button=QPushButton('Abrir proyecto')
+        self.open_project_button=QPushButton('Abrir')
         self.open_project_button.setIcon(QIcon(str(Path(__file__).parent/'assets'/'abrir_consulta_modelo2.svg')))
         self.open_project_button.setToolTip('Recuperar una consulta guardada sin abrir Análisis Cuenca.')
         self.open_project_button.clicked.connect(self.open_saved_project)
-        self.save_project_button=QPushButton('Guardar proyecto')
+        self.save_project_button=QPushButton('Guardar')
         self.save_project_button.setIcon(QIcon(str(Path(__file__).parent/'assets'/'guardar_consulta_modelo3.svg')))
         self.save_project_button.setIconSize(QSize(16,16))
         self.save_project_button.setToolTip('Guardar la cuenca seleccionada. Para las series y parámetros de Clark, use Guardar junto a Calcular.')
         self.save_project_button.clicked.connect(self.save_basin_project)
-        header.addWidget(label);header.addWidget(self.basin,1);header.addWidget(self.open_project_button)
-        header.addWidget(self.save_project_button);header.addWidget(self.refresh_button)
+        self.close_button=QPushButton('Cerrar')
+        self.close_button.clicked.connect(self.reject)
+        self.close_button.setIcon(self.style().standardIcon(QStyle.SP_DialogCloseButton))
+        header.addWidget(label);header.addWidget(self.basin,1)
+        for button in (self.refresh_button,self.open_project_button,self.save_project_button,self.close_button):
+            header.addWidget(button)
         layout.addLayout(header)
         self.inputs=QWidget();inputs=QVBoxLayout(self.inputs);inputs.setContentsMargins(0,0,0,0);inputs.setSpacing(5)
         self.model_box=QGroupBox('Configuración del modelo');self.model_box.setObjectName('HidroCAUMAXClarkModelConfiguration')
         form=QGridLayout(self.model_box);form.setContentsMargins(7,5,7,5);form.setHorizontalSpacing(8);form.setVerticalSpacing(3)
-        self.clark=QCheckBox('Clark estándar HEC');self.clark.setChecked(True)
-        self.modclark=QCheckBox('ModClark distribuido');self.modclark.setChecked(True)
+        self.clark=QCheckBox(NAMES['clark']);self.clark.setChecked(True)
+        self.modclark=QCheckBox(NAMES['modclark_ki']);self.modclark.setChecked(True)
         self.modclark.setToolTip('P₀ distribuido por celda, traslado D8 y almacenamiento espacial Kᵢ = C · tᵢ, con tᵢ = Tc · Dᵢ/Dmáx.')
         form.addWidget(self.clark,0,0);form.addWidget(self.modclark,0,1)
         self.restore_po=QPushButton('Restaurar P₀')
@@ -256,7 +270,7 @@ class ClarkDialog(QDialog):
         self.po_threshold=QDoubleSpinBox();self.po_threshold.setObjectName('HidroCAUMAXClarkRunoffThreshold')
         self.po_threshold.setDecimals(2);self.po_threshold.setRange(0.,10000.);self.po_threshold.setSingleStep(.5)
         self.po_threshold.setSuffix(' mm');self.po_threshold.setKeyboardTracking(False)
-        self.po_threshold.setToolTip('Valor inicial de la fuente de la cuenca. Al editarlo se modifica únicamente el umbral uniforme de Clark estándar HEC. ModClark mantiene el P₀ de cada celda.')
+        self.po_threshold.setToolTip('Valor inicial de la fuente de la cuenca. Al editarlo se modifica únicamente el umbral uniforme de Clark (discreto). ModClark mantiene el P₀ de cada celda.')
         for spin in (self.tc,self.c,self.r,self.po_threshold):spin.setLocale(QLocale(QLocale.Spanish,QLocale.Spain))
         self.r.setReadOnly(True);self.r.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.r.setToolTip('K es el coeficiente de almacenamiento de Clark (h). A mayor K, más lenta es la recesión. K = C · Tc.')
@@ -268,19 +282,24 @@ class ClarkDialog(QDialog):
         self.start=QDateEdit();self.end=QDateEdit()
         self.start_time=QComboBox();self.end_time=QComboBox()
         self.dt=MinuteStep();self.dt.setDecimals(2);self.dt.setRange(.016666,60000000)
-        self.dt.setLocale(self.tc.locale());self.dt.setSuffix(' min');self.dt.setValue(5)
+        self.dt.setLocale(self.tc.locale());self.dt.setSuffix(' min');self.dt.setValue(1)
         self.dt.setKeyboardTracking(False)
-        self.iso=QSpinBox();self.iso.setRange(1,MAX_STEPS);self.iso.setValue(10)
-        self.iso.setToolTip('Tc dividido entre el intervalo de lluvia, redondeado al entero más próximo.')
+        self.dt.setToolTip('Paso de cálculo independiente de la duración de los intervalos de lluvia.')
+        self.iso=QSpinBox();self.iso.setRange(1,MAX_STEPS)
+        self._iso_default=None
+        self.iso.setToolTip('Por defecto se genera una isocrona por cada intervalo de lluvia. Puede cambiar este número.')
         parameters=QGridLayout();parameters.setVerticalSpacing(1);parameters.setHorizontalSpacing(8)
         self.tc.setToolTip('Tiempo de concentración de Análisis Cuenca, editable en horas.')
         for control in (self.tc,self.c,self.r,self.po_threshold):control.setMinimumWidth(100)
         self.po_threshold.setStyleSheet('QDoubleSpinBox {background:#fff8df;}')
-        parameter_fields=(('Tc (h)',self.tc),('Coeficiente C',self.c),('K = C · Tc',self.r),('Umbral P₀',self.po_threshold))
+        parameter_fields=(('Tc (h)',self.tc),('Coeficiente C',self.c),('Coeficiente de Almacenamiento K = C · Tc',self.r),('Umbral P₀',self.po_threshold))
         for col,(name,control) in enumerate(parameter_fields):
-            caption=QLabel(name);caption.setMinimumWidth(0)
+            caption=QLabel(name)
+            caption.setBuddy(control)
+            if control is self.r:
+                caption.setWordWrap(True)
             parameters.addWidget(caption,0,col);parameters.addWidget(control,1,col)
-            parameters.setColumnMinimumWidth(col,105);parameters.setColumnStretch(col,1)
+            parameters.setColumnMinimumWidth(col,105);parameters.setColumnStretch(col,3 if control is self.r else 2)
         form.addLayout(parameters,1,0,1,4)
         for date in (self.start,self.end):
             date.setDisplayFormat('dd/MM/yyyy');date.setCalendarPopup(True);date.setDate(QDate.currentDate());date.setKeyboardTracking(False)
@@ -302,8 +321,8 @@ class ClarkDialog(QDialog):
         self.count.setEditText('12');self.minutes.setEditText('5');self._by_count=False
         form.addWidget(self.manual_box,4,0,1,4)
         self.period_note=QLabel();self.period_note.setWordWrap(True);form.addWidget(self.period_note,5,0,1,4)
-        form.addWidget(QLabel('Intervalo de cómputo'),6,0);form.addWidget(self.dt,6,1)
-        form.addWidget(QLabel('Clases de isocronas'),6,2);form.addWidget(self.iso,6,3)
+        form.addWidget(QLabel('Intervalo de cómputo (Δt)'),6,0);form.addWidget(self.dt,6,1)
+        form.addWidget(QLabel('Número de isocronas'),6,2);form.addWidget(self.iso,6,3)
         recession_row=QHBoxLayout()
         self.recession_mode=QComboBox();self.recession_mode.addItem('Tc + n · K',True);self.recession_mode.addItem('Fin manual',False)
         self.recession=QSpinBox();self.recession.setRange(0,9999);self.recession.setSingleStep(1);self.recession.setValue(5)
@@ -413,7 +432,7 @@ class ClarkDialog(QDialog):
         self.area_amplitude.setLocale(self.tc.locale());self.area_amplitude.setRange(1,60000000);self.area_amplitude.setSingleStep(1)
         self.area_amplitude.setValue(5);self.area_amplitude.setSuffix(' min')
         self.area_amplitude.setKeyboardTracking(False)
-        self.area_amplitude.setToolTip('Amplitud inicial del pluviograma. En Clark HEC, Aᵢ es la diferencia de áreas acumuladas entre dos isocronas.')
+        self.area_amplitude.setToolTip('Amplitud inicial del pluviograma. En Clark (discreto), Aᵢ es la diferencia de áreas acumuladas entre dos isocronas.')
         self.area_mode.setCurrentIndex(1);self.time_area_plot.set_histogram(True)
         area_controls.addWidget(self.area_mode);area_controls.addWidget(QLabel('Amplitud:'));area_controls.addWidget(self.area_amplitude);area_controls.addStretch()
         self.travel_button=QPushButton('Tiempo de viaje D8 en QGIS')
@@ -440,17 +459,12 @@ class ClarkDialog(QDialog):
         results_layout.addWidget(self.tabs,1)
         self.input_splitter.setStretchFactor(0,2);self.input_splitter.setStretchFactor(1,1)
         self.input_splitter.setSizes([600,260])
-        foot=QHBoxLayout()
-        text=QLabel('Escorrentía directa · Ia = P₀, S = 5P₀ · modelo de evento · K requiere calibración. No incluye caudal base.')
-        text.setWordWrap(True);foot.addWidget(text,1)
-        close=QPushButton('Cerrar');close.clicked.connect(self.reject);foot.addWidget(close);layout.addLayout(foot)
         self.export.setIcon(QIcon(str(Path(__file__).parent/'assets'/'exportar_pd_modelo1.svg')))
         self.map_button.setIcon(QIcon(str(Path(__file__).parent/'assets'/'wms_map.svg')))
         self.travel_button.setIcon(QIcon(str(Path(__file__).parent/'assets'/'flujo_d8.svg')))
         self.rain_clear.setIcon(self.style().standardIcon(QStyle.SP_TrashIcon))
-        close.setIcon(self.style().standardIcon(QStyle.SP_DialogCloseButton))
         for button in (self.open_project_button,self.run,self.save,self.export,self.map_button,
-                       self.travel_button,self.rain_clear,close):
+                       self.travel_button,self.rain_clear,self.close_button):
             button.setIconSize(QSize(16,16))
         self.run.clicked.connect(self.calculate);self.save.clicked.connect(self.save_calculation)
         self.export.clicked.connect(lambda:self.export_results(False))
@@ -470,7 +484,6 @@ class ClarkDialog(QDialog):
         self.rain_clear.clicked.connect(lambda:self._schedule())
         self.rain_table.datedPasted.connect(self._dated)
         self.dt.valueChanged.connect(self.suggest_end)
-        self.tc.valueChanged.connect(self._default_iso)
         self.sim_end.dateTimeChanged.connect(self.invalidate)
         self.recession_mode.currentIndexChanged.connect(self._recession_changed)
         self.recession.valueChanged.connect(self.suggest_end)
@@ -715,9 +728,11 @@ class ClarkDialog(QDialog):
             self.rain_table.set_schedule(manual,ends,start,values)
             if force or step!=self._rain_step:
                 self._rain_step=step
-                self.dt.setValue(step/60)
                 self.area_amplitude.setValue(step/60)
-                self._default_iso()
+            # Follow the number of rainfall blocks until the user overrides it.
+            if self._iso_default is None or self.iso.value()==self._iso_default:
+                self.iso.setValue(len(ends))
+            self._iso_default=len(ends)
             notes=[]
             if manual and self._imported:
                 notes.append('Fechas importadas')
@@ -737,13 +752,7 @@ class ClarkDialog(QDialog):
         self.suggest_end()
         self.invalidate()
 
-    def _default_iso(self,*_):
-        if self._rain_step:self.iso.setValue(max(1,int(self.tc.value()*3600/self._rain_step+.5)))
-
     def _step_seconds(self):
-        # Preserve exact automatic rainfall boundaries despite the two-decimal display.
-        if self._rain_step and abs(self.dt.value()-self._rain_step/60)<=.5*10**(-self.dt.decimals())+1e-12:
-            return self._rain_step
         return self.dt.value()*60
 
     def _refresh_rain_preview(self,*_):
@@ -827,6 +836,9 @@ class ClarkDialog(QDialog):
         # A single edit can also change K, the simulation end and the isochrones.
         if recalculate and not self._sync and self._calculated_once and self.auto_recalculate.isChecked():
             self._recalc_timer.start()
+        if self._result is not None:
+            self.status.clear()
+            self._set_balance_warnings([])
         self._result=None;self._grid=None;self._folder=None;self._travel_cache_dir=None;self._iso_cache_dir=None
         self.travel_button.setEnabled(False)
         self.export.setEnabled(False);self.save.setEnabled(False);self._update_spatial_buttons()
@@ -1006,15 +1018,22 @@ class ClarkDialog(QDialog):
         self._render_area()
         self.animation.set_result(r,self._context,self._grid)
         self._link_plot_row(self.table,0)
-        summary=' · '.join(f'{NAMES[m]} Qp={_fmt(v["peak_m3s"])} m³/s' for m,v in methods.items())
+        self.status.setText(_event_summary(r))
         warnings=[]
         if any(v['generated_m3']>0 and (v['storage_m3']+v['transit_m3'])/v['generated_m3']>.005 for v in methods.values()):
             warnings.append('Recesión incompleta: queda volumen en almacenamiento/tránsito. Aumente la recesión o amplíe el fin de simulación.')
         if dt>r['tc_h']*360: warnings.append('Paso > Tc/10: compruebe sensibilidad temporal.')
-        if self._grid is not None and self._grid.po_sampling:warnings.append(self._grid.po_sampling+'.')
+        if self._grid is not None and self._grid.po_sampling:
+            note=self._grid.po_sampling.removeprefix('Malla P₀ coincidente con D8').lstrip(' ·')
+            if note:warnings.append(note+'.')
         if self._context.po_coverage is not None and self._context.po_coverage<.999:warnings.append('El P₀ medio procede de cobertura parcial.')
-        self.status.setText(f"Lluvia {_fmt(float(r['rain'].sum()))} mm · {summary}." + ('\n'+' '.join(warnings) if warnings else ' · Balance de masas comprobado.'))
+        self._set_balance_warnings(warnings)
         self.tabs.setCurrentIndex(0)
+
+    def _set_balance_warnings(self,warnings):
+        index=self.tabs.indexOf(self.balance_table)
+        self.tabs.setTabToolTip(index,'\n'.join(warnings))
+        self.tabs.setTabIcon(index,self.style().standardIcon(QStyle.SP_MessageBoxWarning) if warnings else QIcon())
 
     def _area_minutes(self):
         minutes=self.area_amplitude.value()
@@ -1157,7 +1176,7 @@ class ClarkDialog(QDialog):
         group=root.findGroup('HidroCAUMAX · Hidrogramas') or root.insertGroup(0,'HidroCAUMAX · Hidrogramas')
         fields=[('distancia_flujo_m.tif','Distancia D8 al cierre','m',float(self._grid.cells.max()))]
         if 'modclark_ki' in self._result['methods']:
-            fields.append(('ki_modclark_h.tif','ModClark distribuido · Kᵢ','h',self._result['r_h']))
+            fields.append(('ki_modclark_h.tif','ModClark (distribuido) · Kᵢ','h',self._result['r_h']))
         fields.append(('tiempo_viaje_h.tif','Tiempo de viaje D8 al cierre','h',self._result['tc_h']))
         for filename,title,unit,maximum in fields:
             path=str(folder/filename)
@@ -1241,7 +1260,7 @@ class ClarkDialog(QDialog):
         n=self.iso.value()
         tc=self._result['tc_h']
         kinds=(('isocronas.gpkg','tiempo_viaje_h.tif','Isocronas D8 Clark-ModClark'),
-               ('clark_hec_isocronas_orientativas.gpkg','clark_hec_tiempo_orientativo_h.tif','Clark HEC · Isocronas orientativas'))
+               ('clark_hec_isocronas_orientativas.gpkg','clark_hec_tiempo_orientativo_h.tif','Clark (discreto) · Isocronas orientativas'))
         loaded=False;active_layer=None
         for vectorfile,rasterfile,title in kinds:
             if not (folder/vectorfile).is_file():continue
@@ -1276,7 +1295,7 @@ class ClarkDialog(QDialog):
                 project.addMapLayer(layer,False)
                 node=group.insertLayer(0,layer);node.setExpanded(False);node.setItemVisibilityChecked(checked)
         if (folder/'ki_modclark_h.tif').is_file():
-            layer=QgsRasterLayer(str(folder/'ki_modclark_h.tif'),'HidroCAUMAX · ModClark distribuido · Kᵢ (h)')
+            layer=QgsRasterLayer(str(folder/'ki_modclark_h.tif'),'HidroCAUMAX · ModClark (distribuido) · Kᵢ (h)')
             if layer.isValid():
                 layer.setCustomProperty('HidroCAUMAX/clark_modclark',True)
                 from .layer_order import EXPORT_OWNER_PROPERTY
@@ -1290,7 +1309,7 @@ class ClarkDialog(QDialog):
             if active_layer is not None and hasattr(self.iface,'mapCanvas'):
                 self.iface.mapCanvas().setExtent(active_layer.extent())
                 self.iface.mapCanvas().refresh()
-        self.status.setText('Isocronas cargadas directamente en QGIS. Las de Clark HEC son orientativas, no tiempos físicos.' if loaded else 'No se pudo cargar ninguna capa de isocronas.')
+        self.status.setText('Isocronas cargadas directamente en QGIS. Las de Clark (discreto) son orientativas, no tiempos físicos.' if loaded else 'No se pudo cargar ninguna capa de isocronas.')
 
     def dispose(self):
         if self._disposed:return
