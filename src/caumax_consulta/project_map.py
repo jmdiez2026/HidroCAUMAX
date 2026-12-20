@@ -569,6 +569,11 @@ def restore_map(project, data, iface=None, *, folder=None):
         _position(node, info)
         restored.append(layer)
 
+    # A previous session may have created two indistinguishable P₀ groups.
+    # Consolidate only after the actual layer ownership is available.
+    from .po_layer_group import merge_groups
+    merge_groups(project)
+
     canvas = _canvas(iface)
     if data['crs']:
         crs = QgsCoordinateReferenceSystem(data['crs'])

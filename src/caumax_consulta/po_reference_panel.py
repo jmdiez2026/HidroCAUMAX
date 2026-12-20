@@ -1,10 +1,13 @@
 """Read-only, on-demand explanations of the two published Po rasters."""
+from html import escape
+
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from qgis.core import QgsApplication, QgsTask
 
 from .internal_po_widget import InternalPoTable, detail_button
+from .po_soil_widget import po_mean_html
 
 
 def _decimal(value, places=2):
@@ -150,6 +153,7 @@ class PoReferencePanel(QWidget):
             self.table.show()
             self.status.show()
         elif self._task is None:
+            self.status.setTextFormat(Qt.PlainText)
             self.status.setText('Calculando las superficies dentro de la cuenca…')
             self.status.show()
             self._task = _BreakdownTask(self._title, self._context, self._finished)
@@ -163,6 +167,7 @@ class PoReferencePanel(QWidget):
             return
         self._task = None
         if not success or not task.rows:
+            self.status.setTextFormat(Qt.PlainText)
             self.status.setText(task.error or 'No se pudo completar el desglose. Cambia de fuente o de MDT para recalcularlo.')
         else:
             result = self._context[1]
@@ -174,9 +179,10 @@ class PoReferencePanel(QWidget):
             if self._source == 'miteco500':
                 detail += ('\nEl ráster de CAUMAX 3.0 aporta Po en mm. Incluye cambios de usos de '
                            '2006, 2012 y 2018.')
-            self.status.setText(
-                f"Po medio: {_decimal(result['mean_mm'])} mm · "
-                f"Superficie válida: {_decimal(result['valid_area_m2'] / 1e6)} km² "
-                f"({_decimal(result['valid_fraction'] * 100)} %).\n"
-                f"Aporte = Po × superficie de la fila / superficie válida.{detail}")
+            self.status.setTextFormat(Qt.RichText)
+            summary = (f"Superficie válida: {_decimal(result['valid_area_m2'] / 1e6)} km² "
+                       f"({_decimal(result['valid_fraction'] * 100)} %).\n"
+                       f"Aporte = Po × superficie de la fila / superficie válida.{detail}")
+            self.status.setText(f"Po medio: {po_mean_html(_decimal(result['mean_mm']))} · "
+                                + escape(summary).replace('\n', '<br/>'))
         self.height_changed.emit()

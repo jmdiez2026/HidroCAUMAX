@@ -22,6 +22,7 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from .basin_hydrology import effective_rainfall
+from .po_soil_widget import po_mean_html
 from .rainfall_table import HEADERS as RAINFALL_HEADERS, RainfallTable
 from .chart_export import ChartExport
 from .chart_workbook import Chart, Series
@@ -771,6 +772,8 @@ class BasinHydrologyWidget(QWidget):
         super().__init__(parent)
         self._analysis = None
         self._po_analysis_grid = None
+        # Display only. Never put old means, paths or layers in the calculation state.
+        self._po_references = {}
         self._state = None
         self._pending_po_source = None
         self._updating = False
@@ -2040,6 +2043,7 @@ class BasinHydrologyWidget(QWidget):
                 self._po_soil_preference = None
             self._analysis = None
             self._po_analysis_grid = None
+            self._po_references.clear()
             self._state = None
             self.set_internal_po_status('Selecciona una cuenca para calcular Po.')
             self._reset_torrentiality()
@@ -2055,6 +2059,8 @@ class BasinHydrologyWidget(QWidget):
         grid = (getattr(analysis, 'cell_width', None), getattr(analysis, 'cell_height', None))
         grid_changed = self._po_analysis_grid != grid
         self._po_analysis_grid = grid
+        if grid_changed and self._state is not None:
+            self._po_references.clear()
         if state is not _NOT_GIVEN and state is not None:
             restored = _normalise(state)
             self._check_identity(restored,fingerprint,area)
@@ -2099,6 +2105,7 @@ class BasinHydrologyWidget(QWidget):
             self._check_identity(restored,_fingerprint(current),_area(current))
         if analysis is not None:
             self._analysis = analysis
+        self._po_references.clear()
         self._apply(restored)
 
     def _show_query_inputs(self):
@@ -2120,6 +2127,8 @@ class BasinHydrologyWidget(QWidget):
             state = dict(state, rainfall_overrides=edits)
         self._updating = True
         try:
+            if self._state is not None and self._state['basin_fingerprint'] != state['basin_fingerprint']:
+                self._po_references.clear()
             if self._state is None or self._state['basin_fingerprint'] != state['basin_fingerprint']:
                 self._reset_torrentiality()
                 self._reset_erosivity()
@@ -2285,6 +2294,47 @@ class BasinHydrologyWidget(QWidget):
     def selected_po_source(self):
         return (self._state or {}).get('po_source', self._pending_po_source or 'none')
 
+    def po_references(self):
+        """Scalar comparisons for this study, including the original DEM resolution."""
+        return self._po_references.copy()
+
+    def restore_po_references(self, references):
+        # A source click can automatically move the same study from MDT500
+        # to MDT25 or vice versa, including an intermediate smoothing pass.
+        self._po_references = references.copy()
+        self._show_po_references()
+
+    def _remember_po_mean(self, source, record):
+        if not record or record.get('mean_mm') is None or _UNKNOWN_LEGACY_PO in record.get('notes', ()):
+            return
+        method = ''
+        if source in ('internal', 'siose'):
+            from .po_soil import NAMES
+            method = NAMES.get(self._state.get('po_'+source+'_info', {}).get('soil_method'), '')
+        self._po_references[source] = (record['mean_mm'], self._po_mdt_resolution(),
+                                       self._state['basin_area_m2'], record['valid_fraction'], method)
+
+    def _show_po_references(self):
+        selected = self.selected_po_source()
+        for source, (mean, grid, area, fraction, method) in self._po_references.items():
+            if source == selected:
+                continue
+            prefix = {'adr100': 'p0', 'miteco500': 'po_miteco', 'internal': 'po_internal',
+                      'siose': 'po_siose'}[source]
+            label = getattr(self, prefix+'_label')
+            stats = getattr(self, prefix+'_statistics_label')
+            label.setText(f'P₀ medio en la cuenca: {po_mean_html(mean)}.')
+            detail = f'Referencia · MDT {grid} m'
+            if fraction < .99999:
+                detail += f' · {_number(100*fraction)} %'
+            stats.setText(detail)
+            hint = (f'Última media calculada con MDT {grid} m · {_number(area/1e6)} km²'
+                    + (' · '+method if method else '') +
+                    f' · Área válida: {_number(100*fraction)} %.\n'
+                    'Solo como referencia. El cálculo usa exclusivamente la fuente marcada.')
+            label.setToolTip(hint)
+            stats.setToolTip(hint)
+
     def _po_source_toggled(self, source, checked):
         if self._updating or self._state is None:
             return
@@ -2313,6 +2363,8 @@ class BasinHydrologyWidget(QWidget):
             retired=[]
             slots={'adr100':('p0_result',None),'miteco500':('po_miteco_result',None),
                    'internal':('po_internal_result','po_internal_info'),'siose':('po_siose_result','po_siose_info')}
+            if previous in slots:
+                self._remember_po_mean(previous, updated.get(slots[previous][0]))
             # Explicitly deselecting or switching sources abandons the current
             # working raster. Retain the previous rules/burn scenario only.
             # Restoring a saved consultation uses the non-destructive path.
@@ -2504,11 +2556,11 @@ class BasinHydrologyWidget(QWidget):
         if p0 is None:
             mean_label.setText('P₀ medio en la cuenca: pendiente de cálculo.')
             statistics_label.setText('Máx, Mín y Desv.: no calculados.')
+            statistics_label.setToolTip('')
             coverage_label.setText('Cobertura: no calculada.')
             mean_label.setToolTip('')
         else:
-            mean = ('sin dato válido' if p0['mean_mm'] is None else
-                    f"{p0['mean_mm']:.2f}".replace('.', ',')+' mm')
+            mean = 'sin dato válido' if p0['mean_mm'] is None else po_mean_html(p0['mean_mm'])
             mean_label.setText(f'P₀ medio en la cuenca: {mean}.')
             statistics = p0.get('statistics')
             if statistics is None:
@@ -2565,6 +2617,7 @@ class BasinHydrologyWidget(QWidget):
                     if selected and not ref.details_button.isEnabled():
                         ref.status.setText('Pendiente de cálculo de la capa seleccionada.')
                         ref.status.show()
+        self._show_po_references()
         mdt_resolution = self._po_mdt_resolution()
         self.po_source_checks['miteco500'].setText(f'MITECO 500x500m · MDT {mdt_resolution}m')
         adr_check = self.po_source_checks['adr100']

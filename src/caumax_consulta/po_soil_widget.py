@@ -1,4 +1,6 @@
 """Compact preference controls and source documentation for internal P0."""
+from html import escape
+
 from qgis.PyQt.QtCore import Qt, QSize, QSignalBlocker, pyqtSignal
 from qgis.PyQt.QtGui import QFont
 from qgis.PyQt.QtWidgets import (QGridLayout, QCheckBox, QComboBox, QHBoxLayout,
@@ -6,7 +8,14 @@ from qgis.PyQt.QtWidgets import (QGridLayout, QCheckBox, QComboBox, QHBoxLayout,
 from .po_soil import METHODS, NAMES, AGGREGATES, normalise_choice, summary, applied_basin_mean
 from .hydrologic_groups import HYSOGS_SOURCE, IGME_SOURCE, METHOD_SOURCE
 
-BUSY_STYLE = 'color: #c00000; font-weight: bold;'
+PO_EMPHASIS_STYLE = 'color: #c00000; font-weight: bold;'
+BUSY_STYLE = PO_EMPHASIS_STYLE
+
+
+def po_mean_html(value):
+    """Emphasize the mean and its unit, preserving the reference panel's '<0,01'."""
+    number = value if isinstance(value, str) else f'{value:.2f}'.replace('.', ',')
+    return f'<span style="{PO_EMPHASIS_STYLE}">{escape(number)} mm</span>'
 
 
 class PoProgressLabel(QLabel):
@@ -93,7 +102,7 @@ class PoSoilWidget(QWidget):
             self.info[method]=info_button(self,method)
             heading.addWidget(self.info[method])
             heading.addStretch(1)
-            label=PoProgressLabel(self);label.setTextFormat(Qt.PlainText);label.setWordWrap(True)
+            label=PoProgressLabel(self);label.setTextFormat(Qt.RichText);label.setWordWrap(True)
             self.values[method]=label;grid.addWidget(label,1,i)
             check.toggled.connect(lambda yes,m=method:self._toggle(m,yes))
         self.apply_row=QHBoxLayout();self.apply_row.setSpacing(4)
@@ -107,7 +116,7 @@ class PoSoilWidget(QWidget):
         grid.addLayout(self.apply_row,0,0)
         self.apply.currentIndexChanged.connect(self._apply)
         self.applied_value=QLabel(self);self.applied_value.setWordWrap(True)
-        self.applied_value.setTextFormat(Qt.PlainText)
+        self.applied_value.setTextFormat(Qt.RichText)
         grid.addWidget(self.applied_value,1,0)
         self.note=QLabel(self);self.note.setWordWrap(True);layout.addWidget(self.note)
         self._fit_key=None
@@ -201,7 +210,7 @@ class PoSoilWidget(QWidget):
                 else:
                     caption='P₀ aplicado: sin datos' if failed else 'Pendiente de ambas medias'
             else:
-                caption=f'P₀ aplicado: {value:.2f} mm'.replace('.',',')
+                caption=f'P₀ aplicado: {po_mean_html(value)}'
             self.applied_value.setText(caption)
             self.applied_value.setToolTip('Valor para el Método Racional. El ráster y la tabla siguen correspondiendo a '+NAMES[active]+'.')
         self.apply.setToolTip('Ráster y tabla: '+NAMES[active]+'. Las operaciones mayor, menor y media combinan únicamente los P₀ medios de la cuenca.' if mode else 'Criterio de grupos hidrológicos aplicado al cálculo de P₀.')
@@ -217,9 +226,9 @@ class PoSoilWidget(QWidget):
             if method not in checked:
                 value=''
             elif mean is None:
-                value=('Sin datos' if row else pending)
+                value=('Sin datos' if row else escape(pending))
             else:
-                value=f'{mean:.2f}'.replace('.',',')+' mm'
+                value=po_mean_html(mean)
                 coverage=row.get('valid_fraction')
                 if coverage is not None and coverage<.99999:
                     value+=f' · cobertura {100*coverage:.1f} %'.replace('.',',')

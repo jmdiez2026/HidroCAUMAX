@@ -283,6 +283,7 @@ class BasinDialog(QDialog):
         self._clip_edit_task = None
         self._clip_editor = None
         self._retirable_crops = {}
+        self._po_work_files = set()
         self._surface_edit_state = None
         self._po_clip_generation = 0
         self._po_clip_task = None
@@ -319,6 +320,7 @@ class BasinDialog(QDialog):
         self._resolution_controller = None
         self._active_resolution_key = None
         self._po_mdt_pending = None
+        self._po_comparison_target = None
         self._resolution_pending = False
         self._mdt2_request = None
         self._saving_project = False
@@ -2250,12 +2252,15 @@ class BasinDialog(QDialog):
         self._auto_hydrology_timer.start(0)
 
     def _po_source_retired(self, source, payload):
-        # An explicit checkbox action retires only disposable outputs.
+        # Invalidate the old calculation immediately, but retain its map until
+        # a replacement has actually been published. An explicit deselection
+        # with no successor still removes the previous preview.
         kind=self._po_kind(source)
         project=QgsProject.instance()
         old=payload.get('record') or {}
         info=payload.get('info') or {}
-        paths=[old.get('edited_clip_path'),info.get('clip')]
+        switching = self.basin_hydrology_widget.selected_po_source() != 'none'
+        paths=[info.get('clip')]
         if kind in ('po_internal','po_siose') and old.get('source_path'):
             base=Path(old['source_path'])
             paths.extend((base,base.with_suffix('.classes.tif')))
@@ -2268,7 +2273,13 @@ class BasinDialog(QDialog):
             if layer:
                 from .po_clip import clip_layer_path
                 paths.append(clip_layer_path(layer))
-            controls.detach_preview()
+            if switching:
+                if controls.preview_task:
+                    controls.preview_task.cancel()
+                    controls.preview_task=None
+                controls.remove_coverage_map()
+            else:
+                controls.detach_preview()
         else:
             if kind=='po_internal':
                 self._internal_po_controller.timer.stop()
@@ -2276,15 +2287,16 @@ class BasinDialog(QDialog):
                 self._internal_po_controller._failed=None
             self._cancel_po_preview_task(kind)
             paths.extend((getattr(self,'_'+kind+'_visible_path',None),getattr(self,'_'+kind+'_clip_path',None)))
-            self._detach_po_views((kind,))
-        # Only the dialog's registered working files can be retired.
-        # Protected official datasets and saved/exported projects are not in
-        # _retirable_crops after a save. Forget references to discarded copies.
-        for value in dict.fromkeys(p for p in paths if p):
-            path=Path(value).absolute()
-            self._forget_crop_preview(path)
-            self._retire_working_crop(path,project)
+            if not switching:
+                self._detach_po_views((kind,))
+        for value in paths:
+            if value and Path(value).absolute() in self._retirable_crops:
+                self._po_work_files.add(Path(value).absolute())
         self._cache_variant_state()
+        if not switching:
+            # A different source may still own the map while this one was
+            # pending. Release its provider before checking files on disk.
+            self._prune_po_previews(None)
 
     def _po_mdt_clicked(self, source, target, checked):
         if (not checked or self._disposed or self._saving_project
@@ -2316,6 +2328,7 @@ class BasinDialog(QDialog):
             self._po_auto_preview.schedule()
             return
         choice.setChecked(True)
+        self._po_comparison_target = (source, target)
         self._select_resolution(target)
 
     def _po_action(self, source, action):
@@ -2583,9 +2596,36 @@ class BasinDialog(QDialog):
     def _track_working_crop(self, path, layer, project):
         from .po_clip import tracked_crop_files
         key = Path(path).absolute()
-        files = tracked_crop_files(key, layer, project)
+        # Edits are user data. Only their display masks may be discarded.
+        is_po = layer is not None and layer.customProperty('HidroCAUMAX/hydrology_clipped') in (
+            'po', 'po500', 'po_internal', 'po_siose')
+        edited = (key.name.startswith(('Po_Editado_', 'P0_SIOSE_edit_')) or
+                  (is_po and bool(layer.customProperty('HidroCAUMAX/hydrology_edited', False))))
+        files = tracked_crop_files(key, layer, project, views_only=edited)
         if files:
             self._retirable_crops.setdefault(key, {}).update(files)
+            if is_po or (key.parent == results_directory('PoRecortes').absolute() and
+                          key.name.startswith(('Po_Interno_', 'Po_SIOSE_AR_', 'Po_SIOSE_vista_', 'Po_Cuenca_'))):
+                self._po_work_files.add(key)
+
+    def _retire_superseded_po(self, project, current):
+        """Review only P₀ datasets registered by this dialog, never enumerate the disk."""
+        retained = set()
+        if current is not None:
+            from .po_clip import clip_layer_path
+            retained.add(clip_layer_path(current).absolute())
+            kind = current.customProperty('HidroCAUMAX/hydrology_clipped')
+            state = self.basin_hydrology_widget.snapshot() or {}
+            record = state.get(self._po_result_key(kind)) or {}
+            if record.get('source_path'):
+                source = Path(record['source_path']).absolute()
+                retained.update((source, source.with_suffix('.classes.tif')))
+            if record.get('edited_clip_path'):
+                retained.add(Path(record['edited_clip_path']).absolute())
+        for path in self._po_work_files - retained:
+            self._forget_crop_preview(path)
+            self._retire_working_crop(path, project)
+        self._po_work_files.intersection_update(self._retirable_crops)
 
     def _preserve_working_crops(self, *args):
         from .generated_cleanup import preserve_group_files
@@ -2594,6 +2634,7 @@ class BasinDialog(QDialog):
         # A QGIS or analysis-project save can reference a working TIFF or VRT.
         # The current dialog will no longer retire its earlier crops on repeat.
         self._retirable_crops.clear()
+        self._po_work_files.clear()
 
     def _retire_working_crop(self, path, project, *, views_only=False):
         from .po_clip import retire_crop_files
@@ -2676,6 +2717,9 @@ class BasinDialog(QDialog):
                     ('po','po500','po_internal','po_siose') and
                 layer.id()!=current_id and not removable_clip(layer)):
                 project.removeMapLayer(layer.id())
+        if current or keep is None:
+            self._cache_variant_state()
+            self._retire_superseded_po(project, current)
 
     def _detach_po_views(self, kinds=('po', 'po500', 'po_internal')):
         """A different MDT changes the basin. Keep cached TIFFs for a return to this grid."""
@@ -3797,6 +3841,7 @@ class BasinDialog(QDialog):
             self.resolution_progress.setVisible(controller.busy or self._saving_project)
 
     def _resolution_error(self, text):
+        self._po_comparison_target = None
         if self._disposed:
             return
         request, self._mdt2_request = self._mdt2_request, None
@@ -4222,6 +4267,13 @@ class BasinDialog(QDialog):
         if not self._outlet_apply_pending:
             self._close_outlet_selection()
         previous_hydrology = self.basin_hydrology_widget.snapshot() or {}
+        # The P₀ selector may move a single study between MDT500 and MDT25.
+        # Carry only the numerical references, never the old rasters or statistics.
+        target, self._po_comparison_target = self._po_comparison_target, None
+        references = (self.basin_hydrology_widget.po_references()
+                      if target == (previous_hydrology.get('po_source'), key)
+                      and key != self._active_resolution_key
+                      and not self._outlet_apply_pending and not self._resolution_loading else {})
         previous_quantiles = self.quantiles_widget.snapshot() or {}
         if key in ('2', '0.5') and request is not None:
             self._leave_resolution(key)
@@ -4281,6 +4333,8 @@ class BasinDialog(QDialog):
         else:
             from .project_panels import restore_cached_panels
             restore_cached_panels(self)
+        if references:
+            self.basin_hydrology_widget.restore_po_references(references)
         self._resume_outlet_selection()
         self._po_auto_preview.schedule()
 

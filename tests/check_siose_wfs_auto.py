@@ -7,6 +7,7 @@ import sys
 from osgeo import gdal,ogr,osr
 from qgis.core import QgsApplication,QgsProject
 from qgis.PyQt.QtCore import QEventLoop,QTimer
+from qgis.PyQt.QtGui import QTextDocumentFragment
 from caumax_consulta import storage_layout,siose_wfs
 from caumax_consulta.basin_hydrology_widget import BasinHydrologyWidget
 from test_siose_wfs import sample
@@ -143,7 +144,7 @@ with TemporaryDirectory() as tmp:
         controller._disposed=True;ui.cancel_auto();ui.remove_coverage_map();QgsProject.instance().clear()
         sys.exit(0)
     assert abs(state['po_siose_result']['mean_mm']-expected)<1e-5,state['po_siose_result']
-    assert w.po_soil_widget.values['igme'].text().startswith(
+    assert QTextDocumentFragment.fromHtml(w.po_soil_widget.values['igme'].text()).toPlainText().startswith(
         f'P₀ medio: {expected:.2f} mm'.replace('.', ',')), w.po_soil_widget.values['igme'].text()
     if bare:
         record=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))
@@ -279,7 +280,7 @@ with TemporaryDirectory() as tmp:
     if partial:
         assert 'partial_approval' not in state['po_siose_info']
     assert abs(state['po_siose_result']['mean_mm']-expected)<1e-5
-    assert w.po_soil_widget.values['igme'].text().startswith(
+    assert QTextDocumentFragment.fromHtml(w.po_soil_widget.values['igme'].text()).toPlainText().startswith(
         f'P₀ medio: {expected:.2f} mm'.replace('.', ',')), w.po_soil_widget.values['igme'].text()
     if bare:
         record=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))

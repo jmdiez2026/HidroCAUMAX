@@ -313,6 +313,7 @@ def retain_latest_clip(project, kind, layer_id):
     project.removeMapLayers([
         layer.id() for layer in project.mapLayers().values()
         if layer.id() != layer_id and layer.customProperty('HidroCAUMAX/hydrology_clipped') == kind
+        and (kind not in PO_KINDS or not removable_clip(layer))
     ])
 
 
@@ -424,7 +425,8 @@ def retire_crop_files(files, project):
             if layer.providerType() == 'gdal' and source and _vrt_uses_crop(Path(source), files):
                 return
         registry = _registry(project)
-        if any(registry.get(name) != stamp or not _matches_reviewed_file(Path(name), stamp, identity)
+        if any(registry.get(name) != stamp or Path(name).stat().st_nlink != 1
+               or not _matches_reviewed_file(Path(name), stamp, identity)
                for name, (stamp, identity) in files.items() if Path(name).exists()):
             return
         # Release the view before removing the TIFFs it depends on.
@@ -595,7 +597,10 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
                     existing.setCustomProperty('HidroCAUMAX/hydrology_edited', True)
                 if fingerprint:
                     existing.setCustomProperty('HidroCAUMAX/hydrology_basin_fingerprint', fingerprint)
-                if existing_node.parent() != root:
+                if kind in PO_KINDS:
+                    from .po_layer_group import place
+                    existing_node = place(project, existing)
+                elif existing_node.parent() != root:
                     old_parent = existing_node.parent()
                     moved = existing_node.clone()
                     root.insertChildNode(0, moved)

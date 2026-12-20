@@ -196,8 +196,7 @@ class InternalPoController(QObject):
         dialog = self.dialog
         if hasattr(dialog,'_cancel_po_preview_task'):
             dialog._cancel_po_preview_task(_KIND)
-        if hasattr(dialog,'_detach_po_views'):
-            dialog._detach_po_views((_KIND,))
+        # The current map is replaced only once the next crop is ready.
 
     def use_project_result(self):
         """Relocating files in an offline project must not request CLC again."""
@@ -241,7 +240,6 @@ class InternalPoController(QObject):
         self._burn = scenario
         self._burn_context = basin_fingerprint(d.analysis)
         d._cancel_po_preview_task(_KIND)
-        d._detach_po_views((_KIND,))
         self.widget.set_internal_po_result(None, info)
         if scenario:
             self.widget.set_po_source('internal')
@@ -452,9 +450,7 @@ class InternalPoController(QObject):
             dialog._po_internal_clip_path = dialog._po_internal_visible_path = task.clip
             dialog._po_internal_clip_source = str(task.path)
             dialog._po_internal_clip_fingerprint = task.fingerprint
-        else:
-            if previous is not None and getattr(dialog,'_po_auto_preview',None) and dialog._po_auto_preview.started:
-                dialog._detach_po_views((_KIND,))
+        elif previous is None or not (getattr(dialog,'_po_auto_preview',None) and dialog._po_auto_preview.started):
             dialog._po_internal_clip_path = dialog._po_internal_visible_path = None
             dialog._po_internal_clip_source = dialog._po_internal_clip_fingerprint = None
             self.widget.set_clip_buffer_available(_KIND, False)
@@ -471,6 +467,8 @@ class InternalPoController(QObject):
             dialog._track_working_crop(task.clip, layer, self.project)
             retain_latest_clip(self.project, _KIND, layer.id())
             dialog._retire_working_crop(previous, self.project)
+            if hasattr(dialog, '_prune_po_previews'):
+                dialog._prune_po_previews(_KIND)
 
     def dispose(self):
         self._disposed = True

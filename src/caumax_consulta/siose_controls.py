@@ -312,7 +312,10 @@ class SioseControls:
         if self.recheck:
             self.recheck[1].cancel()
             self.recheck=None
-        self.detach_preview()
+        if self.preview_task:
+            self.preview_task.cancel()
+            self.preview_task = None
+        self.remove_coverage_map()
         self.auto_key=None
         self.auto_status=''
         with QSignalBlocker(self.buffer):
@@ -885,6 +888,10 @@ class SioseControls:
             raise ValueError('QGIS no pudo abrir '+layer.name())
         if previous and previous.isEditable():
             raise ValueError('Guarde antes los cambios de la capa anterior.')
+        if previous and kind=='po':
+            from .po_clip import removable_clip
+            if removable_clip(previous):
+                previous=None
         from .po_layer_group import add
         add(self.project, layer)
         self.ids[kind]=layer.id()
@@ -1138,8 +1145,10 @@ class SioseControls:
         current=Path(info.get('clip',''))
         layer=self.layer('po')
         if current.is_file() and (wanted==info.get('buffer_metres') or stats.get('edited_clip_path')):
-            if not layer:
+            from .po_clip import clip_layer_path
+            if not layer or clip_layer_path(layer) != current:
                 self.display(current,info.get('buffer_metres',0))
+                self._commit_preview()
             self.show_buffer()
             return
         if wanted and wanted!=info.get('buffer_metres'):
@@ -1175,6 +1184,7 @@ class SioseControls:
             try:
                 self.display(target,wanted,generated=True)
                 self.w._apply(updated)
+                self._commit_preview()
             except (OSError,ValueError,RuntimeError) as exc:
                 discard_crop_output(target)
                 self.status.setText(str(exc))
@@ -1303,8 +1313,6 @@ class SioseControls:
         generated=not result['stats'].get('edited_clip_path')
         if result['stats'].get('mean_mm') is not None:
             self.display(clip,metres,generated=generated)
-        else:
-            self.detach_preview()
         if generated and hasattr(self.parent,'_track_working_crop'):
             from .generated_cleanup import register_dataset
             source=Path(result['stats']['source_path'])
@@ -1312,6 +1320,12 @@ class SioseControls:
                 register_dataset(path,project=self.project)
                 self.parent._track_working_crop(path,None,self.project)
         self.w._apply(state)
+        if result['stats'].get('mean_mm') is not None:
+            self._commit_preview()
+
+    def _commit_preview(self):
+        if self.layer('po') and hasattr(self.parent, '_prune_po_previews'):
+            self.parent._prune_po_previews('po_siose')
 
     def display(self,clip,metres,*,generated=False):
         auto = getattr(self.parent, '_po_auto_preview', None)

@@ -131,7 +131,8 @@ class AutoPoPreview(QObject):
         if kind != 'po_siose':
             self.dialog._cancel_po_preview_task(kind)
             if not self.dialog._crop_record(kind).get('edited_clip_path'):
-                self.dialog._detach_po_views((kind,))
+                # Invalidate the match, not the previously working layer.
+                setattr(self.dialog, '_' + kind + '_clip_fingerprint', None)
         self.schedule()
 
     def request_key(self):
@@ -189,9 +190,11 @@ class AutoPoPreview(QObject):
             self.context = key
             self.failed = None
             self.reset_buffer(kind)
-            # Old sources are no longer the active calculation. Release before
-            # launching another worker, including a queued worker of another kind.
-            d._prune_po_previews(kind)
+            # Stop superseded jobs, but keep the last successful raster until
+            # the replacement can be drawn. A failed download is not a result.
+            for other in ('po', 'po500', 'po_internal'):
+                if other != kind:
+                    d._cancel_po_preview_task(other)
         if key[0] in self._removed_sources:
             return
         if d._basin_hydrology_busy():
@@ -231,6 +234,8 @@ class AutoPoPreview(QObject):
                             layer.customProperty('HidroCAUMAX/po_view_mdt_metres') == max(key[2:4])))
             if matched and (actual == wanted or edited or not Path(source).is_file()):
                 set_buffer_visible(layer, bool(wanted))
+                if changed:
+                    d._prune_po_previews(kind)
                 return
         if record.get('edited_clip_path'):
             try:
