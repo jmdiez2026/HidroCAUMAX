@@ -1,6 +1,8 @@
 """Vector working copy. A mixed polygon retains one geometry and all its components."""
 from pathlib import Path
 import json
+from copy import deepcopy
+from hashlib import sha256
 import math
 from collections import defaultdict
 from types import SimpleNamespace
@@ -8,7 +10,7 @@ from osgeo import ogr
 from qgis.core import (QgsCoordinateReferenceSystem, QgsFeature, QgsField, QgsGeometry,
                        QgsSpatialIndex, QgsVectorLayer, QgsVectorFileWriter)
 from qgis.PyQt.QtCore import QVariant
-from .basin_hydrology import _basin
+from .basin_hydrology import _basin, _check
 from .siose_ar import read_inventory, crop_group
 
 
@@ -39,19 +41,42 @@ def split_inventory(analysis, inventory, *, ring=False):
     return shapes,values,areas,area
 
 
+# One immutable snapshot per process. Grid, slope and soil are deliberately
+# absent: only the geometric split and evidence are cached, never P₀.
+_last_pair = None
+
+
 def load_pair(path, analysis, metres, cancel):
-    extent=expanded(analysis,metres)
-    full=read_inventory(path,extent,cancel)
+    global _last_pair
+    _check(cancel)
+    document = key = None
     if str(path).lower().endswith('.json'):
+        from .siose_wfs import FORMAT, inventory
+        payload = Path(path).read_bytes()
+        if len(payload) <= 32*1024**2:
+            key = (sha256(payload).digest(), bytes(analysis.geometry_wkb),
+                   analysis.crs_wkt, analysis.area_m2, metres)
+            cached = _last_pair
+            if cached is not None and cached[0] == key:
+                _check(cancel)
+                return deepcopy(cached[1])
+        document = json.loads(payload)
+        del payload
+        if document.get('format') != FORMAT:
+            # A local manifest can reference other mutable GeoPackages.
+            document = key = None
+    extent = expanded(analysis,metres)
+    if document is None:
+        full = read_inventory(path,extent,cancel)
+    else:
         from .siose_wfs_auxiliary import refine_inventory
+        full = inventory(document,extent,cancel)
         try:
-            document=json.loads(Path(path).read_text(encoding='utf-8'))
-            full=refine_inventory(full,document,extent,cancel)
+            full = refine_inventory(full,document,extent,cancel)
         except InterruptedError:
             raise
         except (OSError,ValueError,TypeError,KeyError,RuntimeError):
-            # Missing/old evidence must not prevent use of the original WFS.
-            pass
+            key = None  # Do not keep a transient failure.
     inside = split_inventory(analysis,full)
     if not inside[0]:
         raise ValueError('El GeoPackage no cubre la cuenca.')
@@ -59,7 +84,11 @@ def load_pair(path, analysis, metres, cancel):
     # The denominator of the exterior inventory is the requested fringe,
     # not the basin. This prevents a basin-only WFS cache from satisfying a
     # later explicit buffer request.
-    return inside,(*ring[:3],max(0.,extent.area_m2-inside[3]))
+    pair = inside,(*ring[:3],max(0.,extent.area_m2-inside[3]))
+    _check(cancel)
+    if key is not None:
+        _last_pair = (key,deepcopy(pair))
+    return pair
 
 
 def coverage_percent(inventory):

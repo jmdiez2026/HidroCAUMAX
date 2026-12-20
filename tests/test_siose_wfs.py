@@ -21,6 +21,115 @@ def sample(parts):
     return f'''<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:lcv="http://inspire.ec.europa.eu/schemas/lcv/4.0" xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:xlink="http://www.w3.org/1999/xlink" numberMatched="1" numberReturned="1"><wfs:member><lcv:LandCoverUnit gml:id="one"><lcv:geometry><gml:Surface srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:patches><gml:PolygonPatch><gml:exterior><gml:LinearRing><gml:posList>42.600 -4.880 42.600 -4.878 42.602 -4.878 42.602 -4.880 42.600 -4.880</gml:posList></gml:LinearRing></gml:exterior></gml:PolygonPatch></gml:patches></gml:Surface></lcv:geometry><lcv:landCoverObservation><lcv:LandCoverObservation>{mosaic}<lcv:observationDate>2016-01-01T00:00:00</lcv:observationDate></lcv:LandCoverObservation></lcv:landCoverObservation></lcv:LandCoverUnit></wfs:member></wfs:FeatureCollection>'''.encode()
 
 class WfsTests(unittest.TestCase):
+    def test_three_concurrent_tiles_and_deterministic_merge(self):
+        from threading import Barrier, get_ident
+        from caumax_consulta import siose_wfs as w
+        barrier=Barrier(3,timeout=5)
+        owner=get_ident()
+        updates=[]
+        def progress(value):
+            self.assertEqual(get_ident(),owner)
+            updates.append(value)
+        def response(request,**kw):
+            x=float(parse_qs(urlsplit(request.full_url).query)['BBOX'][0].split(',')[1])
+            barrier.wait()
+            return BytesIO(sample([(312,100)]).replace(b'id="one"',f'id="p{x}"'.encode()))
+        with TemporaryDirectory() as tmp, patch.object(w,'bounds_for',return_value=(42.,-5.,42.02,-4.86)), \
+                patch.object(w,'urlopen',side_effect=response),patch.object(w,'_enrich',side_effect=lambda a,r,*args:r):
+            record=json.loads(w.fetch(None,tmp,progress=progress).read_text())
+            longitudes=[float(pid[1:]) for pid in record['features']]
+            self.assertEqual(len(longitudes),3)
+            self.assertEqual(longitudes,sorted(longitudes))
+            self.assertEqual(updates,sorted(updates))
+            self.assertEqual(updates[-1],100)
+
+    def test_contained_tile_reuse_and_forced_refresh(self):
+        from caumax_consulta import siose_wfs as w
+        bounds=(42.59,-4.89,42.61,-4.87)
+        def response(*args,**kw):
+            return BytesIO(sample([(312,100)]))
+        with TemporaryDirectory() as tmp, patch.object(w,'bounds_for',return_value=bounds) as box, \
+                patch.object(w,'urlopen',side_effect=response) as http,patch.object(w,'_enrich',side_effect=lambda a,r,*args:r):
+            first=w.fetch(None,tmp)
+            box.return_value=(42.6001,-4.8799,42.6019,-4.8781)
+            second=w.fetch(None,tmp)
+            self.assertNotEqual(first,second)
+            self.assertEqual(json.loads(first.read_text())['features'],json.loads(second.read_text())['features'])
+            self.assertEqual(http.call_count,1)
+            w.fetch(None,tmp,force_refresh=True)
+            self.assertEqual(http.call_count,2)
+            box.return_value=(42.6001,-4.8799,42.611,-4.8781)
+            w.fetch(None,tmp)
+            self.assertEqual(http.call_count,3)
+
+    def test_auxiliary_concurrent_failure_isolation(self):
+        from threading import Barrier
+        from time import monotonic
+        from caumax_consulta import siose_wfs as w,siose_wfs_attributes as attrs,siose_wfs_auxiliary as aux
+        gate=Barrier(3,timeout=5)
+        def read(*args,**kwargs):
+            gate.wait()
+            return {'status':'ok'}
+        def fail(*args,**kwargs):
+            gate.wait()
+            raise OSError('sin servicio')
+        with patch.object(aux,'fetch',side_effect=read),patch.object(attrs,'fetch_sigpac',side_effect=fail), \
+                patch.object(attrs,'fetch_mfe',side_effect=read):
+            data=w._enrich(None,{'features':{'one':{'parts':[[210,.5],[312,.5]]}}},lambda:False,monotonic()+70)
+            self.assertEqual(data['auxiliary_clc2018']['status'],'ok')
+            self.assertEqual(data['auxiliary_mfe']['status'],'ok')
+            self.assertEqual(data['auxiliary_sigpac']['status'],'unavailable')
+
+    def test_cached_geometry_isolated_across_grid_and_evidence_changes(self):
+        from caumax_consulta import siose_layers,siose_wfs_auxiliary as aux
+        data,_=parse_page(sample([(312,100)]),lambda:False)
+        ref=osr.SpatialReference();ref.ImportFromEPSG(25830)
+        g=ogr.CreateGeometryFromWkt('POLYGON ((345000 4717000,347000 4717000,347000 4719000,345000 4719000,345000 4717000))')
+        a=SimpleNamespace(geometry_wkb=bytes(g.ExportToWkb()),crs_wkt=ref.ExportToWkt(),
+                          area_m2=g.GetArea(),cell_width=25,cell_height=25)
+        record={'format':FORMAT,'bounds':bounds_for(a),'features':data}
+        with TemporaryDirectory() as tmp,patch.object(siose_layers,'_last_pair',None), \
+                patch.object(aux,'refine_inventory',wraps=aux.refine_inventory) as refine:
+            path=Path(tmp)/'mask.json'
+            path.write_text(json.dumps(record))
+            first=siose_layers.load_pair(path,a,0,lambda:False)
+            first[0][0].clear()
+            a.cell_width=a.cell_height=5
+            second=siose_layers.load_pair(path,a,0,lambda:False)
+            self.assertTrue(second[0][0])
+            self.assertEqual(refine.call_count,1)
+            with self.assertRaises(InterruptedError):
+                siose_layers.load_pair(path,a,0,lambda:True)
+            data['one']['parts']=[[210,1.]]
+            path.write_text(json.dumps(record))
+            third=siose_layers.load_pair(path,a,0,lambda:False)
+            self.assertNotEqual(second[0][2],third[0][2])
+            self.assertEqual(refine.call_count,2)
+
+    def test_automatic_rule_reuses_only_identical_evidence(self):
+        from caumax_consulta import siose_controls as ui, siose_wfs_auxiliary as aux
+        ui._automatic_rule.cache_clear()
+        self.addCleanup(ui._automatic_rule.cache_clear)
+        first=(tagged(210),(),(),None,'{"detail":"CLC2018 211","candidate_rules":["21100-cereales-R"]}')
+        second=first[:4]+('{"detail":"CLC2018 212","candidate_rules":["21210-R"]}',)
+        with patch.object(aux,'recommend',wraps=aux.recommend) as recommend:
+            value=ui._automatic_rule(first)
+            self.assertEqual(value,ui._automatic_rule(first))
+            ui._automatic_rule(second)
+            self.assertEqual(recommend.call_count,2)
+
+    def test_elapsed_progress_and_cache_metrics(self):
+        from caumax_consulta import siose_controls as ui
+        with patch.object(ui,'monotonic',side_effect=[0.,1.,3.,5.]):
+            tracker=ui._WfsProgress()
+            tracker.update('tiles',53,3,2,75)
+            line,_=tracker.display()
+            self.assertIn('75 %',line)
+            self.assertIn('53 polígonos',line)
+            self.assertIn('2 en caché',line)
+            self.assertIn('00:03',line)
+            self.assertIn('Teselas WFS: 4.00 s',tracker.display()[1])
+
     def test_force_refresh_bypasses_both_cache_and_tiles(self):
         from caumax_consulta import siose_wfs
         with TemporaryDirectory() as tmp, patch.object(siose_wfs, 'bounds_for',

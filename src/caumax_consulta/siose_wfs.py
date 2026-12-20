@@ -442,9 +442,14 @@ def current_paging_cache(path):
 def _nearby_tiles(folder, partial, bounds):
     """Index only verified rectangular leaves, never a basin's bounding box."""
     a,b,c,d=bounds
-    indexes=sorted(folder.glob('.SIOSE_AR_WFS_*_tiles/coverage.json'),
-                   key=lambda p:p.parent.name)
-    for index in indexes:
+    indexes=[]
+    for path in folder.glob('.SIOSE_AR_WFS_*_tiles/coverage.json'):
+        try:
+            indexes.append((path.stat().st_mtime_ns,path))
+        except OSError:
+            continue
+    # Prefer recent refreshes; bound index reads on long-lived installations.
+    for _,index in sorted(indexes,reverse=True)[:64]:
         if index.parent==partial:
             continue
         try:
@@ -693,6 +698,8 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
     verified=[]
     cached=0
     report=getattr(progress,'details',None)
+    if report:
+        report('tiles',0,0,0)
     # Only the coordinator touches the OGR mask, work queues, merged
     # polygons and Qt progress. Page offsets within a tile stay serial.
     with ThreadPoolExecutor(max_workers=TILE_WORKERS) as pool:
