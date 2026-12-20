@@ -1489,6 +1489,39 @@ class AuxiliaryTests(unittest.TestCase):
         cases=((.5,[80,35,17,10]),(.75,[53,23,14,9]),(1.,[53,23,14,9]))
         self._check_four_groups(original,{(tagged(260),()):'24420'},cases)
 
+    def test_port_air_four_groups_and_supervision(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        from caumax_consulta.siose_wfs import needs_justification
+        air=(104,(),(4130,)); grass=(290,(),(4130,))
+        original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                  {'x':[(air,.6),(grass,.4)]},{air:6000.,grass:4000.},10000.)
+        self._check_four_groups(original,{air:'12400',grass:'23100'},
+            ((.5,[62.4,30.4,13.6,9.2]),(.75,[42.4,21.6,12.,8.8]),(1.,[42.4,21.6,12.,8.8])),fractional=True)
+        for key,rule in [(air,'12400'),(grass,'23100'),((121,(),(4140,)),'12300')]:
+            for note in ('','Auxiliar WFS · CLC2018 124','Hipótesis WFS'):
+                with TemporaryDirectory() as folder:
+                    target=Path(folder)/'po.tif'
+                    with self.assertRaisesRegex(ValueError,'4130/4140'):
+                        write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                            {key:rule},{key:note},target,0,lambda:False)
+                    self.assertFalse(target.exists())
+        for code,initial in ((162,'12300'),(163,'12400')):
+            tagged_code=tagged(code)
+            self.assertFalse(needs_justification(tagged_code,initial))
+            for alternative in ('12100','14200','52300','23100'):
+                self.assertTrue(needs_justification(tagged_code,alternative))
+                with self.assertRaisesRegex(ValueError,'Justifique'):
+                    decision_note(tagged_code,alternative,'Auxiliar WFS · CLC2018 123',manual=True)
+            source=inv([('x',self.one,[(code,1.)])])
+            for family in ('123','124','142','523'):
+                refined=refine_inventory(source,{'auxiliary_clc2018':data([(family,self.one)])},self.analysis)
+                choice,note=recommend(tagged_code,context_info(refined[1]['x'][0][0]))
+                self.assertEqual(choice,initial)
+                self.assertFalse(has_user_evidence(note))
+                self.assertEqual(refined[0],source[0])
+                self.assertEqual(sum(refined[2].values()),10000.)
+        self.assertNotEqual(decision_status(tagged(162),'12300','Auxiliar WFS · CLC2018 123'),'auxiliar')
+
     def test_wetland_peat_supervision_and_four_groups(self):
         from caumax_consulta.siose_ar_dialog import write_approved_po
         from caumax_consulta.siose_wfs import needs_justification

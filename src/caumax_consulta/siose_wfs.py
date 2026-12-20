@@ -65,7 +65,7 @@ CONTEXT_ONLY = {
     tagged(140): 'Distinguir equipamiento, jardín urbano y recinto deportivo; CLC 141/142 no identifica las superficies ni el subtipo del recinto WFS.',
     tagged(150): 'Huerta y poblamiento disperso: 21210 hipótesis herbácea; 24120 asociación anual/permanente, 24223 mosaico; 112x requiere tejido residencial y sellado acreditados. No confundir invernadero con edificación ni inventar fracciones.',
     tagged(161): '12200 es hipótesis funcional (1 mm), no acredita sellado: CODIIGE 161 incluye caminos y terrenos anexos. 12210 autopista y 12220 complejo ferroviario solo con evidencia. No inferir 33300 por falta de asfalto ni fracciones de una línea BTN/IGR.',
-    tagged(163): 'Verificar pista sellada y perímetro aeroportuario. Las pistas no selladas pueden corresponder a CLC 142 o 121 según actividad; el solape CLC2018 no acredita esos atributos.',
+    tagged(163): 'Verificar pista sellada, actividad, recinto y estado en la fecha fuente. Pista no sellada deportiva/agrícola/forestal: CLC 142; militar: 121. Abandono: 124 solo con estructuras conservadas y sin otro uso reconocible. CLC2018 o AIP actual no acreditan estos atributos.',
     tagged(171): '171 agrupa generación, transporte, suministro y tratamiento de agua. 12120 provisional; 12100/12110 solo con justificación del recinto. Paneles solares no equivalen a suelo sellado; WFS no declara tipo, suelo inferior ni fracciones. HRL IMD incluye parques solares; CLC 121 no resuelve el perfil.',
     tagged(172): '13200 provisional para vertido sólido o líquido; 12120 solo con evidencia de planta de tratamiento/reciclaje. CLC 121/132/512 no acredita actividad, estado ni agua libre; no asignar cero a las balsas de residuos ni deducir fracciones.',
     tagged(231): 'Comprobar el riego efectivo del cítrico y si conserva su estructura. Ser regable no acredita riego; abandono no declarado.',
@@ -132,7 +132,7 @@ def profile_status(code):
 WATER_GUIDANCE = {
     tagged(114): '14100 representa el jardín urbano funcional, no solo el césped. Pueden existir caminos y estanques asociados; no deducir compactación, riego o sellado ni extenderlo a un recinto deportivo.',
     tagged(130): '12110 corresponde al uso industrial identificado. No mide la fracción sellada ni recupera el atributo 27 nativo. Distinguir tejados, patios y zonas verdes; comprobar actividad y cubierta actual si existe abandono. La huella y el uso dominante catastral no determinan drenaje ni actividad de cada nave.',
-    tagged(162): '12300 es el perfil funcional portuario. CLC 123 puede incluir dársenas por generalización. Separar agua solo por una cubierta identificada y su fracción o geometría; no aplicar cero a todo el puerto.',
+    tagged(162): '12300 es el perfil funcional portuario, incluso con carga no sellada y dársenas generalizadas. Un límite DEUP comprende usos diversos y no prueba cubierta. Separar agua, industria independiente u otra cubierta solo con identificación, fracción o geometría y fecha; no aplicar cero a todo el puerto. Toda alternativa necesita justificación.',
     tagged(233): '22100/22110/22120 tienen el mismo P₀. No inferir riego, laboreo, cubierta de calles ni abandono. 221 admite viñedo recientemente abandonado con estructura reconocible; comprobar cubierta y fecha si cambió.',
     tagged(234): '22300/22310/22320 tienen el mismo P₀. No inferir riego o cubierta de calles. Si se acredita abandono, revisar formación actual (323 o 322 en el norte ibérico); no convertir automáticamente en tierra de labor.',
     tagged(412): '41200 identifica el perfil histórico de turbera, no su almacenamiento disponible ni nivel freático. Drenaje, extracción y sucesión pueden cambiar la clase; no inferirlos del solape CLC2018 o de humedad observada. Toda alternativa necesita fuente, fecha, cubierta y geometría.',
@@ -173,7 +173,7 @@ def decision_status(code, rule, note):
     if has_user_evidence(note):
         return 'supervisada'
     # Older logs may have treated a single overlapping CLC family as proof.
-    if note.startswith('Auxiliar WFS') and code not in CONTEXT_ONLY and code != tagged(412):
+    if note.startswith('Auxiliar WFS') and code not in CONTEXT_ONLY and code not in (tagged(162),tagged(412)):
         return 'auxiliar'
     if rule in candidate_rules(code) and profile_status(code)=='stable':
         return 'stable'
@@ -201,8 +201,10 @@ def decision_note(code, rule, note='', *, manual=False):
         raise ValueError('Justifique depósito de residuos o tratamiento, cubierta, geometría, fecha y fuente; no deduzca agua libre.')
     if code == tagged(161) and needs_justification(code,rule) and not has_user_evidence(note):
         raise ValueError('Justifique tipo de vía o complejo, firme, geometría, fecha y fuente del recinto de transporte.')
+    if code == tagged(162) and rule != '12300' and not has_user_evidence(note):
+        raise ValueError('Justifique cubierta y actividad del puerto, fracción/geometría, fecha y fuente; límite DEUP no basta.')
     if code == tagged(163) and rule != '12400' and not has_user_evidence(note):
-        raise ValueError('Justifique pista no sellada, actividad, geometría y fecha del aeródromo.')
+        raise ValueError('Justifique pista no sellada o cubierta actual tras abandono, actividad, geometría, fecha y fuente del aeródromo.')
     if code in (tagged(311),tagged(312),tagged(313)) and needs_justification(code,rule) and not has_user_evidence(note):
         raise ValueError('Justifique especie, altura, FCC, cubierta actual, fase de turno, geometría, fecha y fuente forestal.')
     if code in (tagged(320), tagged(330)) and needs_justification(code, rule) and not has_user_evidence(note):
@@ -235,6 +237,7 @@ def needs_justification(code, rule=None):
             or (code in (tagged(121),tagged(122),tagged(171),tagged(172)) and rule is not None and rule != default_rule(code))
             or (code in (tagged(123),tagged(411),tagged(412)) and rule is not None and rule != default_rule(code))
             or (code == tagged(161) and rule is not None and rule != '12200')
+            or (code == tagged(162) and rule is not None and rule != '12300')
             or (code == tagged(163) and rule is not None and rule != '12400')
             or (code in (tagged(311),tagged(312),tagged(313),tagged(320),tagged(330)) and rule is not None and rule != default_rule(code))
             or (code in (300, 301, 320) and rule == '33300')

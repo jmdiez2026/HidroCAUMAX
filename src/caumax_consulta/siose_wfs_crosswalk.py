@@ -7,13 +7,13 @@ The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
 from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE, ROAD_COVERS, ROAD_GUIDANCE
-from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE
+from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, PORT_AIR_COMPONENTS, PORT_AIR_GUIDANCE
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
 NATIVE = {
 111:'101 104 111',112:'101 102 104 111',113:'101 102 104 121',114:'102',
-121:'101 104 111 121',122:'101 104 111 200 210',123:'132 133 101 104 111',130:'101 104 111',140:'101 102 104 112',150:'101 102 104 111 144 200 210 222 223 224 280',161:'140 141 142 143 144 145',162:'101 104 111 511 513 523',163:'101 104 111 300',171:'101 104 111',172:'133 101 104',
+121:'101 104 111 121',122:'101 104 111 200 210',123:'132 133 101 104 111',130:'101 104 111',140:'101 102 104 112',150:'101 102 104 111 144 200 210 222 223 224 280',161:'140 141 142 143 144 145',162:'101 104 111 121 511 513 515 523',163:'101 102 104 111 121 300',171:'101 104 111',172:'133 101 104',
 210:'200 210 280',220:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280',231:'222',232:'223 224',233:'231',234:'232',235:'200 241',236:'251 252 253 254 255 256 257 258 259 260',240:'290',250:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280 290',260:'200 210 290 300 301 302 310 320',
 311:'310 312 313',312:'316 310',313:'310 312 313 316',320:'300',330:'320 301',340:'301 302 310 312 313 316 320 300',351:'331',352:'330 351 354',353:'300 310 312 313 316 320 330',354:'330',411:'400',412:'412',413:'421',414:'423',511:'511 515',512:'513',513:'514',514:'105 106 515',515:'523',516:'335',}
 CONTEXT={
@@ -31,8 +31,8 @@ CONTEXT.update({
     140: 'Actividad, perímetro, jardín o deporte; CLC2018 solo como contexto',
     150: 'Fracciones y disposición de huerta/vivienda, riego, laboreo y sellado; verificar toda alternativa',
     161: '12200 provisional; 12210/12220 con fuente. Firme, tipo, cubierta, geometría, fecha y fracciones; BTN/IGR lineal no mide sellado; no inferir 33300 por suelo sin asfalto.',
-    162: 'Recinto portuario; agua separada solo con fracción o geometría acreditada',
-    163: 'Pista sellada, actividad y perímetro; alternativas no selladas requieren fuente',
+    162: '12300 funcional; carga incluso no sellada. DEUP no prueba cubierta. Agua e industria independiente separadas solo con fracción/geometría acreditadas. Toda alternativa exige nota.',
+    163: 'Pista sellada, actividad, recinto y estado. Pista no sellada: 142 deportiva/agrícola/forestal o 121 militar. Abandono: conservar 124 solo con estructuras y sin otro uso reconocido. AIP actual no demuestra estado 2017.',
     171: '12120 provisional; 12100/12110 con evidencia. Instalaciones energéticas o de suministro: no inferir suelo sellado de paneles solares, ni subsuelo, agua o fracciones. CLC 121/HRL IMD no deciden perfil.',
     172: '13200 provisional, 12120 solo con evidencia de tratamiento/reciclaje. CLC 512 no acredita agua libre; distinguir residuos, vaso, actividad y fecha.',
     231: 'Riego efectivo y estructura conservada; abandono no declarado.',
@@ -67,7 +67,7 @@ def rows():
             *(r.flat.values if r else (None,)*4),*(r.steep.values if r else (None,)*4),candidates,CONTEXT[code]])
         for k in keys:
             r=RULES[k]
-            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (123,171,172,411,412) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
+            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (123,163,171,172,411,412) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
     native=[]
     for c,label in sorted(NAMES.items(),key=lambda x:int(x[0])):
         codes=[str(code) for code,values in NATIVE.items() if c in values.split()]
@@ -118,6 +118,10 @@ def rows():
             row[5] = 'Cubierta desconocida: sin propuesta. Uso de parcela, incluso 6320 (agua), no identifica la cubierta. Exigir evidencia antes de asignar P₀.'
         if row[0] == '121':
             row[5] += ' CODIIGE 113/121 solo como componentes de un recinto funcional acreditado. Uso energético no convierte SNE en cubierta industrial.'
+        if int(row[0]) in PORT_AIR_COMPONENTS:
+            row[5] += ' 4130/4140 son usos de parcela, no cubierta ni sellado. Componentes funcionales 123/124 condicionados; pista no sellada o abandono según actividad/estado. Justificar fecha, geometría y cubierta; no propagar a verde ni agua.'
+        if row[0] in ('511','513','515','523'):
+            row[5] += ' En parcela portuaria, conservar agua identificada; no hereda 12300.'
         # A reverse link to a complex is conditional, not standalone cover.
         if '150' in row[2].split('; '):
             row[5] += ' CODIIGE 150 solo con contexto de huerta/asentamiento.'
@@ -464,6 +468,31 @@ def native_wetland_rows():
         ((999,(),(6310,)), 'cubierta desconocida; no convertir en humedal por uso'),
     ]
     rows = []
+    for sig,description in scenarios:
+        c=str(sig[0]); label=f'{NAMES[c]}, {description}'
+        keys=candidate_keys(sig)
+        if not keys:
+            rows.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            rows.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return rows
+
+
+def native_port_air_rows():
+    """Native parcel-usage signatures, no reconstruction of WFS fractions."""
+    scenarios = [
+        *[((c,(),(u,)), f'uso de parcela {u}: {desc}')
+          for u in (4130,4140)
+          for c,desc in ((101,'edificio'),(104,'firme'),(111,'otra construcción'),(121,'suelo urbano no sellado'),
+                         (122,'zona abierta indefinida'),(102,'verde artificial separado'),(112,'artificial no edificado'),
+                         (290,'prado separado'),(300,'pastizal separado'),(140,'vía separada'),(523,'mar separado'))],
+        *[((104,(a,),(u,)), f'uso {u}, atributo {a}: verificar estado actual')
+          for u in (4130,4140) for a in (26,28,29,47)],
+        ((515,(),(4140,)), 'canal artificial separado en puerto'),
+        ((104,(),(4130,4140)), 'dos declaraciones de uso; no inferir actividad dominante'),
+    ]
+    rows=[]
     for sig,description in scenarios:
         c=str(sig[0]); label=f'{NAMES[c]}, {description}'
         keys=candidate_keys(sig)

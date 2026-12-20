@@ -318,6 +318,27 @@ class SioseTests(unittest.TestCase):
         self.assertEqual(candidate_keys((302,(),(1600,)))[0],'24410')
         self.assertEqual(candidate_keys((210,(),(1600,)))[0],'24420')
 
+    def test_native_port_air_components(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required
+        for c in (101,104,111):
+            self.assertIn('12400',candidate_keys((c,(),(4130,))))
+            self.assertIn('12300',candidate_keys((c,(),(4140,))))
+            for u in (4130,4140):
+                self.assertIsNone(propose((c,(),(u,)))[1])
+                self.assertTrue(native_review_required((c,(),(u,))))
+                self.assertEqual(propose((c,(47,),(u,))),([],None))
+                self.assertEqual(candidate_keys((c,(28,),(u,))),['13300'])
+            for a in (26,29):
+                self.assertNotIn('12300',candidate_keys((c,(a,),(4140,))))
+                self.assertIn('12400',candidate_keys((c,(a,),(4130,))))
+        self.assertIn('12300',candidate_keys((121,(),(4140,))))
+        self.assertNotIn('12400',candidate_keys((121,(),(4130,))))
+        for c in (102,112,122,290,300,301,302,330,140,511,513,515,523):
+            for u in (4130,4140):
+                self.assertEqual(candidate_keys((c,(),(u,))),candidate_keys((c,())))
+        self.assertIn('12400',candidate_keys((104,(),(4130,4140))))
+        self.assertIn('12300',candidate_keys((104,(),(4130,4140))))
+
     def test_native_wetland_and_peat_signatures(self):
         from caumax_consulta.siose_ar import candidate_keys, wetland_review, native_review_required, conflicts
         self.assertEqual(candidate_keys((400,())),['41100','41200','32400-empantanadas'])

@@ -15,7 +15,7 @@ from .siose_ar import (VEGETATION_GUIDANCE, WOODY_GUIDANCE, abandoned_woody_crop
     MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, multifunction_review, dehesa_review,
     nave_review, NAVE_GUIDANCE, energy_review, ENERGY_GUIDANCE, vessel_review, VESSEL_GUIDANCE, mining_review, MINING_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE,
     rural_review, open_urban_review, artificial_state_review, road_review, ROAD_GUIDANCE,
-    channel_review, over_water_review, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, wetland_review)
+    channel_review, over_water_review, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, wetland_review, port_air_review, PORT_AIR_GUIDANCE)
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
     profile_status, OFFSET, UNCONFIRMED_PREFIXES, AUTO_PREFIXES, CONTEXT_ONLY, WATER_GUIDANCE,
     has_user_evidence, decision_status, decision_note)
@@ -108,6 +108,8 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             info.append(DEHESA_GUIDANCE)
         if nave_review(key):
             info.append(NAVE_GUIDANCE)
+        if port_air_review(key):
+            info.append(PORT_AIR_GUIDANCE)
         if energy_review(key):
             info.append(ENERGY_GUIDANCE)
         if vessel_review(key):
@@ -135,7 +137,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         saved=(approved or {}).get(key)
         # Match automatic recalculation: an old auxiliary proposal is not
         # a user's choice. Preserve explicit hypotheses and documented edits.
-        if (cov in CONTEXT_ONLY or cov == OFFSET+412) and (not prior.strip() or prior.startswith(AUTO_PREFIXES)):
+        if (cov in CONTEXT_ONLY or cov in (OFFSET+162,OFFSET+412)) and (not prior.strip() or prior.startswith(AUTO_PREFIXES)):
             saved=None
         if not wfs and (native_review_required(key) or needs_justification(cov, saved)) and not has_user_evidence(prior):
             saved=None  # A previous choice is not proof of the specific functional site.
@@ -250,6 +252,11 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                 if required:
                     field.setPlaceholderText('Tipo de vaso/residuo, actividad, estado, superficie, fecha y fuente')
                 guidance = VESSEL_GUIDANCE if vessel_review(source) else guidance
+            if port_air_review(source) or source[0] in (OFFSET+162,OFFSET+163):
+                if port_air_review(source):
+                    guidance = PORT_AIR_GUIDANCE
+                if required:
+                    field.setPlaceholderText('Actividad, cubierta, estado, geometría, fecha y fuente')
             if source[0] in WETLAND_COVERS or source[0] in (OFFSET+411,OFFSET+412):
                 if required:
                     field.setPlaceholderText('Tipo de humedal, cubierta, alteración, geometría, fecha y fuente')
@@ -275,7 +282,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         _isolate_rule_note(box, note, woody or association or cov,
                            forest=forest_review(key) or multifunction_review(key) or dehesa_review(key)
                            or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key)
-                           or road_review(key) or channel_review(key)
+                           or road_review(key) or channel_review(key) or port_air_review(key)
                            or cov in (OFFSET+121,OFFSET+122,OFFSET+161,OFFSET+171,OFFSET+172,OFFSET+311,OFFSET+312,OFFSET+313))
         table.setCellWidget(i,3,box)
     table.resizeColumnsToContents()
@@ -317,6 +324,9 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                         return
                     if energy_review(key) or key[0] == OFFSET+171:
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. {ENERGY_GUIDANCE}')
+                        return
+                    if port_air_review(key) or key[0] in (OFFSET+162,OFFSET+163):
+                        QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. {PORT_AIR_GUIDANCE}')
                         return
                     if wetland_review(key) or key[0] in (OFFSET+411,OFFSET+412):
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. {WETLAND_GUIDANCE}')
@@ -442,6 +452,8 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
             raise ValueError('Falta la justificación de la cubierta actual del cultivo leñoso abandonado en Ajustar uso.')
         if forest_review(key) and not has_user_evidence(note):
             raise ValueError('Falta la justificación de la cubierta actual forestal, fase de turno, geometría y fecha en Ajustar uso.')
+        if port_air_review(key) and not has_user_evidence(note):
+            raise ValueError(PORT_AIR_GUIDANCE)
         if wetland_review(key) and not has_user_evidence(note):
             raise ValueError('Falta la justificación del humedal/turbera. ' + WETLAND_GUIDANCE)
         if mining_review(key) and not has_user_evidence(note):
@@ -537,7 +549,7 @@ def read_approved_rules(log):
             historical = value in item.get('proposed_rules', ())
         if (protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key)
                 or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key) or road_review(key) or channel_review(key)
-                or wetland_review(key) or key[0] == 280) and value in item.get('proposed_rules', ()):
+                or wetland_review(key) or port_air_review(key) or key[0] == 280) and value in item.get('proposed_rules', ()):
             # An old approved profile can be viewed but does not bypass the
             # new evidence gate before any recalculation.
             historical = True

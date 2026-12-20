@@ -409,11 +409,23 @@ def wetland_review(key):
         bool(key[1]) or (len(key)>2 and bool(key[2])) or crop_group(key) is not None))
 
 
+PORT_AIR_USES = frozenset((4130,4140))
+PORT_AIR_COMPONENTS = frozenset((101,102,104,111,112,121,122,290,300,301,302,330))
+PORT_AIR_GUIDANCE = ('4130/4140 incluyen servicios aéreos o marítimos/fluviales, no acreditan pista sellada ni recinto portuario (pueden incluir faros). '
+    '12300 solo para componente portuario funcional identificado, incluso carga no sellada. '
+    '12400 si aeropuerto de pista sellada o estructuras conservadas sin otro uso reconocible; pista no sellada deportiva/agrícola/forestal: 142; militar: 121. '
+    'No propagar a las cubiertas verdes, agua, vías o industria independiente. Un límite DEUP o AIP actual no prueba el estado de 2017. '
+    'Justificar actividad, cubierta, estado, geometría, fecha y fuente.')
+
+def port_air_review(key):
+    return key[0] in PORT_AIR_COMPONENTS and len(key)>2 and bool(set(key[2]) & PORT_AIR_USES)
+
+
 def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or wetland_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or wetland_review(key) or port_air_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -511,7 +523,7 @@ def conflicts(key):
 def propose(key):
     """Physical cover first; a parcel declaration is context, not a component."""
     cov, attrs = key[:2]
-    if (27 in attrs or energy_review(key) or mining_review(key) or cov in (105,106,132,133) or cov in WETLAND_COVERS) and conflicts(key):
+    if (27 in attrs or energy_review(key) or mining_review(key) or cov in (105,106,132,133) or cov in WETLAND_COVERS or (cov < 200 and port_air_review(key))) and conflicts(key):
         # Explicit fire cannot resolve a contradictory construction or
         # mineral-extraction or waste-deposit signature as burnt vegetation.
         return [], None
@@ -683,7 +695,7 @@ def _propose_cover(key):
         return [code], code if not flags and not uses and crop is None and len(options_for(code)) == 1 else None
     codes = SUGGEST.get(cov,'').split()
     if cov in (101,102,104,111,112,121,122,140,142,143,144,145):
-        context = [code for use in uses if use not in ENERGY_USE_CODES
+        context = [code for use in uses if use not in (ENERGY_USE_CODES | PORT_AIR_USES)
                    for code in USES.get(use,'').split()]
         if flags & {26,29} and set(uses) & MINING_USE_CODES:
             # Abandonment/ruins do not prove an active extraction facility.
@@ -707,7 +719,17 @@ def _propose_cover(key):
             # A railway-service or motorway use of the parcel cannot
             # turn an identified separate footpath/road into that complex.
             context = [c for c in context if c == '12200']
-        codes = list(dict.fromkeys(context + codes))
+        # Port/airport usage refers to the parcel; only compatible
+        # artificial components can propose these functional analogies.
+        # Retained airport structures after abandonment remain conditional.
+        transport = []
+        if cov in (101,104,111,121) and 4140 in uses and not flags & {26,29}:
+            transport.append('12300')
+        if cov in (101,104,111) and 4130 in uses:
+            transport.append('12400')
+            if not flags & {26,29}:
+                transport.extend(('14200','14220','12100'))
+        codes = list(dict.fromkeys(transport + context + codes))
     if cov == 101 and 27 in flags:
         # A nave may be agricultural, industrial, commercial or another
         # type of building. No parcel-level use is required to list an
