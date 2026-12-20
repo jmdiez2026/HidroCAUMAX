@@ -426,7 +426,15 @@ class ClarkDialog(QDialog):
         self.storm_layout=QHBoxLayout(self.storm_box);self.storm_layout.setContentsMargins(7,5,7,5);self.storm_layout.setSpacing(8)
         left_panel=QWidget();left_layout=QVBoxLayout(left_panel);left_layout.setContentsMargins(0,0,0,0);left_layout.setSpacing(2)
         self.storm_mode=QComboBox();self.storm_mode.addItem('Sintético · bloques alternos','synthetic')
-        self.storm_mode.addItem('Entrada manual · copiar/pegar','manual');left_layout.addWidget(self.storm_mode)
+        self.storm_mode.addItem('Entrada manual · copiar/pegar','manual')
+        storm_row=QHBoxLayout()
+        storm_row.addWidget(self.storm_mode,1)
+        self.save_rain=QPushButton('Guardar pluviograma')
+        self.save_rain.setIcon(QIcon(str(Path(__file__).parent/'assets'/'guardar_pluviograma.svg')))
+        self.save_rain.setToolTip('Guardar las fechas y la precipitación por intervalo en XLS, sin calcular el hidrograma.')
+        self.save_rain.clicked.connect(self._save_rain)
+        storm_row.addWidget(self.save_rain)
+        left_layout.addLayout(storm_row)
         self.storm_summary=QLabel();self.storm_summary.setWordWrap(True);left_layout.addWidget(self.storm_summary)
         self.rain_cumulative=QCheckBox('Pluviograma acumulado')
         self.rain_cumulative.setObjectName('HidroCAUMAXClarkCumulativeRain')
@@ -1233,24 +1241,39 @@ class ClarkDialog(QDialog):
 
     def export_results(self,*_):
         if self._result is None or self._task is not None or self._disposed:return
-        from .storage_layout import results_directory
         from .clark_xls import export_xls
-        result=self._result
+        self._save_workbook(self._result,export_xls,self._result['event'].start,False)
+
+    def _save_rain(self,*_):
+        if self._disposed or self._task is not None:return
+        from .clark_xls import export_rain_xls
+        try:
+            ends,depths,_=self.storm_data()
+            start=self._instant()
+        except (ValueError,OverflowError) as error:
+            QMessageBox.warning(self,'Guardar pluviograma',str(error))
+            return
+        self._save_workbook((start,tuple(ends),tuple(depths)),export_rain_xls,start,True)
+
+    def _save_workbook(self,result,writer,start,rain_only):
+        from .storage_layout import results_directory
+        title='Guardar pluviograma' if rain_only else 'Exportar XLS'
+        prefix='Pluviograma' if rain_only else 'Hidrogramas'
         try:folder=results_directory('Hidrogramas',create=True)
         except (ValueError,OSError):folder=Path.home()
-        stamp=result['event'].start.strftime('%Y%m%d_%H%M%S')
-        filename,_=QFileDialog.getSaveFileName(self,'Exportar XLS',
-            str(folder/f'Hidrogramas_{stamp}.xls'),'Libro de Excel 97-2003 (*.xls)',
+        stamp=start.strftime('%Y%m%d_%H%M%S')
+        filename,_=QFileDialog.getSaveFileName(self,title,
+            str(folder/f'{prefix}_{stamp}.xls'),'Libro de Excel 97-2003 (*.xls)',
             options=QFileDialog.DontConfirmOverwrite)
-        if not filename or self._disposed or self._result is not result:return
+        if not filename or self._disposed or (not rain_only and self._result is not result):return
         destination=Path(filename)
         if destination.suffix.lower()!='.xls':
             destination=destination.with_name(destination.name+'.xls')
-        if destination.exists() and QMessageBox.question(self,'Exportar XLS',
+        if destination.exists() and QMessageBox.question(self,title,
                 f'El archivo «{destination.name}» ya existe. ¿Desea reemplazarlo?',
                 QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
         def work(task):
-            return export_xls(destination,result,cancelled=task.isCanceled,progress=task.setProgress)
+            return writer(destination,result,cancelled=task.isCanceled,progress=task.setProgress)
         def done(error,out=None):
             if self._disposed or sip.isdeleted(self) or self._task is not job:return
             self._task=None;self._ready()
@@ -1261,7 +1284,7 @@ class ClarkDialog(QDialog):
             else:
                 self.status.setText('Libro XLS guardado en '+str(out))
         job=_Job('HidroCAUMAX · Exportar XLS',work,done)
-        self._busy(job,'Preparando las tres hojas de Excel y sus gráficos…')
+        self._busy(job,'Guardando pluviograma…' if rain_only else 'Preparando las tres hojas de Excel y sus gráficos…')
 
     def load_travel(self,*_):
         if self._task is not None or self._grid is None or self._result is None:return

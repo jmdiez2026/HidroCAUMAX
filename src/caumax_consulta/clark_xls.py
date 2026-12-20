@@ -307,3 +307,70 @@ def export_xls(destination, result, cancelled=lambda:False, progress=lambda _:No
         os.replace(output, destination)
     progress(100)
     return destination
+
+
+def export_rain_xls(destination, data, cancelled=lambda:False, progress=lambda _:None):
+    """Export the original rainfall intervals without resampling or running Clark."""
+    start, ends, depths = data
+    destination = Path(destination).absolute()
+    if not ends or len(ends) != len(depths) or len(ends) > 65534:
+        raise ValueError('Número de intervalos de lluvia no válido para XLS.')
+    _check(cancelled)
+    headers = ('Fecha y hora', 'Precipitación (mm)')
+    with TemporaryDirectory(prefix='.hidrocaumax-', dir=destination.parent) as folder:
+        output = Path(folder)/'pluviograma.xls'
+        try:
+            import xlwt
+        except ImportError:
+            xlwt = None
+        if xlwt:
+            book = xlwt.Workbook()
+            sheet = book.add_sheet('Pluviograma')
+            sheet.col(0).width = 24*256
+            sheet.col(1).width = 25*256
+            heading = xlwt.easyxf('font: bold on; align: horiz center; pattern: pattern solid, fore_colour ice_blue;')
+            date_style = xlwt.easyxf(num_format_str=_DATE)
+            mm_style = xlwt.easyxf('align: horiz center;', num_format_str='0.00')
+            for col, title in enumerate(headers):
+                sheet.write(0, col, title, heading)
+        else:
+            from openpyxl import Workbook
+            from openpyxl.styles import Alignment, Font
+            book = Workbook()
+            sheet = book.active
+            sheet.title = 'Pluviograma'
+            sheet.column_dimensions['A'].width = 24
+            sheet.column_dimensions['B'].width = 25
+            sheet.append(headers)
+            for cell in sheet[1]:
+                cell.font = Font(bold=True)
+                cell.alignment = Alignment(horizontal='center')
+        for i in range(len(ends)+1):
+            if i % 256 == 0:
+                _check(cancelled)
+                progress(85*i/len(ends))
+            instant = start + timedelta(seconds=(float(ends[i-1]) if i else 0)+30)
+            instant = instant.replace(second=0, microsecond=0)
+            if xlwt:
+                sheet.write(i+1, 0, instant, date_style)
+                if i:
+                    sheet.write(i+1, 1, float(depths[i-1]), mm_style)
+            else:
+                sheet.cell(i+2, 1, instant).number_format = _DATE
+                if i:
+                    cell = sheet.cell(i+2, 2, float(depths[i-1]))
+                    cell.number_format = '0.00'
+                    cell.alignment = Alignment(horizontal='center')
+        if xlwt:
+            book.save(str(output))
+        else:
+            source = output.with_suffix('.xlsx')
+            book.save(source)
+            chart_workbook._convert_xls(source, output)
+        with output.open('rb') as binary:
+            if binary.read(8) != bytes.fromhex('D0CF11E0A1B11AE1'):
+                raise OSError('No se generó un libro XLS válido.')
+        _check(cancelled)
+        os.replace(output, destination)
+    progress(100)
+    return destination

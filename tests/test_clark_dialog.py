@@ -50,6 +50,44 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertEqual(dialog.moisture.currentData(),1.)
         self.assertEqual(dialog._effective_po(),25.)
 
+    def test_save_rain_before_calculating_both_modes(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
+        try:
+            import xlrd, xlwt
+        except ImportError:
+            self.skipTest('La comprobación binaria utiliza xlrd y xlwt')
+        dialog,_=self._dialog_with_storm()
+        self.assertFalse(dialog.save_rain.icon().pixmap(16,16).isNull())
+        with TemporaryDirectory() as folder:
+            for mode in ('synthetic','manual'):
+                if mode=='manual':
+                    dialog.storm_mode.setCurrentIndex(dialog.storm_mode.findData(mode))
+                    dialog.rain_table.clear_rain()
+                    with patch.object(QMessageBox,'warning') as warning:
+                        dialog.save_rain.click()
+                        warning.assert_called_once()
+                    dialog.rain_table.set_schedule(True,(300.,600.),dialog._instant(),['0','1,25'])
+                dest=Path(folder)/mode
+                with patch.object(QFileDialog,'getSaveFileName',return_value=(str(dest),'')):
+                    dialog.save_rain.click()
+                deadline=time.monotonic()+10
+                while dialog._task is not None and time.monotonic()<deadline:
+                    QTest.qWait(20)
+                self.assertIsNone(dialog._result)
+                self.assertTrue(dest.with_suffix('.xls').exists(),dialog.status.text())
+                book=xlrd.open_workbook(str(dest.with_suffix('.xls')))
+                self.assertEqual(book.sheet_names(),['Pluviograma'])
+                sheet=book.sheet_by_index(0)
+                self.assertEqual((sheet.nrows,sheet.ncols),(4,2))
+                self.assertEqual(sheet.row_values(0),['Fecha y hora','Precipitación (mm)'])
+                self.assertEqual(sheet.col_values(1)[1:],['',0.,1.25] if mode=='manual' else ['',30.,50.])
+                for i in range(3):
+                    date=xlrd.xldate_as_datetime(sheet.cell_value(i+1,0),book.datemode)
+                    self.assertEqual(date.strftime('%d/%m/%Y %H:%M'),dialog.rain_table.item(i,0).text())
+
     def test_antecedent_moisture_scales_each_cell_once(self):
         import numpy as np
         from pathlib import Path
