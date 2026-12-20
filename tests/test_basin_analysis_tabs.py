@@ -448,6 +448,32 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertEqual(selected,result)
                 self.assertEqual(decision_status(web[0],selected[web],notes[web]),'supervisada')
 
+    def test_po_busy_style_in_both_modes(self):
+        from caumax_consulta.po_soil_widget import BUSY_STYLE, NEW_SOIL_CHOICE
+        for dialog in self.dialogs:
+            w = dialog.basin_hydrology_widget
+            controls = w.siose_controls
+            with self.subTest(source=dialog.query.source_kind), \
+                    patch.object(w, 'selected_po_source', return_value='siose'), \
+                    patch.object(w, 'po_soil_choice', return_value=NEW_SOIL_CHOICE):
+                with patch.object(controls, 'calculation_state', return_value='En cálculo'):
+                    controls.actions({})
+                for label in (w.po_siose_label, w.po_siose_statistics_label):
+                    self.assertIn(BUSY_STYLE, label.text())
+                    self.assertIn('En cálculo', label.text())
+                for label in w.po_soil_widget.values.values():
+                    self.assertEqual(label.text(), 'Calculando')
+                    self.assertEqual(label.styleSheet(), BUSY_STYLE)
+                controls.status.setText('Descargando cubiertas SIOSE AR 2017 (WFS) y calculando P₀…')
+                self.assertEqual(controls.status.styleSheet(), BUSY_STYLE)
+                controls.status.setText('Consulta terminada.')
+                self.assertEqual(controls.status.styleSheet(), '')
+                with patch.object(controls, 'calculation_state', return_value='En espera'):
+                    controls.actions({})
+                self.assertNotIn(BUSY_STYLE, w.po_siose_label.text())
+                for label in w.po_soil_widget.values.values():
+                    self.assertEqual(label.styleSheet(), '')
+
     def test_nave_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from qgis.PyQt.QtWidgets import QDialog,QTableWidget,QDialogButtonBox,QMessageBox

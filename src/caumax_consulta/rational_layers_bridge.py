@@ -143,7 +143,7 @@ class _Binding:
     application_button: object = None
     pending_save: object = None
     manual_button: object = None
-    open_button: object = None
+    point_button: object = None
     manual_mode: object = None
     native_height: object = None
     native_width: object = None
@@ -258,7 +258,7 @@ class RationalLayersBridge(QObject):
     def _fields(dialog):
         return dialog.txtX.text(), dialog.txtY.text()
 
-    def _context(self, binding):
+    def _study_point(self, binding):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
             raise ValueError('El diálogo de generación de capas ya está cerrado.')
         fields = self._fields(binding.dialog)
@@ -276,8 +276,25 @@ class RationalLayersBridge(QObject):
         if -180 <= x <= 180 and -90 <= y <= 90:
             raise ValueError('CAUMAX necesita coordenadas UTM EPSG:25830 en metros, '
                              'no longitudes/latitudes en grados. Selecciona el punto en el mapa.')
+        return x, y, crs
+
+    def _context(self, binding):
+        x, y, crs = self._study_point(binding)
         dem, directions = _layer_paths(binding.dialog)
         return RationalTerrainQuery(x, y, crs, dem, directions)
+
+    def _save_point(self, binding):
+        from .rational_point import save_point
+
+        def read_point():
+            if binding.manual_mode.active:
+                panel = binding.manual_mode.panel
+                if panel.point is None:
+                    raise ValueError('Selecciona el punto de estudio en el modo manual.')
+                return panel.point.x(), panel.point.y(), panel.crs
+            return self._study_point(binding)
+
+        save_point(binding.dialog, read_point)
 
     def start_map_selection(self, native_dialog):
         """Activate CAUMAX's existing picker without changing the current query.
@@ -865,6 +882,7 @@ class RationalLayersBridge(QObject):
     def _sync_basin(self, binding):
         if binding.dialog.property(MANUAL_PROPERTY):
             binding.application_button.setEnabled(True)
+            binding.point_button.setEnabled(True)
             binding.d8_button.setEnabled(False)
             binding.basin_button.setEnabled(True)
             binding.basin_button.setToolTip(
@@ -1139,7 +1157,14 @@ class RationalLayersBridge(QObject):
         d8_button.setToolTip(D8_RATIONAL_TOOLTIP)
         d8_button.setEnabled(False)
         action_row.addWidget(basin_button, 1)
-        action_row.addWidget(save_application, 1)
+        point_button = QPushButton('Guardar punto', frame)
+        point_button.setObjectName('btnGuardarPuntoRacionalHidroCAUMAX')
+        point_button.setAutoDefault(False)
+        point_button.setStyleSheet(ACTION_BUTTON_STYLE)
+        point_button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'guardar_punto_modelo_a.svg')))
+        point_button.setToolTip('Guardar el punto de estudio con X, Y y SRC en un nuevo GeoPackage.')
+        compact_gea_button(point_button)
+        action_row.addWidget(point_button, 1)
         save_row.addWidget(d8_button, 1)
         logo = QLabel(frame)
         logo.setObjectName('HidroCAUMAXSharedGEALogo')
@@ -1162,18 +1187,10 @@ class RationalLayersBridge(QObject):
         logo_column.setObjectName('HidroCAUMAXGEAManualColumn')
         logo_column.setContentsMargins(0, 0, 0, 0)
         logo_column.setSpacing(2)
-        open_button = QPushButton('Abrir', frame)
-        open_button.setObjectName('btnAbrirAplicacionRacionalHidroCAUMAX')
-        open_button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'abrir_consulta_modelo2.svg')))
-        open_button.setStyleSheet(ACTION_BUTTON_STYLE)
-        open_button.setAutoDefault(False)
-        open_button.setToolTip('Abrir un proyecto de HidroCAUMAX guardado previamente.')
-        compact_gea_button(open_button)
-        open_button.setEnabled(self.on_open_project is not None)
         left_top = QHBoxLayout()
         left_top.setContentsMargins(0, 0, 0, 0)
         left_top.setSpacing(2)
-        left_top.addWidget(open_button, 1)
+        left_top.addWidget(save_application, 1)
         left_top.addWidget(logo)
         logo_column.addLayout(left_top)
         logo_column.addWidget(manual_button)
@@ -1219,7 +1236,7 @@ class RationalLayersBridge(QObject):
         binding.d8_button = d8_button
         binding.application_button = save_application
         binding.manual_button = manual_button
-        binding.open_button = open_button
+        binding.point_button = point_button
         binding.manual_mode = RationalManualMode(dialog, self.iface, container, manual_button)
         binding.recalculation_timer = QTimer(container)
         binding.recalculation_timer.setSingleShot(True)
@@ -1233,8 +1250,7 @@ class RationalLayersBridge(QObject):
         key = id(dialog)
         self._bindings[key] = binding
         self._connect(binding, manual_button.clicked, lambda *_: self._toggle_manual(binding))
-        if self.on_open_project is not None:
-            self._connect(binding, open_button.clicked, lambda *_: self.on_open_project(dialog))
+        self._connect(binding, point_button.clicked, lambda *_: self._save_point(binding))
         self._connect(binding, save_application.clicked,
                       lambda checked=False: self._save_application(binding))
         self._connect(binding, basin_button.clicked, lambda checked=False: self._request_basin(binding))
@@ -1296,7 +1312,8 @@ class RationalLayersBridge(QObject):
         # A foreign or historical standalone export controller stays untouched.
         if button is not None and button.property(EXPORT_OWNER_PROPERTY):
             _place_export_button(binding.dialog, button)
-        buttons = [binding.application_button, binding.d8_button, binding.basin_button]
+        point_button = getattr(binding, 'point_button', None)
+        buttons = [point_button or binding.application_button, binding.d8_button, binding.basin_button]
         frame = binding.dialog.findChild(QFrame, ACTION_FRAME_NAME)
         if (button is not None and frame is not None
                 and frame.isAncestorOf(button)):
@@ -1311,7 +1328,7 @@ class RationalLayersBridge(QObject):
             # Equal widths within each column, rather than stretching both
             # columns to the longest caption. Preserve complete captions.
             analysis_pair = (binding.basin_button, binding.d8_button)
-            save_pair = [binding.application_button]
+            save_pair = [buttons[0]]
             if button in buttons:
                 save_pair.append(button)
             for pair in (analysis_pair, save_pair):
@@ -1321,9 +1338,8 @@ class RationalLayersBridge(QObject):
                         item.setFixedHeight(common)
                     if item.minimumWidth() != width:
                         item.setMinimumWidth(width)
-            open_button = getattr(binding, 'open_button', None)
-            if isinstance(open_button, QPushButton):
-                open_button.setFixedHeight(common)
+            binding.application_button.setFixedHeight(common)
+            binding.application_button.setMinimumWidth(binding.application_button.sizeHint().width())
             manual = getattr(binding, 'manual_button', None)
             if isinstance(manual, QPushButton):
                 manual.setFixedHeight(common)

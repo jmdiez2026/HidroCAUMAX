@@ -640,8 +640,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
     def test_native_footer_has_direct_d8_access_without_cleanup(self):
         binding = self.attach()
         self.assertEqual({button.text() for button in binding.container.findChildren(QPushButton)},
-                         {'Abrir', 'Guardar', 'IC-5.2 Análisis Cuenca', 'Generar capas D8', 'Modo Manual'})
-        self.assertFalse(binding.open_button.icon().isNull())
+                         {'Guardar punto', 'Guardar', 'IC-5.2 Análisis Cuenca', 'Generar capas D8', 'Modo Manual'})
+        self.assertFalse(binding.application_button.icon().isNull())
 
     def test_manual_mode_switch_does_not_modify_native_coordinates_or_calculation(self):
         binding = self.attach()
@@ -712,13 +712,33 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(button.icon().cacheKey(), original_icon.cacheKey())
         self.assertEqual(button.iconSize(), original_size)
 
-    def test_open_button_invokes_project_opener(self):
-        callback = Mock()
-        self.bridge.on_open_project = callback
+    def test_study_point_geopackage(self):
+        from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
         binding = self.attach()
-        self.assertTrue(binding.open_button.isEnabled())
-        binding.open_button.click()
-        callback.assert_called_once_with(self.dialog)
+        self.assertIsNone(self.dialog.findChild(QPushButton, 'btnAbrirAplicacionRacionalHidroCAUMAX'))
+        self.assertEqual(binding.point_button.text(), 'Guardar punto')
+        self.assertFalse(binding.point_button.icon().isNull())
+        point = QgsPointXY(342324.84321, 4709533.91234)
+        self.dialog.tool.canvasClicked.emit(point, Qt.LeftButton)
+        self.canvas.setDestinationCrs(QgsCoordinateReferenceSystem('EPSG:4326'))
+        with tempfile.TemporaryDirectory() as folder:
+            dest = Path(folder) / 'estudio.gpkg'
+            with patch.object(QFileDialog, 'getSaveFileName', return_value=(str(dest.with_suffix('')), '')), \
+                    patch.object(QMessageBox, 'warning') as warning:
+                binding.point_button.click()
+                warning.assert_not_called()
+                binding.point_button.click()
+                warning.assert_called_once()
+            from osgeo import ogr
+            dataset = ogr.Open(str(dest))
+            layer = dataset.GetLayerByName('punto_estudio')
+            self.assertEqual(layer.GetFeatureCount(), 1)
+            self.assertEqual(layer.GetSpatialRef().GetAuthorityCode(None), '25830')
+            feature = layer.GetNextFeature()
+            geometry = feature.GetGeometryRef()
+            self.assertEqual((geometry.GetX(), geometry.GetY()), (point.x(), point.y()))
+            self.assertEqual((feature['X'], feature['Y'], feature['SRC']), (point.x(), point.y(), 'EPSG:25830'))
+            del geometry, feature, layer, dataset
 
     def test_open_from_rational_validates_before_replacing(self):
         from caumax_consulta import native_plugin
@@ -755,7 +775,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.assertEqual(save_row.indexOf(binding.application_button), -1)
             self.assertEqual(save_row.indexOf(button), 1)
             self.assertEqual(save_row.indexOf(binding.d8_button), 0)
-            self.assertEqual(binding.action_row.indexOf(binding.application_button), 1)
+            self.assertEqual(binding.action_row.indexOf(binding.point_button), 1)
             self.assertEqual(binding.action_row.indexOf(binding.basin_button), 0)
             frame = binding.container.findChild(QWidget, 'HidroCAUMAXRationalActionFrame')
             strip = frame.layout()
@@ -764,10 +784,10 @@ class RationalLayersBridgeTests(unittest.TestCase):
             manual_column = frame.findChild(QVBoxLayout, 'HidroCAUMAXGEAManualColumn')
             self.assertEqual(strip.indexOf(manual_column), 0)
             left_top = manual_column.itemAt(0).layout()
-            self.assertEqual(left_top.indexOf(binding.open_button), 0)
+            self.assertEqual(left_top.indexOf(binding.application_button), 0)
             self.assertEqual(left_top.indexOf(logo), 1)
-            self.assertEqual(binding.open_button.text(), 'Abrir')
-            self.assertFalse(binding.open_button.icon().isNull())
+            self.assertEqual(binding.application_button.text(), 'Guardar')
+            self.assertFalse(binding.application_button.icon().isNull())
             self.assertEqual(manual_column.indexOf(binding.manual_button), 1)
             self.assertEqual(binding.manual_button.text(), 'Modo Manual')
             self.assertIn('#16532b', binding.manual_button.styleSheet())
@@ -778,9 +798,9 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.assertEqual(column.indexOf(binding.action_row), 0)
             self.assertAlmostEqual(logo.pixmap().height() / logo.pixmap().devicePixelRatioF(),
                                    binding.application_button.minimumHeight(), delta=1)
-            buttons = (binding.basin_button, binding.application_button, binding.d8_button, button)
+            buttons = (binding.basin_button, binding.point_button, binding.d8_button, button)
             centers = [b.mapTo(frame, b.rect().center()).y() for b in buttons]
-            self.assertEqual(binding.open_button.mapTo(frame, binding.open_button.rect().center()).y(), centers[0])
+            self.assertEqual(binding.application_button.mapTo(frame, binding.application_button.rect().center()).y(), centers[0])
             self.assertEqual(centers[0], centers[1])
             self.assertEqual(centers[2], centers[3])
             self.assertEqual(binding.manual_button.mapTo(frame, binding.manual_button.rect().center()).y(), centers[2])
@@ -854,7 +874,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.assertEqual(save_row.indexOf(binding.application_button), -1)
             self.assertEqual(save_row.indexOf(button), 1)
             self.assertEqual(save_row.indexOf(binding.d8_button), 0)
-            self.assertEqual(binding.action_row.indexOf(binding.application_button), 1)
+            self.assertEqual(binding.action_row.indexOf(binding.point_button), 1)
             self.assertEqual(binding.action_row.indexOf(binding.basin_button), 0)
             self.assertEqual(binding.action_row.indexOf(button), -1)
             self.assertLessEqual(self.dialog.width(), 650)
@@ -1211,7 +1231,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(binding.basin_button.text(),'IC-5.2 Análisis Cuenca')
         self.assertFalse(binding.basin_button.icon().isNull())
         self.assertEqual(binding.action_row.indexOf(binding.basin_button), 0)
-        self.assertEqual(binding.action_row.indexOf(binding.application_button), 1)
+        self.assertEqual(binding.action_row.indexOf(binding.point_button), 1)
         save_row = binding.container.findChild(QHBoxLayout, 'HidroCAUMAXSecondaryActions')
         self.assertEqual(save_row.indexOf(binding.application_button), -1)
         self.assertEqual(save_row.indexOf(binding.d8_button), 0)
@@ -1248,8 +1268,9 @@ class RationalLayersBridgeTests(unittest.TestCase):
                 for button in (boundary, binding.d8_button):
                     self.assertFalse(button.isEnabled())
                     self.assertTrue(button.isHidden())
-                visible = [binding.manual_button, binding.basin_button, save]
-                self.assertTrue(all(b.isEnabled() and b.isVisible() for b in visible))
+                visible = [save, binding.manual_button, binding.basin_button, binding.point_button]
+                for b in visible:
+                    self.assertTrue(b.isEnabled() and b.isVisible(), b.text())
                 self.assertEqual(len({b.geometry().center().y() for b in visible}), 1)
                 for left, right in zip(visible, visible[1:]):
                     self.assertLess(left.geometry().right(), right.geometry().left())

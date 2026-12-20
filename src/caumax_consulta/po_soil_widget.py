@@ -6,6 +6,20 @@ from qgis.PyQt.QtWidgets import (QGridLayout, QCheckBox, QComboBox, QHBoxLayout,
 from .po_soil import METHODS, NAMES, AGGREGATES, normalise_choice, summary, applied_basin_mean
 from .hydrologic_groups import HYSOGS_SOURCE, IGME_SOURCE, METHOD_SOURCE
 
+BUSY_STYLE = 'color: #c00000; font-weight: bold;'
+
+
+class PoProgressLabel(QLabel):
+    """Keep transient progress distinct from final values and diagnostics."""
+    def setText(self, text):
+        active = (text or '').startswith(('Calculando', 'Recalculando', 'Descargando ',
+                                           'Cubiertas descargadas ·', 'Reanudando consulta'))
+        style = BUSY_STYLE if active else ''
+        if self.styleSheet() != style:
+            self.setStyleSheet(style)
+        super().setText(text)
+
+
 # Only new interactive analyses. Legacy sessions without provenance used HYSOGs.
 NEW_SOIL_CHOICE = dict(checked=['igme','hysogs'],active='igme')
 DISPLAY_METHODS = ('igme','hysogs')
@@ -79,7 +93,7 @@ class PoSoilWidget(QWidget):
             self.info[method]=info_button(self,method)
             heading.addWidget(self.info[method])
             heading.addStretch(1)
-            label=QLabel(self);label.setTextFormat(Qt.PlainText);label.setWordWrap(True)
+            label=PoProgressLabel(self);label.setTextFormat(Qt.PlainText);label.setWordWrap(True)
             self.values[method]=label;grid.addWidget(label,1,i)
             check.toggled.connect(lambda yes,m=method:self._toggle(m,yes))
         self.apply_row=QHBoxLayout();self.apply_row.setSpacing(4)

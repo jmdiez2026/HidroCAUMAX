@@ -6,6 +6,7 @@ from qgis.PyQt.QtWidgets import (QCheckBox,QDialog,QFileDialog,QGroupBox,QHBoxLa
     QMenu,QMessageBox,QPushButton,QSpinBox,QToolButton,QVBoxLayout,QWidget)
 from qgis.core import QgsProject,QgsRasterLayer
 from .clc2000_widget import Clc2000Widget
+from .po_soil_widget import BUSY_STYLE, PoProgressLabel
 from .internal_po_widget import InternalPoTable,detail_button,style_adjust_button
 from .internal_po_interpretation import interpret_internal_po
 
@@ -199,7 +200,7 @@ class SioseControls:
         self.details.toggled.connect(self.table.setVisible)
         self.table.height_changed.connect(w._fit_internal_height,Qt.QueuedConnection)
         layout.addWidget(self.table)
-        self.status=QLabel(self.panel)
+        self.status=PoProgressLabel(self.panel)
         self.status.setWordWrap(True)
         note_row=QHBoxLayout()
         note_row.setContentsMargins(0,0,0,0)
@@ -782,8 +783,11 @@ class SioseControls:
                                    and self.auto_status and not pending and not self.auto_timer.isActive()))
         if not stats and w.selected_po_source()=='siose':
             text=self.calculation_state()
-            w.po_siose_label.setText('P₀ medio en la cuenca: '+text)
-            w.po_siose_statistics_label.setText('Máx., mín. y desv.: '+text)
+            value = f'<span style="{BUSY_STYLE}">{text}</span>' if text == 'En cálculo' else text
+            for label, prefix in ((w.po_siose_label, 'P₀ medio en la cuenca: '),
+                                  (w.po_siose_statistics_label, 'Máx., mín. y desv.: ')):
+                label.setTextFormat(Qt.RichText)
+                label.setText(prefix + value)
             w.po_soil_widget.sync(w.po_soil_choice(),{},None,text)
         from .siose_coverage import issue,signature,approved
         active=w.selected_po_source()=='siose'
