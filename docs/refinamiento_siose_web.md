@@ -116,3 +116,6 @@ Conservar hipótesis iniciales 14100/12120, alternativas justificadas, sin deduc
 
 ### 20/12/2026 · Equipamientos y servicios comunitarios
 CODIIGE 140 conserva hipótesis 12120 con alternativas condicionadas; 13 usos nativos de servicios revisados, sin transmitir 12120 a cubierta desconocida o separada. 3340/3410 permiten 14220 con evidencia de recinto cultural/religioso; maniobras militares siguen cubierta efectiva. 102 no hereda golf sin 3431. Justificación obligatoria, pruebas de ambos diálogos y rasters sintéticos. Registro 4.19 y matrices v3: 2.525 registros nativos, 275 fuentes/controles, 266 páginas. Tabla numérica histórica cotejada con Anejo II original SNCZI, no sustituida por 5.2-IC.
+
+### Auditoría primaria de valores (20/12/2026)
+[Registro completo de la auditoría](auditoria_tabla_po_snczi.md). Se fijan fixtures independientes para los 178 registros SNCZI y los 177 de la 5.2-IC consolidada. Los 712 valores históricos del motor se conservaron. Se documenta el caso límite 3% y se separa la divergencia de viveros y cultivo protegido; ni WFS ni WMS acredita fracción impermeable y conectividad. No se modifica la clasificación del suelo ni las alternativas.

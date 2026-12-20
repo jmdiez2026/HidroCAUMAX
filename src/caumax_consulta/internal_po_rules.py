@@ -7,10 +7,14 @@ A key starts with the five-digit code and can distinguish different land
 uses assigned the same number in the appendix. Only the digits are shown
 in the SNCZI code column. No regional, return-period or moisture adjustment.
 
-Two code misprints on p. 294 are disambiguated by the printed land use and
-the official 5.2-IC table (pp. 35–36). Both lava rows belong to 33230 (the
-<3 % line prints 22230). Reservoirs belong to 51220 (51120 denotes canals).
-The values in mm are those of the SNCZI appendix, including actual zeros.
+Four printed code discrepancies on p. 294 are disambiguated by land use
+and the consolidated 5.2-IC table (printed pp. 22–23): lava 22230 -> 33230
+(<3 %), wetland 41000 -> 41100 and both reservoir rows 51120 -> 51220.
+These are source-row corrections, not aliases for input CLC codes.
+Ten steep bands on p. 293 print >3 %; the operational boundary is >=3 %
+as in the consolidated 5.2-IC, including exactly 3 %. The values in mm
+remain the historical SNCZI values, including the zero profiles for
+nurseries and other irrigation. See docs/auditoria_tabla_po_snczi.md.
 https://www.miteco.gob.es/content/dam/miteco/es/agua/publicaciones/guia_snczi_baja_optimizada_tcm30-422920.pdf
 https://cdn.mitma.gob.es/portal-web-drupal/carreteras/52ic_fom2982016_err_fom1852017_res180326_consolidado.pdf
 """
