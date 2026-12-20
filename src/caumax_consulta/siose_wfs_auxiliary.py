@@ -238,6 +238,8 @@ def recommend(code, info):
             issue='Huerta y asentamiento sin desglose interno'
         elif code in (tagged(161),tagged(163)):
             issue='Tipo de infraestructura y superficie de rodadura sin verificar'
+        elif code == tagged(210):
+            issue='Cultivo, régimen hídrico, estado y laboreo sin verificar'
         elif code in (tagged(231),tagged(232),tagged(235)):
             issue='Régimen hídrico sin verificar'
         elif code in (tagged(311),tagged(312),tagged(313)):

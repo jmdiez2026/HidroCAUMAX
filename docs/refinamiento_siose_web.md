@@ -119,3 +119,6 @@ CODIIGE 140 conserva hipótesis 12120 con alternativas condicionadas; 13 usos na
 
 ### Auditoría primaria de valores (20/12/2026)
 [Registro completo de la auditoría](auditoria_tabla_po_snczi.md). Se fijan fixtures independientes para los 178 registros SNCZI y los 177 de la 5.2-IC consolidada. Los 712 valores históricos del motor se conservaron. Se documenta el caso límite 3% y se separa la divergencia de viveros y cultivo protegido; ni WFS ni WMS acredita fracción impermeable y conectividad. No se modifica la clasificación del suelo ni las alternativas.
+
+### 20/12/2026 · Cultivo herbáceo 210 y regadío histórico
+21100-cereales-R se mantiene como hipótesis inicial; CLC2018 y SIGPAC no sustituyen automáticamente el perfil aun con solape completo. Diferenciar 211 con barbecho rotacional o riego suplementario ocasional, 212 con infraestructura permanente, 213 arroz, 24230 mezcla de regímenes y abandono real. Toda alternativa requiere justificación. ESPACIO SiAR 2016–17 es fuente histórica potencial, sin conexión automática acreditada ni extracción WMS. Registro §4.21, diez perfiles históricos sin cambios.

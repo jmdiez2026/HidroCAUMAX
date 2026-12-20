@@ -72,6 +72,7 @@ CONTEXT_ONLY = {
     tagged(163): 'Verificar pista sellada, actividad, recinto y estado en la fecha fuente. Pista no sellada deportiva/agrícola/forestal: CLC 142; militar: 121. Abandono: 124 solo con estructuras conservadas y sin otro uso reconocible. CLC2018 o AIP actual no acreditan estos atributos.',
     tagged(171): '171 agrupa generación, transporte, suministro, depuración, potabilización y desalación. Un punto EDAR Q2017 (estado 31/12/2016) no delimita cubierta ni acredita actividad 2017. 12120 provisional; 12100/12110 solo con justificación del recinto. Paneles solares no equivalen a suelo sellado; WFS no declara tipo, suelo inferior ni fracciones. HRL IMD incluye parques solares; CLC 121 no resuelve el perfil.',
     tagged(172): '172 define vertido; 13200 provisional para residuo sólido/líquido. 12120 solo corrección supervisada de tratamiento/reciclaje (CLC121, no vertedero). CLC132 excluye restauración y laguna biológica de depuración. Verificar cubierta actual; una balsa de residuos no es agua libre CLC512. No deducir fracciones.',
+    tagged(210): '21100-cereales-R es hipótesis inicial. Incluye barbecho rotacional y suelo desnudo por transformación; no prueba abandono. 21210 requiere regadío permanente acreditado, 21300 arroz, 24230 mosaico de regímenes. SIGPAC y CLC2018 son indicios incluso con solape completo; verificar cultivo, régimen, geometría, cobertura, fecha y laboreo. Toda alternativa requiere evidencia.',
     tagged(231): 'Comprobar el riego efectivo del cítrico y si conserva su estructura. Ser regable no acredita riego; abandono no declarado.',
     tagged(232): 'Verificar especie, riego efectivo y estructura actual. Incluye frutos secos; 31100 solo si se acredita algarrobo y perfil histórico de frondosa espesa. El secano inicial es una hipótesis.',
     tagged(235): '22200 hipótesis genérica. CLC 211/212 también puede incluir aromáticas y arbustos bajos cultivados; 222 incluye industriales permanentes. Revisar especie, estructura, régimen, laboreo y fecha. No inferir madera ni frutal, ni convertir cultivo en matorral natural.',
@@ -223,6 +224,8 @@ def decision_note(code, rule, note='', *, manual=False):
         raise ValueError('Justifique formación vegetal, cobertura, bioclima o piso, fuente, geometría y fecha del recinto.')
     if code == tagged(232) and rule == '31100' and not has_user_evidence(note):
         raise ValueError('Justifique especie, estructura forestal espesa, geometría, fecha y fuente del perfil 31100.')
+    if code == tagged(210) and needs_justification(code, rule) and not has_user_evidence(note):
+        raise ValueError('Justifique cultivo, régimen hídrico, estado, laboreo, geometría, cobertura, fecha y fuente; barbecho no es abandono y riego declarado no prueba arroz ni infraestructura permanente.')
     if code == tagged(235) and needs_justification(code, rule) and not has_user_evidence(note):
         raise ValueError('Justifique especie, estructura y cubierta entre filas, régimen, laboreo, geometría, fecha y fuente del cultivo. Las filas arables son analogías condicionadas.')
     if code == tagged(236) and needs_justification(code, rule) and not has_user_evidence(note):
@@ -258,7 +261,7 @@ def needs_justification(code, rule=None):
             or (code in (300, 301, 320) and rule == '33300')
             or (code == 301 and rule in ('32200', '32210', '32220', '32300', '32320'))
             or (code in (tagged(232),224,200) and rule == '31100')
-            or (code in (tagged(150),tagged(235),tagged(236)) and rule is not None and rule != default_rule(code))
+            or (code in (tagged(150),tagged(210),tagged(235),tagged(236)) and rule is not None and rule != default_rule(code))
             or (code == 241 and rule is not None)
             or (code in (102,112) and rule is not None)
             or (code == 145 and rule == '12220')
