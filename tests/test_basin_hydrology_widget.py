@@ -223,18 +223,19 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
             check=getattr(widget,prefix+'_buffer_check')
             distance=getattr(widget,prefix+'_buffer_metres')
             actions=[getattr(widget,prefix+'_'+k+'_button') for k in ('edit','ramp','export')]
-            self.assertTrue(clip.isHidden())
+            self.assertFalse(clip.isHidden())
+            self.assertEqual(clip.text(), 'Recortar')
             self.assertEqual(check.text(),'Buffer')
             self.assertEqual(distance.text(),'600 m' if source=='internal' else '500 m')
             self.assertEqual(distance.isReadOnly(),source!='internal')
-            self.assertEqual([b.text() for b in actions],['Editar ráster','Rampa','Exportar'])
+            self.assertEqual([b.text() for b in actions],['Editar','Rampa','Exportar'])
             self.assertIsNotNone(actions[1].menu())
             for width in (800, 620, 800):
                 widget.resize(width,1200)
                 widget.fit_width(width)
                 self.app.processEvents();self.app.processEvents()
                 self.assertTrue(bar.isVisible())
-                controls=[check,distance,*actions]
+                controls=[clip,check,distance,*actions]
                 for control in controls:
                     self.assertTrue(control.isVisible())
                     self.assertTrue(bar.rect().contains(control.geometry()),
@@ -375,6 +376,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
 
     def test_po_actions_keep_source_and_export_buffer_scale_states_separate(self):
         widget = self.widget
+        widget.set_result('po_sources', {'p0': result(23.5), 'po_miteco': result(18.22)})
         actions = QSignalSpy(widget.po_action_requested)
         ramps = QSignalSpy(widget.po_source_ramp_requested)
         buffers = QSignalSpy(widget.po_source_buffer_changed)

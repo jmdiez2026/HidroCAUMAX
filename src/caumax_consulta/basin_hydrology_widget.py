@@ -1838,6 +1838,14 @@ class BasinHydrologyWidget(QWidget):
                 height = group.heightForWidth(width)
                 if height > 0 and group.minimumHeight() != height:
                     group.setMinimumHeight(height)
+        # The land-cover panels below P₀ also wrap. Reserve their full height
+        # in the scroll area so Qt never compresses them into the P₀ group.
+        if self._internal_enabled:
+            outer = self.layout()
+            outer.invalidate()
+            height = outer.totalHeightForWidth(max(1, width))
+            if height > 0 and self.minimumHeight() != height:
+                self.setMinimumHeight(height)
 
     @staticmethod
     def _group_inner_width(group, width):
@@ -1953,6 +1961,12 @@ class BasinHydrologyWidget(QWidget):
             row.invalidate()
         from .po_comparison import attach_row
         attach_row(self, active, below=below)
+        if active in _PO_SOURCES:
+            bar = self._po_action_bars[active]
+            bar.layout().invalidate()
+            bar.setFixedHeight(bar.layout().sizeHint().height())
+            self._po_source_layout.invalidate()
+            self.p0_group.layout().invalidate()
 
     def _fit_precipitation_queries(self, width):
         layout = self._query_layout
