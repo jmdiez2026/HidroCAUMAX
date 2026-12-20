@@ -504,6 +504,30 @@ class BasinAnalysisTabTests(unittest.TestCase):
                     self.assertEqual(selected,{key:rule})
                     self.assertEqual(notes[key],evidence)
 
+    def test_native_community_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from qgis.PyQt.QtWidgets import QDialog,QTableWidget,QDialogButtonBox,QMessageBox
+        key=(104,(),(3410,)); rule='14220'
+        evidence='Ensayo sintético: recinto cultural, pavimento identificado, geometría, fecha y fuente.'
+        inventory=({}, {}, {key:2500.},2500.)
+        def inspect(dlg):
+            table=dlg.findChild(QTableWidget); box=table.cellWidget(0,3)
+            self.assertIsNone(box.currentData())
+            self.assertGreaterEqual(box.findData(rule),0)
+            box.setCurrentIndex(box.findData(rule))
+            field=table.cellWidget(0,5); self.assertTrue(field.property('required'))
+            ok=dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok)
+            with patch.object(QMessageBox,'warning') as warning:
+                ok.click(); warning.assert_called_once()
+                self.assertNotEqual(dlg.result(),QDialog.Accepted)
+            field.setText(evidence); ok.click()
+            return dlg.result()
+        for dialog in self.dialogs:
+            with patch.object(QDialog,'exec_',inspect):
+                notes={}
+                self.assertEqual(review(dialog,inventory,notes),{key:rule})
+                self.assertEqual(notes[key],evidence)
+
     def test_native_utility_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from qgis.PyQt.QtWidgets import QDialog,QTableWidget,QDialogButtonBox,QMessageBox

@@ -7,7 +7,7 @@ The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
 from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE, ROAD_COVERS, ROAD_GUIDANCE
-from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, PORT_AIR_COMPONENTS, PORT_AIR_GUIDANCE, URBAN_COMPONENTS, RECREATION_COMPONENTS, INDUSTRY_COMPONENTS, INDUSTRY_USE_CODES, UTILITY_COMPONENTS, UTILITY_USE_CODES
+from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, PORT_AIR_COMPONENTS, PORT_AIR_GUIDANCE, URBAN_COMPONENTS, RECREATION_COMPONENTS, INDUSTRY_COMPONENTS, INDUSTRY_USE_CODES, UTILITY_COMPONENTS, UTILITY_USE_CODES, COMMUNITY_COMPONENTS, COMMUNITY_USE_CODES
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
@@ -28,7 +28,7 @@ CONTEXT.update({
     114: 'Verde urbano funcional: 14100 único perfil; no inferir riego, compactación, drenaje ni sellado. Toda alternativa justificada; vínculos nativos solo como componentes.',
     123: '13100 provisional (extracción, preparación primaria, acopio útil); 13200 residuo acreditado. Resto, incluido terreno restaurado, requiere elección manual con evidencia. Derecho minero no prueba cubierta.',
     130: '12110 provisional; 12100 solo unidad industrial/comercial general justificada. Incluye reparación, almacenamiento y distribución. 2220 astillero puede exigir 12300 manual. No recupera 27, sellado o drenaje; SNE solo contexto funcional. Separar cubiertas.',
-    140: '12120 inicial provisional; 14100 verde urbano, 14210 golf, 14220 otros recintos recreativos, 14200 genérico. Toda alternativa exige evidencia; CLC2018 no decide subtipo ni drenaje.',
+    140: '12120 provisional; 14100 verde urbano, 14210 golf, 14220 recintos recreativos/culturales/religiosos, 14200 genérico. Maniobras militares: cubierta efectiva, no 121. UA2018/CLC2018 no prueban subtipo, sello o drenaje.',
     150: 'Fracciones y disposición de huerta/vivienda, riego, laboreo y sellado; verificar toda alternativa',
     161: '12200 provisional; 12210/12220 con fuente. Firme, tipo, cubierta, geometría, fecha y fracciones; BTN/IGR lineal no mide sellado; no inferir 33300 por suelo sin asfalto.',
     162: '12300 funcional; carga incluso no sellada. DEUP no prueba cubierta. Agua e industria independiente separadas solo con fracción/geometría acreditadas. Toda alternativa exige nota.',
@@ -128,6 +128,10 @@ def rows():
             row[5] += ' 2000/2110–2350/2500: actividad, no sellado. 2170 transformación, 2310 alimentos, 2220 fábrica/astillero (12300 condicionado); 12110/12100 justificar unidad y estado.'
         if int(row[0]) in UTILITY_COMPONENTS or row[0] == '106':
             row[5] += ' 4200/4310–4340 son usos: distinguir actividad, depósito útil, residuo, tratamiento y cubierta; justificar recinto, geometría y fecha. 122 sin cubierta, 133 clausurado requiere revisar cubierta actual.'
+        if int(row[0]) in COMMUNITY_COMPONENTS:
+            row[5] += ' 3210–3250/3310–3350/3410/3500: uso, no cubierta. 3340/3410: 14220 condicionado; maniobras: cubierta efectiva.'
+        if row[0] == '102':
+            row[5] += ' Uso comunitario sin golf acreditado: no proponer 14210; 3340/3410 admiten 14220 condicionado.'
         if row[0] == '112':
             row[5] += ' DEP construcción deportiva no acredita césped natural/sintético ni tipo de firme.'
         if row[0] in ('511','513','515','523'):
@@ -615,6 +619,30 @@ def native_utility_rows():
     for sig,description in scenarios:
         if sig in earlier:
             continue
+        c=str(sig[0]); label=f'{NAMES[c]}, {description}'
+        keys=candidate_keys(sig)
+        if not keys:
+            rows.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            rows.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return rows
+
+def native_community_rows():
+    """Targeted native service signatures (parcel use, not seal/cover)."""
+    names={3210:'finanzas/seguros',3220:'servicios técnicos/científicos',3230:'información/comunicación',
+           3240:'administración/asistencia',3250:'otros servicios profesionales',3310:'administración/defensa',
+           3311:'penitenciario',3320:'educación',3330:'sanidad/social',3340:'religioso',
+           3350:'otros servicios comunitarios',3410:'cultural',3500:'otros terciarios'}
+    assert set(names)==COMMUNITY_USE_CODES
+    scenarios=[((c,(),(u,)),f'{u} {label}; verificar unidad/cubierta')
+               for u,label in names.items() for c in (101,104,111,121,122)]
+    scenarios += [((c,(),(u,)),f'{u} {names[u]}; cubierta separada')
+                  for u in (3310,3320,3340,3410) for c in (102,112,143,300,310,514,999)]
+    scenarios += [((121,(a,),(u,)),f'{u} {names[u]}, estado {a}; revisar')
+                  for u in (3310,3340,3410) for a in (26,28,29,47)]
+    rows=[]
+    for sig,description in scenarios:
         c=str(sig[0]); label=f'{NAMES[c]}, {description}'
         keys=candidate_keys(sig)
         if not keys:

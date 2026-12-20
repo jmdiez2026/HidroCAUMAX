@@ -1489,6 +1489,23 @@ class AuxiliaryTests(unittest.TestCase):
         cases=((.5,[80,35,17,10]),(.75,[53,23,14,9]),(1.,[53,23,14,9]))
         self._check_four_groups(original,{(tagged(260),()):'24420'},cases)
 
+    def test_community_raster_evidence_and_profiles(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        compound=(104,(),(3410,)); road=(143,(),(3410,))
+        original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                  {'x':[(compound,.6),(road,.4)]},{compound:6000.,road:4000.},10000.)
+        for rule,expected in [('12100',[4.,2.8,2.2,2.2]),('14220',[32.2,14.2,8.8,6.4])]:
+            self._check_four_groups(original,{compound:rule,road:'12200'},
+                                    ((.5,expected),(.75,expected),(1.,expected)),fractional=True)
+        for key,rule in [(compound,'14220'),((122,(),(3310,)),'12120'),((121,(26,),(3330,)),'12120')]:
+            for note in ('','Auxiliar WFS · CLC2018 121','Hipótesis WFS'):
+                with TemporaryDirectory() as folder:
+                    target=Path(folder)/'po.tif'
+                    with self.assertRaises(ValueError):
+                        write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                            {key:rule},{key:note},target,0,lambda:False)
+                    self.assertFalse(target.exists())
+
     def test_utility_raster_evidence_and_profiles(self):
         from caumax_consulta.siose_ar_dialog import write_approved_po
         waste=(133,(),(4331,)); treatment=(104,(),(4332,))

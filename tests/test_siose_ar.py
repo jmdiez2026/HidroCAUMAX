@@ -8,6 +8,26 @@ from caumax_consulta.internal_po import compute_internal_po
 
 
 class SioseTests(unittest.TestCase):
+    def test_community_services_not_cover(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required, COMMUNITY_USE_CODES
+        for u in COMMUNITY_USE_CODES:
+            for c in (101,104,111,121):
+                k=(c,(),(u,))
+                self.assertTrue(native_review_required(k))
+                self.assertIsNone(propose(k)[1])
+                self.assertEqual('14220' in candidate_keys(k),u in (3340,3410))
+                if u not in (3340,3410):
+                    self.assertTrue({'12100','12120'} <= set(candidate_keys(k)))
+            for c in (112,143,200,300,310,514,999):
+                self.assertEqual(candidate_keys((c,(),(u,))),candidate_keys((c,())))
+            self.assertEqual(candidate_keys((122,(),(u,))),[])
+            self.assertNotIn('14210',candidate_keys((102,(),(u,))))
+            self.assertNotIn('12120',candidate_keys((121,(26,),(u,))))
+            self.assertEqual(candidate_keys((104,(47,),(u,))),[])
+        self.assertIn('14210',candidate_keys((102,(),(3410,3431))))
+        self.assertIn('14220',candidate_keys((102,(),(3410,))))
+        self.assertNotIn('14220',candidate_keys((102,(),(3320,))))
+
     def test_utility_signatures_distinguish_activity_and_cover(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required, propose, UTILITY_USE_CODES
         for u in UTILITY_USE_CODES:

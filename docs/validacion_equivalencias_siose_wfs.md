@@ -453,3 +453,6 @@ Conservar hipótesis iniciales 14100/12120, alternativas justificadas, sin deduc
 
 ### 20/12/2026 · WFS 130 y producción manufacturera
 Se añade 12100 condicionado a 12110 inicial, por amplitud de CODIIGE 130. 15 perfiles coincidentes, 29 condicionados y 2 obligatorios, 203 alternativas catalogadas. Para astillero portuario, obra o reconversión se requiere elección manual con evidencia. Rango 130 A/B/C/D 6–12/4–7/3–5/3–4 mm en ambas bandas; no confianza estadística. 192 pruebas sintéticas/funcionales superadas, sin validación empírica. Fuentes y decisiones en registro §4.17.
+
+#### 20/12/2026 · Servicio dotacional 140 y usos terciarios nativos
+Mantener 12120 provisional; 14100, 14200, 14210 y 14220 son alternativas sujetas a evidencia de actividad y unidad. Los usos 3210–3250, 3310/3311/3320/3330/3340/3350/3410/3500 del catálogo IGN no miden cubierta. CLC121 excluye maniobras al aire libre; CLC142 incluye determinados recintos culturales y de culto. 14220 requiere unidad acreditada, no equivale automáticamente a 3340 o 3410. El 102 con uso comunitario no acredita golf; 122/999 quedan sin propuesta. Fuente primaria SNCZI Anejo II p.290 recuperada: 12100/12120 = 6/4/3/3; 14100/14220 = 53/23/14/10; 14200/14210 = 79/32/18/13; 12200 = 1/1/1/1 (mm, ambas pendientes). Véase registro 4.19 con fuentes, casos sintéticos y límites. No se altera la tabla histórica.
