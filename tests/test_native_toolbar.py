@@ -66,9 +66,11 @@ class ToolbarTests(unittest.TestCase):
     def test_toolbar_includes_native_shortcuts_and_locality_is_last(self):
         p = self.plugin
         self.assertEqual(p._toolbar.objectName(), 'HidroCAUMAXToolbar')
-        expected = [p.action, p.free_basin_action, p.satellite_action, p.open_action, p.clear_layers_action, p.update_action, p.help_action]
+        expected = [p.action, p.clark_action, p.satellite_action, p.hydraulics_action,
+                    p.open_action, p.clear_layers_action, p.update_action, p.help_action]
         self.assertEqual(p._toolbar.toolButtonStyle(), Qt.ToolButtonTextBesideIcon)
-        self.assertEqual([a.iconText() for a in expected], ['HidroCAUMAX v.1.0', 'Delineado Cuenca', 'Satélite', 'Abrir', 'Limpiar', 'Actualizar', 'Ayuda'])
+        self.assertEqual([a.iconText() for a in expected], ['HidroCAUMAX v.1.0', 'Hidrograma ModClark',
+                         'Satélite', '13. Hidráulica', 'Abrir', 'Limpiar', 'Actualizar', 'Ayuda'])
         self.assertNotIn(p.reference_action, p._toolbar.actions())
         self.assertEqual(p._toolbar.actions(), expected[:1] + [p.max_flow_action, p.rational_menu_action] + expected[1:] + [p._locality_action])
         for action, caption in (
@@ -274,9 +276,21 @@ class ToolbarTests(unittest.TestCase):
                           return_value='Se han retirado 7 capas de QGIS. '
                                        'Los archivos generados se conservan.') as cleanup:
             QTest.mouseClick(p._toolbar.widgetForAction(p.clear_layers_action), Qt.LeftButton)
-        cleanup.assert_called_once_with(self.window, iface=self.iface)
+        cleanup.assert_called_once_with(self.window, iface=self.iface, delete_group_files=True,
+                                        before_clear=unittest.mock.ANY)
+        self.assertTrue(callable(cleanup.call_args.kwargs['before_clear']))
         self.assertIn('7 capas de QGIS', self.messages.pushMessage.call_args.args[1])
         self.assertEqual(self.messages.pushMessage.call_args.kwargs['duration'], 10)
+        self.assertTrue(p.clear_layers_action.isEnabled())
+
+    def test_cancel_toolbar_cleanup_keeps_live_tools(self):
+        p = self.plugin
+        with patch.object(native, 'confirm_cleanup', return_value=None), \
+                patch.object(p, '_release_clark') as release, \
+                patch.object(p, '_cancel_satellite_boundary') as cancel:
+            p.clear_layers_action.trigger()
+        release.assert_not_called()
+        cancel.assert_not_called()
         self.assertTrue(p.clear_layers_action.isEnabled())
 
     def test_open_project_cleans_once_before_chooser_even_on_cancel(self):
@@ -326,7 +340,8 @@ class ToolbarTests(unittest.TestCase):
             plugin.open_action.trigger()
             busy.assert_called_once()
             self.assertFalse(plugin.clear_layers_action.isEnabled())
-            clean.assert_called_once_with(self.window, iface=self.iface)
+            clean.assert_called_once_with(self.window, iface=self.iface, delete_group_files=False,
+                                          before_clear=unittest.mock.ANY)
             choose.assert_not_called()
 
     def test_delete_action_removes_every_owned_kind_but_keeps_other_layers(self):

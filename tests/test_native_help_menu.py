@@ -72,7 +72,7 @@ class NativeHelpMenuTests(unittest.TestCase):
         self.assertEqual(button.popupMode(), QToolButton.InstantPopup)
         self.assertEqual(action.iconText(), 'Ayuda')
         self.assertIn(call('HidroCAUMAX', action), self.iface.addPluginToMenu.call_args_list)
-        self.assertIs(self.plugin._toolbar.actions()[-1], action)
+        self.assertEqual(self.plugin._toolbar.actions()[-2:], [action, self.plugin._locality_action])
         self.assertEqual([item.text() for item in menu.actions()],
                          ['Manual de Usuario', 'Acerca de HidroCAUMAX'])
 
