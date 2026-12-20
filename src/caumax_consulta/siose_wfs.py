@@ -67,7 +67,7 @@ CONTEXT_ONLY = {
     tagged(161): '12200 es hipótesis funcional (1 mm), no acredita sellado: CODIIGE 161 incluye caminos y terrenos anexos. 12210 autopista y 12220 complejo ferroviario solo con evidencia. No inferir 33300 por falta de asfalto ni fracciones de una línea BTN/IGR.',
     tagged(163): 'Verificar pista sellada y perímetro aeroportuario. Las pistas no selladas pueden corresponder a CLC 142 o 121 según actividad; el solape CLC2018 no acredita esos atributos.',
     tagged(171): '171 agrupa generación, transporte, suministro y tratamiento de agua. 12120 provisional; 12100/12110 solo con justificación del recinto. Paneles solares no equivalen a suelo sellado; WFS no declara tipo, suelo inferior ni fracciones. HRL IMD incluye parques solares; CLC 121 no resuelve el perfil.',
-    tagged(172): 'Distinguir vertido sólido o líquido de planta de tratamiento y reciclaje. CLC 121/132/512 no acredita el subtipo ni agua libre; no asignar cero a las balsas de residuos.',
+    tagged(172): '13200 provisional para vertido sólido o líquido; 12120 solo con evidencia de planta de tratamiento/reciclaje. CLC 121/132/512 no acredita actividad, estado ni agua libre; no asignar cero a las balsas de residuos ni deducir fracciones.',
     tagged(231): 'Comprobar el riego efectivo del cítrico y si conserva su estructura. Ser regable no acredita riego; abandono no declarado.',
     tagged(232): 'Verificar especie, riego efectivo y estructura actual. Incluye frutos secos; 31100 solo si se acredita algarrobo y perfil histórico de frondosa espesa. El secano inicial es una hipótesis.',
     tagged(235): '22200 hipótesis genérica. CLC 211/212 también puede incluir aromáticas y arbustos bajos cultivados; 222 incluye industriales permanentes. Revisar especie, estructura, régimen, laboreo y fecha. No inferir madera ni frutal, ni convertir cultivo en matorral natural.',
@@ -140,7 +140,7 @@ WATER_GUIDANCE = {
     tagged(511): '51110/51120 coinciden en P₀ histórico (0 mm). CODIIGE incluye cauces naturales y artificiales de caudal constante, estacional o esporádico. WFS no declara permanencia ni vegetación sobre agua (46); no deducir agua permanente ni pérdidas de transmisión. Distinguir suelo de ribera y cauce con geometría y fecha.',
     tagged(512): 'Distinguir lago o laguna continental de laguna costera. Verificar conexión marina.',
     tagged(513): 'Embalse por represamiento. El P₀ no determina la laminación ni el desagüe.',
-    tagged(514): 'Agua artificial. El perfil de 0 mm no identifica el tipo de vaso ni su desagüe.',
+    tagged(514): 'Agua artificial. El perfil de 0 mm no identifica tipo de vaso, llenado, capacidad libre ni desagüe. No extender a taludes, cubiertas o residuos líquidos; no confundir agua cartográfica con almacenamiento disponible.',
 }
 
 
@@ -194,6 +194,8 @@ def decision_note(code, rule, note='', *, manual=False):
         raise ValueError('Justifique actividad, cubierta, sellado, drenaje, geometría, fecha y fuente de la instalación.')
     if code == tagged(171) and needs_justification(code,rule) and not has_user_evidence(note):
         raise ValueError('Justifique actividad energética o servicio, cubierta del suelo, sellado, drenaje, geometría, fecha y fuente.')
+    if code == tagged(172) and needs_justification(code,rule) and not has_user_evidence(note):
+        raise ValueError('Justifique depósito de residuos o tratamiento, cubierta, geometría, fecha y fuente; no deduzca agua libre.')
     if code == tagged(161) and needs_justification(code,rule) and not has_user_evidence(note):
         raise ValueError('Justifique tipo de vía o complejo, firme, geometría, fecha y fuente del recinto de transporte.')
     if code == tagged(163) and rule != '12400' and not has_user_evidence(note):
@@ -227,7 +229,7 @@ def decision_note(code, rule, note='', *, manual=False):
 def needs_justification(code, rule=None):
     # A family-level overlay cannot prove these specific historical rows.
     return (rule in ('21100-viveros', '21220', '32400-empantanadas')
-            or (code in (tagged(121),tagged(122),tagged(171)) and rule is not None and rule != default_rule(code))
+            or (code in (tagged(121),tagged(122),tagged(171),tagged(172)) and rule is not None and rule != default_rule(code))
             or (code == tagged(123) and rule == '13200')
             or (code == tagged(161) and rule is not None and rule != '12200')
             or (code == tagged(163) and rule is not None and rule != '12400')

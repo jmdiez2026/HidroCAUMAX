@@ -7,7 +7,7 @@ The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
 from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE, ROAD_COVERS, ROAD_GUIDANCE
-from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE
+from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
@@ -34,7 +34,7 @@ CONTEXT.update({
     162: 'Recinto portuario; agua separada solo con fracción o geometría acreditada',
     163: 'Pista sellada, actividad y perímetro; alternativas no selladas requieren fuente',
     171: '12120 provisional; 12100/12110 con evidencia. Instalaciones energéticas o de suministro: no inferir suelo sellado de paneles solares, ni subsuelo, agua o fracciones. CLC 121/HRL IMD no deciden perfil.',
-    172: 'Vertido sólido/líquido o tratamiento; CLC 512 no acredita agua libre',
+    172: '13200 provisional, 12120 solo con evidencia de tratamiento/reciclaje. CLC 512 no acredita agua libre; distinguir residuos, vaso, actividad y fecha.',
     231: 'Riego efectivo y estructura conservada; abandono no declarado.',
     232: 'Especie, riego efectivo y estructura actual; caso algarrobo 31100 exige justificación específica.',
     235: '200 solo con identidad y estructura leñosa acreditadas; 241 otros permanentes. Industriales/aromáticas: especie, cubierta, régimen, laboreo. No inferir madera.',
@@ -47,6 +47,7 @@ CONTEXT.update({
     320: 'Pastizal espontáneo: bioclima, piso y cubierta vegetal total; no prado mantenido 290/240. 33300 solo con vegetación escasa acreditada.',
     260: 'Composición, geometría, cubierta y manejo. DA24/25 no se reconstruyen; 1600 nativo es contexto de parcela, 302 no garantiza dehesa.',
     330: 'Bioclima, tipo, cobertura arbustiva y vegetal total; 33300 no equivale a matorral abierto 32312.',
+    514: 'Agua artificial, perfil cero coincidente; verificar estado, agua libre y geometría. No inferir líquido limpio, vaso lleno, capacidad disponible ni fracciones.',
     511: 'Curso natural o canal, permanente/estacional/esporádico. P₀ histórico coincide (0 mm); no implica ausencia de infiltración en el lecho. WFS no declara 46/52/53; no deducir agua bajo vegetación.',
 })
 
@@ -64,7 +65,7 @@ def rows():
             *(r.flat.values if r else (None,)*4),*(r.steep.values if r else (None,)*4),candidates,CONTEXT[code]])
         for k in keys:
             r=RULES[k]
-            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code==171 else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
+            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (171,172) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
     native=[]
     for c,label in sorted(NAMES.items(),key=lambda x:int(x[0])):
         codes=[str(code) for code,values in NATIVE.items() if c in values.split()]
@@ -97,6 +98,8 @@ def rows():
             row[5] += ' Con uso de transporte, justificar recinto, firme y fecha antes de calcular.'
         if int(row[0]) in OVER_WATER_COVERS:
             row[5] += ' Con 46 (sobre agua), revisar cauce/suelo y superficie; no inferir fracciones ni aplicar 51110 automáticamente.'
+        if row[0] in ('106','133'):
+            row[5] = VESSEL_GUIDANCE
         if row[0] == '511':
             row[5] = TEMPORARY_STREAM_GUIDANCE
         if row[0] == '999':
@@ -337,6 +340,44 @@ def native_energy_rows():
         ((320,(),(2441,)), 'matorral separado, no extensión del uso eólico'),
         ((514,(),(2443,)), 'embalse separado, 2443 excluye lámina de agua'),
         ((999,(),(2442,)), 'cubierta desconocida, uso solar insuficiente'),
+    ]
+    rows = []
+    for sig,description in scenarios:
+        c=str(sig[0]); label=f'{NAMES[c]}, {description}'
+        keys=candidate_keys(sig)
+        if not keys:
+            rows.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            rows.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return rows
+
+def native_vessel_rows():
+    """Explicit physical water/structure/waste signatures; no new areas."""
+    scenarios = [
+        ((106,()), 'vaso sin estado declarado, supervisar agua libre'),
+        *[((106,(a,)), f'atributo {a}, verificar lámina libre y fecha')
+          for a in (51,52,53,26,29)],
+        ((106,(28,)), 'obra activa, justificar construcción'),
+        ((106,(51,52)), 'permanencias incompatibles'),
+        ((106,(26,28)), 'estados contradictorios'),
+        ((106,(47,)), 'incendio vegetal sobre vaso, discordante'),
+        ((106,(),(1410,)), 'acuicultura, agua libre no inferida por uso'),
+        ((106,(),(4321,)), 'depuración/potabilización, vaso de tratamiento solo si probado'),
+        ((106,(),(4331,)), 'parcela de residuos, identificar agua libre o corregir cubierta'),
+        ((106,(),(4332,)), 'tratamiento de residuos, no inferir tipo de vaso'),
+        ((106,(26,),(4321,)), 'abandono en parcela de depuración, verificar cubierta'),
+        ((105,(47,)), 'incendio vegetal sobre piscina, discordante'),
+        ((133,()), 'depósito de residuos, perfil funcional 13200'),
+        *[((133,(),(u,)), f'uso {u}, no transforma vertido en agua')
+          for u in (4321,4322,4331,4332,4340)],
+        ((133,(26,)), 'depósito abandonado, comprobar cubierta vigente'),
+        ((133,(28,)), 'obra activa'),
+        ((133,(47,)), 'incendio vegetal sobre depósito, discordante'),
+        ((133,(26,28)), 'estados contradictorios'),
+        ((111,(),(4321,)), 'estructura separada de depuración, no lámina libre'),
+        ((104,(),(4321,)), 'pavimento separado, no lámina libre'),
+        ((999,(),(4321,)), 'desconocido, uso de depuración insuficiente'),
     ]
     rows = []
     for sig,description in scenarios:

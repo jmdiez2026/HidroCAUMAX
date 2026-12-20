@@ -1124,6 +1124,70 @@ class AuxiliaryTests(unittest.TestCase):
             self.assertEqual(result[0],source[0])
         self.assertIn('27',choice_reason(tagged(130),'12110'))
 
+    def test_vessels_and_waste_active_cover_not_water_by_parcel_use(self):
+        from caumax_consulta.siose_ar import candidate_keys, propose, native_review_required
+        from caumax_consulta.siose_wfs import needs_justification, default_rule
+        for attrs in ((),(51,),(52,),(53,),(26,),(29,)):
+            sig=(106,attrs)
+            self.assertTrue(native_review_required(sig))
+            self.assertEqual(propose(sig),(['51220','51210'],None))
+        self.assertEqual(candidate_keys((106,(),(4321,))),['51220','51210','12120'])
+        self.assertEqual(candidate_keys((106,(26,),(4321,))),['51220','51210'])
+        self.assertEqual(candidate_keys((106,(),(4331,))),['51220','51210'])
+        self.assertEqual(candidate_keys((106,(28,))),['13300'])
+        for sig in ((106,(51,52)),(106,(26,28)),(106,(47,)),(105,(47,)),(133,(47,)),(133,(26,28))):
+            self.assertEqual(candidate_keys(sig),[])
+        for cov in (101,104,111,133,999):
+            self.assertNotIn('51220',candidate_keys((cov,(),(4321,))))
+        self.assertEqual(propose((133,())),(['13200'],'13200'))
+        self.assertTrue(native_review_required((133,(),(4321,))))
+        self.assertEqual(candidate_keys((133,(),(4321,))),['13200'])
+        code=tagged(172)
+        self.assertEqual(default_rule(code),'13200')
+        self.assertFalse(needs_justification(code,'13200'))
+        self.assertTrue(needs_justification(code,'12120'))
+        for note in ('','Auxiliar WFS · CLC2018 121','Hipótesis WFS · anterior'):
+            with self.assertRaisesRegex(ValueError,'residuos'):
+                decision_note(code,'12120',note)
+        evidence='Ensayo: vaso de tratamiento biológico, geometría y fecha 2017, ficha de la instalación.'
+        self.assertEqual(decision_note(code,'12120',evidence),evidence)
+
+    def test_vessel_profiles_fractions_and_legacy_evidence(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        basin=(106,(),(4321,)); waste=(133,(),(4331,))
+        original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                  {'x':[(basin,.25),(waste,.75)]},{basin:2500.,waste:7500.},10000.)
+        for rule,expected in [('51220',[15,8.25,6,4.5]),('12120',[16.5,9.25,6.75,5.25])]:
+            selected={basin:rule,waste:'13200'}
+            self._check_four_groups(original,selected,((.5,expected),(.75,expected),(1.,expected)),fractional=True)
+            with TemporaryDirectory() as folder:
+                target=Path(folder)/'po.tif'
+                for note in ('','Auxiliar WFS · CLC2018 512','Hipótesis WFS · anterior'):
+                    with self.assertRaisesRegex(ValueError,'106 BET'):
+                        write_approved_po(None,None,None,None,original,None,selected,{basin:note},target,0,lambda:False)
+                    self.assertFalse(target.exists())
+                old=Path(folder)/'old.json'
+                old.write_text(json.dumps({'rules':[dict(coverage=106,attributes=[],uses=[4321],
+                    rule=rule,proposed_rules=['51220','51210','12120'])]}))
+                self.assertEqual(read_approved_rules(old)[1],{basin:rule})
+        code=tagged(172); key=(code,())
+        for note in ('','Auxiliar WFS · CLC2018 121','Hipótesis WFS · anterior'):
+            with TemporaryDirectory() as folder:
+                target=Path(folder)/'po.tif'
+                with self.assertRaisesRegex(ValueError,'justificación'):
+                    write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                        {key:'12120'},{key:note},target,0,lambda:False)
+                self.assertFalse(target.exists())
+        original=inv([('x',self.one,[(172,1.)])])
+        for family in ('121','512'):
+            result=refine_inventory(original,{'auxiliary_clc2018':data([(family,self.one)])},self.analysis)
+            key=result[1]['x'][0][0]
+            rule,note=recommend(code,context_info(key))
+            self.assertEqual(rule,'13200')
+            self.assertFalse(has_user_evidence(note))
+            self.assertEqual(result[0],original[0])
+            self.assertEqual(sum(result[2].values()),10000.)
+
     def test_energy_native_candidates_and_no_parcel_propagation(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required, energy_review, propose
         self.assertTrue(energy_review((111,())))

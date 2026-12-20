@@ -183,6 +183,21 @@ SALT_GUIDANCE = ('423 nativo · justificar salina de evaporación 42200 o extrac
 POOL_GUIDANCE = ('Piscina · verificar lámina libre y fecha. 51220 y 51210 son analogías de P₀, '
                  'no identifican el vaso como embalse o lago.')
 
+VESSEL_GUIDANCE = ('106 BET es la construcción de una balsa o estanque, no garantiza agua libre actual. '
+    'Justificar estado, fecha, fuente y superficie del vaso; separar taludes, cubierta y suelo seco solo con fracciones originales. '
+    '51210/51220 son analogías del agua libre, no del depósito vacío. Con 4321, 12120 solo si se acredita vaso de tratamiento, no por el uso de parcela. '
+    '133 es depósito de residuos o estériles, incluso líquidos: 13200, nunca inferir agua limpia por el aspecto. '
+    'El perfil 0 mm no representa capacidad libre de almacenamiento ni desagüe.')
+
+def vessel_review(key):
+    cov = key[0]
+    uses = key[2] if len(key)>2 else ()
+    # BET requires review even when no water/state attribute is reported.
+    # A true waste deposit has a direct CLC 132 profile; treatment use or
+    # uncertain condition requires distinguishing the actual component.
+    return cov == 106 or (cov == 133 and (bool(set(uses) & {4321,4322,4331,4332,4340})
+                                          or bool(key[1])))
+
 GREEN_GUIDANCE = ('102 nativo · zona verde artificial incluye césped de golf. 14100 para jardín urbano; '
                   '14210 solo para campo de golf identificado (uso nativo 3431), fecha y geometría. '
                   'No deducirlo de la presencia de césped.')
@@ -368,7 +383,7 @@ def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -464,9 +479,9 @@ def conflicts(key):
 def propose(key):
     """Physical cover first; a parcel declaration is context, not a component."""
     cov, attrs = key[:2]
-    if (27 in attrs or energy_review(key)) and conflicts(key):
-        # Do not let an explicit fire (47) resolve a contradictory nave
-        # signature as burnt vegetation before checking the physical cover.
+    if (27 in attrs or energy_review(key) or cov in (105,106,133)) and conflicts(key):
+        # Explicit fire cannot resolve a contradictory construction or
+        # waste-deposit signature as burnt vegetation.
         return [], None
     if over_water_review(key):
         if conflicts(key):
@@ -613,6 +628,13 @@ def _propose_cover(key):
             if cov == 224:
                 codes = codes + ['31100']
             return codes, None
+    if cov == 106:
+        # A treatment lagoon is a functional CLC 121 possibility only
+        # with explicit activity; a parcel code alone is not enough.
+        codes = ['51220','51210']
+        if 4321 in uses and not flags & {26,29}:
+            codes.append('12120')
+        return codes, None
     if cov in DIRECT:
         code = DIRECT[cov]
         return [code], code if not flags and not uses and crop is None and len(options_for(code)) == 1 else None

@@ -478,6 +478,41 @@ class BasinAnalysisTabTests(unittest.TestCase):
                     self.assertEqual(selected,{key:rule})
                     self.assertEqual(notes[key],evidence)
 
+    def test_vessel_and_waste_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from caumax_consulta.siose_wfs import tagged
+        from qgis.PyQt.QtWidgets import QDialog,QTableWidget,QDialogButtonBox,QMessageBox
+        for key,initial,alt in [((106,(),(4321,)),None,'12120'),((tagged(172),()),'13200','12120')]:
+            inventory=({}, {}, {key:2500.},2500.)
+            evidence='Ensayo 2017: vaso de tratamiento biológico, actividad, perímetro, cubierta y fuente.'
+            def inspect(dlg):
+                table=dlg.findChild(QTableWidget)
+                box=table.cellWidget(0,3)
+                field=table.cellWidget(0,5)
+                self.assertEqual(box.currentData(),initial)
+                box.setCurrentIndex(box.findData(alt))
+                self.assertTrue(field.property('required'))
+                self.assertFalse(field.text())
+                ok=dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok)
+                with patch.object(QMessageBox,'warning') as warning:
+                    ok.click()
+                    warning.assert_called_once()
+                    self.assertNotEqual(dlg.result(),QDialog.Accepted)
+                field.setText(evidence)
+                box.setCurrentIndex(box.findData('51220' if initial is None else '13200'))
+                self.assertFalse(field.text())
+                box.setCurrentIndex(box.findData(alt))
+                self.assertEqual(field.text(),evidence)
+                ok.click()
+                return dlg.result()
+            for dialog in self.dialogs:
+                with self.subTest(source=dialog.query.source_kind,key=key),patch.object(QDialog,'exec_',inspect):
+                    notes={}
+                    chosen=review(dialog,inventory,notes,approved={key:alt},
+                        prior_reasons={key:'Auxiliar WFS · CLC2018 121'})
+                    self.assertEqual(chosen,{key:alt})
+                    self.assertEqual(notes[key],evidence)
+
     def test_energy_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from caumax_consulta.siose_wfs import tagged
