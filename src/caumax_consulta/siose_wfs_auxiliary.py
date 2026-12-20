@@ -273,6 +273,10 @@ def recommend(code, info):
         # Keep the original context signature for portable, supervised choices.
         detail=(info or {}).get('detail')
         context=f' Indicio para revisión: {detail}.' if detail else ''
+        if code == tagged(210):
+            declaration=declaration_guidance(info)
+            if declaration:
+                context += ' ' + declaration
         if code in (tagged(111),tagged(112),tagged(113)):
             issue='Grado de sellado del recinto sin verificar'
         elif code in (tagged(121),tagged(122)):
@@ -283,6 +287,8 @@ def recommend(code, info):
             issue='Huerta y asentamiento sin desglose interno'
         elif code in (tagged(161),tagged(163)):
             issue='Tipo de infraestructura y superficie de rodadura sin verificar'
+        elif code == tagged(210):
+            issue='Cultivo, régimen hídrico, estado y laboreo sin verificar'
         elif code in (tagged(231),tagged(232),tagged(235)):
             issue='Régimen hídrico sin verificar'
         elif code in (tagged(311),tagged(312),tagged(313)):
@@ -304,11 +310,6 @@ def recommend(code, info):
     if info.get('conflict'):
         return default, 'Provisional WFS · '+info['detail']+'; no se cambia automáticamente la propuesta.'
     declaration = declaration_guidance(info)
-    if code == tagged(210) and declaration and 'CLC2018 ' not in info['detail']:
-        # A declaration by itself cannot change the historical herbaceous
-        # default to irrigated agriculture, even for the same campaign.
-        return default, ('Provisional WFS · ' + info['detail'] + '. ' + declaration +
-                         ' Se conserva la hipótesis inicial. Revise el cultivo en Ajustar uso.')
     choices=[k for k in info['candidate_rules'] if k in candidate_rules(code)]
     if not choices: return default,choice_reason(code,default)
     selected=default if default in choices else choices[0]

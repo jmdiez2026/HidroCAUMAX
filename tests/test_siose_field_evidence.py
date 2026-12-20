@@ -51,7 +51,8 @@ class ReviewTests(unittest.TestCase):
     def test_joint_evidence_and_conflict(self):
         key = self.key('R:2017', '212')
         rule, note = aux.recommend(key[0], aux.context_info(key))
-        self.assertEqual(rule, '21210-R')
+        self.assertEqual(rule, '21100-cereales-R')
+        self.assertIn('21210-R', aux.context_info(key)['candidate_rules'])
         self.assertIn('coincide', note)
         self.assertIn('laboreo R/N', note)
         for key in (self.key('R:2026','211'), self.key('R:'), self.key('Q:2017')):

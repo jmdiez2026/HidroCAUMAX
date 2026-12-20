@@ -479,6 +479,58 @@ class SioseTests(unittest.TestCase):
         self.assertNotIn('22222',keys((224,(32,))))
         self.assertEqual(keys((316,(45,)))[0],'32400-claras')
 
+    def test_herbaceous_fallow_and_abandonment_are_distinct(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required, conflicts
+        dry=['21100-cereales-R','21100-cereales-N','21100-hortalizas-R','21100-hortalizas-N']
+        wet=['21210-R','21210-N']
+        for c in (200,210):
+            for flag,expected in [((),dry+wet),((31,),dry),((32,),wet)]:
+                for key in ((c,tuple(sorted(flag+(37,)))),(c,flag,(),17)):
+                    self.assertEqual(candidate_keys(key),expected,key)
+                    self.assertTrue(native_review_required(key),key)
+                    self.assertIsNone(propose(key)[1])
+                    self.assertNotIn('21300',candidate_keys(key))
+                    self.assertNotIn('21100-viveros',candidate_keys(key))
+            for key in ((c,(32,37),(),2),(c,(37,),(),2)):
+                self.assertIn('21300',candidate_keys(key))
+                self.assertTrue(native_review_required(key))
+                self.assertIsNone(propose(key)[1])
+            for key in ((c,(37,38)),(c,(38,),(),17),(c,(37,),(),22)):
+                self.assertTrue(conflicts(key),key)
+                self.assertEqual(candidate_keys(key),[],key)
+            for key in ((c,(38,),(),1),(c,(38,),(),2)):
+                self.assertEqual(candidate_keys(key),['21100-abandonadas','23100-abandonados'])
+                self.assertTrue(native_review_required(key))
+        self.assertEqual(candidate_keys((210,(38,))),['21100-abandonadas','23100-abandonados'])
+        self.assertEqual(candidate_keys((200,(38,))),[])
+        self.assertEqual(candidate_keys((210,())),dry+wet)
+        for group in (3,6,7,9):
+            self.assertEqual(candidate_keys((210,(31,),(),group)),dry)
+            self.assertTrue(native_review_required((210,(31,),(),group)))
+
+    def test_herbaceous_review_legacy_and_gate(self):
+        import json
+        from caumax_consulta.siose_ar_dialog import read_approved_rules, write_approved_po
+        from caumax_consulta.siose_ar import RULES
+        pairs=[((210,(37,)), '21100-viveros'),((210,(38,)), '21100-abandonadas'),
+               ((210,(31,)), '21100-cereales-R'),((210,(32,),(),1),'21210-R'),
+               ((200,(32,37),(),2),'21300')]
+        with tempfile.TemporaryDirectory() as tmp:
+            for sig,rule in pairs:
+                with self.subTest(sig=sig,rule=rule):
+                    log=Path(tmp)/'old.json'
+                    log.write_text(json.dumps({'rules':[dict(coverage=sig[0],attributes=sig[1],
+                        crop_group=sig[3] if len(sig)>3 else None,rule=rule,proposed_rules=[rule],justification='')]}))
+                    _,saved,notes=read_approved_rules(log)
+                    self.assertEqual(saved,{sig:rule})
+                    with self.assertRaises(ValueError):
+                        write_approved_po(None,None,None,None,({},{},{sig:1.},1.),None,
+                            saved,notes,Path(tmp)/'test.tif',0,lambda:False)
+        for key,flat,steep in [('21100-abandonadas',(20,14,11,8),(16,10,7,5)),
+                                ('23100-abandonados',(58,25,12,7),(24,14,8,6)),
+                                ('21300',(47,25,16,13),(47,25,16,13))]:
+            self.assertEqual((RULES[key].flat.values,RULES[key].steep.values),(flat,steep))
+
     def test_conflicts_and_fire(self):
         from caumax_consulta.siose_ar import candidate_keys, conflicts
         for key in [(232,(31,32)),(511,(51,52)),(231,(31,),(),15),

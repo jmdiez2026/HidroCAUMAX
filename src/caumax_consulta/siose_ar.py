@@ -168,6 +168,22 @@ HORTICULTURE_GUIDANCE = ('Huerta 280 nativa: regadío de hortalizas o legumbres,
                         '21210 si herbácea; 24120 si asociación anual/permanente; 24223 si mosaico de ambos. '
                         'Justifique composición y laboreo; no atribuya al cultivo las edificaciones de la parcela. '
                         'Abandono: acreditar cubierta actual.')
+HERBACEOUS_GUIDANCE = ('200/210: 37 o DA17 es barbecho rotacional, no abandono; 38 o DA22 exige comprobar '
+    'cubierta actual y sucesión. No inferir vivero, suelo desnudo, rastrojo, cubierta vegetal, laboreo R/N ni regadío '
+    'permanente de una declaración. DA2 y barbecho: 21300 solo si se conserva el arrozal en rotación. '
+    'Confirmar geometría, fecha, fuente, cultivo, régimen y manejo; las filas son candidatas, no una medición.')
+
+def herbaceous_review(key):
+    cov, attrs = key[:2]
+    crop = crop_group(key)
+    if cov not in (200, 210):
+        return False
+    flags = set(attrs)
+    explicit = cov == 210 or crop in HERBACEOUS | {17} or bool(flags & {37})
+    return explicit and (bool(flags & {37,38}) or crop in (17,22)
+                         or crop not in (1,4,5) or not (31 in flags and 32 not in flags))
+
+
 PROTECTED_GUIDANCE = ('Cultivo protegido (36 nativo o CODIIGE 220): verificar material, fracción realmente cubierta, '
                       'captación, drenaje y fecha. 21220 SNCZI histórico da 0 mm; no extenderlo a suelo descubierto. '
                       'La 5.2-IC de 2018 pondera la cubierta impermeable y el resto con otros valores. '
@@ -520,7 +536,7 @@ def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or wetland_review(key) or port_air_review(key) or urban_review(key) or recreation_review(key) or industry_review(key) or utility_review(key) or community_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or herbaceous_review(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or wetland_review(key) or port_air_review(key) or urban_review(key) or recreation_review(key) or industry_review(key) or utility_review(key) or community_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -599,6 +615,8 @@ def conflicts(key):
         problems.append('Atributo atípico para esta cobertura')
     if 28 in flags and flags & {26,29}:
         problems.append('Estado en construcción y abandono/ruinas simultáneos: identificar cubierta actual')
+    if ({37,38} <= flags or (37 in flags and crop == 22) or (38 in flags and crop == 17)):
+        problems.append('Barbecho y abandono simultáneos: identificar estado actual')
     if (crop == 17 and cov not in (200,210,280)) or (37 in flags and woody_association(key)):
         problems.append('Barbecho incompatible con la cobertura')
     if 47 in flags and (cov < 200 or cov >= 400 or cov == 335):
@@ -743,7 +761,12 @@ def _propose_cover(key):
         regime = 31 if 31 in flags else 32 if 32 in flags else None
         return _association_candidates(association, regime), None
     if 37 in flags or crop == 17:
-        return (['21100'] if 31 in flags else ['21210'] if 32 in flags else ['21100','21210']), None
+        codes = ['21100'] if 31 in flags else ['21210'] if 32 in flags else ['21100','21210']
+        # A known paddy may be temporarily fallow; DA17 alone does not
+        # identify rice. Both ordinary profiles and 21300 remain conditional.
+        if crop == 2 and cov in (200,210):
+            codes = ['21300'] + codes
+        return codes, None
     if crop == 2:
         return ['21300'], None
     if cov == 200 and crop in PERMANENT:
@@ -932,7 +955,7 @@ def candidate_keys(key):
         keys = [r.key for r in options_for(code)]
         if code == '21100':
             keys = [k for k in keys if k != '21100-abandonadas']
-            if special_crop(key) or multifunction_review(key) or dehesa_review(key) or cov == 241:
+            if special_crop(key) or multifunction_review(key) or dehesa_review(key) or cov in (210,241) or (cov == 200 and (crop in HERBACEOUS | {17} or 37 in attrs)):
                 keys = [k for k in keys if k != '21100-viveros']
             if 37 not in attrs and crop in (1,4,5):
                 family = 'cereales' if crop == 1 else 'hortalizas'

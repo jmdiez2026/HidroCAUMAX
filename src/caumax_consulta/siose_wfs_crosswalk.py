@@ -5,6 +5,7 @@ components. CODIIGE collapses land use, cover and attributes. Several
 CODIIGE classes are activity complexes, not native cover codes at all.
 The native catalogue and WFS descriptions are documented by IGN.
 """
+from .siose_ar import HERBACEOUS_GUIDANCE
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
 from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE, ROAD_COVERS, ROAD_GUIDANCE
 from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, PORT_AIR_COMPONENTS, PORT_AIR_GUIDANCE, URBAN_COMPONENTS, RECREATION_COMPONENTS, INDUSTRY_COMPONENTS, INDUSTRY_USE_CODES, UTILITY_COMPONENTS, UTILITY_USE_CODES, COMMUNITY_COMPONENTS, COMMUNITY_USE_CODES
@@ -22,6 +23,7 @@ CONTEXT={
 311:'Caducifolias, perennifolias, plantación 40, ribera 41',312:'Coníferas; 310 solo si se verifica especie',313:'Mezcla real de frondosas y coníferas',320:'Bioclima, pastizal natural y abandono; no es prado de siega 240',330:'Densidad y bioclima del matorral',340:'Fracciones de arbolado, matorral, herbazal y suelo desnudo; no incluye mosaicos agrícolas',351:'Arenales, playas o dunas',352:'Litología, afloramiento y pendiente',353:'Incendio 47; fecha, fuente y estado de recuperación obligatorios',354:'Sustrato, erosión, vegetación escasa',411:'Tipo y permanencia del humedal',412:'Turbera',413:'Marisma',414:'Salina',511:'Curso natural o canal',512:'Lago o laguna; naturaleza y permanencia',513:'Embalse',514:'Balsa, piscina, estanque o pequeña canalización; verificar tipo',515:'Mar',516:'Glaciar o nieve perpetua',}
 
 CONTEXT.update({
+    210: '21100-cereales-R provisional; verificar cultivo, régimen, geometría, cobertura, fecha y laboreo. 21210 exige riego permanente, 21300 arroz, 24230 mezcla de regímenes; barbecho no es abandono. CLC2018/SIGPAC solo indicios. Toda alternativa con evidencia.',
     121: 'Granjas/instalaciones del sector primario: actividad, drenaje y sellado. 12100-granjas provisional; 12100 justificada. WFS no declara 27; currentUse catastral resume uso dominante de parcela. No confundir con SNE nativo; agua separada solo si está identificada.',
     122: 'Instalaciones forestales, incluidos viveros, sin bosque anexo. 12100 provisional; 12120/21100-viveros solo justificadas. 122 nativo ZAB no indica instalación.',
     354: 'Sustrato, erosión, vegetación escasa, relieve. No inferir suelo natural desnudo de SNE/ZAB urbanos.',
@@ -67,7 +69,7 @@ def rows():
             *(r.flat.values if r else (None,)*4),*(r.steep.values if r else (None,)*4),candidates,CONTEXT[code]])
         for k in keys:
             r=RULES[k]
-            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (111,112,113,114,123,130,140,163,171,172,411,412) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
+            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (111,112,113,114,123,130,140,163,171,172,210,411,412) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
     native=[]
     for c,label in sorted(NAMES.items(),key=lambda x:int(x[0])):
         codes=[str(code) for code,values in NATIVE.items() if c in values.split()]
@@ -80,6 +82,8 @@ def rows():
             row[5] += ' Con DA19–21 discordante no deducir cultivo ni bosque; revisar cubierta.'
         if row[0] in ('200','210','241'):
             row[5] += ' ' + SPECIAL_CROP_GUIDANCE + ' ' + MULTIFUNCTION_GUIDANCE
+        if row[0] in ('200','210'):
+            row[5] += ' ' + HERBACEOUS_GUIDANCE
         if row[0] == '302':
             row[5] = DEHESA_GUIDANCE
         if row[0] in ('101','104','111'):
@@ -651,3 +655,36 @@ def native_community_rows():
             r=RULES[k]
             rows.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
     return rows
+
+
+def native_herbaceous_rows():
+    """Explicit native fallow, abandonment and crop/regime combinations.
+    Labels record the signature, not reconstructed management or WFS attributes.
+    """
+    scenarios = []
+    for c in (200,210):
+        for regime in ((),(31,),(32,)):
+            scenarios += [((c,tuple(sorted(regime+(37,)))), '37 barbecho'),
+                          ((c,regime,(),17),'DA17 barbecho')]
+        scenarios += [((c,(32,37),(),2),'37 + DA2 arroz en rotación; verificar'),
+                      ((c,(38,),(),1),'38 + DA1 cereal anterior'),
+                      ((c,(38,),(),2),'38 + DA2 arroz anterior'),
+                      ((c,(37,38)),'37/38 incompatibles'),
+                      ((c,(38,),(),17),'38/DA17 incompatibles'),
+                      ((c,(37,),(),22),'37/DA22 incompatibles')]
+    scenarios += [((210,(31,),(),g),f'DA{g} {CROPS[g]}, secano; analogías')
+                  for g in (3,6,7,9)]
+    scenarios += [((210,(32,),(),1),'DA1 cereal + 32, comprobar permanencia/gestión'),
+                  ((210,(38,)),'38 abandono sin producto conocido (CHE)'),
+                  ((200,(38,)),'38 abandono sin producto conocido (CUL)')]
+    result=[]
+    for sig, description in scenarios:
+        c=str(sig[0]); attrs='/'.join(map(str,sig[1])) or 'sin atributo'
+        label=f'{NAMES[c]}, {description} ({attrs}); supervisar'
+        keys=candidate_keys(sig)
+        if not keys:
+            result.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            result.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return result

@@ -16,6 +16,7 @@ from .siose_ar import (VEGETATION_GUIDANCE, WOODY_GUIDANCE, abandoned_woody_crop
     nave_review, NAVE_GUIDANCE, energy_review, ENERGY_GUIDANCE, vessel_review, VESSEL_GUIDANCE, mining_review, MINING_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE,
     rural_review, open_urban_review, artificial_state_review, road_review, ROAD_GUIDANCE,
     channel_review, over_water_review, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, wetland_review, port_air_review, PORT_AIR_GUIDANCE, urban_review, urban_profile_review, URBAN_GUIDANCE, recreation_review, RECREATION_GUIDANCE, industry_review, INDUSTRY_GUIDANCE, utility_review, UTILITY_GUIDANCE, community_review, COMMUNITY_GUIDANCE)
+from .siose_ar import herbaceous_review, HERBACEOUS_GUIDANCE
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
     profile_status, OFFSET, UNCONFIRMED_PREFIXES, AUTO_PREFIXES, CONTEXT_ONLY, WATER_GUIDANCE,
     has_user_evidence, decision_status, decision_note)
@@ -99,6 +100,8 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         association = woody_association(key)
         if woody or association or cov in WOODY_GUIDANCE:
             info.append(WOODY_GUIDANCE[woody or association or cov])
+        if herbaceous_review(key):
+            info.append(HERBACEOUS_GUIDANCE)
         if unidentified_abandoned_crop(key):
             info.append(UNKNOWN_ABANDONMENT_GUIDANCE)
         if cov == 102:
@@ -418,7 +421,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                     if nave_review(key):
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. {NAVE_GUIDANCE}')
                         return
-                    if native_review_required(key) and 47 not in key[1]:
+                    if native_review_required(key) and 47 not in key[1] and boxes[key].currentData() != '21100-viveros':
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique composición o cubierta actual, régimen, geometría, fecha y fuente.')
                         return
                     if key[0] == 423:
@@ -558,14 +561,16 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
             raise ValueError(ENERGY_GUIDANCE)
         if nave_review(key) and not has_user_evidence(note):
             raise ValueError(NAVE_GUIDANCE)
-        if native_review_required(key) and not has_user_evidence(note):
+        if herbaceous_review(key) and value != '21100-viveros' and not has_user_evidence(note):
+            raise ValueError('Falta la justificación. ' + HERBACEOUS_GUIDANCE)
+        if native_review_required(key) and value != '21100-viveros' and not has_user_evidence(note):
             raise ValueError('Falta la justificación de la composición o cubierta actual del cultivo en Ajustar uso.')
         if key[0] == 423 and not has_user_evidence(note):
             raise ValueError('Justifique la explotación salinera en Ajustar uso.')
         if key[0] == 105 and not has_user_evidence(note):
             raise ValueError('Justifique el estado de la piscina en Ajustar uso.')
         if value == '21100-viveros' and not has_user_evidence(note):
-            raise ValueError('Justifique el vivero de secano en Ajustar uso antes de aplicar 0 mm.')
+            raise ValueError('Falta la justificación del vivero de secano en Ajustar uso antes de aplicar 0 mm.')
         if (value not in candidate_keys(key) or value=='33400' or 47 in key[1] or needs_justification(key[0],value)) and not has_user_evidence(note):
             raise ValueError('Falta la justificación de una equivalencia SIOSE AR.')
         if is_wfs_code(key[0]):
@@ -638,7 +643,7 @@ def read_approved_rules(log):
             historical = value in item.get('proposed_rules', ())
         if key[0] == 241 and RULES[value].code in ('22200','24100'):
             historical = value in item.get('proposed_rules', ())
-        if (protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key)
+        if (protected_crop(key) or herbaceous_review(key) or special_crop(key) or forest_review(key) or multifunction_review(key)
                 or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key) or road_review(key) or channel_review(key)
                 or wetland_review(key) or port_air_review(key) or urban_review(key) or urban_profile_review(key[0],value) or recreation_review(key) or industry_review(key) or utility_review(key) or community_review(key) or key[0] == 280) and value in item.get('proposed_rules', ()):
             # An old approved profile can be viewed but does not bypass the

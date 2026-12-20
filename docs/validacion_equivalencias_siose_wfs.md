@@ -148,8 +148,8 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 211,212,213,242. Inicial: 21100-cereales-R. Estado: Condicionada.
 - Alternativas SNCZI: 21100-cereales-R, 21100-cereales-N, 21100-hortalizas-R, 21100-hortalizas-N, 21100-abandonadas, 21210-R, 21210-N, 21300, 24230-R, 24230-N.
 - P₀ <3 %: 20–47 / 14–25 / 11–16 / 8–13; ≥3 %: 16–47 / 10–25 / 7–16 / 5–13.
-- Decisión: 21100 cereales R/N, hortalizas o abandonadas según cultivo y estado; 21210 si regadío; 21300 si arroz; 24230 únicamente para mosaico de regímenes demostrados. El vivero CODIIGE es 122, no una alternativa automática 210.
-- Evidencia: SIGPAC/cultivo, riego, estado y laboreo; DA31/33 nativos no identifican una fila cereal/hortaliza, solo una analogía. R es hipótesis si falta dirección.
+- Decisión: 21100-cereales-R hipótesis inicial; barbecho rotacional no es abandono. 21210 exige infraestructura de riego permanente; 21300 arroz; 24230 mosaico de ambos regímenes. Toda alternativa justificada. Viveros CODIIGE 122.
+- Evidencia: CLC2018/SIGPAC son indicios; verificar campaña 2017, geometría, cobertura, cultivo, régimen, estado y laboreo. ESPACIO SiAR 2016–17 aporta indicios históricos, no laboreo ni abandono. DA31/33 nativos no identifican por sí solos la fila cereal/hortaliza. Véase registro §4.21.
 
 ### 220 · Invernadero
 

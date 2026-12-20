@@ -43,9 +43,52 @@ class AuxiliaryTests(unittest.TestCase):
         self.assertNotEqual(kd,kw)
         self.assertIn('secano',context_info(kd)['detail']);self.assertIn('regadío',context_info(kw)['detail'])
         self.assertEqual(recommend(kd[0],context_info(kd))[0],'21100-cereales-R')
-        self.assertEqual(recommend(kw[0],context_info(kw))[0],'21210-R')
+        self.assertEqual(recommend(kw[0],context_info(kw))[0],'21100-cereales-R')
+        self.assertIn('21210-R',context_info(kw)['candidate_rules'])
         self.assertEqual(result[1]['mosaic'],inventory[1]['mosaic'])
-        self.assertIn('Revisar atributos y laboreo',recommend(kw[0],context_info(kw))[1])
+        self.assertIn('sin verificar',recommend(kw[0],context_info(kw))[1])
+    def test_herbaceous_context_is_not_a_crop_or_regime_observation(self):
+        for family in ('211','212','213','242'):
+            for regime in (None,'S:2017','R:2017','R:2026'):
+                with self.subTest(family=family,regime=regime):
+                    original=inv([('x',self.one,[(210,1.)])])
+                    doc={'auxiliary_clc2018':data([(family,self.one)])}
+                    if regime: doc['auxiliary_sigpac']=data([(regime,self.one)])
+                    refined=refine_inventory(original,doc,self.analysis)
+                    key=refined[1]['x'][0][0]
+                    self.assertEqual(refined[0],original[0])
+                    self.assertEqual(sum(refined[2].values()),10000)
+                    rule,note=recommend(key[0],context_info(key))
+                    self.assertEqual(rule,'21100-cereales-R')
+                    self.assertEqual(decision_status(key[0],rule,note),'provisional')
+                    self.assertFalse(has_user_evidence(note))
+
+    def test_herbaceous_alternatives_and_historical_profiles(self):
+        from caumax_consulta.siose_wfs import candidate_rules
+        from caumax_consulta.siose_ar import RULES
+        code=tagged(210)
+        expected={
+            '21100-cereales-R':((34,21,14,12),(29,17,10,8)),
+            '21100-cereales-N':((34,21,14,12),(32,19,12,10)),
+            '21100-hortalizas-R':((29,19,14,11),(23,13,8,6)),
+            '21100-hortalizas-N':((29,19,14,11),(25,16,11,8)),
+            '21100-abandonadas':((20,14,11,8),(16,10,7,5)),
+            '21210-R':((47,25,16,13),(37,20,12,9)),
+            '21210-N':((47,25,16,13),(42,23,14,11)),
+            '21300':((47,25,16,13),(47,25,16,13)),
+            '24230-R':((37,22,14,11),(31,17,10,8)),
+            '24230-N':((37,22,14,11),(34,20,13,10)),
+        }
+        self.assertEqual(set(candidate_rules(code)),set(expected))
+        for rule,profile in expected.items():
+            self.assertEqual((RULES[rule].flat.values,RULES[rule].steep.values),profile)
+            if rule!='21100-cereales-R':
+                with self.assertRaises(ValueError):
+                    decision_note(code,rule,manual=True)
+                self.assertEqual(decision_status(code,rule,'Auxiliar WFS · SIGPAC 2017'),'provisional')
+                note=decision_note(code,rule,'Ensayo sintético: cultivo, régimen, fecha, geometría y laboreo verificados.',manual=True)
+                self.assertEqual(decision_status(code,rule,note),'supervisada')
+
     def test_crown_cover_dense_and_open(self):
         inventory=inv([('dense',self.one,[(312,1.)]),('open',self.two,[(312,1.)])])
         d={'auxiliary_clc2018':data([('312',self.one),('324',self.two)]),
@@ -90,7 +133,14 @@ class AuxiliaryTests(unittest.TestCase):
                 ds.SetGeoTransform((self.x-50,25,0,self.y+150,0,-25));ds.SetProjection(a.crs_wkt)
                 ds.GetRasterBand(1).Fill(value);ds=None
             result=compute_internal_po(a,tmp/'dem.tif',tmp/'soil.tif',cover,tmp/'po.tif')
-            self.assertAlmostEqual(result['stats']['mean_mm'],15.0,places=5)
+            self.assertAlmostEqual(result['stats']['mean_mm'],14.0,places=5)
+            # Same geometry; a supervised irrigated profile changes the raster.
+            wet=refined[1]['wet'][0][0]
+            decision_note(wet[0],'21210-R','Ensayo sintético: riego permanente acreditado por fuente de campaña 2017, geometría íntegra y laboreo R.',manual=True)
+            selected[wet]='21210-R'
+            supervised=make_cover(refined,selected,a.crs_wkt)
+            checked=compute_internal_po(a,tmp/'dem.tif',tmp/'soil.tif',supervised,tmp/'checked.tif')
+            self.assertAlmostEqual(checked['stats']['mean_mm'],15.0,places=5)
             self.assertAlmostEqual(sum(r['percent'] for r in result['rows']),100,places=5)
 
     def test_composite_codes_are_not_homogeneous_even_with_full_overlap(self):
@@ -1772,8 +1822,10 @@ class AuxiliaryTests(unittest.TestCase):
             log.write_text(json.dumps({'rules':[{'coverage':tagged(210),'attributes':[],'wfs_context':context,
                                                 'rule':'21210-R','justification':'Provisional WFS · SIGPAC'}]}))
             self.assertEqual(read_approved_rules(log)[1],{(tagged(210),(),(),None,context):'21210-R'})
-        note=decision_note(tagged(210),'21210-R',manual=True)
-        self.assertFalse(has_user_evidence(note));self.assertEqual(decision_status(tagged(210),'21210-R',note),'provisional')
+        with self.assertRaises(ValueError):
+            decision_note(tagged(210),'21210-R',manual=True)
+        note=decision_note(tagged(210),'21100-cereales-R',manual=True)
+        self.assertFalse(has_user_evidence(note));self.assertEqual(decision_status(tagged(210),'21100-cereales-R',note),'provisional')
         self.assertEqual(compatible_rules(231,regime='S'),['22210'])
         self.assertEqual(compatible_rules(231,regime='R'),['22221'])
         self.assertNotIn('33400',compatible_rules(311,forest='open'))

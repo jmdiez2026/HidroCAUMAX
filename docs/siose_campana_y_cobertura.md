@@ -9,7 +9,7 @@ HidroCAUMAX lee el año del expediente en `exp_ano` y el régimen declarado en `
 | Indicio en un polígono de cultivo herbáceo CODIIGE 210 | Propuesta de HidroCAUMAX |
 |---|---|
 | Solo declaración S o R, incluida la campaña 2017 | Conserva la hipótesis inicial de la tabla y muestra el régimen declarado para revisión. |
-| CLC2018 y declaración compatibles | Propone una alternativa provisional dentro de la familia compatible. El régimen de riego y el tipo de laboreo requieren comprobación por separado. |
+| CLC2018 y declaración compatibles | Conserva la hipótesis inicial y muestra las alternativas compatibles como indicios. Riego permanente, cultivo, estado y laboreo requieren comprobación por separado; toda alternativa requiere una nota documentada. |
 | Declaración y familia CLC incompatibles | Informa del conflicto y mantiene la hipótesis inicial. |
 | Elección manual justificada en la misma cobertura | Conserva la elección vinculada al inventario revisado. |
 
