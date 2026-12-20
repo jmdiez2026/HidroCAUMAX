@@ -61,10 +61,15 @@ def pages():
         _page('Configurar Clark y ModClark',
             'Pulsa «Hidrograma ModClark» y elige una cuenca o abre un proyecto. Si cambiaste '
             'la cuenca o el aguacero, pulsa «Actualizar». Comprueba el MDT y el origen del P₀.',
-            _shot('modelo'),
+            _table([121, 121, 120, 120], [
+                ('Tc = 1 h', 'C = 0,213', 'K = 0,213 h', 'P₀-II = 25 mm'),
+                ('Fecha de inicio<br/>20/12/2026', 'Fecha final<br/>20/12/2026', 'N.º de intervalos<br/>5', 'Duración<br/>12 min'),
+                ('Hora de inicio<br/>00:00', 'Hora final<br/>01:00', 'N.º de isocronas<br/>5', 'Duración total<br/>1 h'),
+                ('Paso de cálculo<br/>1 min', 'Recesión<br/>Tc + n · K', 'Valor de n<br/>5', 'Fin de simulación<br/>03:04'),
+            ]),
             _heading('Elige la humedad antecedente'),
-            'Al cargar una cuenca, el selector naranja «Humedad Antecedente» siempre parte de '
-            '«Normal Po-II», incluso tras una reclasificación de incendio. Para simular suelo húmedo, '
+            'Un episodio nuevo parte de «Normal Po-II», incluso tras una reclasificación de incendio. '
+            'Al abrir un episodio guardado se recupera su condición. Para simular suelo húmedo, '
             'elige «Húmedo Po-III». El recuadro derecho muestra la media ajustada.',
             _table([118, 102, 126, 136], [
                 ('Condición', 'Factor', 'Si P₀-II = 25 mm', 'Si P₀-II = 34,12 mm'),
@@ -72,30 +77,40 @@ def pages():
                 ('Normal Po-II', '1', '25,00 mm', '34,12 mm'),
                 ('Húmedo Po-III', '0,4417', '11,04 mm', '15,07 mm'),
             ], numeric=True),
-            'Clark (discreto) aplica esa media a toda la cuenca. Editar «Umbral P₀-II» cambia solo '
-            'su valor de partida. «Restaurar P₀» recupera la media original con toda su precisión.',
+            'Clark (discreto) aplica esa media a toda la cuenca. Si editas «Umbral P₀-II», '
+            'el nuevo valor de partida afecta únicamente al cálculo de Clark.',
             'ModClark (distribuido) multiplica el P₀ original de cada celda por el factor elegido. '
             'Puedes cambiar de condición sin acumular ajustes ni alterar el ráster. La trayectoria D8 '
             'hasta el cierre determina el tiempo de viaje tᵢ y el almacenamiento Kᵢ = C · tᵢ.',
             _heading('Ajusta el almacenamiento y la duración'),
             'Revisa Tc en horas y calibra C, inicialmente 0,213. En Clark, K = C · Tc y Δt ≤ 2K '
-            'en las mismas unidades. La recesión automática añade Tc + n · K al fin de la lluvia. '
-            'Con los datos de la figura y un paso de 1 min, la simulación termina a las 03:04.'),
+            'en las mismas unidades. Junto a las fechas indica el número y la duración de los '
+            'intervalos de lluvia. En la fila de las horas ajusta el número de isocronas. '
+            'La recesión automática añade Tc + n · K al fin de la lluvia. Con los datos de '
+            'la tabla y un paso de 1 min, la simulación termina a las 03:04.'),
 
         _page('Introducir el pluviograma',
             '«Sintético · bloques alternos» utiliza el aguacero generado en la cuenca. '
             'Si aún no está disponible, calcúlalo en «Aguacero Bloques» y pulsa «Actualizar». '
             'Para introducir un episodio observado, elige «Entrada manual · copiar/pegar».',
             _heading('Ejemplo de una hora de lluvia'),
-            '1. Fija el inicio a las 00:00 y el final a la 01:00. En los campos verdes escribe '
-            '5 intervalos o una duración de 12 min. Al confirmar uno, el otro se ajusta. '
-            'Si el periodo no es múltiplo de la duración, el último intervalo será más corto.',
+            '1. Fija el inicio a las 00:00 y el final a la 01:00 del mismo día. En la fila de las fechas, '
+            'escribe 5 en «N.º de intervalos» o 12 en «Duración (min)». El otro campo se ajusta al '
+            'confirmar. Si el periodo no es múltiplo de la duración, el último intervalo se acorta.',
             '2. Selecciona la primera celda de precipitación y pega con Ctrl+V una columna '
             'con los valores 5, 10, 15, 8 y 5 mm. Escribe 0 en los intervalos secos. '
             'La fila 0 marca el inicio del episodio y no admite lluvia.',
-            _shot('lluvia'),
-            '3. Comprueba los 43 mm totales. La barra seleccionada señala en la tabla los 15 mm '
-            'de 00:24 a 00:36, equivalentes a 75 mm/h. «Pluviograma acumulado» añade una curva.',
+            _table([135, 117, 118, 112], [
+                ('Intervalo', 'Lluvia (mm)', 'Acumulada (mm)', 'Intensidad (mm/h)'),
+                ('00:00 a 00:12', '5', '5', '25'),
+                ('00:12 a 00:24', '10', '15', '50'),
+                ('00:24 a 00:36', '15', '30', '75'),
+                ('00:36 a 00:48', '8', '38', '40'),
+                ('00:48 a 01:00', '5', '43', '25'),
+            ], numeric=True),
+            '3. La línea de resumen indica cinco intervalos, 43 mm totales en una hora y una intensidad '
+            'máxima de 75 mm/h. Para ver también la curva de lluvia acumulada, marca «Pluviograma '
+            'acumulado» arriba a la derecha del gráfico.',
             'También puedes pegar dos columnas con fecha y hora de fin en orden creciente y lluvia '
             'en mm. La tabla redondea al minuto y el cálculo conserva los tiempos originales.',
             _heading('Guarda y recupera la lluvia sin calcular el hidrograma'),
@@ -106,9 +121,9 @@ def pages():
             'modificar el aguacero sintético de la cuenca. Comprueba el total y pulsa «Calcular».'),
 
         _page('Interpretar el hidrograma',
-            'Pulsa «Calcular». El recuadro azul indica precipitación, escorrentía y caudal punta '
-            '(Qp). Activa «Recálculo automático» para repetir el cálculo después de cada cambio '
-            'de datos. Arrastra el separador azul para dar más espacio al gráfico.',
+            'Pulsa «Calcular» para obtener la precipitación, la escorrentía y el caudal punta (Qp). '
+            '«Recálculo automático» viene marcado y actualiza las curvas tras el primer cálculo si cambias '
+            'los datos. Al abrir un episodio se recupera la preferencia guardada.',
             _shot('hidrogramas'),
             _heading('Ejemplo con una cuenca sintética de 1 km²'),
             _table([162, 122, 103, 95], [
@@ -178,17 +193,18 @@ def pages():
             '«Grabar MP4» guarda un ciclo con la velocidad y el avance elegidos.'),
 
         _page('Guardar, exportar y comparar',
-            'Elige el archivo según lo que quieras recuperar. Guarda el cálculo antes de '
-            'cambiar el aguacero o los parámetros, ya que el cambio invalida los resultados.',
+            'Para conservar la cuenca y el episodio juntos, pulsa «Guardar» en la barra superior. '
+            'Elige un archivo .hidrocuenca y confirma si deseas sustituir uno existente.',
             _table([142, 340], [
                 ('Control', 'Contenido y uso'),
-                ('Guardar y Abrir', 'Ambos botones Guardar crean el mismo ZIP editable. El superior también permite '
-                 'guardar un borrador antes del cálculo. Su flecha da acceso a Guardar solo la cuenca.'),
+                ('Guardar', 'Un único .hidrocuenca conserva la consulta, las fechas, el pluviograma, '
+                 'los modelos, la humedad, el P₀ original y ajustado y los resultados. También admite borradores.'),
+                ('Abrir', 'Elige el .hidrocuenca en Clark y ModClark. Se recuperan la malla, los datos editables '
+                 'y los hidrogramas sin recalcular. También puedes abrir cuencas anteriores y ZIP de episodios editables.'),
+                ('Exportar ZIP', 'El botón inferior permite obtener por separado tablas CSV y capas SIG. '
+                 'Esta exportación es opcional.'),
                 ('Guardar pluviograma y Abrir pluviograma', 'Utilizan un XLS de una hoja con «Fecha y hora» '
                  'y «Precipitación (mm)». La fila inicial deja la lluvia en blanco. Los intervalos secos conservan el cero.'),
-                ('Recuperar el episodio', 'Pulsa Abrir y elige el ZIP. Se recuperan fechas, lluvia, modelos, humedad, '
-                 'P₀ original y ajustado, parámetros, malla de ModClark y resultados disponibles, sin repetir el cálculo. '
-                 'Al cambiar la humedad se parte siempre del P₀-II.'),
                 ('Exportar XLS en Hidrogramas', 'Pide carpeta y nombre para un libro de Excel 97–2003 '
                  'con tres hojas. Para la conversión se necesita Excel o LibreOffice.'),
             ]),
@@ -204,8 +220,7 @@ def pages():
             'Cada gráfico está vinculado a su tabla. Si editas los datos, el gráfico se actualiza. '
             'Para obtener nuevos caudales con otro aguacero, vuelve a calcular en HidroCAUMAX.',
             _heading('Compara dos simulaciones'),
-            'Extrae «hidrogramas.csv» de cada ZIP en carpetas distintas. En «Comparar hidrogramas» '
-            'pulsa «Cargar hidrograma 1» y «Cargar hidrograma 2». Selecciona el modelo si hay '
-            'varios. Las curvas se alinean por horas desde el inicio de cada episodio, manteniendo '
-            'los caudales originales sin interpolar.'),
+            'Usa «Exportar ZIP» en cada cálculo y extrae los dos «hidrogramas.csv» en carpetas '
+            'distintas. En «Comparar hidrogramas» carga los archivos 1 y 2 y elige el modelo. '
+            'Las curvas se alinean por horas desde el inicio de cada episodio, sin interpolar.'),
     ]
