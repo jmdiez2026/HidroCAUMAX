@@ -77,6 +77,8 @@ def export_run(parent,result,context,grid,storm_label,iso_counts,cancelled=lambd
                   tc_h=result['tc_h'],K_h=result['r_h'],C_K_Tc=result['r_h']/result['tc_h'],
                   # Legacy keys for previously exported simulation readers.
                   R_h=result['r_h'],C_R_Tc=result['r_h']/result['tc_h'],po_mean_mm=result['po_mean_mm'],
+                  antecedent_moisture=result.get('antecedent_moisture','II'),
+                  po_factor=result.get('po_factor',1.),po_ii_mm=result.get('po_ii_mm',result['po_mean_mm']),
                   po_assumption='P0 inicial; Ia/S=0.2; sin beta del Método Racional',
                   baseflow='No incluido: caudal de escorrentía directa',
                   time_convention='Hora local fija. El caudal medio y el pico se fechan al inicio de su intervalo.',

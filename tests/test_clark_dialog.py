@@ -35,6 +35,45 @@ class ClarkDialogTests(unittest.TestCase):
         dialog.show();self.app.processEvents()
         return dialog,fixture
 
+    def test_supervised_fire_initial_condition_can_be_overridden(self):
+        dialog,_=self._dialog_with_storm()
+        state=dialog._dialogs[0].basin_hydrology_widget.snapshot()
+        state['po_internal_info']['burn_scenario']={'approved':True}
+        dialog._select_basin()
+        self.assertEqual(dialog.moisture.currentData(),.4417)
+        dialog.moisture.setCurrentIndex(1)
+        self.assertEqual(dialog._effective_po(),25.)
+        state['po_internal_info']['burn_scenario']['approved']=False
+        dialog.moisture.setCurrentIndex(0)
+        dialog._select_basin()
+        self.assertEqual(dialog.moisture.currentData(),1.)
+
+    def test_antecedent_moisture_scales_each_cell_once(self):
+        import numpy as np
+        from pathlib import Path
+        dialog,_=self._dialog_with_storm()
+        self.assertEqual(dialog.moisture.currentData(),1.)
+        self.assertTrue(dialog.applied_po.isReadOnly())
+        original=Path(dialog._context.po_path).read_bytes()
+        dialog.po_threshold.setValue(34.12)
+        for index,factor,shown in [(2,.4417,'15,07'),(0,2.4191,'82,54'),(1,1.,'34,12')]:
+            dialog.moisture.setCurrentIndex(index)
+            self.assertIsNone(dialog._result)
+            self.assertEqual(dialog.applied_po.text(),shown+' mm')
+            self.assertEqual(dialog.po_threshold.value(),34.12)
+            dialog.suggest_end()
+            dialog.calculate()
+            deadline=time.monotonic()+10
+            while dialog._task is not None and time.monotonic()<deadline:
+                QTest.qWait(20)
+            self.assertIsNotNone(dialog._result,dialog.status.text())
+            methods=dialog._result['methods']
+            self.assertAlmostEqual(methods['clark']['po_mean_mm'],34.12*factor)
+            self.assertAlmostEqual(methods['modclark_ki']['po_mean_mm'],25.*factor,places=5)
+            np.testing.assert_allclose(dialog._grid.po,np.array([[10.,20.],[30.,40.]])*factor,rtol=1e-6)
+            self.assertEqual(Path(dialog._context.po_path).read_bytes(),original)
+            self.assertEqual(dialog._result['po_factor'],factor)
+
     def test_data_results_divider_highlights_and_drags_in_both_directions(self):
         from qgis.PyQt.QtCore import QEvent,QPoint,QPointF,Qt
         from qgis.PyQt.QtGui import QMouseEvent

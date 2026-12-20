@@ -12,7 +12,7 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt,QEvent,QTimer,QDateTime,QDate,QTime,QSize,QAbstractTableModel,QModelIndex,QLocale,QItemSelection,QItemSelectionModel,pyqtSignal
 from qgis.PyQt.QtGui import QColor,QIcon,QFont,QKeySequence,QPainter,QPen
 from qgis.PyQt.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QGroupBox,
-    QLabel,QComboBox,QCheckBox,QPushButton,QDoubleSpinBox,QSpinBox,QDateTimeEdit,QDateEdit,
+    QLabel,QLineEdit,QComboBox,QCheckBox,QPushButton,QDoubleSpinBox,QSpinBox,QDateTimeEdit,QDateEdit,
     QTabWidget,QTableView,QHeaderView,QProgressBar,QFileDialog,QMessageBox,QAbstractSpinBox,
     QWidget,QSplitter,QSplitterHandle,QScrollArea,QApplication,QStyle)
 from qgis.core import QgsApplication,QgsTask,QgsProject,QgsVectorLayer,QgsRasterLayer
@@ -340,7 +340,7 @@ class ClarkDialog(QDialog):
         self.po_threshold=QDoubleSpinBox();self.po_threshold.setObjectName('HidroCAUMAXClarkRunoffThreshold')
         self.po_threshold.setDecimals(2);self.po_threshold.setRange(0.,10000.);self.po_threshold.setSingleStep(.5)
         self.po_threshold.setSuffix(' mm');self.po_threshold.setKeyboardTracking(False)
-        self.po_threshold.setToolTip('Valor inicial de la fuente de la cuenca. Al editarlo se modifica únicamente el umbral uniforme de Clark (discreto). ModClark mantiene el P₀ de cada celda.')
+        self.po_threshold.setToolTip('Valor inicial de la fuente de la cuenca. Al editarlo se modifica únicamente el umbral uniforme de Clark (discreto). ModClark aplica la humedad al P₀ original de cada celda.')
         for spin in (self.tc,self.c,self.r,self.po_threshold):spin.setLocale(QLocale(QLocale.Spanish,QLocale.Spain))
         self.r.setReadOnly(True);self.r.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.r.setToolTip('K es el parámetro de almacenamiento de Clark (h). A mayor K, más lenta es la recesión. K = C · Tc.')
@@ -362,14 +362,28 @@ class ClarkDialog(QDialog):
         self.tc.setToolTip('Tiempo de concentración de Análisis Cuenca, editable en horas.')
         for control in (self.tc,self.c,self.r,self.po_threshold):control.setMinimumWidth(100)
         self.po_threshold.setStyleSheet('QDoubleSpinBox {background:#fff8df;}')
-        parameter_fields=(('Tc (h)',self.tc),('Coeficiente C',self.c),('Parámetro de Almacenamiento K = C · Tc',self.r),('Umbral P₀',self.po_threshold))
+        self.moisture=QComboBox()
+        self.moisture.setStyleSheet('QComboBox {background-color:#ffbf78; color:#482500; padding:1px 5px;}')
+        for label,factor in (('Seco Po-I',2.4191),('Normal Po-II',1.),('Húmedo Po-III',.4417)):
+            self.moisture.addItem(label,factor)
+        self.moisture.setCurrentIndex(1)
+        self.moisture.setToolTip('Factores sobre P₀-II · Seco × 2,4191 · Normal × 1 · Húmedo × 0,4417. '
+                                 'ModClark ajusta cada celda sin modificar el ráster de origen.')
+        self.applied_po=QLineEdit()
+        self.applied_po.setReadOnly(True)
+        self.applied_po.setMinimumWidth(105)
+        self.applied_po.setStyleSheet('QLineEdit {background:#fff0dd; color:#753300; font-weight:bold;}')
+        self.applied_po.setToolTip('Media aplicada en Clark. ModClark utiliza los umbrales distribuidos ajustados.')
+        self.applied_caption=QLabel()
+        parameter_fields=(('Tc (h)',self.tc),('Coeficiente C',self.c),('Parámetro de Almacenamiento K = C · Tc',self.r),
+                          ('Umbral P₀-II',self.po_threshold),('Humedad Antecedente',self.moisture),('',self.applied_po))
         for col,(name,control) in enumerate(parameter_fields):
-            caption=QLabel(name)
+            caption=self.applied_caption if control is self.applied_po else QLabel(name)
             caption.setBuddy(control)
             if control is self.r:
                 caption.setWordWrap(True)
             parameters.addWidget(caption,0,col);parameters.addWidget(control,1,col)
-            parameters.setColumnMinimumWidth(col,105);parameters.setColumnStretch(col,3 if control is self.r else 2)
+            parameters.setColumnMinimumWidth(col,105);parameters.setColumnStretch(col,(2,2,4,2,3,2)[col])
         form.addLayout(parameters,1,0,1,4)
         for date in (self.start,self.end):
             date.setDisplayFormat('dd/MM/yyyy');date.setCalendarPopup(True);date.setDate(QDate.currentDate());date.setKeyboardTracking(False)
@@ -555,6 +569,7 @@ class ClarkDialog(QDialog):
         for control in (self.tc,self.c):
             control.valueChanged.connect(self._update_storage)
         self.po_threshold.valueChanged.connect(self._edit_po)
+        self.moisture.currentIndexChanged.connect(self._update_moisture)
         for control in (self.dt,self.iso):
             control.valueChanged.connect(self.invalidate)
         for control in (self.start,self.end):control.dateChanged.connect(self._period_changed)
@@ -715,6 +730,7 @@ class ClarkDialog(QDialog):
             self.run.setEnabled(False);self.status.setText(str(error))
             return
         self._updating=True;self._context=c
+        self.moisture.setCurrentIndex(2 if c.supervised_fire else 1)
         self.tc.setValue(c.tc or 0.)
         self._restore_po()
         self._update_storage()
@@ -882,7 +898,7 @@ class ClarkDialog(QDialog):
     def _edit_po(self,*_):
         self._po_edited=True
         self.restore_po.setEnabled(True)
-        self.invalidate()
+        self._update_moisture()
 
     def _restore_po(self,*_):
         mean=self._context.po_mean if self._context is not None else None
@@ -894,9 +910,22 @@ class ClarkDialog(QDialog):
         self.po_threshold.setEnabled(mean is not None)
         self.restore_po.setEnabled(False)
         self._po_edited=False
+        self.moisture.setEnabled(mean is not None)
+        self._update_moisture()
+
+    def _update_moisture(self,*_):
+        condition=('I','II','III')[self.moisture.currentIndex()]
+        self.applied_caption.setText('P₀-'+condition+' medio')
+        value=self._effective_po()
+        self.applied_po.setText('—' if value is None else _fmt(value,2)+' mm')
         self.invalidate()
 
     def _effective_po(self):
+        value=self._base_po()
+        return None if value is None else value*self.moisture.currentData()
+
+    def _base_po(self):
+        if self._context is None:return None
         # The two-decimal display must not quantize the basin mean.
         return self.po_threshold.value() if self._po_edited else self._context.po_mean
 
@@ -1000,7 +1029,7 @@ class ClarkDialog(QDialog):
         try:
             if not self._context:raise ValueError('Seleccione una consulta de cuenca.')
             c=_capture_source(self._dialogs[self.basin.currentIndex()])
-            if (c.fingerprint!=self._context.fingerprint or c.po_mean!=self._context.po_mean
+            if (c.supervised_fire!=self._context.supervised_fire or c.fingerprint!=self._context.fingerprint or c.po_mean!=self._context.po_mean
                     or c.po_path!=self._context.po_path or c.directions!=self._context.directions
                     or (self.storm_mode.currentData()=='synthetic' and
                         (c.storm_ends!=self._context.storm_ends or c.storm_depths!=self._context.storm_depths))):
@@ -1011,6 +1040,9 @@ class ClarkDialog(QDialog):
             if 'modclark_ki' in selected and not c.po_path:raise ValueError('Falta el ráster P₀ de la consulta.')
             tc,r=self.tc.value(),self._storage_hours()
             po_value=self._effective_po()
+            factor=self.moisture.currentData()
+            condition=('I','II','III')[self.moisture.currentIndex()]
+            base_po=self._base_po()
             if not math.isfinite(po_value) or po_value<0:raise ValueError('El umbral P₀ debe ser finito y no negativo.')
             if tc<=0 or r<=0:raise ValueError('Indique Tc y K positivos.')
             ends,depths,label=self.storm_data()
@@ -1030,9 +1062,12 @@ class ClarkDialog(QDialog):
                     options.update(distances=grid.cells,cell_areas=grid.areas)
                     if 'modclark_ki' in selected:
                         read_po_grid(grid,c.po_path,cancelled=task.isCanceled)
+                        if factor!=1.:
+                            grid.po[grid.mask]*=factor
                         options['po_cells']=grid.po[grid.mask]
                 result=solve(event,c.area,tc,r,po_value,selected,**options,
                              cancelled=task.isCanceled,progress=lambda v:task.setProgress(45+v*.55))
+                result.update(antecedent_moisture=condition,po_factor=factor,po_ii_mm=base_po)
                 return result,grid,c,label
             def done(error,out=None):
                 if self._disposed or sip.isdeleted(self) or self._task is not job:return

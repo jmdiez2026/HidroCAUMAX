@@ -24,6 +24,7 @@ class BasinInputs:
     storm_label: str
     fingerprint: str
     dem_path: str = ''
+    supervised_fire: bool = False
 
     @property
     def area(self):return float(self.analysis.area_m2)
@@ -95,13 +96,14 @@ def _inputs(a,query,state,mean,storm,fp):
         path=''
     info=state.get('po_'+source+'_info',{}) if source in ('internal','siose') else {}
     note=''
+    supervised_fire=bool((info.get('burn_scenario') or {}).get('approved')) if info else False
     if info:
         method=info.get('soil_method')
         label+=' · '+({'igme':'IGME-Permeabilidad','hysogs':'HYSOGs'}.get(method,method or ''))
         soil=state.get('po_soil',{})
         if soil.get('aggregate'):
             note='Clark usa el P₀ agregado elegido; ModClark usa el ráster del grupo activo (no se inventa un ráster agregado).'
-        if (info.get('burn_scenario') or {}).get('approved'):
+        if supervised_fire:
             label+=' · posincendio supervisado'
     if source=='siose':
         from .siose_coverage import issue,approved
@@ -125,5 +127,5 @@ def _inputs(a,query,state,mean,storm,fp):
     dem=str(getattr(query,'dem_path','') or '').split('|',1)[0]
     if not dem or not Path(dem).is_file():dem=''
     return BasinInputs(a,directions,
-                       path,mean,label,record.get('valid_fraction'),note,tc,ends,depths,storm_label,fp,dem)
+                       path,mean,label,record.get('valid_fraction'),note,tc,ends,depths,storm_label,fp,dem,supervised_fire)
 
