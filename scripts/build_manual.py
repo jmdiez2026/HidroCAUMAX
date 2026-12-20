@@ -18,6 +18,10 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, Flowable, Image
 import pypdfium2
 
+from manual_changes import pages as application_pages, hydraulics_pages
+from manual_clark import pages as hydrograph_pages
+from manual_siose import pages as siose_pages
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
@@ -27,8 +31,8 @@ MANUAL_BARS = {
     'Las cinco pestañas de IC-5.2 Análisis Cuenca': 'analisis-manual.png',
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
-REVISION = '1.0.142'
-REVIEW_DATE = '15/12/2026'
+REVISION = '1.0.256'
+REVIEW_DATE = '20/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
     (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/arialbd.ttf')),
@@ -55,6 +59,14 @@ styles = {
  'table': ParagraphStyle('table',fontName='HCM',fontSize=8.2,leading=11.5),
  'index': ParagraphStyle('index',fontName='HCM',fontSize=10.4,leading=14,spaceAfter=2,textColor=NAVY),
 }
+# DejaVu Sans ocupa más ancho que Arial y Liberation Sans. El visor necesita
+# una página exacta por capítulo también en los equipos que solo tienen DejaVu.
+if regular.name == 'DejaVuSans.ttf':
+    styles['body'].fontSize = 10
+    styles['body'].leading = 15
+    styles['h1'].fontSize = 17
+    styles['h2'].fontSize = 11.5
+
 # Títulos = páginas: el visor de ayuda muestra una miniatura por página.
 CHAPTERS = [
  ('Introducción y alcance', [
@@ -80,7 +92,7 @@ CHAPTERS = [
  ], [
    ('Capas', 'Carga las referencias en un grupo plegado. Vuelve a pulsar para cancelar la carga o retirar las referencias.'),
    ('Abrir proyecto', 'Ejecuta Limpiar capas antes de elegir un paquete .hidrocuenca o un JSON antiguo. Si cancelas, el mapa queda limpio.'),
-   ('Limpiar capas','Retirar de QGIS los resultados y referencias de HidroCAUMAX. Conserva los archivos generados.'),
+   ('Limpiar','Retira capas de QGIS. Permite borrar archivos de trabajo de Animación Clark-ModClark y Umbral Po tras confirmación.'),
    ('Actualizar','Consultar la publicación estable, verificarla e instalar una versión compatible.'),
    ('Ayuda','Desplegar Manual de Usuario y Acerca de HidroCAUMAX. El manual está disponible sin conexión.'),
  ]),
@@ -125,9 +137,9 @@ CHAPTERS = [
    ('3. Revisa los datos', 'Puedes modificar cualquiera de las <b>19 variables intermedias</b>. Cada cambio válido recalcula las variables que dependen de él y el caudal. La marca verde identifica una sustitución manual. Borra el valor para recuperar el automático. Al elegir otro cierre se descartan las sustituciones del anterior.'),
    ('4. Abre IC-5.2 Análisis Cuenca', 'Con un MDT más fino que 500 m, el área y el tiempo de concentración del curso principal <b>Tc(L)</b> pasan al cálculo. Para utilizar <b>Tc(L10-85)</b> se pide confirmación. Comprueba también la media de P₀ de la fuente seleccionada y la precipitación para el T de cálculo. Los recortes y el terreno pueden cambiar estas medias.'),
    ('Botones junto al logotipo de GEA', None),
-   ('5. Guarda el trabajo', 'Con la cuenca calculada, pulsa <b>Guardar APLICACIÓN</b>. Si aún no has abierto el análisis, se abrirá y el programa esperará a que esté listo para pedirte el nombre del archivo .hidrocuenca. Para exportar el cierre a SHP, usa <b>Guardar Cierre</b> dentro del análisis.'),
+   ('5. Guarda el trabajo', 'Con la cuenca calculada, pulsa <b>Guardar</b> junto al logotipo GEA. Si aún no has abierto el análisis, se abrirá y el programa esperará a que esté listo para pedirte el nombre del archivo .hidrocuenca. Para exportar el cierre a SHP, usa <b>Guardar Cierre</b> dentro del análisis.'),
  ], [
-   ('Fila superior','Logotipo de GEA · IC-5.2 Análisis Cuenca · Guardar APLICACIÓN'),
+   ('Fila superior','Guardar · Logotipo de GEA · IC-5.2 Análisis Cuenca · Guardar punto'),
    ('Fila inferior','Modo Manual · Generar capas D8 · Guardar Divisoria'),
  ]),
  ('Método Racional: variables y colores', [
@@ -150,7 +162,7 @@ CHAPTERS = [
    ('2. Sitúa el punto si necesitas datos del mapa', 'Pulsa <b>Seleccionar en mapa</b> y haz clic en el lugar de estudio. Puedes ver Google Terrain y el grupo <b>Red 10 km²</b> de CAUMAX_CAPAS. El clic conserva la posición del ratón aunque coincida con un cauce. También puedes escribir X e Y en ETRS89 / UTM 30N.'),
    ('3. Comprueba el círculo rojo', 'El polígono temporal tiene <b>500 m de radio</b> y fondo transparente. Las medias de Pd-T, I1/Id y, si procede, Ccc ponderan la superficie de cada celda dentro del círculo. La región hidrológica que contiene el <b>centro</b> determina βm y FT. Si eliges otro punto, el programa sustituye el círculo y vuelve a consultar esos cinco datos.'),
    ('4. Introduce los datos de la cuenca', 'Escribe el <b>área real</b> en km², el <b>P₀ básico</b> en mm y <b>Tc</b> en horas. Para estimar Tc también puedes introducir longitud, cota máxima y cota mínima. El límite de 50 km² se aplica al área introducida. El círculo solo sirve para consultar la cartografía.'),
-   ('5. Guarda antes de cambiar de modo', 'La fila inferior contiene <b>Modo automático</b>, <b>IC-5.2 Análisis Cuenca</b> y <b>Guardar APLICACIÓN</b>. Guarda el proyecto para continuar más tarde, incluso si faltan datos o trabajas sin punto. Al volver al modo automático se retira el círculo temporal y se recupera la cuenca anterior.'),
+   ('5. Guarda antes de cambiar de modo', 'Usa <b>Guardar</b> junto al logotipo de GEA. En las capturas de la edición anterior figura como <b>Guardar APLICACIÓN</b>. Guarda el proyecto para continuar más tarde, incluso si faltan datos o trabajas sin punto. Al volver al modo automático se retira el círculo temporal y se recupera la cuenca anterior.'),
  ]),
  ('Modo Manual y análisis IC-5.2', [
    ('Datos de entrada', 'El texto y los valores son negros. La tabla resume el significado del fondo de cada celda. La marca verde indica que has fijado un valor. Al borrarlo se recupera el cálculo automático cuando hay datos suficientes.'),
@@ -297,7 +309,7 @@ CHAPTERS = [
  ]),
  ('Recortes de P₀ y Pd-T', [
    ('Dónde empezar', 'Delinea la cuenca y comprueba el cierre y el MDT activo. En ambos diálogos de análisis, los recortes aparecen en las pestañas <b>Umbral Po</b> y <b>Lluvias Máximas (Pd-T)</b>.'),
-   ('Umbral de escorrentía P₀', 'Con una cuenca delimitada, compara <b>MITECO</b> a 500 × 500 m, <b>AdrLBallesteros</b> a 100 × 100 m e <b>interno HidroCAUMAX</b> en la malla del MDT activo. Marca una fuente y pulsa <b>Recorte capa Po</b>. En IC-5.2 automático, la media de la fuente elegida se transfiere como P₀ básico antes de aplicar βm y FT. En el formulario manual el umbral lo introduces tú.'),
+   ('Umbral de escorrentía P₀', 'Con una cuenca delimitada, compara <b>MITECO</b> a 500 × 500 m, <b>AdrLBallesteros</b> a 100 × 100 m y los cálculos de <b>HidroCAUMAX</b> con <b>CLC</b> o <b>SIOSE AR</b> en la malla del MDT activo. Marca una fuente y pulsa <b>Recorte capa Po</b>. En IC-5.2 automático, la media de la fuente elegida se transfiere como P₀ básico antes de aplicar βm y FT. En el formulario manual el umbral lo introduces tú.'),
    ('Precipitación Pd-T', 'Elige el período en el selector situado junto a <b>Recorte capa Pd-T</b> y pulsa el botón. El selector ofrece las capas CEDEX de 2, 5, 10, 25, 100 y 500 años. El período del recorte puede elegirse independientemente del valor usado para <b>Consultar Pd(T)</b>.'),
    ('Capas en QGIS', 'QGIS muestra el último recorte de cada tipo fuera de <b>CAUMAX_CAPAS</b>. Puedes tener a la vez un recorte P₀ y otro Pd-T. El recorte guarda una copia de trabajo y conserva intacto el ráster oficial.'),
    ('Retirar un recorte', 'El primer clic en el botón de recorte muestra la capa de trabajo. El segundo clic para esa misma capa la retira de QGIS y elimina su copia temporal. Si quieres conservar tus cambios, <b>guarda el proyecto o exporta la capa antes de retirarla</b>. Al pedir el recorte de nuevo se genera otra copia a partir del origen.'),
@@ -336,7 +348,7 @@ CHAPTERS = [
  ('Rampas y escalas de los recortes', [
    ('P₀ · arena a olivar', 'La rampa inicial de P₀ es <b>Terreno natural · arena → olivar</b>. La arena corresponde a valores bajos y el olivar a valores altos. La opacidad inicial es del 84 %.'),
    ('Pd-T · hielo a añil', 'La rampa inicial de Pd-T es <b>Precipitación intensa · hielo → añil</b>. El hielo corresponde a menores valores de precipitación y el añil a mayores valores. La opacidad inicial es del 90 %.'),
-   ('Elegir otra rampa', 'Pulsa <b>Rampa</b> en la sección correspondiente y elige una de las siete paletas. La leyenda representa milímetros de menor a mayor. El cambio modifica la representación y conserva los valores del ráster, la divisoria y los estadísticos.'),
+   ('Elegir otra rampa', 'Pulsa <b>Rampa</b> en la sección correspondiente y selecciona la paleta. Dispones de once para P₀ y siete para Pd-T. La leyenda representa milímetros de menor a mayor. El cambio modifica la representación y conserva los valores del ráster, la divisoria y los estadísticos.'),
    ('Escala automática', 'En P₀, la escala automática puede realzar el contraste entre los percentiles 2 y 98 cuando hay suficientes datos válidos y variación. En Pd-T emplea el mínimo y el máximo del ráster. Consulta los límites de la leyenda al comparar dos recortes.'),
    ('Escala fija', 'En el menú <b>Rampa</b>, elige <b>Escala fija…</b> e indica el mínimo y el máximo en milímetros. Usa los mismos límites para comparar dos representaciones de una misma variable. <b>Escala automática</b> recupera la escala calculada. El informe PDF recoge la rampa y los límites disponibles al generarlo.'),
  ]),
@@ -379,10 +391,10 @@ CHAPTERS = [
    ('Informe PDF y sesión de trabajo', 'Cuando hay una cuenca delimitada, el pie <b>Informe</b> permanece visible debajo de las seis pestañas. Usa <b>Informe (PDF)</b> para documentar la cuenca. Usa <b>Guardar APLICACIÓN</b> o <b>Guardar consulta Caudales SNZI</b> para recuperar más adelante el estado del análisis y las copias editadas.'),
  ]),
  ('Guardar cierres, divisorias y aplicaciones', [
-   ('Guardar Cierre', 'Dentro del análisis de cuenca, pulsa <b>Guardar Cierre</b> para exportar la posición de la cruz azul. El nombre propuesto es <b>IC-5.2 Método Racional Punto de Cierre.shp</b>. Puedes elegir otra carpeta o cambiar el nombre.'),
+   ('Guardar punto y Guardar Cierre', 'En el Método Racional, pulsa <b>Guardar punto</b> para exportar el punto de estudio con sus coordenadas y sistema de referencia a un GeoPackage. En el análisis de cuenca, <b>Guardar Cierre</b> exporta el cierre a Shapefile.'),
    ('Guardar Divisoria', 'Exporta la divisoria del cálculo a SHP o GeoPackage. El nombre SHP propuesto es <b>IC-5.2 Método Racional Divisoria.shp</b> en todos los diálogos. En la barra GEA, la carpeta sugerida es <b>C:\\HidroCAUMAX\\Capas_Generadas</b>. Conserva juntos los archivos auxiliares del SHP y el estilo QML cuando se genere.'),
-   ('Guardar APLICACIÓN en modo automático', r'Pulsa el botón de la barra GEA o el del análisis IC-5.2. Ambos proponen guardar un archivo <b>.hidrocuenca</b> en <b>C:\HidroCAUMAX\IC-5.2 Aplicaciones</b>. El nombre identifica el cierre. Espera a que termine el cálculo antes de cambiar de punto o periodo.'),
-   ('Guardar APLICACIÓN en modo manual', 'El proyecto conserva el periodo, el escenario climático, el punto opcional, los valores de referencia y los que has escrito. También guarda los ajustes del aguacero y las ediciones de Pd y Ccc por periodo. Puedes guardar un cálculo incompleto y terminarlo más tarde.'),
+   ('Guardar en modo automático', r'Pulsa <b>Guardar</b> en la barra GEA o el botón de guardado del análisis IC-5.2. Ambos proponen guardar un archivo <b>.hidrocuenca</b> en <b>C:\HidroCAUMAX\IC-5.2 Aplicaciones</b>. El nombre identifica el cierre. Espera a que termine el cálculo antes de cambiar de punto o periodo.'),
+   ('Guardar en modo manual', 'El proyecto conserva el periodo, el escenario climático, el punto opcional, los valores de referencia y los que has escrito. También guarda los ajustes del aguacero y las ediciones de Pd y Ccc por periodo. Puedes guardar un cálculo incompleto y terminarlo más tarde.'),
    ('Guardar consulta SNCZI', 'Usa el botón de guardado de la consulta de caudales máximos. Se propone la carpeta <b>ConsultaMapasMaximos</b>. La barra principal permite abrir tanto proyectos SNCZI como aplicaciones del Método Racional.'),
    ('Antes de guardar', 'Verifica coordenadas, resolución, caudales, geometría y estado de los recortes. Si el guardado muestra algún aviso, lee qué resultados ha podido conservar.'),
  ]),
@@ -402,7 +414,7 @@ CHAPTERS = [
  ]),
  ('Actualizar, limpiar y resolver incidencias', [
    ('Actualizar', 'Pulsa <b>Actualizar</b> en la barra o en el aviso de QGIS. El botón <b>HidroCAUMAX v.1.0</b> también inicia esta acción antes de cargar las capas oficiales. Si hay una actualización compatible, se descarga el paquete, se comprueba su integridad y se instala. Espera al aviso <b>Actualización de HidroCAUMAX completada</b>. Si hay un cálculo activo, termina o cancela el trabajo antes de volver a intentarlo.'),
-   ('Limpieza de mapa', '<b>Limpiar capas</b> y <b>Abrir proyecto</b> ejecutan la <b>misma limpieza directa</b>. Al abrir un proyecto, la limpieza se realiza antes de elegir el archivo. Retiran de QGIS las capas de resultados y referencias gestionadas, y cancelan las tareas que podrían volver a añadirlas. Conservan todos los archivos generados, exportaciones, copias de seguridad y cachés, dentro de <b>C:\\HidroCAUMAX</b> o en cualquier otra carpeta. Las capas oficiales de CAUMAX y las capas ajenas a HidroCAUMAX siguen cargadas.'),
+   ('Limpiar en la barra principal', 'Si hay archivos de trabajo de <b>Animación Clark-ModClark</b> o <b>Umbral Po</b> que se puedan borrar, revisa las rutas en <b>Detalles</b>. <b>Solo retirar de QGIS</b> es la opción predeterminada. <b>Retirar y borrar del disco</b> confirma el borrado irreversible. Se protegen los originales, el MDT, las exportaciones, los archivos compartidos y los proyectos guardados. <b>Cancelar</b> deja el mapa y el disco intactos.<br/>Al abrir un proyecto, <b>Abrir</b> hace la <b>misma limpieza directa</b> del mapa que <b>Solo retirar de QGIS</b> y conserva los archivos.'),
    ('Resolución de fallos', 'Si un MDT 5 m no genera productos, revisa cobertura, descargas, cierre, CRS y TauDEM. Si faltan direcciones, comprueba que la exportación ESRI D8 ha terminado. Si no aparece una capa WMS, comprueba red, zona, escala y visibilidad.'),
    ('Al comunicar un error', 'Indica la versión de QGIS y CAUMAX, las coordenadas X/Y, el CRS, la resolución, la acción ejecutada y el texto del aviso. Para un problema de D8, incluye también el umbral y si ocurrió durante la descarga, el cálculo o la exportación.'),
    ('Ayuda sin conexión', 'Abre <b>Ayuda → Manual de Usuario</b>. Pulsa <b>Abrir el índice</b> en la portada y elige un capítulo con un clic. También puedes usar el desplegable <b>Página</b>. <b>Abrir PDF</b> abre el documento con sus enlaces en el lector del equipo.'),
@@ -515,10 +527,9 @@ class RampCatalog(Flowable):
     def __init__(self):
         super().__init__()
         self.catalogs, self.defaults = read_ramp_catalog()
-        if len(self.catalogs[0]) != len(self.catalogs[1]):
-            raise ValueError('Los catálogos de rampas deben tener el mismo tamaño.')
         self.width = 492
-        self.height = 32 + 54 * len(self.catalogs[0])
+        self.row_height = min(54, 554 / max(map(len, self.catalogs)))
+        self.height = 32 + self.row_height * max(map(len, self.catalogs))
 
     def draw(self):
         canvas = self.canv
@@ -529,7 +540,7 @@ class RampCatalog(Flowable):
             canvas.setFillColor(NAVY)
             canvas.drawString(x, self.height - 12, title)
             for row, (key, caption, palette) in enumerate(options):
-                top = self.height - 28 - row * 54
+                top = self.height - 28 - row * self.row_height
                 caption = escape(caption)
                 if key == self.defaults[kind]:
                     caption = f'<b>{caption}</b> · Predeterminada'
@@ -658,7 +669,7 @@ GUIDES = {
     ],
     'Recortes de P₀ y Pd-T': [
         ('Elegir el umbral de una cuenca de 45,5 km²',
-         'Selecciona el MDT de <b>25 m</b> y abre <b>Umbral Po</b>. Compara las tres fuentes antes de marcar <b>Capa 25 × 25 m · interno HidroCAUMAX</b>.',
+         'Abre <b>Umbral Po</b> con MDT de <b>25 m</b>. La captura histórica muestra tres fuentes. En la versión actual elige <b>HidroCAUMAX CLC</b>.',
          [('po-09-fuentes', 'Las medias son 22,85 mm a 100 m, 18,27 mm a 500 m y <b>17,30 mm</b> para el P₀ interno de 25 m. La mediana es 14 mm y el rango, de 8 a 31 mm.'),
           ('po-02-clases', 'Cada fila agrupa celdas que comparten suelo, uso y, cuando procede, pendiente y laboreo. La media pondera la superficie de cada clase.'),
           ('po-03-interpretacion', 'Lee la interpretación para identificar el grupo dominante y el área sensible a la pendiente.')],
@@ -724,7 +735,7 @@ class Contents(Flowable):
         canvas = self.canv
         rows = (len(self.names) + 1) // 2
         step = self.height / rows
-        style = ParagraphStyle('toc', parent=styles['index'], fontSize=8.9, leading=9.6)
+        style = ParagraphStyle('toc', parent=styles['index'], fontSize=8.5, leading=min(9.6, step / 2 - .25))
         for i, title in enumerate(self.names):
             col, row = divmod(i, rows)
             x, y = col * 245, self.height - (row + 1) * step
@@ -734,7 +745,7 @@ class Contents(Flowable):
             canvas.setFillColor(BLUE)
             canvas.setFont('HCMbold', 9)
             canvas.drawString(x + 5, y + step / 2 - 3, f'{i + 3:02d}')
-            line = para(escape(title), style)
+            line = Paragraph(escape(title).replace('P₀', 'P<sub rise="2">0</sub>'), style)
             _, h = line.wrap(210, step)
             if h > step:
                 raise ValueError(f'No cabe en el índice: {title}')
@@ -806,12 +817,13 @@ class Guide(Flowable):
         self.note.drawOn(canvas, 14, y + 12)
 
 
-TITLE_NAMES = ['Portada', 'Índice'] + [name for name, _, *rest in CHAPTERS]
+ADDITIONS = application_pages() + hydrograph_pages() + hydraulics_pages() + siose_pages()
+TITLE_NAMES = ['Portada', 'Índice'] + [name for name, _, *rest in CHAPTERS + ADDITIONS]
 story = [
     Spacer(1, 20),
     anchored_title('HidroCAUMAX v.1.0', 'Portada', 'cover', 'title'),
     para('Manual integral de usuario', 'h1'),
-    para('Consulta de caudales máximos SNCZI y Método Racional IC-5.2 en QGIS.'),
+    para('SNCZI, Método Racional IC-5.2, Satélite e Hidrograma ModClark en QGIS.'),
     Spacer(1, 10),
     Table([[Image(str(FIGURES / filename), width=236, height=236 * 1310 / 1328)
             for filename in ('po-06-mapa.png', 'po-11-resalte-pendiente.png')]],
@@ -821,7 +833,7 @@ story = [
     Spacer(1, 12),
     para('Ejercicios con la aplicación', 'h2'),
     para('Calcula el caudal de una cuenca de 3 km². Distribuye una lluvia de 30 minutos en seis bloques y compara la escorrentía para tres condiciones de humedad.'),
-    para('Interpreta el relieve de una cuenca a 2 m. Construye el ráster interno de P₀ a partir del suelo, el uso y la pendiente. Guarda los resultados y las capas de cálculo en un proyecto portable.'),
+    para('Consulta imágenes de satélite. Elige el umbral P₀ con la ayuda del anejo de equivalencias SIOSE a CLC. Compara los hidrogramas de Clark y ModClark y sigue la evolución de la lluvia en QGIS.'),
     Spacer(1, 6),
     para('JM Diez-Hernández', 'h2'),
     para(f'Revisión {REVISION} · {REVIEW_DATE}', 'index'),
@@ -871,6 +883,10 @@ for num, (name, entries, *tables) in enumerate(CHAPTERS, 1):
                 ]))
             story.append(table)
             story.append(Spacer(1,5))
+
+for num, (name, content) in enumerate(ADDITIONS, len(CHAPTERS) + 1):
+    story.extend([PageBreak(), anchored_title(name, name, f'chapter-{num}'), *content])
+
 
 def footer(canvas,doc):
     canvas.saveState()
@@ -973,6 +989,12 @@ def build_manual():
                 path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
                 for path in (Path(__file__).resolve(), RAMP_SOURCE)
             },
+        }
+        # El flujo de regeneración compara sources_sha256 con sus entradas históricas.
+        manifest['chapter_sources_sha256'] = {
+            path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+            for path in [*sorted(FIGURES.parent.glob('manual_*.py')), FIGURES.parent / 'siose_rows.py',
+                         FIGURES / 'siose.json']
         }
         for path in sorted(FIGURES.glob('*.png')):
             manifest['sources_sha256'][path.relative_to(ROOT).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
