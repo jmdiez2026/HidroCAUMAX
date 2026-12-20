@@ -26,6 +26,10 @@ class ToolbarTests(unittest.TestCase):
         cls.app.initQgis()
 
     def setUp(self):
+        for name in ('_confirm', 'ensure_base_layers'):
+            patcher = patch('caumax_consulta.toolbar_cleanup.' + name, return_value=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.storage_mocks = {}
         for name in ('prepare_export_directory', 'restore_exports', 'preserve_exports'):
             storage = patch('caumax_consulta.improved_storage.' + name)
@@ -291,7 +295,7 @@ class ToolbarTests(unittest.TestCase):
                                        'Los archivos generados se conservan.') as cleanup:
             QTest.mouseClick(p._toolbar.widgetForAction(p.clear_layers_action), Qt.LeftButton)
         cleanup.assert_called_once_with(self.window, iface=self.iface, delete_group_files=True,
-                                        before_clear=unittest.mock.ANY)
+                                        before_clear=unittest.mock.ANY, toolbar_plugin=p)
         self.assertTrue(callable(cleanup.call_args.kwargs['before_clear']))
         self.assertIn('7 capas de QGIS', self.messages.pushMessage.call_args.args[1])
         self.assertEqual(self.messages.pushMessage.call_args.kwargs['duration'], 10)
@@ -355,10 +359,10 @@ class ToolbarTests(unittest.TestCase):
             busy.assert_called_once()
             self.assertFalse(plugin.clear_layers_action.isEnabled())
             clean.assert_called_once_with(self.window, iface=self.iface, delete_group_files=False,
-                                          before_clear=unittest.mock.ANY)
+                                          before_clear=unittest.mock.ANY, toolbar_plugin=None)
             choose.assert_not_called()
 
-    def test_delete_action_removes_every_owned_kind_but_keeps_other_layers(self):
+    def test_delete_action_removes_all_extra_tree_layers(self):
         from caumax_consulta.delineation_cleanup import OWNER_PROPERTIES
         project = QgsProject.instance()
         before = set(project.mapLayers())
@@ -387,12 +391,11 @@ class ToolbarTests(unittest.TestCase):
             layer.setCustomProperty(key, f'cuenca-{index}')
             project.addMapLayer(layer)
             owned.append(layer.id())
+        owned.extend([foreign.id(), reference.id()])
         self.plugin.clear_layers_action.trigger()
         self.assertTrue(all(project.mapLayer(key) is None for key in owned))
-        self.assertIs(project.mapLayer(foreign.id()), foreign)
-        self.assertIs(project.mapLayer(reference.id()), reference)
         self.assertIsNone(project.mapLayer(exported_id))
-        self.assertIn(f'{len(OWNER_PROPERTIES) + 1} capas', self.messages.pushMessage.call_args.args[1])
+        self.assertIn(f'Capas retiradas de QGIS: {len(OWNER_PROPERTIES) + 3}.', self.messages.pushMessage.call_args.args[1])
         self.plugin.clear_layers_action.trigger()
         self.assertIn('No hay capas', self.messages.pushMessage.call_args.args[1])
 
@@ -455,7 +458,7 @@ class ToolbarTests(unittest.TestCase):
         QTest.mouseClick(p._toolbar.widgetForAction(p.update_action), Qt.LeftButton)
         p._updates.check.assert_called_once_with(manual=True)
 
-    def test_clean_button_removes_references_and_resets_capas_action(self):
+    def test_clean_button_retains_references_and_capas_action(self):
         project = QgsProject.instance()
         group = project.layerTreeRoot().addGroup(maps.ROOT_TITLE)
         group.setCustomProperty(maps.ROOT_PROPERTY, 'v1')
@@ -465,10 +468,11 @@ class ToolbarTests(unittest.TestCase):
         project.addMapLayer(reference, False); group.addLayer(reference)
         self.assertTrue(self.plugin.reference_action.isChecked())
         self.plugin.clear_layers_action.trigger()
-        self.assertFalse(project.mapLayers())
-        self.assertFalse(project.layerTreeRoot().findGroups())
-        self.assertFalse(self.plugin.reference_action.isChecked())
-        self.assertIn('1 capa', self.messages.pushMessage.call_args.args[1])
+        self.addCleanup(project.layerTreeRoot().removeChildNode, group)
+        self.assertIs(project.mapLayer(reference.id()), reference)
+        self.assertTrue(project.layerTreeRoot().findGroup(maps.ROOT_TITLE))
+        self.assertTrue(self.plugin.reference_action.isChecked())
+        self.assertIn('No hay capas', self.messages.pushMessage.call_args.args[1])
 
     def test_clean_button_retires_native_outline_and_keeps_calculated_values(self):
         class RationalMethodDialog(QDialog):

@@ -32,7 +32,7 @@ MANUAL_BARS = {
     'Las cinco pestañas de IC-5.2 Análisis Cuenca': 'analisis-manual.png',
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
-REVISION = '1.0.273'
+REVISION = '1.0.275'
 REVIEW_DATE = '20/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -87,7 +87,7 @@ CHAPTERS = [
  ('Instalación y barra de herramientas', [
    ('1. Prepara el perfil', 'En QGIS 3.34 a 3.99 instala y activa <b>CAUMAX 3.0</b> e <b>HidroCAUMAX</b> en el mismo perfil. Si ya tienes CAUMAX, conserva tu copia.'),
    ('2. Instala los complementos', 'Si necesitas CAUMAX, descarga el <link href="https://ceh.cedex.es/caumax/caumax_v30.zip" color="#006F9B"><u>ZIP oficial del CEDEX</u></link>. Para HidroCAUMAX, usa el ZIP de la <link href="https://github.com/jmdiez2026/HidroCAUMAX/releases/latest" color="#006F9B"><u>última publicación</u></link>. En <b>Complementos → Administrar e instalar complementos → Instalar a partir de ZIP</b>, selecciona cada ZIP sin descomprimir. Comprueba la activación en <b>Instalados</b>.'),
-   ('3. Carga la cartografía', 'Reinicia QGIS y pulsa el logotipo <b>HidroCAUMAX v.1.0</b> para cargar las capas. Para añadir o retirar las referencias, usa <b>Complementos → HidroCAUMAX → Cargar o retirar capas HidroCAUMAX</b>.'),
+   ('3. Carga la cartografía', 'Pulsa <b>HidroCAUMAX v.1.0</b> para cargar <b>CAUMAX_CAPAS</b>, <b>HidroCAUMAX · Capas de referencia</b> y <b>Google Terrain</b>. Si vuelves a pulsar, se reutilizan las entradas existentes.'),
    ('Barra principal', 'Para abrir el asistente de un tramo fluvial, ve a <b>Complementos → HidroCAUMAX → 13. Hidráulica…</b>.'),
    ('Acciones de la barra', None),
  ], [
@@ -95,7 +95,7 @@ CHAPTERS = [
    ('Hidrograma ModClark', 'Configura la lluvia, la humedad antecedente y los modelos Clark y ModClark.'),
    ('Satélite', 'Compara imágenes y supervisa la clasificación de incendios.'),
    ('Abrir', 'Limpia el mapa antes de elegir el proyecto. Si cancelas, los archivos se conservan.'),
-   ('Limpiar','Retira capas de QGIS. Permite borrar archivos de trabajo de Animación Clark-ModClark y Umbral Po tras confirmación.'),
+   ('Limpiar','Conserva los dos grupos de inicio y Google Terrain. Pide confirmación para retirar las demás capas y borrar sus archivos locales.'),
    ('Actualizar','Comprueba si hay una versión compatible y permite instalarla.'),
    ('Ayuda','Abre el manual sin conexión o consulta Acerca de HidroCAUMAX.'),
    ('Buscar localidad','Localiza el municipio en el mapa.'),
@@ -420,7 +420,7 @@ CHAPTERS = [
  ]),
  ('Actualizar, limpiar y resolver incidencias', [
    ('Actualizar', 'Pulsa <b>Actualizar</b> en la barra o en el aviso de QGIS. El botón <b>HidroCAUMAX v.1.0</b> también inicia esta acción antes de cargar las capas oficiales. Si hay una actualización compatible, se descarga el paquete, se comprueba su integridad y se instala. Espera al aviso <b>Actualización de HidroCAUMAX completada</b>. Si hay un cálculo activo, termina o cancela el trabajo antes de volver a intentarlo.'),
-   ('Limpiar en la barra principal', 'Si hay archivos de trabajo de <b>Animación Clark-ModClark</b> o <b>Umbral Po</b> que se puedan borrar, revisa las rutas en <b>Detalles</b>. <b>Solo retirar de QGIS</b> es la opción predeterminada. <b>Retirar y borrar del disco</b> confirma el borrado irreversible. Se protegen los originales, el MDT, las exportaciones, los archivos compartidos y los proyectos guardados. <b>Cancelar</b> deja el mapa y el disco intactos.<br/>Al abrir un proyecto, <b>Abrir</b> hace la <b>misma limpieza directa</b> del mapa que <b>Solo retirar de QGIS</b> y conserva los archivos.'),
+   ('Limpiar en la barra principal', 'Se mantienen <b>CAUMAX_CAPAS</b>, <b>HidroCAUMAX · Capas de referencia</b> y <b>Google Terrain</b>. Las demás capas se retiran de QGIS, incluidas las añadidas manualmente. Guarda antes las ediciones pendientes. En <b>Detalles</b> revisa las capas y los archivos vinculados dentro de <b>C:\\HidroCAUMAX</b>. <b>Limpiar y borrar</b> elimina esos archivos de forma irreversible. Se conservan los externos, los compartidos con capas que permanecen y los archivos ajenos a la operación. <b>Cancelar</b> conserva todo.<br/><b>Abrir</b> hace la <b>misma limpieza directa</b> que <b>Limpiar capas</b> de los diálogos. Mantiene los archivos en disco y las capas ajenas.'),
    ('Resolución de fallos', 'Si un MDT 5 m no genera productos, revisa cobertura, descargas, cierre, CRS y TauDEM. Si faltan direcciones, comprueba que la exportación ESRI D8 ha terminado. Si no aparece una capa WMS, comprueba red, zona, escala y visibilidad.'),
    ('Al comunicar un error', 'Indica la versión de QGIS y CAUMAX, las coordenadas X/Y, el CRS, la resolución, la acción ejecutada y el texto del aviso. Para un problema de D8, incluye también el umbral y si ocurrió durante la descarga, el cálculo o la exportación.'),
    ('Ayuda sin conexión', 'Abre <b>Ayuda → Manual de Usuario</b>. Pulsa <b>Abrir el índice</b> en la portada y elige un capítulo con un clic. También puedes usar el desplegable <b>Página</b>. <b>Abrir PDF</b> abre el documento con sus enlaces en el lector del equipo.'),

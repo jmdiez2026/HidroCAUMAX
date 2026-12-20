@@ -207,10 +207,10 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertIn('ModClark (distribuido) · Escorrentía = 27,29 mm · Qp = 134,19 m³/s',text)
 
     def test_project_controls_in_top_bar(self):
-        from qgis.PyQt.QtWidgets import QLabel,QPushButton
+        from qgis.PyQt.QtWidgets import QLabel,QAbstractButton
         dialog,_=self._dialog_with_storm()
         bar=dialog.layout().itemAt(0).layout()
-        actions=[bar.itemAt(i).widget() for i in range(bar.count()) if isinstance(bar.itemAt(i).widget(),QPushButton)]
+        actions=[bar.itemAt(i).widget() for i in range(bar.count()) if isinstance(bar.itemAt(i).widget(),QAbstractButton)]
         self.assertEqual(actions,[dialog.refresh_button,dialog.open_project_button,dialog.save_project_button,dialog.close_button])
         self.assertEqual([b.text() for b in actions],['Actualizar','Abrir','Guardar','Cerrar'])
         self.assertTrue(all(not b.icon().isNull() for b in actions))
@@ -455,7 +455,7 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertIn('Precipitación (mm)',QApplication.clipboard().text())
         self.assertTrue(QApplication.clipboard().text().startswith('Precipitación (mm)\tClark-Escorrentía (mm)\n—\t—\n6\t'))
         dialog.tabs.setCurrentIndex(0);self.app.processEvents()
-        upper,lower=dialog.plot._plot_rects()
+        upper,middle,lower=dialog.plot._plot_rects()
         QTest.mouseClick(dialog.plot,Qt.LeftButton,pos=QPoint(int(upper.left()+upper.width()*.5),int(upper.center().y())))
         self.assertIn('Precipitación:',dialog.plot.toolTip())
         self.assertIn('Clark (discreto) · Escorrentía:',dialog.plot.toolTip())
@@ -703,7 +703,7 @@ class ClarkDialogTests(unittest.TestCase):
         plot.set_result({'event':SimpleNamespace(start=datetime(2026,12,20,23,50),step_seconds=1428.5),
                          'rain':[4.568,8.,0.],
                          'methods':{'modclark_ki':{'excess_mm':[1.239,2.,0.],'q':[1.234,8.678,3.]}}})
-        upper,lower=plot._plot_rects()
+        upper,middle,lower=plot._plot_rects()
         with patch('caumax_consulta.clark_plot.QToolTip.showText') as show:
             QTest.mouseClick(plot,Qt.LeftButton,pos=QPoint(round(upper.left()+10),round(upper.center().y())))
             self.assertEqual(show.call_args[0][1],plot.toolTip())
@@ -729,18 +729,44 @@ class ClarkDialogTests(unittest.TestCase):
         plot.set_result({'event':SimpleNamespace(start=datetime(2026,12,20),step_seconds=1800),
                          'rain':[5.,10.,0.],
                          'methods':{'modclark_ki':{'excess_mm':[2.,6.,0.],'q':[0.,1.,0.]}}})
-        upper,lower=plot._plot_rects()
+        upper,middle,lower=plot._plot_rects()
         image=plot.grab().toImage()
         scale=image.devicePixelRatio()
-        def sample(x,y):
-            return image.pixelColor(round((upper.left()+upper.width()*x)*scale),
-                                    round((upper.bottom()-upper.height()*y)*scale)).name()
-        self.assertEqual(sample(.15,.10),RUNOFF)
-        self.assertEqual(sample(.15,.35),RAIN)
-        self.assertNotIn(sample(.15,.85),(RAIN,RUNOFF))
-        self.assertEqual(sample(.50,.45),RUNOFF)
-        self.assertEqual(sample(.50,.85),RAIN)
-        self.assertNotIn(sample(.85,.10),(RAIN,RUNOFF))
+        def sample(rect,x,y):
+            return image.pixelColor(round((rect.left()+rect.width()*x)*scale),
+                                    round((rect.bottom()-rect.height()*y)*scale)).name()
+        self.assertEqual(sample(middle,.15,.10),RUNOFF)
+        self.assertEqual(sample(upper,.15,.35),RAIN)
+        self.assertNotIn(sample(upper,.15,.85),(RAIN,RUNOFF))
+        self.assertEqual(sample(middle,.50,.45),RUNOFF)
+        self.assertEqual(sample(upper,.50,.73),RAIN)
+        for rect in (upper,middle):
+            self.assertNotIn(sample(rect,.85,.10),(RAIN,RUNOFF))
+
+    def test_small_runoff_is_visible_and_zero_is_not_invented(self):
+        from datetime import datetime
+        from qgis.PyQt.QtCore import Qt,QPoint
+        from caumax_consulta.clark_plot import HydrographPlot,RUNOFF
+        plot=HydrographPlot()
+        plot.resize(880,318)
+        result={'event':SimpleNamespace(start=datetime(2026,10,19),step_seconds=60),
+                'rain':[.16,.16,0.],
+                'methods':{'modclark_ki':{'excess_mm':[0.,.00024,0.],'q':[0.,.003,.1]}}}
+        plot.set_result(result)
+        upper,middle,lower=plot._plot_rects()
+        self.assertLess(upper.bottom(),middle.top())
+        self.assertLess(middle.bottom(),lower.top())
+        point=middle.center().toPoint()
+        def middle_color():
+            image=plot.grab().toImage()
+            return image.pixelColor(point*image.devicePixelRatio()).name()
+        self.assertEqual(middle_color(),RUNOFF)
+        QTest.mouseClick(plot,Qt.LeftButton,pos=point)
+        self.assertEqual(plot.selected,2)
+        self.assertIn('0,00024 mm',plot.toolTip())
+        result['methods']['modclark_ki']['excess_mm'][1]=0.
+        plot.set_result(result)
+        self.assertNotEqual(middle_color(),RUNOFF)
 
     def test_rain_minutes_round_at_midnight_without_changing_copied_intervals(self):
         from datetime import datetime
@@ -899,7 +925,7 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertIn('simulacion.json',names);self.assertIn('hidrogramas.csv',names)
         self.assertIn('resumen.csv',names);self.assertIn('tiempo_area_intervalos.csv',names)
 
-    def test_save_basin_and_calculation_are_independent(self):
+    def test_basin_only_menu_preserves_native_project(self):
         from unittest.mock import patch
         from qgis.PyQt.QtWidgets import QPushButton,QFileDialog
         from caumax_consulta.session_store import load_session
@@ -923,10 +949,10 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertTrue(dialog.open_project_button.isVisible())
         for button in dialog.findChildren(QPushButton):
             if button.text():self.assertFalse(button.icon().pixmap(16,16).isNull(),button.text())
-        dialog.save_project_button.click()
+        dialog.basin_only_action.trigger()
         self.assertEqual(received,['live'])
         live.save_project_button.setEnabled(False)
-        dialog.save_project_button.click()
+        dialog.basin_only_action.trigger()
         self.assertEqual(received,['live'])
         dialog.load_saved_project(fx.path)
         self.assertEqual(dialog.po_threshold.value(),18.22)
@@ -934,12 +960,87 @@ class ClarkDialogTests(unittest.TestCase):
         dialog.po_threshold.setValue(42.)
         dest=fx.folder/'otra'
         with patch.object(QFileDialog,'getSaveFileName',return_value=(str(dest),'')):
-            dialog.save_project_button.click()
+            dialog.basin_only_action.trigger()
         self.assertEqual(fx.path.read_bytes(),before)
         copied=load_session(dest.with_suffix('.json'))
         self.assertEqual(copied.smoothing_state['basin_hydrology']['po_miteco_result']['mean_mm'],18.22)
         self.assertEqual(dialog.po_threshold.value(),42.)
         self.assertEqual(received,['live'])
+
+    def test_both_save_buttons_reopen_and_recalculate_without_source(self):
+        from unittest.mock import patch
+        from qgis.PyQt.QtWidgets import QFileDialog
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        import numpy as np
+        d,_=self._dialog_with_storm()
+        d.moisture.setCurrentIndex(2)
+        d.storm_mode.setCurrentIndex(1)
+        d.count.setEditText('3')
+        d.count.lineEdit().editingFinished.emit()
+        d.rain_table.paste_text('12,456\n6\n3')
+        d.iso.setValue(17)
+        def wait(dialog):
+            deadline=time.monotonic()+15
+            while dialog._task is not None and time.monotonic()<deadline:QTest.qWait(20)
+            self.assertIsNone(dialog._task)
+        def open_zip(target):
+            main=QMainWindow()
+            view=ClarkDialog(SimpleNamespace(mainWindow=lambda:main),lambda:[])
+            self.addCleanup(view.dispose);self.addCleanup(view.close)
+            view.show()
+            with patch.object(QFileDialog,'getOpenFileName',return_value=(str(target),'')), \
+                 patch('caumax_consulta.clark_dialog.solve',side_effect=AssertionError('unexpected recomputation')):
+                view.open_project_button.click()
+                wait(view)
+            self.assertIsNotNone(view._context,view.status.text())
+            self.assertEqual(view._instant(),d._instant())
+            self.assertEqual(view.storm_data(),d.storm_data())
+            self.assertEqual(view.iso.value(),17)
+            self.assertEqual(view.moisture.currentIndex(),2)
+            return view
+        with TemporaryDirectory() as folder, patch('caumax_consulta.storage_layout.results_directory',return_value=Path(folder)):
+            draft=Path(folder)/'borrador.zip'
+            with patch.object(QFileDialog,'getSaveFileName',return_value=(str(draft),'')):
+                d.save_project_button.click()
+                wait(d)
+            self.assertTrue(draft.exists(),d.status.text())
+            view=open_zip(draft)
+            self.assertIsNone(view._result)
+            view.calculate()
+            wait(view)
+            self.assertIsNotNone(view._result,view.status.text())
+            method='modclark_ki'
+            q=view._result['methods'][method]['q'].copy()
+            base=view._grid.po_ii.copy()
+            for i,button in enumerate((view.save,view.save_project_button)):
+                target=Path(folder)/f'episodio_{i}.zip'
+                with patch.object(QFileDialog,'getSaveFileName',return_value=(str(target),'')):
+                    button.click()
+                    wait(view)
+                self.assertTrue(target.exists(),view.status.text())
+                restored=open_zip(target)
+                self.assertIsNotNone(restored._result,restored.status.text())
+                np.testing.assert_array_equal(restored._result['methods'][method]['q'],q)
+                np.testing.assert_array_equal(restored._grid.po,view._grid.po)
+                self.assertIn('Superficie aportante',restored.runoff_area.text())
+                self.assertTrue(restored.save.isEnabled())
+                self.assertTrue(restored.export.isEnabled())
+                restored.moisture.setCurrentIndex(1)
+                restored.calculate()
+                wait(restored)
+                self.assertIsNotNone(restored._result,restored.status.text())
+                np.testing.assert_array_equal(restored._grid.po,base)
+                restored.moisture.setCurrentIndex(2)
+                restored.calculate()
+                wait(restored)
+                np.testing.assert_array_equal(restored._result['methods'][method]['q'],q)
+                current=restored._result
+                bad=Path(folder)/'dañado.zip'
+                bad.write_bytes(b'bad')
+                restored.load_saved_project(bad)
+                wait(restored)
+                self.assertIs(restored._result,current)
 
     def test_exact_step_and_missing_basin(self):
         main=QMainWindow()

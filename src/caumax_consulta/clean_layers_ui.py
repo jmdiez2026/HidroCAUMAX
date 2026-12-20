@@ -6,8 +6,8 @@ from qgis.PyQt.QtWidgets import QMessageBox, QPushButton
 
 
 CLEAR_LAYERS_TOOLTIP = 'Retirar de QGIS los resultados y referencias de HidroCAUMAX. Conserva los archivos generados.'
-CLEAR_TOOLBAR_TOOLTIP = ('Retirar de QGIS las capas de HidroCAUMAX y elegir si borrar del disco '
-                         'los archivos de trabajo de Animación Clark-ModClark y Umbral Po.')
+CLEAR_TOOLBAR_TOOLTIP = ('Conservar CAUMAX_CAPAS, HidroCAUMAX · Capas de referencia y Google Terrain. '
+                         'Retirar las demás capas y confirmar el borrado de sus archivos en la carpeta de resultados.')
 
 
 def clean_button(parent):
@@ -39,12 +39,15 @@ def _choose_cleanup(parent, paths):
     return {delete: True, unload: False}.get(question.clickedButton())
 
 
-def confirm_cleanup(parent, iface=None, *, delete_group_files=False, before_clear=None):
+def confirm_cleanup(parent, iface=None, *, delete_group_files=False, before_clear=None, toolbar_plugin=None):
     """Only explicit toolbar use offers deletion. Opening a project never does."""
     from .generated_cleanup import clear_loaded_layers
 
     getter = getattr(iface, 'mapCanvas', None)
     canvas = getter() if callable(getter) else None
+    if toolbar_plugin is not None and delete_group_files:
+        from .toolbar_cleanup import clear_toolbar
+        return clear_toolbar(toolbar_plugin, parent, canvas, before_clear)
     plan = None
     delete = False
     if delete_group_files:

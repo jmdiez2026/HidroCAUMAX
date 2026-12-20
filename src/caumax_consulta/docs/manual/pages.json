@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.273",
+  "revision": "1.0.275",
   "titles": [
     "Portada",
     "Índice",
@@ -1942,9 +1942,9 @@
       }
     ]
   ],
-  "pdf_sha256": "372e64149a1be7e40da52f9b2545b87930774fc8c1acd1c52a88bbd8d13de488",
+  "pdf_sha256": "0206577575d06caf23c633e04a952d0ebb489ce69f6f7e67b9171316ad6fefa0",
   "sources_sha256": {
-    "scripts/build_manual.py": "4fc3555cfbf913ece6c38ff24affb4c8740af9e142a613f18c22bbdf7f1ac93a",
+    "scripts/build_manual.py": "633e0ba3c9224cdfe94e664010a03b6ba8c070d2678c7cca9203b19131a69b41",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",
@@ -1952,7 +1952,7 @@
     "scripts/manual_assets/barra-principal.png": "5a161b9bc1f234d599046baa48b9b17a868e76022e51df5b9037defc5b8b0df3",
     "scripts/manual_assets/clark_animacion.png": "70d8ea960ddc6e73481530554c806592c8d291d33d95e5e87bd2392102e3d528",
     "scripts/manual_assets/clark_cierre.png": "50ff72898d23af80dd5dabf0aa65f53855e273ff35be8d3d2fb6bbd8099ad5ee",
-    "scripts/manual_assets/clark_hidrogramas.png": "8bc2e797732af176b8f62b153fe06fc29c95abf64de0576f067588bbcf3e0e46",
+    "scripts/manual_assets/clark_hidrogramas.png": "d15ac3359feb9aa0737dc00f337d41e2c0b3e7fb12b39f41c7387e81e8899d12",
     "scripts/manual_assets/clark_lluvia.png": "649438134ef1f87e19117c584d05a1da46acb467eab8e8658abd1d9926b94e51",
     "scripts/manual_assets/clark_modelo.png": "f0e745092cdb387dc5f675f61267e95f77499a47f529f889d024d52ee563434f",
     "scripts/manual_assets/geomorphons-esquemas.png": "9f38b0e7edc33964b5b6814dbf2ef8bd6c020748700352115c6cd9b35758d70b",
@@ -1993,7 +1993,7 @@
   },
   "chapter_sources_sha256": {
     "scripts/manual_changes.py": "63cc425d18ebffc44c030e21aacaa1d93168faef0acedaa152785ba626ce8d9c",
-    "scripts/manual_clark.py": "17c37eea6236253fdfd5be6e35b678b50196d068a927e098eb892d42930c0153",
+    "scripts/manual_clark.py": "1c2f3911bb04cda5bad324ac7f40d10e288ed369ba6582095b483ec99bdb2e54",
     "scripts/manual_siose.py": "2da4863fe6e8c9d7db501356872812772b90736a7a84f2202cc2e025b23229bf",
     "scripts/siose_rows.py": "84104fed38b7fa47d0968080ba9ac5ec244e8302f51225a0842391dde4480aae",
     "scripts/manual_assets/siose.json": "573621a9b474b7c1494f78a21166b1fad9caf44b5297c88c5a856743cb95e62a"

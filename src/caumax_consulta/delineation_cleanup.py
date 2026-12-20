@@ -206,7 +206,7 @@ def clear_delineation_layers(project=None, *, preserve_published_drainage=False)
 
 def clear_delineations(*, close_dialogs=False, project=None, include_exports=False,
                        include_references=False, preserve_published_drainage=False,
-                       preserve_generated_files=False):
+                       preserve_generated_files=False, remove_layers=True):
     """Clear every query, keeping dialogs open unless a new red point begins."""
     project = QgsProject.instance() if project is None else project
     before = set(project.mapLayers())
@@ -239,6 +239,10 @@ def clear_delineations(*, close_dialogs=False, project=None, include_exports=Fal
             # still referenced by an asynchronous task.
             _dialogs.discard(dialog)
     clear_canvas_overlays()
+    if not remove_layers:
+        # The toolbar owns the exact list of confirmed layer IDs.
+        _refresh_canvases()
+        return len(before - set(project.mapLayers()))
     clear_delineation_layers(
         project, preserve_published_drainage=preserve_published_drainage)
     if include_exports:

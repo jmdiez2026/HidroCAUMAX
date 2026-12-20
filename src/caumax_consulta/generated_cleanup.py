@@ -229,11 +229,13 @@ def _clear_native_rational_overlays():
             pass
 
 
-def _cancel_plugin_tasks():
+def _cancel_plugin_tasks(*, preserve_references=False):
     """Cancel remaining HidroCAUMAX background work, never another plugin's tasks."""
     try:
         manager = QgsApplication.taskManager()
         for task in tuple(manager.tasks()):
+            if preserve_references and type(task).__module__ == __package__ + '.map_services':
+                continue
             if type(task).__module__.startswith('caumax_consulta.'):
                 task.cancel()
     except (AttributeError, RuntimeError):

@@ -116,10 +116,11 @@ def pages():
                 ('Clark (discreto)', '2,27', '0,73', '01:27'),
                 ('ModClark (distribuido)', '4,63', '1,47', '01:27'),
             ], numeric=True),
-            'Las barras superiores representan la lluvia y la escorrentía de cada paso de cálculo. '
-            'Las curvas inferiores muestran el caudal de escorrentía directa en el cierre, '
-            'sin caudal base. En este caso ambos '
-            'picos llegan 27 minutos después de acabar la lluvia.',
+            'Lee las tres franjas de arriba abajo. La lluvia y la escorrentía se expresan en mm por '
+            'paso de cálculo y usan escalas independientes. Compara los valores de sus ejes, no la altura '
+            'de las barras. La curva inferior muestra el caudal en el cierre, sin caudal base.',
+            'ModClark indica en km² y en porcentaje la superficie que genera escorrentía al menos una vez '
+            'durante el episodio. Una celda puede aportar aunque la lluvia no alcance el P₀ medio de la cuenca.',
             _heading('Cómo leer la hora de cada caudal'),
             'Pasa el ratón o pulsa sobre la gráfica para consultar el intervalo. En «Series '
             'temporales» la primera fila representa el origen con Q = 0. La siguiente lleva la '
@@ -181,13 +182,13 @@ def pages():
             'cambiar el aguacero o los parámetros, ya que el cambio invalida los resultados.',
             _table([142, 340], [
                 ('Control', 'Contenido y uso'),
-                ('Guardar en la barra superior', 'Conserva el proyecto de cuenca. Con «Abrir» '
-                 'puedes recuperar una consulta .json o un proyecto de cálculo .hidrocuenca.'),
+                ('Guardar y Abrir', 'Ambos botones Guardar crean el mismo ZIP editable. El superior también permite '
+                 'guardar un borrador antes del cálculo. Su flecha da acceso a Guardar solo la cuenca.'),
                 ('Guardar pluviograma y Abrir pluviograma', 'Utilizan un XLS de una hoja con «Fecha y hora» '
                  'y «Precipitación (mm)». La fila inicial deja la lluvia en blanco. Los intervalos secos conservan el cero.'),
-                ('Guardar en la fila de Calcular', 'Guarda el episodio en un ZIP. Incluye la lluvia, '
-                 'la condición de humedad, el factor aplicado, las series, el balance, los resultados '
-                 'tiempo–área y las capas generadas.'),
+                ('Recuperar el episodio', 'Pulsa Abrir y elige el ZIP. Se recuperan fechas, lluvia, modelos, humedad, '
+                 'P₀ original y ajustado, parámetros, malla de ModClark y resultados disponibles, sin repetir el cálculo. '
+                 'Al cambiar la humedad se parte siempre del P₀-II.'),
                 ('Exportar XLS en Hidrogramas', 'Pide carpeta y nombre para un libro de Excel 97–2003 '
                  'con tres hojas. Para la conversión se necesita Excel o LibreOffice.'),
             ]),

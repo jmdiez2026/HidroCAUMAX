@@ -180,7 +180,7 @@ class NativeCaumaxPlugin(QObject):
         self.hydraulics_action = QAction('13. Hidráulica…', self.iface.mainWindow())
         self._command_crs.bind(self.hydraulics_action.triggered, self._show_hydraulics)
         self.iface.addPluginToMenu(self.MENU, self.hydraulics_action)
-        self.clear_layers_action = QAction('Limpiar resultados y referencias de HidroCAUMAX', self.iface.mainWindow())
+        self.clear_layers_action = QAction('Limpiar capas y archivos conservando los tres mapas base', self.iface.mainWindow())
         self._command_crs.bind(self.clear_layers_action.triggered, lambda: self._clear_generated_layers(interactive=True))
         self.iface.addPluginToMenu(self.MENU, self.clear_layers_action)
         self.update_action = QAction('Buscar actualizaciones…', self.iface.mainWindow())
@@ -321,34 +321,11 @@ class NativeCaumaxPlugin(QObject):
             self._toolbar_startup_signal.connect(self._complete_startup)
 
     def _load_native_caumax_layers(self, *args):
-        """Start the updater, official CAUMAX loader and HidroCAUMAX references."""
+        """Check for updates and complete the three base entries on demand."""
+        from .base_layers import ensure_base_layers
         if self.update_action.isEnabled():
             self.update_action.trigger()
-
-        def normal(text):
-            return str(text).replace('&', '').strip().rstrip('.…').strip().casefold()
-
-        plugin_menu = self.iface.pluginMenu()
-        for parent_action in plugin_menu.actions():
-            menu = parent_action.menu()
-            if menu is None or normal(parent_action.text()) != 'caumax':
-                continue
-            for child_action in menu.actions():
-                if normal(child_action.text()) in (
-                        'cargar capas caumax', 'cargar capas de caumax'):
-                    if child_action.isEnabled():
-                        child_action.trigger()
-                    else:
-                        QMessageBox.warning(
-                            self.iface.mainWindow(), 'Cargar capas de CAUMAX',
-                            'La acción CARGAR CAPAS CAUMAX está deshabilitada.')
-                    self._map_services.load()
-                    return
-        self._map_services.load()
-        QMessageBox.warning(
-            self.iface.mainWindow(), 'Cargar capas de CAUMAX',
-            'No se encuentra Complementos > CAUMAX > CARGAR CAPAS CAUMAX. '
-            'Comprueba que el complemento oficial CAUMAX está activado.')
+        ensure_base_layers(self)
 
     def _activate_tools(self, *args):
         # Separate "Restaurar herramientas HidroCAUMAX" menu command only.
@@ -590,7 +567,8 @@ class NativeCaumaxPlugin(QObject):
         self.clear_layers_action.setEnabled(False)
         try:
             message = confirm_cleanup(self.iface.mainWindow(), iface=self.iface,
-                                      delete_group_files=interactive, before_clear=before_clear)
+                                      delete_group_files=interactive, before_clear=before_clear,
+                                      toolbar_plugin=self if interactive else None)
             if message:
                 self.iface.messageBar().pushMessage(
                     'HidroCAUMAX', message, level=Qgis.Info, duration=10)

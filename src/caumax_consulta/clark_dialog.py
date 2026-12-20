@@ -1,7 +1,7 @@
 """Nonmodal event-hydrology dialogue integrated with current basin analyses."""
 from datetime import datetime,timedelta
 from pathlib import Path
-from dataclasses import dataclass
+from dataclasses import dataclass,replace
 import math
 import os
 import shutil
@@ -14,13 +14,13 @@ from qgis.PyQt.QtGui import QColor,QIcon,QFont,QKeySequence,QPainter,QPen
 from qgis.PyQt.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QGroupBox,
     QLabel,QLineEdit,QComboBox,QCheckBox,QPushButton,QDoubleSpinBox,QSpinBox,QDateTimeEdit,QDateEdit,
     QTabWidget,QTableView,QHeaderView,QProgressBar,QFileDialog,QMessageBox,QAbstractSpinBox,
-    QWidget,QSplitter,QSplitterHandle,QScrollArea,QApplication,QStyle)
+    QWidget,QToolButton,QMenu,QSplitter,QSplitterHandle,QScrollArea,QApplication,QStyle)
 from qgis.core import QgsApplication,QgsTask,QgsProject,QgsVectorLayer,QgsRasterLayer
 from .clark_context import capture,capture_saved
 from .session_store import load_session
 from .clark_engine import Event,MAX_STEPS,solve
 from .clark_output import NAMES,export_run
-from .clark_plot import HydrographPlot,TimeAreaPlot
+from .clark_plot import HydrographPlot,TimeAreaPlot,magnitude
 from .clark_rain_table import RainTable,RainPreview
 from .clark_time_area import group_area
 from .clark_compare import ComparisonPanel
@@ -38,11 +38,13 @@ def _qt_datetime(value):
 
 def _fmt(value,dec=2):
     if value is None:return '—'
+    if 0 < abs(value) < 10**(-dec):return magnitude(value)
     return f'{value:,.{dec}f}'.replace(',',' ').replace('.',',')
 
 
 def _fmt_table(value):
     if value is None:return '—'
+    if 0 < abs(value) < .01:return magnitude(value)
     text=_fmt(float(value),2)
     return text.rstrip('0').rstrip(',') if ',' in text else text
 
@@ -275,8 +277,40 @@ class _SavedSource:
         return self.saved.analysis
 
 
+@dataclass(eq=False)
+class _EpisodeSource:
+    path: str
+    context: object
+    grid: object
+    file_stamp: tuple
+
+    @property
+    def analysis(self):
+        return self.context.analysis
+
+
 def _capture_source(source):
+    if isinstance(source,_EpisodeSource):return source.context
     return capture_saved(source.saved) if isinstance(source,_SavedSource) else capture(source)
+
+
+def _episode_grid(context, saved, factor, task):
+    """Use the original aligned thresholds for each run, even after reopening a dry/wet scenario."""
+    if saved is not None:
+        grid=replace(saved)
+        base=saved.po_ii
+    else:
+        from .clark_spatial import read_travel_grid,read_po_grid
+        grid=read_travel_grid(context.directions,context.analysis,cancelled=task.isCanceled,
+                              progress=lambda value:task.setProgress(value*.35))
+        read_po_grid(grid,context.po_path,cancelled=task.isCanceled)
+        base=grid.po
+    grid.po_ii=base
+    grid.po=base
+    if factor!=1.:
+        grid.po=base.copy()
+        grid.po[grid.mask]*=factor
+    return grid
 
 
 class ClarkDialog(QDialog):
@@ -304,13 +338,19 @@ class ClarkDialog(QDialog):
         self.refresh_button.clicked.connect(self.refresh_context)
         self.open_project_button=QPushButton('Abrir')
         self.open_project_button.setIcon(QIcon(str(Path(__file__).parent/'assets'/'abrir_consulta_modelo2.svg')))
-        self.open_project_button.setToolTip('Recuperar una consulta guardada sin abrir Análisis Cuenca.')
+        self.open_project_button.setToolTip('Abrir un episodio completo (.zip) o un proyecto de cuenca.')
         self.open_project_button.clicked.connect(self.open_saved_project)
-        self.save_project_button=QPushButton('Guardar')
+        self.save_project_button=QToolButton()
+        self.save_project_button.setText('Guardar')
+        self.save_project_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.save_project_button.setPopupMode(QToolButton.MenuButtonPopup)
+        project_menu=QMenu(self.save_project_button)
+        self.basin_only_action=project_menu.addAction('Guardar solo la cuenca…',self.save_basin_project)
+        self.save_project_button.setMenu(project_menu)
         self.save_project_button.setIcon(QIcon(str(Path(__file__).parent/'assets'/'guardar_consulta_modelo3.svg')))
         self.save_project_button.setIconSize(QSize(16,16))
-        self.save_project_button.setToolTip('Guardar la cuenca seleccionada. Para las series y parámetros de Clark, use Guardar junto a Calcular.')
-        self.save_project_button.clicked.connect(self.save_basin_project)
+        self.save_project_button.setToolTip('Guardar el episodio completo, incluso antes de calcular. La flecha permite guardar solo la cuenca.')
+        self.save_project_button.clicked.connect(self.save_calculation)
         self.close_button=QPushButton('Cerrar')
         self.close_button.clicked.connect(self.reject)
         self.close_button.setIcon(self.style().standardIcon(QStyle.SP_DialogCloseButton))
@@ -481,7 +521,7 @@ class ClarkDialog(QDialog):
         row=QHBoxLayout();self.run=QPushButton('Calcular')
         self.run.setStyleSheet('QPushButton {background:#13745f;color:white;font-weight:bold;padding:5px 12px;border-radius:4px;} QPushButton:disabled {background:#a9b5b4;}')
         self.save=QPushButton('Guardar');self.save.setEnabled(False)
-        self.save.setToolTip('Guardar este cálculo y el aguacero de entrada en un archivo ZIP con tablas, resumen y capas ráster/vectoriales.')
+        self.save.setToolTip('Guardar el episodio completo con sus datos y resultados. Recupéralo con Abrir.')
         self.save.setStyleSheet('QPushButton {background:#286b9b;color:white;font-weight:bold;padding:5px 12px;border-radius:4px;} QPushButton:disabled {background:#d5dfe6;color:#78858c;}')
         self.run.setIcon(QIcon(str(Path(__file__).parent/'assets'/'calcular_q_vs_t_modelo2.svg')))
         self.save.setIcon(self.style().standardIcon(QStyle.SP_DialogSaveButton))
@@ -525,7 +565,15 @@ class ClarkDialog(QDialog):
         self.axis_minutes=QSpinBox();self.axis_minutes.setRange(1,1440);self.axis_minutes.setValue(30);self.axis_minutes.setSuffix(' min')
         self.axis_minutes.setToolTip('Separación de las marcas secundarias. Las horas en punto se mantienen siempre.')
         self.axis_minutes.valueChanged.connect(self.plot.set_axis_minutes)
-        hydro_controls.addWidget(self.axis_minutes);hydro_controls.addStretch();hydro_controls.addWidget(self.export)
+        hydro_controls.addWidget(self.axis_minutes)
+        self.runoff_area=_MessageLabel()
+        self.runoff_area.setStyleSheet('QLabel {color:#135944; background:#e9f6f1; padding:3px 8px; border-radius:3px;}')
+        self.runoff_area.setToolTip('Superficie de las celdas que generan escorrentía en algún momento del episodio. Cada celda se cuenta una sola vez.')
+        self.runoff_area.hide()
+        hydro_controls.addStretch()
+        hydro_controls.addWidget(self.runoff_area)
+        hydro_controls.addStretch()
+        hydro_controls.addWidget(self.export)
         hydro_scroll=QScrollArea();hydro_scroll.setFrameShape(QScrollArea.NoFrame)
         hydro_scroll.setWidgetResizable(True);hydro_scroll.setWidget(self.plot)
         hydro_layout.addLayout(hydro_controls);hydro_layout.addWidget(hydro_scroll,1)
@@ -608,7 +656,7 @@ class ClarkDialog(QDialog):
         if self._task is not None or self._disposed:return
         from .storage_layout import results_root
         path,_=QFileDialog.getOpenFileName(self,'Abrir proyecto HidroCAUMAX',str(results_root()),
-            'Proyectos HidroCAUMAX (*.json *.hidrocuenca);;Consultas (*.json);;Cuenca completa (*.hidrocuenca)')
+            'Episodios y cuencas (*.zip *.hidrocuenca *.json);;Episodio Clark y ModClark (*.zip);;Cuenca completa (*.hidrocuenca);;Consultas (*.json)')
         if not path:return
         try:self.load_saved_project(path)
         except Exception as error:
@@ -617,6 +665,9 @@ class ClarkDialog(QDialog):
     def load_saved_project(self,path):
         if self._task is not None or self._disposed:
             raise ValueError('Espere a que finalice el cálculo.')
+        if Path(path).suffix.lower()=='.zip':
+            self._open_episode(path)
+            return
         if Path(path).suffix.lower()=='.hidrocuenca':
             from .project_files import is_portable
             if not is_portable(path):
@@ -627,6 +678,52 @@ class ClarkDialog(QDialog):
         self._saved_source=source
         self.refresh_context(preferred=source)
 
+    def _open_episode(self,path):
+        from .clark_episode_archive import read_episode
+        from .clark_episode_controls import validate_controls,restore_controls,restore_view
+        def work(task):
+            stamp=self._file_stamp(path)
+            context,grid,result,state=read_episode(path,task.isCanceled)
+            if self._file_stamp(path)!=stamp:
+                raise ValueError('El episodio cambió en disco al abrirlo.')
+            validate_controls(state,context,result)
+            factor=state['po_factor']
+            if grid is not None and grid.po is None:
+                raise ValueError('Falta el umbral de las celdas del episodio.')
+            if grid is not None and not hasattr(grid,'po_ii'):
+                grid.po_ii=grid.po.copy()
+                grid.po_ii[grid.mask]/=factor
+            return _EpisodeSource(str(path),context,grid,stamp),result,state
+
+        def done(error,out=None):
+            if self._disposed or sip.isdeleted(self) or self._task is not job:return
+            self._task=None
+            try:
+                if job.isCanceled():
+                    self.status.setText('Apertura cancelada.')
+                    return
+                if error or out is None:
+                    self.status.setText('No se pudo abrir el episodio. '+str(error or 'Archivo no válido.'))
+                    return
+                source,result,state=out
+                self._saved_source=source
+                self.refresh_context(preferred=source)
+                restore_controls(self,state)
+                self._result=result
+                if result is not None:
+                    self._grid=source.grid if 'modclark_ki' in result['methods'] else None
+                    self.render()
+                else:
+                    self.status.setText('Borrador recuperado. Complete los datos y pulse Calcular.')
+                restore_view(self,state)
+            except (TypeError,AttributeError,KeyError,ValueError,RuntimeError,IndexError,OverflowError) as exc:
+                self.status.setText('No se pudo mostrar el episodio. '+str(exc))
+            finally:
+                self._ready()
+
+        job=_Job('HidroCAUMAX · Abrir episodio',work,done)
+        self._busy(job,'Leyendo la configuración y las series del episodio…')
+
     @staticmethod
     def _file_stamp(path):
         st=Path(path).stat()
@@ -636,6 +733,7 @@ class ClarkDialog(QDialog):
         i=self.basin.currentIndex()
         if self._task is not None or not 0<=i<len(self._dialogs):return False
         source=self._dialogs[i]
+        if isinstance(source,_EpisodeSource):return False
         if isinstance(source,_SavedSource):return True
         from .flow_quantiles import is_free_basin_query
         return (not sip.isdeleted(source) and not getattr(source,'_disposed',False)
@@ -722,18 +820,28 @@ class ClarkDialog(QDialog):
         self._dialogs=candidates
         self.basin.blockSignals(True);self.basin.clear()
         for d in candidates:
-            prefix=f'Proyecto · {Path(d.path).stem} · ' if isinstance(d,_SavedSource) else ''
+            prefix=f'Proyecto · {Path(d.path).stem} · ' if isinstance(d,(_SavedSource,_EpisodeSource)) else ''
             self.basin.addItem(prefix+self._basin_item_text(d))
         selected=preferred if preferred is not None else old
         if selected in candidates:self.basin.setCurrentIndex(candidates.index(selected))
         self.basin.blockSignals(False)
         self.basin.setToolTip(self.basin.currentText())
+        if isinstance(selected,_EpisodeSource) and old is selected and preferred is None:
+            return
         self._select_basin()
+
+    def _stored_grid(self):
+        index=self.basin.currentIndex()
+        if 0<=index<len(self._dialogs):
+            source=self._dialogs[index]
+            if isinstance(source,_EpisodeSource):return source.grid
+        return None
 
     def _select_basin(self,*_):
         if self._task is not None:return
         self._context=None;self.invalidate()
-        self.save_project_button.setEnabled(self._can_save_basin())
+        self.basin_only_action.setEnabled(self._can_save_basin())
+        self.save_project_button.setEnabled(False)
         i=self.basin.currentIndex()
         try:
             if not 0<=i<len(self._dialogs):
@@ -747,6 +855,7 @@ class ClarkDialog(QDialog):
                 self._schedule(force=True)
             self.run.setEnabled(False);self.status.setText(str(error))
             return
+        self.save_project_button.setEnabled(True)
         self._updating=True;self._context=c
         # Antecedent moisture is an explicit event choice, independent of land cover.
         self.moisture.setCurrentIndex(1)
@@ -754,8 +863,9 @@ class ClarkDialog(QDialog):
         self._restore_po()
         self._update_storage()
         self.run.setEnabled(c.po_mean is not None)
-        self.modclark.setChecked(bool(c.po_path and c.directions))
-        self.modclark.setEnabled(bool(c.po_path and c.directions))
+        spatial=bool(c.po_path and c.directions) or self._stored_grid() is not None
+        self.modclark.setChecked(spatial)
+        self.modclark.setEnabled(spatial)
         self.storm_mode.setCurrentIndex(0 if c.storm_ends else 1)
         self._updating=False
         self._storm_mode_changed()
@@ -980,6 +1090,7 @@ class ClarkDialog(QDialog):
         self.travel_button.setEnabled(False)
         self.export.setEnabled(False);self.save.setEnabled(False);self._update_spatial_buttons()
         self.travel_note.hide()
+        self.runoff_area.clear()
         self.plot.set_result(None);self.time_area_plot.set_result(None)
         self.animation.set_result(None,None,None)
         for m in (self.model,self.balance_model,self.area_model):m.fill([],0,lambda *_:None)
@@ -1030,7 +1141,8 @@ class ClarkDialog(QDialog):
         self.inputs.setEnabled(True);self.basin.setEnabled(True);self.open_project_button.setEnabled(True)
         self.run.setEnabled(self._context is not None and self._context.po_mean is not None)
         self.progress.hide()
-        self.save_project_button.setEnabled(self._can_save_basin());self.refresh_button.setEnabled(True)
+        self.save_project_button.setEnabled(self._context is not None);self.refresh_button.setEnabled(True)
+        self.basin_only_action.setEnabled(self._can_save_basin())
         self.save.setEnabled(self._result is not None and self._task is None)
         self.export.setEnabled(self._result is not None)
         self._update_spatial_buttons()
@@ -1063,7 +1175,8 @@ class ClarkDialog(QDialog):
             if c.po_mean is None:raise ValueError('P₀ medio no disponible.')
             selected=[m for m,ch in (('clark',self.clark),('modclark_ki',self.modclark)) if ch.isChecked()]
             if not selected:raise ValueError('Seleccione un método.')
-            if 'modclark_ki' in selected and not c.po_path:raise ValueError('Falta el ráster P₀ de la consulta.')
+            saved_grid=self._stored_grid()
+            if 'modclark_ki' in selected and not c.po_path and saved_grid is None:raise ValueError('Falta el ráster P₀ de la consulta.')
             tc,r=self.tc.value(),self._storage_hours()
             po_value=self._effective_po()
             factor=self.moisture.currentData()
@@ -1083,14 +1196,8 @@ class ClarkDialog(QDialog):
                 grid=None
                 options={}
                 if use_d8:
-                    from .clark_spatial import read_travel_grid,read_po_grid
-                    grid=read_travel_grid(c.directions,c.analysis,cancelled=task.isCanceled,progress=lambda v:task.setProgress(v*.35))
-                    options.update(distances=grid.cells,cell_areas=grid.areas)
-                    if 'modclark_ki' in selected:
-                        read_po_grid(grid,c.po_path,cancelled=task.isCanceled)
-                        if factor!=1.:
-                            grid.po[grid.mask]*=factor
-                        options['po_cells']=grid.po[grid.mask]
+                    grid=_episode_grid(c,saved_grid,factor,task)
+                    options.update(distances=grid.cells,cell_areas=grid.areas,po_cells=grid.po[grid.mask])
                 result=solve(event,c.area,tc,r,po_value,selected,**options,
                              cancelled=task.isCanceled,progress=lambda v:task.setProgress(45+v*.55))
                 result.update(antecedent_moisture=condition,po_factor=factor,po_ii_mm=base_po)
@@ -1120,6 +1227,12 @@ class ClarkDialog(QDialog):
         needed=self.plot.minimumHeight()+165
         if bottom<needed:self.input_splitter.setSizes([max(215,top+bottom-needed),needed])
         self.plot.set_result(r)
+        self.runoff_area.clear()
+        distributed=r['methods'].get('modclark_ki',{})
+        if 'contributing_area_m2' in distributed:
+            km2=distributed['contributing_area_m2']/1e6
+            pct=distributed['contributing_area_pct']
+            self.runoff_area.setText(f'ModClark · Superficie aportante  {_fmt(km2,3)} km²  ·  {_fmt(pct)} %')
         if self._grid is not None:
             length=float(self._grid.cells.max())
             speed=length/(3600*r['tc_h'])
@@ -1156,8 +1269,10 @@ class ClarkDialog(QDialog):
             peak=v['peak_seconds']
             rows.append((NAMES[m],v['po_mean_mm'],float(v['excess_mm'].sum()),v['peak_m3s'],
                          (event.start+timedelta(seconds=peak)).strftime('%d/%m %H:%M') if peak is not None else '—',
-                         v['generated_m3'],v['volume_m3'],v['storage_m3']+v['transit_m3'],v['error_m3']))
-        self.balance_model.fill(['Método','P₀ (mm)','Escorrentía (mm)','Qp (m³/s)','Qp · inicio del intervalo','Generado (m³)','Salida (m³)','Pendiente (m³)','Error (m³)'],len(rows),lambda i,j:rows[i][j])
+                         v['generated_m3'],v['volume_m3'],v['storage_m3']+v['transit_m3'],v['error_m3'],
+                         v['contributing_area_m2']/1e6 if 'contributing_area_m2' in v else None,
+                         v.get('contributing_area_pct')))
+        self.balance_model.fill(['Método','P₀ (mm)','Escorrentía (mm)','Qp (m³/s)','Qp · inicio del intervalo','Generado (m³)','Salida (m³)','Pendiente (m³)','Error (m³)','Aportante (km²)','Aportante (%)'],len(rows),lambda i,j:rows[i][j])
         self._render_area()
         self.animation.set_result(r,self._context,self._grid)
         self._link_plot_row(self.table,0)
@@ -1204,17 +1319,19 @@ class ClarkDialog(QDialog):
         self._folder=None  # exported grouping must correspond to current amplitude
 
     def save_calculation(self,*_):
-        if self._result is None or self._task is not None or self._disposed:return
+        if self._context is None or self._task is not None or self._disposed:return
         from .storage_layout import results_directory
+        from .clark_episode_archive import write_episode,copy_basin_project
+        from .clark_episode_controls import capture_controls,validate_controls
         try:
             default_dir=results_directory('Hidrogramas',create=True)
-            stamp=self._result['event'].start.strftime('%Y%m%d_%H%M%S')
+            stamp=self._instant().strftime('%Y%m%d_%H%M%S')
             default_path=str(default_dir/f'HidroCAUMAX_{stamp}.zip')
         except (ValueError,OSError) as error:
             self.status.setText('No se pudo preparar la ruta de resultados: '+str(error))
             return
-        filename,_=QFileDialog.getSaveFileName(self,'Guardar cálculo de HidroCAUMAX',default_path,
-            'Cálculo HidroCAUMAX (*.zip)',options=QFileDialog.DontConfirmOverwrite)
+        filename,_=QFileDialog.getSaveFileName(self,'Guardar episodio Clark y ModClark',default_path,
+            'Episodio completo de HidroCAUMAX (*.zip)',options=QFileDialog.DontConfirmOverwrite)
         if not filename:return
         destination=Path(filename)
         if destination.suffix.lower()!='.zip':
@@ -1222,17 +1339,48 @@ class ClarkDialog(QDialog):
         if destination.exists() and QMessageBox.question(self,'Guardar cálculo',
                 f'El archivo «{destination.name}» ya existe. ¿Desea reemplazarlo?',
                 QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+        if self._disposed or self._task is not None or self._context is None:return
         result,context,grid,label=self._result,self._context,self._grid,self._storm_label
+        saved_grid=self._stored_grid()
+        source=self._dialogs[self.basin.currentIndex()]
+        original=Path(source.path) if isinstance(source,(_SavedSource,_EpisodeSource)) and source.file_stamp else None
+        original_stamp=source.file_stamp if original else None
+        try:
+            state=capture_controls(self)
+            state['grid_factor']=state['po_factor']
+            validate_controls(state,context,result)
+        except (ValueError,TypeError,OverflowError) as error:
+            self.status.setText('No se pudo guardar el episodio. '+str(error))
+            return
         count=self.iso.value();group_minutes=self._area_minutes()
         def work(task):
             temporary=None;archive_temp=None
             try:
                 temporary=tempfile.TemporaryDirectory(prefix='.HidroCAUMAX_calculo_',dir=str(destination.parent))
-                folder=export_run(temporary.name,result,context,grid,label,count,
-                    cancelled=task.isCanceled,group_minutes=group_minutes)
+                episode_grid=grid
+                notes=[]
+                if grid is None and (saved_grid is not None or (context.directions and context.po_path)):
+                    # Optional spatial inputs must not prevent saving an aggregate Clark run.
+                    try:
+                        episode_grid=_episode_grid(context,saved_grid,state['grid_factor'],task)
+                    except (ValueError,RuntimeError,OSError) as exc:
+                        if task.isCanceled() or state['modclark']:raise
+                        notes.append('Malla opcional de ModClark no disponible. '+str(exc))
+                folder=temporary.name
+                if result is not None:
+                    folder=export_run(temporary.name,result,context,grid,label,count,
+                        cancelled=task.isCanceled,group_minutes=group_minutes)
                 fd,name=tempfile.mkstemp(prefix='.'+destination.stem+'_',suffix='.tmp',dir=str(destination.parent))
                 os.close(fd);archive_temp=Path(name)
                 with zipfile.ZipFile(archive_temp,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
+                    write_episode(archive,context,episode_grid,result,state,task.isCanceled)
+                    if original:
+                        if original.is_file() and self._file_stamp(original)==original_stamp:
+                            copy_basin_project(archive,original,task.isCanceled)
+                            if self._file_stamp(original)!=original_stamp:
+                                raise ValueError('El archivo original cambió durante el guardado.')
+                        else:
+                            notes.append('No se ha adjuntado el proyecto de origen porque ha cambiado o ya no está disponible.')
                     files=sorted(p for p in Path(folder).rglob('*') if p.is_file())
                     for index,path in enumerate(files):
                         if task.isCanceled():raise InterruptedError('Guardado cancelado.')
@@ -1240,7 +1388,7 @@ class ClarkDialog(QDialog):
                         task.setProgress((index+1)*100/max(1,len(files)))
                 if task.isCanceled():raise InterruptedError('Guardado cancelado.')
                 os.replace(archive_temp,destination);archive_temp=None
-                return destination
+                return ' '.join([str(destination),*notes])
             finally:
                 if archive_temp is not None:
                     try:archive_temp.unlink(missing_ok=True)
@@ -1252,7 +1400,7 @@ class ClarkDialog(QDialog):
             if error or out is None or job.isCanceled():
                 self.status.setText('Guardado cancelado o fallido: '+str(error or ''))
                 return
-            self.status.setText('Cálculo guardado en '+str(out))
+            self.status.setText('Episodio guardado en '+str(out))
         job=_Job('HidroCAUMAX · Guardar cálculo',work,done)
         self._busy(job,'Preparando el archivo del cálculo y del aguacero…')
 

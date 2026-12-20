@@ -279,11 +279,16 @@ def _ki_route(rain,pc,weights,travel,dt,tc,r,area,cancelled,progress):
     error=generated-volume-storage-transit
     if abs(error)>max(1e-6,generated*1e-8) or not np.isfinite(q).all() or np.any(q<0):
         raise ValueError('Revise el balance de masas de ModClark Kᵢ.')
+    # The last cumulative excess counts each generating cell once, even
+    # when its runoff has not yet reached the outlet at the simulation end.
+    contributing_area=float(weights[previous>0].sum())
     peak=int(np.argmax(q))
     return dict(q=q,arrival=arrival,volume_m3=volume,generated_m3=generated,
                 storage_m3=storage,transit_m3=transit,error_m3=error,
                 peak_m3s=float(q[peak]),peak_seconds=peak*dt if volume>0 else None,
                 excess_mm=ep,time_area=_histogram(travel,dt,weights/area),
+                contributing_area_m2=contributing_area,
+                contributing_area_pct=100.*(contributing_area/float(weights.sum())),
                 po_mean_mm=float(np.average(pc,weights=weights)),
                 ki_min_h=float(ki.min()/3600),ki_max_h=float(ki.max()/3600),
                 substepped_cells=int(np.sum((ki>0)&(dt>2*ki))))

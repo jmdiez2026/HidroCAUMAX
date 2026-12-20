@@ -11,9 +11,18 @@ from .clark_output import NAMES
 COLORS={'clark':'#135eae','clark_d8':'#287cce','modclark_ki':'#0088bb'}
 STYLES={'clark':Qt.SolidLine,'clark_d8':Qt.DashLine,'modclark_ki':Qt.DashDotLine}
 RAIN='#1769b5'
-RUNOFF='#ff2028'
+RUNOFF='#dc3545'
+RUNOFF_COLORS=(RUNOFF,'#9b286e','#c26d00')
 
-def fmt(value,dec=2):return f'{value:.{dec}f}'.replace('.',',')
+def magnitude(value):
+    """Keep small, positive interval amounts distinguishable from a dry interval."""
+    return format(value, '.3g').replace('.',',')
+
+
+def fmt(value,dec=2):
+    if 0 < abs(value) < 10**(-dec):
+        return magnitude(value)
+    return f'{value:.{dec}f}'.replace('.',',')
 
 def axis_fmt(value):
     """Axis labels with at most one decimal and Spanish decimal separator."""
@@ -49,41 +58,39 @@ def _vertical_scale(peak, height, digit_height):
     return ticks, unit, exponent
 
 
-def _draw_vertical(p, rect, title, peak):
-    metrics = p.fontMetrics()
-    ticks, unit, exponent = _vertical_scale(peak, rect.height(), metrics.tightBoundingRect('0123456789').height())
-    line = metrics.height()
-    left = rect.left()
-    ink = QColor('#375465')
-    for value in ticks:
-        y = rect.bottom() - rect.height()*value/ticks[-1]
-        p.setPen(QPen(QColor('#dce6eb'), 1))
-        p.drawLine(QPointF(left,y), QPointF(rect.right(),y))
-        p.setPen(ink)
-        p.drawLine(QPointF(left-5,y), QPointF(left+4,y))
-        p.drawText(QRectF(19,y-line/2,left-28,line), Qt.AlignRight|Qt.AlignVCenter, str(value))
-        if value:
-            mid = y + rect.height() / (2*(len(ticks)-1))
-            p.drawLine(QPointF(left-3,mid), QPointF(left,mid))
-    if exponent:
-        power = str(exponent).translate(str.maketrans('-0123456789','⁻⁰¹²³⁴⁵⁶⁷⁸⁹'))
-        p.drawText(QRectF(12,rect.top()-line-5,left-17,line), Qt.AlignRight|Qt.AlignVCenter, '×10'+power)
+def _draw_vertical(p, rect, title, units, peak, color):
+    """Each strip has its own zero and linear scale. Label ticks in physical units."""
+    metrics=p.fontMetrics()
+    ticks,unit,_=_vertical_scale(peak,rect.height(),metrics.height())
+    line=metrics.height()
+    left=rect.left()
     p.save()
-    p.translate(10,rect.center().y())
-    p.rotate(-90)
-    length = rect.height()+15
-    font = p.font()
-    if metrics.horizontalAdvance(title)>length:
-        font.setPixelSize(max(9, int(metrics.ascent()*length/metrics.horizontalAdvance(title))))
-        p.setFont(font)
-    p.drawText(QRectF(-length/2,-10,length,20),Qt.AlignCenter,title)
+    label_width=metrics.horizontalAdvance('Escorrentía')+12
+    center=rect.center().y()
+    p.fillRect(QRectF(5,center-line,3,2*line),QColor(color))
+    p.setPen(QColor(color))
+    font=p.font()
+    font.setBold(True)
+    p.setFont(font)
+    p.drawText(QRectF(13,center-line,label_width,line),Qt.AlignLeft|Qt.AlignVCenter,title)
+    p.restore()
+    p.save()
+    p.setPen(QColor('#516b79'))
+    p.drawText(QRectF(13,center,label_width,line),Qt.AlignLeft|Qt.AlignVCenter,units)
+    for value in (ticks if peak else (0,)):
+        y=rect.bottom()-rect.height()*value/ticks[-1]
+        p.setPen(QPen(QColor('#dae5eb' if value else '#8ca6b3'),1))
+        p.drawLine(QPointF(left-3,y),QPointF(rect.right(),y))
+        p.setPen(QColor('#375465'))
+        label=format(value*unit,'.6g').replace('.',',')
+        p.drawText(QRectF(left-74,y-line/2,67,line),Qt.AlignRight|Qt.AlignVCenter,label)
     p.restore()
     return ticks[-1]*unit
 
 
 def _draw_clock(p, rects, start, duration, ticks):
     """Draw ticks over the bars, and give each date its own band below the clock."""
-    upper, lower = rects
+    upper, lower = rects[0], rects[-1]
     hours, minor, midnights = ticks
     scale = lower.width()/duration
     def x(t):
@@ -164,7 +171,7 @@ class HydrographPlot(QWidget):
         self.result=None
         self.selected=-1
         self.axis_minutes=30
-        self.setMinimumSize(520,270)
+        self.setMinimumSize(520,300)
         self.setMouseTracking(True)
 
     def set_result(self,result):
@@ -173,7 +180,7 @@ class HydrographPlot(QWidget):
         self._clear_tip()
         hours=len(result['rain'])*result['event'].step_seconds/3600 if result else 0
         spacing=self.fontMetrics().horizontalAdvance('00:00')+6
-        self.setMinimumWidth(max(520,min(8192,110+math.ceil(hours*spacing))))
+        self.setMinimumWidth(max(520,min(8192,self._left_margin()+30+math.ceil(hours*spacing))))
         self.update()
 
     def set_axis_minutes(self,value):
@@ -185,12 +192,19 @@ class HydrographPlot(QWidget):
             self.selected=row
             self.update()
 
+    def _left_margin(self):
+        metrics=self.fontMetrics()
+        return max(120,metrics.horizontalAdvance('Escorrentía')+metrics.horizontalAdvance('0,00001')+32)
+
     def _plot_rects(self):
-        left,right=78,self.width()-max(25,self.fontMetrics().horizontalAdvance('00:00')//2+5)
-        available=self.height()-78-3*self.fontMetrics().height()
-        upper=QRectF(left,34,right-left,available*.435)
-        lower=QRectF(left,upper.bottom()+26,right-left,available*.565)
-        return upper,lower
+        left,right=self._left_margin(),self.width()-max(25,self.fontMetrics().horizontalAdvance('00:00')//2+5)
+        gap=self.fontMetrics().height()+6
+        available=self.height()-2*gap-44-3*self.fontMetrics().height()
+        h=available*.29
+        rain=QRectF(left,12,right-left,h)
+        runoff=QRectF(left,rain.bottom()+gap,right-left,h)
+        flow=QRectF(left,runoff.bottom()+gap,right-left,available-2*h)
+        return rain,runoff,flow
 
     def _clear_tip(self):
         if self.toolTip():
@@ -200,8 +214,8 @@ class HydrographPlot(QWidget):
     def _inspect(self,event,click=False):
         if not self.result:return
         point=QPointF(event.pos())
-        upper,lower=self._plot_rects()
-        rain=upper.contains(point)
+        upper,middle,lower=self._plot_rects()
+        rain=upper.contains(point) or middle.contains(point)
         # The bottom ordinate can fall between pixels. Accept its rounded screen position.
         if not rain and not lower.adjusted(0,0,0,.5).contains(point):
             self._clear_tip()
@@ -265,52 +279,47 @@ class HydrographPlot(QWidget):
         r=self.result
         n=len(r['rain'])
         duration=n*r['event'].step_seconds
-        upper,lower=self._plot_rects()
+        upper,middle,lower=self._plot_rects()
         left,width=upper.left(),upper.width()
         ticks=_time_ticks(r['event'].start,duration,self.axis_minutes,width)
         font=p.font()
         font.setPointSizeF(max(7.5,font.pointSizeF()-.75))
         p.setFont(font)
-        legend_x=left
-        legend_items=[(RAIN,'Precipitación')]
-        # The raster P₀ can produce different runoff from a basin-wide threshold.
-        runoff_colors=(RUNOFF,'#ad142d','#dc5360')
-        runoff_series=[]
-        for j,(method,data) in enumerate(r['methods'].items()):
-            label='Escorrentía'
-            if len(r['methods'])>1:label+=' '+{'clark':'Clark','modclark_ki':'ModClark'}.get(method,NAMES[method])
-            legend_items.append((runoff_colors[j],label))
-            runoff_series.append((runoff_colors[j],data['excess_mm']))
-        for color,label in legend_items:
-            p.fillRect(QRectF(legend_x,9,13,10),QColor(color));p.setPen(QColor('#334553'))
-            p.drawText(QPointF(legend_x+17,19),label);legend_x+=p.fontMetrics().horizontalAdvance(label)+34
-        rain_peak=max(float(np.max(r['rain'])),*(float(np.max(v['excess_mm'])) for v in r['methods'].values()))
-        q_peak=max(float(np.max(v['q'])) for v in r['methods'].values())
-        rainmax=_draw_vertical(p,upper,'Volumen (mm)',rain_peak)
-        qmax=_draw_vertical(p,lower,'Caudal (m³/s)',q_peak)
-        for rect in (upper,lower):
+        methods=r['methods']
+        runoff_series=[(RUNOFF_COLORS[j],v['excess_mm']) for j,v in enumerate(methods.values())]
+        rain_peak=float(np.max(r['rain']))
+        runoff_peak=max(float(np.max(series)) for _,series in runoff_series)
+        q_peak=max(float(np.max(v['q'])) for v in methods.values())
+        rainmax=_draw_vertical(p,upper,'Lluvia','mm / paso',rain_peak,RAIN)
+        runoffmax=_draw_vertical(p,middle,'Escorrentía','mm / paso',runoff_peak,RUNOFF)
+        qmax=_draw_vertical(p,lower,'Caudal','m³/s',q_peak,'#08677e')
+        for rect in (upper,middle,lower):
             for positions,color in ((ticks[1],'#edf2f5'),(ticks[0],'#cedee6')):
                 p.setPen(QPen(QColor(color),1))
                 for t in positions:
                     x=left+width*t/duration
                     p.drawLine(QPointF(x,rect.top()),QPointF(x,rect.bottom()))
-            p.setPen(QPen(QColor('#7996a3'),1))
+            p.setPen(QPen(QColor('#9eb4bf'),1))
             p.drawRect(rect)
 
-        # Bin only the drawing when there are more intervals than pixels.
-        # The CSV/model retains the original computational ordinates.
+        # Preserve positive peaks when many intervals share a screen pixel.
+        # Each method keeps its own horizontal pixel in the runoff strip.
+        def bars(rect,series,maximum):
+            bins=min(n,max(1,int(width/len(series))))
+            edges=np.linspace(0,n,bins+1,dtype=int)
+            for j,(color,values) in enumerate(series):
+                heights=np.maximum.reduceat(np.asarray(values),edges[:-1])*rect.height()/maximum
+                for k in np.flatnonzero(heights>0):
+                    w=width*(edges[k+1]-edges[k])/n/len(series)
+                    x=left+width*edges[k]/n+j*w
+                    p.fillRect(QRectF(x,rect.bottom()-heights[k],w,heights[k]),QColor(color))
+        bars(upper,[(RAIN,r['rain'])],rainmax)
+        bars(middle,runoff_series,runoffmax)
+        if runoff_peak==0:
+            p.setPen(QColor('#6f5058'))
+            p.drawText(middle,Qt.AlignCenter,'Sin escorrentía en este episodio')
         count=min(n,max(1,int(width)))
         boundaries=np.linspace(0,n,count+1,dtype=int)
-        for k in range(count):
-            a,b=boundaries[k:k+2]
-            if b<=a:continue
-            x=left+width*a/n;barw=max(1.,width*(b-a)/n)
-            height=float(np.max(r['rain'][a:b]))/rainmax*upper.height()
-            p.fillRect(QRectF(x,upper.bottom()-height,barw,height),QColor(RAIN))
-            for j,(color,runoff) in enumerate(runoff_series):
-                vv=float(np.max(runoff[a:b]))/rainmax*upper.height()
-                w=barw/len(runoff_series)
-                p.fillRect(QRectF(x+j*w,upper.bottom()-vv,w,vv),QColor(color))
         for m,v in r['methods'].items():
             q=v['q']
             # The initial condition and the first interval mean share x=0.
@@ -322,7 +331,7 @@ class HydrographPlot(QWidget):
                 path.lineTo(left+width*i/n,lower.bottom()-lower.height()*float(q[i])/qmax)
             p.setPen(QPen(QColor(COLORS[m]),2.1,STYLES[m]))
             p.drawPath(path)
-        _draw_clock(p,(upper,lower),r['event'].start,duration,ticks)
+        _draw_clock(p,(upper,middle,lower),r['event'].start,duration,ticks)
         if 0<=self.selected<=n:
             i=max(0,self.selected-1)
             x=left+width*i/n
@@ -334,12 +343,16 @@ class HydrographPlot(QWidget):
                 p.setPen(QPen(QColor('#ffffff'),1))
                 p.setBrush(QColor(COLORS[method]))
                 p.drawEllipse(QPointF(x,y),3.5,3.5)
+        # A patch identifies the runoff bars, the stroke identifies its hydrograph.
         legend_x=left
-        for m in r['methods']:
+        y=lower.bottom()+2*p.fontMetrics().height()+21
+        for j,m in enumerate(methods):
+            p.fillRect(QRectF(legend_x,y-4,9,9),QColor(RUNOFF_COLORS[j]))
             p.setPen(QPen(QColor(COLORS[m]),2.5,STYLES[m]))
-            y=lower.bottom()+2*p.fontMetrics().height()+21;p.drawLine(QPointF(legend_x,y),QPointF(legend_x+16,y))
-            p.setPen(QColor('#334553'));p.drawText(QPointF(legend_x+21,y+4),NAMES[m])
-            legend_x+=p.fontMetrics().horizontalAdvance(NAMES[m])+35
+            p.drawLine(QPointF(legend_x+13,y),QPointF(legend_x+36,y))
+            p.setPen(QColor('#334553'))
+            p.drawText(QPointF(legend_x+41,y+4),NAMES[m])
+            legend_x+=p.fontMetrics().horizontalAdvance(NAMES[m])+62
 
 
 def hydrograph_icon():
