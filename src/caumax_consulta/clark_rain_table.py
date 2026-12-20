@@ -1,9 +1,12 @@
 """Spreadsheet-like rainfall entry; timestamps denote the END of each interval."""
+from bisect import bisect_left
 from datetime import timedelta
+import math
 import re
-from qgis.PyQt.QtCore import Qt,pyqtSignal
-from qgis.PyQt.QtGui import QKeySequence,QColor
-from qgis.PyQt.QtWidgets import QApplication,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QStyledItemDelegate
+import numpy as np
+from qgis.PyQt.QtCore import Qt,pyqtSignal,QRectF,QPointF
+from qgis.PyQt.QtGui import QKeySequence,QColor,QPainter,QPen,QPainterPath
+from qgis.PyQt.QtWidgets import QApplication,QWidget,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QStyledItemDelegate
 from .clark_engine import MAX_STEPS,_number,parse_paste
 
 
@@ -21,6 +24,7 @@ class RainDepthDelegate(QStyledItemDelegate):
 class RainTable(QTableWidget):
     changed=pyqtSignal()
     datedPasted=pyqtSignal(object,object)
+    previewRow=pyqtSignal(int)
     def __init__(self,parent=None):
         super().__init__(0,2,parent)
         self.setHorizontalHeaderLabels(['Fecha/hora final','Precipitación (mm)'])
@@ -30,6 +34,9 @@ class RainTable(QTableWidget):
         self.verticalHeader().setDefaultSectionSize(self.fontMetrics().height()+7)
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.setAlternatingRowColors(True)
+        self.setMouseTracking(True)
+        self.cellEntered.connect(lambda row, col: self.previewRow.emit(row))
+        self.viewportEntered.connect(lambda: self.previewRow.emit(self.currentRow()))
         self.setMinimumHeight(155)
         self._manual=True
         self._manual_values=[]
@@ -37,6 +44,10 @@ class RainTable(QTableWidget):
         self._ends=()
         self._fill(())
         self.itemChanged.connect(lambda *_:self.changed.emit())
+
+    def leaveEvent(self,event):
+        super().leaveEvent(event)
+        self.previewRow.emit(self.currentRow())
 
     def _value(self,r,c):
         item=self.item(r,c)
@@ -113,6 +124,18 @@ class RainTable(QTableWidget):
             except ValueError as error:raise ValueError(f'Precipitación no válida en intervalo {row}: {error}') from error
         return self._ends,tuple(depths)
 
+    def partial_preview(self):
+        """Show confirmed cells during entry without interpreting blanks as dry intervals."""
+        depths=[]
+        for row in self.interval_rows():
+            try:
+                depths.append(_number(self._value(row,1)))
+            except ValueError:
+                depths.append(None)
+        if not any(depth is not None for depth in depths):
+            return (),()
+        return self._ends,tuple(depths)
+
     def paste_text(self,text):
         if not self._manual:return
         rows=[]
@@ -169,26 +192,41 @@ class RainTable(QTableWidget):
             return
         super().keyPressEvent(event)
 
-from qgis.PyQt.QtCore import QRectF,QPointF
-from qgis.PyQt.QtGui import QPainter,QPen,QPainterPath
-from qgis.PyQt.QtWidgets import QWidget
-import numpy as np
+
+def _integer_step(minimum):
+    """Choose a legible spacing in whole units, including for large storms."""
+    if minimum <= 1:
+        return 1
+    base = 10 ** math.floor(math.log10(minimum))
+    for factor in (1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10):
+        step = math.ceil(base * factor)
+        if step >= minimum:
+            return step
+
+
+def _depth_ticks(peak, capacity):
+    step = _integer_step(peak / capacity)
+    count = max(1, math.ceil(peak / step))
+    return tuple(i * step for i in range(count + 1))
 
 
 class RainPreview(QWidget):
-    """Incremental depths on actual intervals; optional cumulative rainfall."""
+    """Elapsed hours and actual interval widths, including partial final blocks."""
     rowHovered=pyqtSignal(int)
 
     def __init__(self,parent=None):
         super().__init__(parent)
         self.ends=();self.depths=();self.cumulative=();self.selected=-1
         self.show_cumulative=False
+        self._peak=0.
         self.setMinimumHeight(3*78);self.setMaximumHeight(3*95)
         self.setMouseTracking(True)
 
     def set_rain(self,ends,depths):
         self.ends=tuple(ends);self.depths=tuple(depths)
-        self.cumulative=tuple(float(v) for v in np.cumsum(self.depths,dtype=float))
+        self._peak=max((v for v in self.depths if v is not None),default=0.)
+        # A partial series has no known total. Never draw a false accumulation.
+        self.cumulative=() if None in self.depths else tuple(float(v) for v in np.cumsum(self.depths,dtype=float))
         self.selected=-1;self.setToolTip('');self.update()
 
     def set_cumulative(self,show):
@@ -196,77 +234,153 @@ class RainPreview(QWidget):
         self.setToolTip('');self.update()
 
     def set_row(self,row):
-        if self.selected!=row:self.selected=row;self.update()
+        if self.selected!=row:
+            self.selected=row
+            self.update()
+
+    def _axes(self):
+        metrics=self.fontMetrics()
+        line=metrics.height()
+        top=line+9
+        height=max(1,self.height()-top-2*line-14)
+        digit_height=metrics.tightBoundingRect('0123456789').height()
+        capacity=max(2,min(14,int(height/max(15,digit_height+4))))
+        left_ticks=_depth_ticks(self._peak,capacity)
+        right_ticks=(_depth_ticks(self.cumulative[-1],capacity)
+                     if self.show_cumulative and self.cumulative else ())
+        hours=self.ends[-1]/3600 if self.ends else 0.
+        label_width=metrics.horizontalAdvance(str(int(hours)))
+        left=max(26,metrics.horizontalAdvance(str(left_ticks[-1]))+12,label_width//2+4)
+        right=max(12,label_width//2+4)
+        if right_ticks:
+            right=max(right,metrics.horizontalAdvance(str(right_ticks[-1]))+12)
+        rect=QRectF(left,top,max(1,self.width()-left-right),height)
+        slots=max(1,int(rect.width()/max(30,label_width+14)))
+        step=_integer_step(hours/slots)
+        time_ticks=tuple(range(0,math.floor(hours)+1,step))
+        return rect,time_ticks,left_ticks,right_ticks
 
     def _plot_rect(self):
-        # The orange curve receives a separate right scale in millimetres.
-        # Use this same rectangle for painting and mouse-based row selection.
-        left=44
-        right=54 if self.show_cumulative else 12
-        return QRectF(left,27,max(1,self.width()-left-right),max(1,self.height()-54))
+        return self._axes()[0]
 
     def mouseMoveEvent(self,event):
+        self._point_at(event.pos())
+
+    def _point_at(self,pos,click=False):
         if not self.ends:return
         rec=self._plot_rect()
-        x=event.pos().x()
-        if rec.left()<=x<=rec.right():
-            t=(x-rec.left())/rec.width()*self.ends[-1]
-            row=min(len(self.ends)-1,int(np.searchsorted(self.ends,t)))
-            self.set_row(row);self.rowHovered.emit(row)
-            info=f'Intervalo {row+1} · {decimal(self.depths[row],3)} mm · fin {decimal(self.ends[row]/3600,2)} h'
-            if self.show_cumulative:
-                info+=f' · acumulado al final: {decimal(self.cumulative[row],3)} mm'
-            self.setToolTip(info)
+        if not rec.contains(QPointF(pos)):
+            self.setToolTip('')
+            return
+        t=(pos.x()-rec.left())/rec.width()*self.ends[-1]
+        row=min(len(self.ends)-1,bisect_left(self.ends,t))
+        if click or self.selected!=row:
+            self.set_row(row)
+            self.rowHovered.emit(row)
+        value=self.depths[row]
+        amount='sin dato' if value is None else decimal(value,3)+' mm'
+        start=self.ends[row-1] if row else 0.
+        info=f'Intervalo {row+1} · {amount} · {decimal(start/3600,2)}–{decimal(self.ends[row]/3600,2)} h'
+        if self.show_cumulative and self.cumulative:
+            info+=f' · acumulado al final: {decimal(self.cumulative[row],3)} mm'
+        self.setToolTip(info)
 
-    def mousePressEvent(self,event):self.mouseMoveEvent(event)
+    def mousePressEvent(self,event):
+        if event.button()==Qt.LeftButton:
+            self._point_at(event.pos(),click=True)
+        else:
+            super().mousePressEvent(event)
 
     def paintEvent(self,event):
-        p=QPainter(self);p.fillRect(self.rect(),QColor('#ffffff'))
-        p.setRenderHint(QPainter.Antialiasing,True)
-        p.setPen(QColor('#375465'))
+        p=QPainter(self)
+        try:
+            self._draw(p)
+        finally:
+            p.end()
+
+    def _draw(self,p):
+        p.fillRect(self.rect(),QColor('#ffffff'))
+        ink=QColor('#375465')
+        orange=QColor('#aa5312')
+        grid=QPen(QColor('#e1eaf0'),1)
+        p.setPen(ink)
         if not self.ends:
-            p.drawText(self.rect(),Qt.AlignCenter,'Introduzca un pluviograma para ver su distribución.');return
-        rec=self._plot_rect()
-        maximum=max(.1,max(self.depths));total=max(.1,self.cumulative[-1])
-        left_digits=2 if maximum<1. else 1
-        right_digits=2 if total<1. else 1
+            p.drawText(self.rect(),Qt.AlignCenter|Qt.TextWordWrap,'Introduzca un pluviograma para ver su distribución.')
+            return
+        rec,times,left,right=self._axes()
+        line=self.fontMetrics().height()
+        hours=self.ends[-1]/3600
         p.setPen(QColor('#286996'))
-        p.drawText(QRectF(3,2,self.width()-6,22),Qt.AlignLeft|Qt.AlignVCenter,'Lluvia (mm/intervalo)')
-        if self.show_cumulative:
-            p.setPen(QColor('#a55a17'))
-            p.drawText(QRectF(3,2,self.width()-6,22),Qt.AlignRight|Qt.AlignVCenter,'Acumulada (mm)')
-        for i in range(5):
-            f=i/4
-            y=rec.bottom()-rec.height()*f
-            p.setPen(QPen(QColor('#e2e9ed'),1))
+        p.drawText(QRectF(5,2,self.width()-10,line),Qt.AlignLeft|Qt.AlignVCenter,'Lluvia (mm/intervalo)')
+        if right:
+            p.setPen(orange)
+            p.drawText(QRectF(5,2,self.width()-10,line),Qt.AlignRight|Qt.AlignVCenter,'Acumulada (mm)')
+
+        # Use the exact storm end for every time transform. No invented dry
+        # interval between the last observation and the next whole hour.
+        p.setPen(ink)
+        p.drawText(QRectF(rec.left(),rec.bottom()+line+9,rec.width(),line),Qt.AlignCenter,'Tiempo (h)')
+        for hour in times:
+            x=rec.left()+rec.width()*hour/hours
+            p.setPen(grid)
+            p.drawLine(QPointF(x,rec.top()),QPointF(x,rec.bottom()))
+            p.setPen(ink)
+            p.drawLine(QPointF(x,rec.bottom()),QPointF(x,rec.bottom()+5))
+            w=self.fontMetrics().horizontalAdvance(str(hour))+4
+            p.drawText(QRectF(x-w/2,rec.bottom()+6,w,line),Qt.AlignCenter,str(hour))
+        # Unlabelled subdivisions keep sub-hour storms readable.
+        if len(times)>1:
+            spacing=rec.width()*times[1]/hours
+            divisions=4 if spacing>=40 else 2
+            minor=times[1]/divisions
+        else:
+            divisions=max(2,min(12,int(rec.width()/22)))
+            minor=hours/divisions
+        for i in range(1,math.ceil(hours/minor)):
+            if i%divisions:
+                x=rec.left()+rec.width()*i*minor/hours
+                p.drawLine(QPointF(x,rec.bottom()),QPointF(x,rec.bottom()+2))
+
+        for value in left:
+            y=rec.bottom()-rec.height()*value/left[-1]
+            p.setPen(grid)
             p.drawLine(QPointF(rec.left(),y),QPointF(rec.right(),y))
-            p.setPen(QColor('#375465'))
-            p.drawText(QRectF(0,y-8,rec.left()-5,16),Qt.AlignRight|Qt.AlignVCenter,decimal(maximum*f,left_digits))
-            if self.show_cumulative:
-                p.setPen(QColor('#a55a17'))
-                p.drawText(QRectF(rec.right()+5,y-8,self.width()-rec.right()-7,16),
-                           Qt.AlignLeft|Qt.AlignVCenter,decimal(total*f,right_digits))
-        p.setPen(QPen(QColor('#dce6eb'),1));p.drawRect(rec)
+            p.setPen(ink)
+            p.drawLine(QPointF(rec.left()-4,y),QPointF(rec.left(),y))
+            p.drawText(QRectF(0,y-line/2,rec.left()-7,line),Qt.AlignRight|Qt.AlignVCenter,str(value))
+        for value in right:
+            y=rec.bottom()-rec.height()*value/right[-1]
+            p.setPen(orange)
+            p.drawLine(QPointF(rec.right(),y),QPointF(rec.right()+4,y))
+            p.drawText(QRectF(rec.right()+7,y-line/2,self.width()-rec.right()-7,line),
+                       Qt.AlignLeft|Qt.AlignVCenter,str(value))
+        p.setPen(QPen(QColor('#afc3cf'),1))
+        p.drawRect(rec)
+        p.setClipRect(rec)
         last=0.
         for i,(end,depth) in enumerate(zip(self.ends,self.depths)):
             x=rec.left()+rec.width()*last/self.ends[-1]
-            w=rec.width()*(end-last)/self.ends[-1]
-            h=rec.height()*depth/maximum
-            p.fillRect(QRectF(x,rec.bottom()-h,max(1,w-1),h),QColor('#1e66a3' if i==self.selected else '#83b9dc'))
+            width=rec.width()*(end-last)/self.ends[-1]
             last=end
-        if self.show_cumulative:
-            # Zero at storm start; interpolate linearly inside each interval,
-            # consistent with the uniform intensity represented by each block.
-            line=QPainterPath(QPointF(rec.left(),rec.bottom()))
+            selected=i==self.selected
+            if selected:
+                p.fillRect(QRectF(x,rec.top(),max(1,width),rec.height()),QColor(36,119,178,35))
+            if depth is None:
+                p.fillRect(QRectF(x,rec.bottom()-3,max(1,width-1),3),QColor('#9aadb8'))
+                continue
+            h=rec.height()*depth/left[-1]
+            if selected and depth==0:
+                h=2
+            p.fillRect(QRectF(x,rec.bottom()-h,max(1,width-1),h),QColor('#1e66a3' if selected else '#83b9dc'))
+        if right:
+            p.setRenderHint(QPainter.Antialiasing,True)
+            path=QPainterPath(QPointF(rec.left(),rec.bottom()))
             for end,amount in zip(self.ends,self.cumulative):
-                line.lineTo(rec.left()+rec.width()*end/self.ends[-1],rec.bottom()-rec.height()*amount/total)
-            orange=QColor('#b96515')
-            p.setPen(QPen(orange,2.3));p.drawPath(line)
+                path.lineTo(rec.left()+rec.width()*end/self.ends[-1],rec.bottom()-rec.height()*amount/right[-1])
+            p.setPen(QPen(orange,2.3));p.drawPath(path)
             if 0<=self.selected<len(self.ends):
                 x=rec.left()+rec.width()*self.ends[self.selected]/self.ends[-1]
-                y=rec.bottom()-rec.height()*self.cumulative[self.selected]/total
+                y=rec.bottom()-rec.height()*self.cumulative[self.selected]/right[-1]
+                p.setClipping(False)
                 p.setPen(QPen(QColor('#ffffff'),1));p.setBrush(orange)
                 p.drawEllipse(QPointF(x,y),4,4)
-        p.setPen(QColor('#375465'))
-        p.drawText(QRectF(rec.left(),rec.bottom()+4,rec.width(),18),Qt.AlignLeft,'0 h')
-        p.drawText(QRectF(rec.left(),rec.bottom()+4,rec.width(),18),Qt.AlignRight,decimal(self.ends[-1]/3600,2)+' h')

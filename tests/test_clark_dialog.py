@@ -42,6 +42,11 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertEqual(dialog.storm_box.title(),'Pluviograma de cálculo')
         self.assertEqual(dialog.inputs.layout().count(),2)
         self.assertEqual(dialog.storm_layout.count(),2)
+        summary=dialog.storm_summary.text()
+        for value in ('T=25 años','2 bloques','80,00 mm','0,17 h','I máx.'):
+            self.assertEqual(summary.count(value),1,summary)
+        self.assertNotIn('intervalos',summary)
+        self.assertTrue(dialog.period_note.isHidden())
         self.assertAlmostEqual(dialog.c.value(),.213)
         self.assertEqual(dialog.po_threshold.decimals(),2)
         self.assertAlmostEqual(dialog.po_threshold.value(),25.)
@@ -303,6 +308,101 @@ class ClarkDialogTests(unittest.TestCase):
         dialog.rain_table.clear_rain()
         self.assertEqual(dialog.rain_preview.cumulative,())
         self.assertTrue(dialog.rain_cumulative.isChecked())
+
+    def test_rain_preview_ticks_and_exact_interval_boundaries(self):
+        from caumax_consulta.clark_rain_table import RainPreview,_depth_ticks
+        from qgis.PyQt.QtCore import QPointF
+        preview=RainPreview()
+        preview.resize(375,234)
+        ends=tuple(285.701*60*i/12 for i in range(1,13))
+        depths=(3.15,3.77,4.67,6.11,8.87,17.06,49.44,11.56,7.23,5.29,4.17,3.44)
+        preview.set_rain(ends,depths)
+        rect,hours,rain,total=preview._axes()
+        self.assertEqual(hours,(0,1,2,3,4))
+        self.assertEqual(_depth_ticks(49.44,10),tuple(range(0,51,5)))
+        self.assertGreater(len(rain),5)
+        self.assertGreaterEqual(rain[-1],max(depths))
+        self.assertFalse(total)
+        preview.set_cumulative(True)
+        rect,hours,rain,total=preview._axes()
+        self.assertTrue(all(isinstance(tick,int) for tick in hours+rain+total))
+        self.assertGreaterEqual(total[-1],sum(depths))
+        self.assertEqual((preview.ends,preview.depths),(ends,depths))
+        self.assertFalse(preview.grab().isNull())
+        preview.set_rain((60.,600.),(.1,.4))
+        rect,hours,rain,total=preview._axes()
+        self.assertEqual(hours,(0,))
+        self.assertEqual(rain,(0,1))
+        preview._point_at(QPointF(rect.left()+rect.width()*.09,rect.center().y()))
+        self.assertEqual(preview.selected,0)
+        preview._point_at(QPointF(rect.left()+rect.width()*.11,rect.center().y()))
+        self.assertEqual(preview.selected,1)
+        preview._point_at(QPointF(rect.left(),rect.bottom()+10))
+        self.assertEqual(preview.selected,1)
+        self.assertEqual(preview.toolTip(),'')
+        preview.set_rain((3600.,100.*3600.),(0.,0.))
+        rect,hours,rain,total=preview._axes()
+        self.assertGreater(hours[1],1)
+        self.assertLessEqual(hours[-1],100)
+        self.assertFalse(preview.grab().isNull())
+
+    def test_manual_rain_preview_tracks_edits_hover_and_missing_values(self):
+        from qgis.PyQt.QtCore import QEvent,QPoint,Qt
+        main=QMainWindow()
+        dialog=ClarkDialog(SimpleNamespace(mainWindow=lambda:main),lambda:[])
+        self.addCleanup(dialog.dispose);self.addCleanup(dialog.close)
+        dialog.storm_mode.setCurrentIndex(1)
+        dialog.end_time.setCurrentIndex(60)
+        dialog.count.setEditText('3')
+        dialog.count.lineEdit().editingFinished.emit()
+        table,preview=dialog.rain_table,dialog.rain_preview
+        dialog.rain_cumulative.setChecked(True)
+        table.item(1,1).setText('1,234567')
+        self.assertEqual(preview.depths,(1.234567,None,None))
+        self.assertEqual(preview.cumulative,())
+        with self.assertRaises(ValueError):dialog.storm_data()
+        table.setCurrentCell(2,1)
+        table.paste_text('0\n5')
+        self.assertEqual(preview.depths,(1.234567,0.,5.))
+        self.assertAlmostEqual(preview.cumulative[-1],6.234567)
+        self.assertEqual(preview.selected,1)
+        table.cellEntered.emit(3,0)
+        self.assertEqual(preview.selected,2)
+        self.assertEqual(table.currentRow(),2)
+        table.leaveEvent(QEvent(QEvent.Leave))
+        self.assertEqual(preview.selected,1)
+        rect=preview._plot_rect()
+        QTest.mouseClick(preview,Qt.LeftButton,pos=QPoint(int(rect.right()-3),int(rect.center().y())))
+        self.assertEqual(table.currentRow(),3)
+        self.assertTrue(table.item(3,1).isSelected())
+        table.item(3,1).setText('incorrecto')
+        self.assertEqual(preview.depths,(1.234567,0.,None))
+        self.assertEqual(preview.cumulative,())
+        with self.assertRaises(ValueError):dialog.storm_data()
+        table.item(3,1).setText('7')
+        self.assertAlmostEqual(preview.cumulative[-1],8.234567)
+        self.assertIn('8,23 mm',dialog.storm_summary.text())
+
+    def test_hydrograph_rain_and_runoff_rise_from_bottom(self):
+        from datetime import datetime
+        from caumax_consulta.clark_plot import HydrographPlot,RAIN,RUNOFF
+        plot=HydrographPlot()
+        plot.resize(850,375)
+        plot.set_result({'event':SimpleNamespace(start=datetime(2026,12,20),step_seconds=1800),
+                         'rain':[5.,10.,0.],
+                         'methods':{'modclark_ki':{'excess_mm':[2.,6.,0.],'q':[0.,1.,0.]}}})
+        upper,lower=plot._plot_rects()
+        image=plot.grab().toImage()
+        scale=image.devicePixelRatio()
+        def sample(x,y):
+            return image.pixelColor(round((upper.left()+upper.width()*x)*scale),
+                                    round((upper.bottom()-upper.height()*y)*scale)).name()
+        self.assertEqual(sample(.15,.10),RUNOFF)
+        self.assertEqual(sample(.15,.35),RAIN)
+        self.assertNotIn(sample(.15,.85),(RAIN,RUNOFF))
+        self.assertEqual(sample(.50,.45),RUNOFF)
+        self.assertEqual(sample(.50,.85),RAIN)
+        self.assertNotIn(sample(.85,.10),(RAIN,RUNOFF))
 
     def test_initial_rain_row_is_readonly_and_manually_entered_intervals_stay_aligned(self):
         from qgis.PyQt.QtCore import QDateTime,QDate,QTime,Qt

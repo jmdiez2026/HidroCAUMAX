@@ -107,14 +107,14 @@ class HydrographPlot(QWidget):
             p.drawText(QPointF(legend_x+17,19),label);legend_x+=p.fontMetrics().horizontalAdvance(label)+34
         rainmax=max(.01,float(np.max(r['rain'])),*(float(np.max(v['excess_mm'])) for v in r['methods'].values()))
         qmax=max(.01,*(float(np.max(v['q'])) for v in r['methods'].values()))
-        # Five grid lines, numeric ticks, inverted hyetograph.
-        for rect,maximum,invert in ((upper,rainmax,True),(lower,qmax,False)):
+        # Rainfall, excess and discharge all rise from a zero baseline.
+        for rect,maximum in ((upper,rainmax),(lower,qmax)):
             p.setPen(QPen(QColor('#dce6eb'),1))
             divisions=4 if rect.height()>=78 else 2
             for j in range(divisions+1):
-                ratio=j/divisions;y=rect.top()+rect.height()*ratio
+                ratio=j/divisions;y=rect.bottom()-rect.height()*ratio
                 p.drawLine(QPointF(left,y),QPointF(right,y))
-                value=maximum*(ratio if invert else 1-ratio)
+                value=maximum*ratio
                 p.setPen(QColor('#45616e'))
                 label=axis_fmt(value) if maximum>=1 else fmt(value,3)
                 p.drawText(QRectF(18,y-8,left-26,16),Qt.AlignRight|Qt.AlignVCenter,label)
@@ -144,11 +144,11 @@ class HydrographPlot(QWidget):
             if b<=a:continue
             x=left+width*a/n;barw=max(1.,width*(b-a)/n)
             height=float(np.max(r['rain'][a:b]))/rainmax*upper.height()
-            p.fillRect(QRectF(x,upper.top(),barw,height),QColor(RAIN))
+            p.fillRect(QRectF(x,upper.bottom()-height,barw,height),QColor(RAIN))
             for j,(color,runoff) in enumerate(runoff_series):
                 vv=float(np.max(runoff[a:b]))/rainmax*upper.height()
                 w=barw/len(runoff_series)
-                p.fillRect(QRectF(x+j*w,upper.top(),w,vv),QColor(color))
+                p.fillRect(QRectF(x+j*w,upper.bottom()-vv,w,vv),QColor(color))
         for m,v in r['methods'].items():
             q=v['q'];path=QPainterPath()
             for k in range(count):

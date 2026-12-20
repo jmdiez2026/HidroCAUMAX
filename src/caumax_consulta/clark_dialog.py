@@ -324,6 +324,7 @@ class ClarkDialog(QDialog):
         self._rain_plot_rows=();self._rain_row_index={}
         self.rain_preview.rowHovered.connect(self._link_rain_plot_row)
         self.rain_table.currentCellChanged.connect(self._link_rain_table_row)
+        self.rain_table.previewRow.connect(self._link_rain_table_row)
         rain_actions=QHBoxLayout()
         self.rain_clear=QPushButton('Vaciar precipitación');self.rain_clear.clicked.connect(self.rain_table.clear_rain)
         self.instructions=QLabel('Ctrl+V para pegar los mm. Indique 0 en intervalos secos.')
@@ -599,7 +600,6 @@ class ClarkDialog(QDialog):
         self.tc.setValue(c.tc or 0.)
         self._restore_po()
         self._update_storage()
-        self.storm_summary.setText(c.storm_label)
         self.run.setEnabled(c.po_mean is not None)
         self.modclark.setChecked(bool(c.po_path and c.directions))
         self.modclark.setEnabled(bool(c.po_path and c.directions))
@@ -694,16 +694,20 @@ class ClarkDialog(QDialog):
                 self.dt.setValue(step/60)
                 self.area_amplitude.setValue(step/60)
                 self._default_iso()
-            note=f'{len(ends)} intervalos · {_fmt(ends[-1]/60,3)} min de lluvia'
-            if manual and self._imported:note+=' · Fechas importadas'
-            elif len(ends)>1 and abs(ends[-1]-ends[-2]-step)>.001:note+=f' · Último intervalo de {_fmt((ends[-1]-ends[-2])/60,3)} min'
-            if manual and self.rain_table.hidden_rain():note+=' · Hay valores fuera del periodo. Amplíe los intervalos para recuperarlos.'
-            self.period_note.setText(note)
+            notes=[]
+            if manual and self._imported:
+                notes.append('Fechas importadas')
+            elif len(ends)>1 and abs(ends[-1]-ends[-2]-step)>.001:
+                notes.append(f'Último intervalo de {_fmt((ends[-1]-ends[-2])/60,3)} min')
+            if manual and self.rain_table.hidden_rain():
+                notes.append('Hay valores fuera del periodo. Amplíe los intervalos para recuperarlos.')
+            self.period_note.setText(' · '.join(notes))
         except (ValueError,OverflowError) as error:
             self._error=str(error) if not isinstance(error,OverflowError) else 'Periodo demasiado largo.'
             self.period_note.setText('Revise el periodo y los intervalos.')
             self.rain_table.setEnabled(False)
         finally:self._sync=False
+        self.period_note.setVisible(bool(self.period_note.text()))
         self.rain_table.setEnabled(not self._error)
         self._refresh_rain_preview()
         self.suggest_end()
@@ -719,24 +723,30 @@ class ClarkDialog(QDialog):
         return self.dt.value()*60
 
     def _refresh_rain_preview(self,*_):
-
-        self._rain_plot_rows=();self._rain_row_index={}
         try:
             ends,depths,label=self.storm_data()
             duration=np.diff(np.r_[0.,ends])/3600
             intensity=np.asarray(depths)/duration
-            self._rain_plot_rows=self.rain_table.interval_rows()
-            self._rain_row_index={row:i for i,row in enumerate(self._rain_plot_rows)}
-            self.rain_preview.set_rain(ends,depths)
-            self._link_rain_table_row(self.rain_table.currentRow())
-            self.storm_summary.setText(f'{label}\n{len(depths)} intervalos · {_fmt(sum(depths))} mm · {_fmt(ends[-1]/3600)} h · I máx. {_fmt(float(intensity.max()))} mm/h')
+            if self.storm_mode.currentData()=='manual':
+                label=f'{len(depths)} intervalos · {_fmt(sum(depths))} mm · {_fmt(ends[-1]/3600)} h'
+            self.storm_summary.setText(f'{label}\nI máx. {_fmt(float(intensity.max()))} mm/h')
         except (ValueError,TypeError,ArithmeticError) as error:
-            self.rain_preview.set_rain((),())
+            ends,depths=(),()
+            if not self._error and self.storm_mode.currentData()=='manual':
+                ends,depths=self.rain_table.partial_preview()
             self.storm_summary.setText(str(error))
+        self._rain_plot_rows=self.rain_table.interval_rows() if ends else ()
+        self._rain_row_index={row:i for i,row in enumerate(self._rain_plot_rows)}
+        self.rain_preview.set_rain(ends,depths)
+        self._link_rain_table_row(self.rain_table.currentRow())
 
     def _link_rain_plot_row(self,row):
         if 0<=row<len(self._rain_plot_rows):
-            self._link_plot_row(self.rain_table,self._rain_plot_rows[row])
+            target=self._rain_plot_rows[row]
+            table=self.rain_table
+            if table.currentRow()!=target or not table.item(target,1).isSelected():
+                table.setCurrentCell(target,1,QItemSelectionModel.ClearAndSelect|QItemSelectionModel.Rows)
+            table.scrollToItem(table.item(target,1),QTableView.EnsureVisible)
 
     def _link_rain_table_row(self,row,*_):
         self.rain_preview.set_row(self._rain_row_index.get(row,-1))
