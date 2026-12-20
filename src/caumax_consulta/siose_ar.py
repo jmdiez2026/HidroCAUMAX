@@ -43,7 +43,7 @@ SUGGEST = {
     232: '22300',
     241: '22200 22210 22223 21100 21210',
     280: '21210 24120 24223',
-    290: '23100 24330',
+    290: '23100 24330',  # prado arbolado is an explicit subtype, not inferred
     300: '32100 32110 32111 32112 32121 32122 23100 33300',
     301: '32100 32311 32312 32400 32200 32210 32220 32300 32320 33300',
     302: '23100 24410 24400 24420 32400 31100 31200 31300',
@@ -201,6 +201,24 @@ def herbaceous_review(key):
     explicit = cov == 210 or crop in HERBACEOUS | {17} or bool(flags & {37})
     return explicit and (bool(flags & {37,38}) or crop in (17,22)
                          or crop not in (1,4,5) or not (31 in flags and 32 not in flags))
+
+
+GRASS_COVERS = frozenset((290,300,301,302))
+GRASS_GUIDANCE = ('DA14 (pratenses/cespitosas) identifica un grupo de productos, no permanencia, siega, '
+    'pastoreo, riego efectivo ni estructura. 200+DA14: 23100 si prado permanente; 21100/21210 como '
+    'analogías si cultivo herbáceo en rotación acreditado, con régimen y laboreo. 210 incluye forrajeras '
+    'plurianuales en rotación. 290 representa prado permanente de siega/pastoreo; 23100-arbolados y '
+    '24330 solo con estructura/mosaico acreditados; 31/32 no cambia ese P₀. 300 puede ser natural o asistido; '
+    '301 mezcla matorral y pasto; 302 incluye árboles frutales, no prueba dehesa. 37 en estas cubiertas '
+    'requiere resolver la discordancia; 38/DA22 no prueba tierra de labor abandonada. '
+    'HRL GRA/HER/GRAME/GRAMD 2017 (10 m) solo contexto de cubierta y siega, no R/N, riego o pastoreo. '
+    'Justificar cubierta, manejo, historia, geometría, fecha y fuente; no deducir fracciones.')
+
+def grass_review(key):
+    cov, attrs = key[:2]
+    crop = crop_group(key)
+    return (cov < 10000 and (crop == 14 or
+            (cov in GRASS_COVERS and (bool(set(attrs) & {37,38}) or crop in (17,22)))))
 
 
 PROTECTED_GUIDANCE = ('Cultivo protegido (36 nativo o CODIIGE 220): verificar material, fracción realmente cubierta, '
@@ -555,7 +573,7 @@ def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or herbaceous_review(key) or permanent_crop_review(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or wetland_review(key) or port_air_review(key) or urban_review(key) or recreation_review(key) or industry_review(key) or utility_review(key) or community_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or herbaceous_review(key) or grass_review(key) or permanent_crop_review(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or wetland_review(key) or port_air_review(key) or urban_review(key) or recreation_review(key) or industry_review(key) or utility_review(key) or community_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -638,7 +656,7 @@ def conflicts(key):
         problems.append('Barbecho y abandono simultáneos: identificar estado actual')
     if ((crop == 17 and cov not in (200,210,280))
             or (37 in flags and (cov in (222,223,224,231,232,241) or woody_association(key)
-                                 or crop in PERMANENT))):
+                                 or crop in PERMANENT or cov in GRASS_COVERS))):
         problems.append('Barbecho incompatible con la cobertura')
     if 47 in flags and (cov < 200 or cov >= 400 or cov == 335):
         problems.append('Incendio sobre cobertura atípica')
@@ -648,7 +666,7 @@ def conflicts(key):
              and not (cov == 223 and crop == 13))
             or (crop in HERBACEOUS and cov not in (200,210,280))
             or (crop == 2 and 31 in flags)
-            or (crop == 14 and cov not in (200,290,300,301,302))):
+            or (crop == 14 and cov not in (200,210,290,300,301,302))):
         problems.append('Cultivo y cobertura o régimen incompatibles')
     if flags & {43,44,45} and flags & {40,41,42}:
         problems.append('Revisar el estado actual del arbolado')
@@ -764,8 +782,13 @@ def _propose_cover(key):
     if 44 in flags:
         return ['32400','32100'], None
     if 38 in flags or crop == 22:
-        return (['23100','21100'] if cov in (290,300,301,302) else
-                ['21100','23100'] if 200 <= cov <= 302 else []), None
+        if cov in GRASS_COVERS:
+            # The current mapped grass/woody cover is not abandoned arable
+            # land. Pasture on former cropland is a conditional subtype;
+            # keep actual vegetation alternatives rather than inventing tillage.
+            current = ['23100','32100'] if cov == 290 else SUGGEST[cov].split()
+            return list(dict.fromkeys(['23100'] + current)), None
+        return (['21100','23100'] if 200 <= cov <= 302 else []), None
     if 41 in flags and cov in (310,312,313):
         # Riparian formation and plantation can coexist; neither determines
         # the historical profile without observing the current stand.
@@ -794,7 +817,10 @@ def _propose_cover(key):
     if cov == 200 and crop in PERMANENT:
         cov = PERMANENT[crop]
     if crop == 14 and cov == 200:
-        return ['23100'], None
+        # A declaration of grass products alone does not distinguish
+        # permanent meadow and temporary sown grass in crop rotation.
+        arable = ['21100'] if 31 in flags else ['21210'] if 32 in flags else ['21100','21210']
+        return ['23100'] + arable, None
     if cov in (200,210,280) and (crop in HERBACEOUS or cov != 200):
         return (['21100'] if 31 in flags else ['21210'] if 32 in flags else ['21100','21210']), None
     if flags & {31,32}:
@@ -968,6 +994,17 @@ def candidate_keys(key):
         return codes
     if abandoned_woody_crop(key):
         return ['23100-abandonados' if c == '23100' else c for c in codes]
+    if (38 in attrs or crop == 22) and cov in GRASS_COVERS and '23100' in codes:
+        # Preserve current candidates, adding the specific historical
+        # abandoned-pasture row only for supervised former arable land.
+        normal = []
+        for c in codes:
+            if c == '23100':
+                if cov != 301:
+                    normal.append('23100-arbolados' if cov == 302 else '23100')
+            else:
+                normal.extend(r.key for r in options_for(c))
+        return list(dict.fromkeys(['23100-abandonados'] + normal))
     if (38 in attrs or crop == 22) and set(codes) == {'21100','23100'}:
         return [c + ('-abandonadas' if c == '21100' else '-abandonados') for c in codes]
     if (43 in attrs or 45 in attrs) and '32400' in codes:
@@ -977,13 +1014,13 @@ def candidate_keys(key):
         keys = [r.key for r in options_for(code)]
         if code == '21100':
             keys = [k for k in keys if k != '21100-abandonadas']
-            if special_crop(key) or multifunction_review(key) or dehesa_review(key) or cov in (210,241) or (cov == 200 and (crop in HERBACEOUS | {17} or 37 in attrs)):
+            if special_crop(key) or multifunction_review(key) or dehesa_review(key) or cov in (210,241) or (cov == 200 and (crop in HERBACEOUS | {14,17} or 37 in attrs)):
                 keys = [k for k in keys if k != '21100-viveros']
             if 37 not in attrs and crop in (1,4,5):
                 family = 'cereales' if crop == 1 else 'hortalizas'
                 keys = [k for k in keys if family in k]
         elif code == '23100':
-            keys = ['23100-arbolados'] if cov == 302 else ['23100']
+            keys = ['23100-arbolados'] if cov == 302 else ['23100','23100-arbolados'] if cov == 290 else ['23100']
         elif code == '12100':
             keys = (['12100-granjas','12100'] if (len(key)>2 and 1120 in key[2])
                     or (cov == 101 and 27 in attrs) else ['12100'])

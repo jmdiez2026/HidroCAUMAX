@@ -8,6 +8,7 @@ The native catalogue and WFS descriptions are documented by IGN.
 from .siose_ar import HERBACEOUS_GUIDANCE, PERMANENT_CROP_GUIDANCE, PERMANENT, permanent_crop_review
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
 from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE, ROAD_COVERS, ROAD_GUIDANCE
+from .siose_ar import GRASS_GUIDANCE, GRASS_COVERS, grass_review
 from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, PORT_AIR_COMPONENTS, PORT_AIR_GUIDANCE, URBAN_COMPONENTS, RECREATION_COMPONENTS, INDUSTRY_COMPONENTS, INDUSTRY_USE_CODES, UTILITY_COMPONENTS, UTILITY_USE_CODES, COMMUNITY_COMPONENTS, COMMUNITY_USE_CODES
 
 # Candidate native covers; attributes/uses are needed for refinement.
@@ -46,7 +47,8 @@ CONTEXT.update({
     311: 'DA19–21/40/41: verificar especie, altura, FCC, sotobosque, fase de turno, fecha. CLC2018/MFE solo contexto.',
     312: 'Coníferas: verificar altura, FCC, fase de turno y suelo; 32420/claras condicionadas. CLC2018/MFE solo contexto.',
     313: 'Mezcla real de frondosas y coníferas; verificar porte, FCC, regeneración y fecha. CLC2018/MFE solo contexto.',
-    320: 'Pastizal espontáneo: bioclima, piso y cubierta vegetal total; no prado mantenido 290/240. 33300 solo con vegetación escasa acreditada.',
+    240: 'Prado permanente de siega/pastoreo. 23100-arbolados y 24330 solo con justificación; mismo P₀. HRL 2017 GRA/HER/GRAME/GRAMD aporta contexto, no asegura permanencia, pastoreo, riego ni R/N.',
+    320: 'Pastizal espontáneo: bioclima, piso y cubierta vegetal total; no prado mantenido 290/240. 33300 solo con vegetación escasa acreditada. HRL 2017 no acredita bioclima, pastoreo ni riego.',
     260: 'Composición, geometría, cubierta y manejo. DA24/25 no se reconstruyen; 1600 nativo es contexto de parcela, 302 no garantiza dehesa.',
     330: 'Bioclima, tipo, cobertura arbustiva y vegetal total; 33300 no equivale a matorral abierto 32312.',
     411: 'Humedal: 41100 provisional; 32400-empantanadas solo con evidencia leñosa e inundación. Toda alternativa requiere justificación.',
@@ -69,7 +71,7 @@ def rows():
             *(r.flat.values if r else (None,)*4),*(r.steep.values if r else (None,)*4),candidates,CONTEXT[code]])
         for k in keys:
             r=RULES[k]
-            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (111,112,113,114,123,130,140,163,171,172,210,231,232,411,412) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
+            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (111,112,113,114,123,130,140,163,171,172,210,231,232,240,411,412) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
     native=[]
     for c,label in sorted(NAMES.items(),key=lambda x:int(x[0])):
         codes=[str(code) for code,values in NATIVE.items() if c in values.split()]
@@ -88,6 +90,8 @@ def rows():
             row[5] += ' ' + PERMANENT_CROP_GUIDANCE
         if row[0] == '302':
             row[5] = DEHESA_GUIDANCE
+        if int(row[0]) in GRASS_COVERS | {200,210}:
+            row[5] += ' ' + GRASS_GUIDANCE
         if row[0] in ('101','104','111'):
             row[5] = RURAL_GUIDANCE + ' ' + ARTIFICIAL_STATE_GUIDANCE
         if row[0] == '101':
@@ -716,4 +720,44 @@ def native_permanent_crop_rows():
         for k in keys:
             r=RULES[k]
             result.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return result
+
+def native_grass_rows():
+    """Targeted native grass-product, status and management signatures."""
+    scenarios=[]
+    for cov in (200,210,290,300,301,302):
+        for attrs in ((),(31,),(32,)):
+            scenarios.append(((cov,attrs,(),14),'DA14 pratenses/cespitosas'))
+        if cov in GRASS_COVERS:
+            scenarios += [((cov,(37,)),'37 discordante con cubierta de pasto'),
+                          ((cov,(38,)),'38 abandono; cubierta e historia actual'),
+                          ((cov,(),(),17),'DA17 barbecho discordante'),
+                          ((cov,(),(),22),'DA22 abandono; cubierta e historia actual')]
+    scenarios += [((200,(37,),(),14),'DA14 y 37, rotación si se acredita'),
+                  ((200,(38,),(),14),'DA14 y 38, uso anterior insuficiente para decidir'),
+                  ((280,(),(),14),'DA14 y huerta discordantes')]
+    result=[]
+    for sig,description in scenarios:
+        c=str(sig[0]); flags='/'.join(map(str,sig[1])) or 'sin atributo'
+        label=f'{NAMES[c]}, {description} ({flags}); supervisar'
+        keys=candidate_keys(sig)
+        if not keys:
+            result.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            result.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    r=RULES['23100-arbolados']
+    result.append(['290','Prados, sin atributos; arbolado acreditado (4.24)',r.key,r.code,r.label,
+                   *r.flat.values,*r.steep.values,r.steep.tillage])
+    # Add newly available wooded-meadow subtype to previously exported
+    # context signatures, without duplicating their unmodified profiles.
+    for generator in (native_abandoned_woody_rows,native_protected_rows,native_special_crop_rows,
+        native_forest_rows,native_multifunction_rows,native_rural_rows,native_road_rows,
+        native_channel_rows,native_nave_rows,native_energy_rows,native_vessel_rows,native_mining_rows,
+        native_wetland_rows,native_port_air_rows,native_urban_rows,native_recreation_rows,
+        native_industry_rows,native_utility_rows,native_community_rows,native_herbaceous_rows,
+        native_permanent_crop_rows):
+        for row in generator():
+            if row[0]=='290' and row[2]=='23100-arbolados':
+                result.append(row)
     return result

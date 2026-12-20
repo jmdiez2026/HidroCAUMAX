@@ -82,7 +82,7 @@ CONTEXT_ONLY = {
     tagged(311): 'Frondosas: DA19–21 y origen de plantación no identifican edad, FCC ni sotobosque. 31130/31150 y 32410/claras requieren evidencia contemporánea; CLC2018/MFE son contexto.',
     tagged(312): 'Coníferas: 31200 provisional; 32420/claras requieren comprobar altura, FCC, restos de corta, sotobosque y fecha. CLC2018/MFE son contexto.',
     tagged(313): 'Mezcla forestal: comprobar especies, altura, FCC, regeneración y fecha. 32430/claras no se deducen de un solape CLC2018/MFE.',
-    tagged(320): 'Pastizal espontáneo de densidad variable. Verificar piso supraforestal, bioclima, carácter aluvial y cubierta herbácea total; 33300 solo si la vegetación total es escasa y se excluyen otros procesos. CLC2018 no acredita estos atributos.',
+    tagged(320): 'Pastizal espontáneo de densidad variable. Verificar piso supraforestal, bioclima, carácter aluvial y cubierta herbácea total; 33300 solo si la vegetación total es escasa y se excluyen otros procesos. HRL 2017 de cubierta y siega no acredita bioclima, pastoreo, permanencia ni riego; CLC2018 solo contexto.',
     tagged(330): 'Verificar formación, bioclima, cobertura arbustiva y cobertura vegetal total por separado. 32312 no implica 33300; este último requiere vegetación total escasa sobre suelo naturalmente desnudo. CLC2018 no decide el subtipo.',
     tagged(340): 'Comprobar vegetación, suelo desnudo y estado de regeneración en la fecha de observación.',
     tagged(352): 'CLC 331 no prueba una rambla ni CLC 332 su litología. Revisar cauce, sustrato y edad de la lava.',
@@ -140,6 +140,7 @@ WATER_GUIDANCE = {
     tagged(162): '12300 es el perfil funcional portuario, incluso con carga no sellada y dársenas generalizadas. Un límite DEUP comprende usos diversos y no prueba cubierta. Separar agua, industria independiente u otra cubierta solo con identificación, fracción o geometría y fecha; no aplicar cero a todo el puerto. Toda alternativa necesita justificación.',
     tagged(233): '22100/22110/22120 tienen el mismo P₀. No inferir riego, laboreo, cubierta de calles ni abandono. 221 admite viñedo recientemente abandonado con estructura reconocible; comprobar cubierta y fecha si cambió.',
     tagged(234): '22300/22310/22320 tienen el mismo P₀. No inferir riego o cubierta de calles. Si se acredita abandono, revisar formación actual (323 o 322 en el norte ibérico); no convertir automáticamente en tierra de labor.',
+    tagged(240): '23100, 23100-arbolados y 24330 comparten P₀, no estructura ni manejo. Alternativas solo con prueba de arbolado o mosaico. HRL GRA/HER/GRAME/GRAMD 2017 aporta contexto de cubierta/siega, no acredita pastoreo ni permanencia por sí solo. No deducir riego o laboreo R/N.',
     tagged(412): '41200 identifica el perfil histórico de turbera, no su almacenamiento disponible ni nivel freático. Drenaje, extracción y sucesión pueden cambiar la clase; no inferirlos del solape CLC2018 o de humedad observada. Toda alternativa necesita fuente, fecha, cubierta y geometría.',
     tagged(413): 'Verificar influencia marina. El humedal interior comparte los 2 mm de la marisma.',
     tagged(414): 'Salina de evaporación. Revisar abandono y recolonización. No inferir extracción minera.',
@@ -220,6 +221,8 @@ def decision_note(code, rule, note='', *, manual=False):
         raise ValueError('Justifique pista no sellada o cubierta actual tras abandono, actividad, geometría, fecha y fuente del aeródromo.')
     if code in (tagged(311),tagged(312),tagged(313)) and needs_justification(code,rule) and not has_user_evidence(note):
         raise ValueError('Justifique especie, altura, FCC, cubierta actual, fase de turno, geometría, fecha y fuente forestal.')
+    if code == tagged(240) and needs_justification(code,rule) and not has_user_evidence(note):
+        raise ValueError('Justifique prado permanente, arbolado o mosaico, manejo, geometría, fecha y fuente; siega detectada no acredita permanencia ni pastoreo.')
     if code in (tagged(320), tagged(330)) and needs_justification(code, rule) and not has_user_evidence(note):
         raise ValueError('Justifique formación vegetal, cobertura, bioclima o piso, fuente, geometría y fecha del recinto.')
     if code == tagged(232) and rule == '31100' and not has_user_evidence(note):
@@ -260,10 +263,11 @@ def needs_justification(code, rule=None):
             or (code == tagged(162) and rule is not None and rule != '12300')
             or (code == tagged(163) and rule is not None and rule != '12400')
             or (code in (tagged(311),tagged(312),tagged(313),tagged(320),tagged(330)) and rule is not None and rule != default_rule(code))
+            or (code == 290 and rule in ('23100-arbolados','24330'))
             or (code in (300, 301, 320) and rule == '33300')
             or (code == 301 and rule in ('32200', '32210', '32220', '32300', '32320'))
             or (code in (tagged(232),223,224,200) and rule == '31100')
-            or (code in (tagged(150),tagged(210),tagged(231),tagged(232),tagged(235),tagged(236)) and rule is not None and rule != default_rule(code))
+            or (code in (tagged(150),tagged(210),tagged(231),tagged(232),tagged(235),tagged(236),tagged(240)) and rule is not None and rule != default_rule(code))
             or (code == 241 and rule is not None)
             or (code in (102,112) and rule is not None)
             or (code == 145 and rule == '12220')

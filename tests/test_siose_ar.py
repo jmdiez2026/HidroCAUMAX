@@ -8,6 +8,58 @@ from caumax_consulta.internal_po import compute_internal_po
 
 
 class SioseTests(unittest.TestCase):
+    def test_grass_product_does_not_identify_permanent_meadow(self):
+        from caumax_consulta.siose_ar import candidate_keys, conflicts, native_review_required
+        dry=['21100-cereales-R','21100-cereales-N','21100-hortalizas-R','21100-hortalizas-N']
+        wet=['21210-R','21210-N']
+        for attrs,arable in [((),dry+wet),((31,),dry),((32,),wet)]:
+            k=(200,attrs,(),14)
+            self.assertEqual(candidate_keys(k),['23100']+arable)
+            self.assertTrue(native_review_required(k))
+            self.assertIsNone(propose(k)[1])
+            k=(210,attrs,(),14)
+            self.assertEqual(candidate_keys(k),arable)
+            self.assertFalse(conflicts(k))
+            self.assertTrue(native_review_required(k))
+            for c in (290,300,301,302):
+                k=(c,attrs,(),14)
+                self.assertEqual(candidate_keys(k),candidate_keys((c,attrs)))
+                self.assertTrue(native_review_required(k))
+        self.assertEqual(candidate_keys((280,(),(),14)),[])
+        self.assertEqual(candidate_keys((290,())),['23100','23100-arbolados','24330'])
+        for c in (290,300,301,302):
+            for k in [(c,(37,)),(c,(),(),17),(c,(37,),(),14)]:
+                self.assertTrue(conflicts(k))
+                self.assertEqual(candidate_keys(k),[])
+                self.assertTrue(native_review_required(k))
+            for k in [(c,(38,)),(c,(),(),22)]:
+                self.assertIn('23100-abandonados',candidate_keys(k))
+                self.assertNotIn('21100-abandonadas',candidate_keys(k))
+                self.assertTrue(native_review_required(k))
+        self.assertIn('32100',candidate_keys((300,(38,))))
+        self.assertIn('32311',candidate_keys((301,(38,))))
+        self.assertIn('24410',candidate_keys((302,(38,))))
+        self.assertEqual(candidate_keys((200,(37,),(),14)),dry+wet)
+        self.assertEqual(candidate_keys((200,(38,),(),14)),['21100-abandonadas','23100-abandonados'])
+
+    def test_grass_legacy_requires_review_at_recalculation(self):
+        import json
+        from caumax_consulta.siose_ar_dialog import read_approved_rules, write_approved_po
+        from caumax_consulta.siose_wfs import tagged
+        cases=[((200,(),(),14),'23100'),((290,(37,)),'21100-cereales-R'),
+               ((300,(38,)),'21100-abandonadas'),((290,()),'24330'),
+               ((tagged(240),()),'24330'),((tagged(240),()),'23100-arbolados')]
+        with tempfile.TemporaryDirectory() as tmp:
+            for sig,rule in cases:
+                log=Path(tmp)/'old.json'
+                log.write_text(json.dumps({'rules':[dict(coverage=sig[0],attributes=sig[1],
+                    crop_group=sig[3] if len(sig)>3 else None,rule=rule,proposed_rules=[rule],justification='')]}))
+                _,saved,notes=read_approved_rules(log)
+                self.assertEqual(saved,{sig:rule})
+                with self.assertRaises(ValueError):
+                    write_approved_po(None,None,None,None,({},{},{sig:1.},1.),None,
+                        saved,notes,Path(tmp)/'test.tif',0,lambda:False)
+
     def test_community_services_not_cover(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required, COMMUNITY_USE_CODES
         for u in COMMUNITY_USE_CODES:
@@ -380,7 +432,7 @@ class SioseTests(unittest.TestCase):
                 self.assertEqual(candidate_keys((c,(),(u,))),candidate_keys((c,())),(c,u))
         self.assertIn('12100-granjas',candidate_keys((101,(27,),(2310,)))) # nave permits conditional farm alternative, NOT proof
         self.assertNotIn('12300',candidate_keys((101,(26,),(2220,))))
-        self.assertEqual(len(native_industry_rows()),417)
+        self.assertEqual(len(native_industry_rows()),420)
 
     def test_native_recreation_signatures(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required
@@ -401,7 +453,7 @@ class SioseTests(unittest.TestCase):
         self.assertEqual(candidate_keys((104,(47,),(3133,))),[])
         self.assertEqual(candidate_keys((104,(28,),(3133,))),['13300'])
         self.assertNotIn('14220',candidate_keys((104,(26,),(3133,))))
-        self.assertEqual(len(native_recreation_rows()),209)
+        self.assertEqual(len(native_recreation_rows()),212)
 
     def test_native_urban_signatures(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required
@@ -423,7 +475,7 @@ class SioseTests(unittest.TestCase):
         for c in (102,105,112,143,290,300,301,302,330,999):
             for u in (5000,3110,3131):
                 self.assertEqual(candidate_keys((c,(),(u,))),candidate_keys((c,())))
-        self.assertEqual(len(native_urban_rows()),118)
+        self.assertEqual(len(native_urban_rows()),119)
 
     def test_native_port_air_components(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required

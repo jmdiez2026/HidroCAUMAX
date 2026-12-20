@@ -314,6 +314,33 @@ class AuxiliaryTests(unittest.TestCase):
         self._check_four_groups(mixed,{(tagged(233),()):'22100',(tagged(234),()):'22300'},
                                 ((.5,crop[0]),(.75,crop[1])),fractional=True)
 
+    def test_meadow_profile_identity_does_not_certify_wooded_or_mosaic(self):
+        from caumax_consulta.siose_wfs import candidate_rules, default_rule, needs_justification, decision_note, has_user_evidence, profile_status
+        from caumax_consulta.siose_wfs_crosswalk import native_grass_rows
+        from caumax_consulta.siose_ar import RULES
+        code=tagged(240)
+        self.assertEqual(default_rule(code),'23100')
+        self.assertEqual(profile_status(code),'stable')
+        self.assertEqual(set(candidate_rules(code)),{'23100','23100-arbolados','24330'})
+        expected=([120,55,22,14],[70,33,18,13])
+        original=inv([('x',self.one,[(240,1.)])])
+        for k in candidate_rules(code):
+            self.assertEqual((list(RULES[k].flat.values),list(RULES[k].steep.values)),expected)
+            self._check_four_groups(original,{(code,()):k},((.5,expected[0]),(.75,expected[1])))
+            if k != '23100':
+                self.assertTrue(needs_justification(code,k))
+                for note in ('','Auxiliar WFS · CLC2018 231','Hipótesis WFS'):
+                    with self.assertRaisesRegex(ValueError,'Justifique prado'):
+                        decision_note(code,k,note,manual=True)
+        for family in ('231','321','243'):
+            refined=refine_inventory(original,{'auxiliary_clc2018':data([(family,self.one)])},self.analysis)
+            rule,note=recommend(code,context_info(refined[1]['x'][0][0]))
+            self.assertEqual(rule,'23100')
+            self.assertFalse(has_user_evidence(note))
+        rows=native_grass_rows()
+        self.assertTrue(any(x[0]=='290' and x[2]=='—' and '37 discordante' in x[1] for x in rows))
+        self.assertTrue(any(x[0]=='200' and x[2]=='21210-N' and 'DA14' in x[1] for x in rows))
+
     def test_grass_shrub_profiles_four_groups(self):
         from caumax_consulta.siose_wfs import candidate_rules
         from caumax_consulta.siose_ar import RULES
