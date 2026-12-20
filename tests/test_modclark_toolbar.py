@@ -12,7 +12,7 @@ class HydrographToolbarTests(unittest.TestCase):
         plugin = SimpleNamespace(iface=SimpleNamespace(mainWindow=lambda: window),
                                  MENU=NativeCaumaxPlugin.MENU, _show_toolbar=lambda: None)
         for attr in ('action', 'open_action', 'reference_action', 'satellite_action',
-                     'clark_action', 'clear_layers_action', 'update_action', 'help_action'):
+                     'clark_action', 'hydraulics_action', 'clear_layers_action', 'update_action', 'help_action'):
             setattr(plugin, attr, QAction(window))
         NativeCaumaxPlugin._create_toolbar(plugin)
         toolbar = plugin._toolbar
@@ -23,4 +23,8 @@ class HydrographToolbarTests(unittest.TestCase):
         button = toolbar.widgetForAction(plugin.clark_action)
         self.assertEqual(button.text(), 'Hidrograma ModClark')
         self.assertFalse(button.icon().isNull())
+        self.assertIs(actions[i + 1], plugin.hydraulics_action)
+        hydraulic = toolbar.widgetForAction(plugin.hydraulics_action)
+        self.assertEqual(hydraulic.text(), '13. Hidráulica')
+        self.assertFalse(hydraulic.icon().isNull())
         window.close()

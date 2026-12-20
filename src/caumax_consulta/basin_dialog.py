@@ -2588,6 +2588,8 @@ class BasinDialog(QDialog):
             self._retirable_crops.setdefault(key, {}).update(files)
 
     def _preserve_working_crops(self, *args):
+        from .generated_cleanup import preserve_group_files
+        preserve_group_files(QgsProject.instance())
         self._internal_po_highlight.clear()
         # A QGIS or analysis-project save can reference a working TIFF or VRT.
         # The current dialog will no longer retire its earlier crops on repeat.
@@ -5730,4 +5732,3 @@ class BasinDialog(QDialog):
             except (RuntimeError, TypeError):
                 pass
         self._parent_connections.clear()
-

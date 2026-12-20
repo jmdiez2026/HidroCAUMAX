@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+from weakref import WeakKeyDictionary
 
 from osgeo import gdal
 from qgis.PyQt.QtWidgets import QApplication
@@ -14,6 +15,20 @@ from .delineation_cleanup import (
 )
 
 REGISTRY = 'HidroCAUMAX/generated_files_v1'
+# A project can be reopened or imported. Its serialized registry alone must
+# never authorize a deletion. Keep a second, session-only proof of creation.
+_session_files = WeakKeyDictionary()
+
+
+def preserve_group_files(project):
+    """Keep live references used by saved QGIS projects and legacy basin JSON."""
+    _session_files.get(project, {}).clear()
+
+
+def group_files(project):
+    return _session_files.get(project, {})
+
+
 SHAPE_SUFFIXES = ('.shp', '.shx', '.dbf', '.prj', '.cpg', '.qix', '.sbn', '.sbx', '.qpj', '.qml', '.shp.xml')
 
 
@@ -72,9 +87,15 @@ def register_dataset(path, project=None):
     """Call only after successful creation, never when merely opening a file."""
     project = project or QgsProject.instance()
     records = _registry(project)
+    if project not in _session_files:
+        recent = _session_files[project] = {}
+        project.writeProject.connect(lambda *_: recent.clear())
+        project.cleared.connect(recent.clear)
+    recent = _session_files[project]
     for file in _family(path):
         if _plain_file(file):
-            records[str(file.resolve())] = _stamp(file)
+            name = str(file.resolve())
+            records[name] = recent[name] = _stamp(file)
     _save_registry(project, records)
 
 
@@ -219,7 +240,7 @@ def _cancel_plugin_tasks():
         pass
 
 
-def _loaded_results(project):
+def _loaded_results(project, *, skip_ids=()):
     """Recognize loaded results through ownership, file identity or metadata."""
     from .layer_order import EXPORT_OWNER_PROPERTY
 
@@ -229,7 +250,7 @@ def _loaded_results(project):
     official = project.layerTreeRoot().findGroup('CAUMAX_CAPAS')
     official_ids = {node.layerId() for node in official.findLayers()} if official is not None else set()
     for layer in project.mapLayers().values():
-        if clc_has_pending_edits(layer):
+        if layer.id() in skip_ids or clc_has_pending_edits(layer):
             continue
         if (_owned(layer) or layer.customProperty(EXPORT_OWNER_PROPERTY, '') == 'HidroCAUMAX'
                 or layer.customProperty('HidroCAUMAX/hydrology_edited', False)
@@ -256,13 +277,15 @@ def _loaded_results(project):
             continue
 
 
-def clear_loaded_layers(project=None, canvas=None):
+def clear_loaded_layers(project=None, canvas=None, *, group_plan=None):
     """Retire QGIS results and references while retaining every file on disk."""
     from .improved_layers import remove_improved_folder_group
 
     project = QgsProject.instance() if project is None else project
     before = set(project.mapLayers())
-    result_ids = tuple(_loaded_results(project))
+    result_ids = set(_loaded_results(project, skip_ids=group_plan.keep if group_plan else ()))
+    if group_plan:
+        result_ids.update(group_plan.remove)
     clear_delineations(close_dialogs=True, project=project, include_exports=True,
                        include_references=True, preserve_generated_files=True)
     if project is QgsProject.instance():
@@ -271,6 +294,8 @@ def clear_loaded_layers(project=None, canvas=None):
     remove_improved_folder_group(project)
     if result_ids:
         project.removeMapLayers([layer_id for layer_id in result_ids if project.mapLayer(layer_id)])
+    if group_plan:
+        group_plan.remove_empty_groups()
     if canvas is not None:
         refresh_canvas(canvas)
     _refresh_canvases()

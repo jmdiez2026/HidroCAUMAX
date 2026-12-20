@@ -1331,7 +1331,7 @@ class SioseControls:
         if metres:
             from .crop_buffer_view import build_buffer_view
             a=self.parent.analysis
-            path,_=build_buffer_view(clip,a.geometry_wkb,a.crs_wkt,all_touched=True)
+            path,mask=build_buffer_view(clip,a.geometry_wkb,a.crs_wkt,all_touched=True)
         from .po_soil import NAMES
         method=self.w.po_soil_choice()['active']
         layer=QgsRasterLayer(str(path),'HidroCAUMAX · P₀ SIOSE AR · '+NAMES[method]+' (mm)','gdal')
@@ -1344,9 +1344,13 @@ class SioseControls:
         layer.setCustomProperty('HidroCAUMAX/hydrology_clipped','po_siose')
         layer.setCustomProperty(CLIP_PATH_PROPERTY,str(clip))
         layer.setCustomProperty(BUFFER_METRES_PROPERTY,metres)
-        if str(path)!=str(clip):
-            layer.setCustomProperty(CLIP_VIEW_FILES_PROPERTY,[str(path)])
+        if metres:
+            layer.setCustomProperty(CLIP_VIEW_FILES_PROPERTY,[str(path),str(mask)])
         self.publish('po',layer)
+        if metres:
+            from .generated_cleanup import register_dataset
+            for view in (path,mask):
+                register_dataset(view, project=self.project)
         if generated and hasattr(self.parent,'_track_working_crop'):
             from .generated_cleanup import register_dataset
             register_dataset(clip,project=self.project)
@@ -1436,4 +1440,3 @@ class SioseControls:
             a,grid,edits,target,cancelled=task.isCanceled,progress=task.setProgress,internal_rows=rows))
         if data and same_context():
             self.accept_result(dict(stats=data[0],rows=rows),info['buffer_metres'],target,info['log'])
-

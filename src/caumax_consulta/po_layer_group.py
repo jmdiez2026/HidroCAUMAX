@@ -9,6 +9,7 @@ def group(project):
                    and node.name() == NAME), None)
     if target is None:
         target = root.insertGroup(0, NAME)
+        target.setCustomProperty('HidroCAUMAX/result_group_v1', 'po')
     return target
 
 

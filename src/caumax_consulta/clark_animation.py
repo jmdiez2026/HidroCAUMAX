@@ -1,7 +1,6 @@
 """QGIS event animation: local losses/excess and spatially routed ModClark."""
 from datetime import timedelta
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import math
 import numpy as np
 from osgeo import gdal
@@ -19,6 +18,7 @@ from .clark_engine import excess
 from .clark_routed_frames import ModClarkFrames, UNITS
 from .clark_output import NAMES
 from .clark_spatial import NODATA,_write,schematic_hec_grid
+from .group_cleanup import ANIMATION_GROUP, OWNER, AnimationFrames
 
 VARIABLES = (
     ('Escorrentía incremental (mm)', 'runoff_inc'),
@@ -236,7 +236,11 @@ class AnimationPanel(QWidget):
 
     def _group(self):
         root=self.project.layerTreeRoot()
-        return root.findGroup('HidroCAUMAX · Animación Clark-ModClark') or root.insertGroup(0,'HidroCAUMAX · Animación Clark-ModClark')
+        group=root.findGroup(ANIMATION_GROUP)
+        if group is None:
+            group=root.insertGroup(0,ANIMATION_GROUP)
+            group.setCustomProperty(OWNER,'animation')
+        return group
 
     def _add(self,layer,group,index=0):
         from .layer_order import EXPORT_OWNER_PROPERTY
@@ -261,7 +265,7 @@ class AnimationPanel(QWidget):
                 if existing is None:
                     layer=QgsRasterLayer(dem,'HidroCAUMAX · MDT de la animación')
                     if layer.isValid():self._add(layer,group,group.children().__len__())
-            self._temp=TemporaryDirectory(prefix='hidroclark-animation-')
+            self._temp=AnimationFrames(self.project,self.timer)
             self._make_point(group)
             self._render_frame()
             from qgis.utils import iface
@@ -331,7 +335,10 @@ class AnimationPanel(QWidget):
             if not routed:data=spatial_frame(r['rain'],self._cumulative,po,grid.mask,i,variable)
             self._counter+=1
             path=Path(self._temp.name)/f'frame-{self._counter}.tif'
+            if path.exists() or path.is_symlink():
+                raise ValueError('Ya existe un archivo en la ruta del fotograma.')
             _write(path,grid,data,gdal.GDT_Float32,NODATA,self.variable.currentText(),unit)
+            self._temp.remember(path)
             layer=self.project.mapLayer(self._raster_id) if self._raster_id else None
             name='HidroCAUMAX · '+self.variable.currentText()+' · '+NAMES[method]
             if layer is None:
@@ -346,8 +353,7 @@ class AnimationPanel(QWidget):
             layer.setRenderer(renderer);layer.triggerRepaint()
             old=self._file;self._file=path
             if old:
-                try:old.unlink(missing_ok=True)
-                except OSError:pass
+                self._temp.drop(old)
             point=self.project.mapLayer(self._point_id)
             if point:
                 q=float(r['methods'][method]['q'][i]);peak=max(.001,float(r['methods'][method]['peak_m3s']))

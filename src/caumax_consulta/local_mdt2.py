@@ -1,4 +1,4 @@
-"""Prepare local native MDT02 sheets for the existing improved-resolution workflow."""
+"""Prepare native local DEM sheets for basin refinement and hydraulic reaches."""
 import math
 import os
 from pathlib import Path
@@ -121,19 +121,19 @@ def _check_destination(destination, sources):
 def prepare_local_mdt2(paths, bounds, crs_wkt, destination,
                        cancelled=lambda: False, progress=lambda n: None, *,
                        provider='GeoTIFF local', attribution=None, step=_STEP):
-    """Install a complete, aligned 2 m terrain mosaic from local GeoTIFF sheets.
+    """Install an aligned terrain mosaic at the requested native cell size.
 
     With overlapping sheets the last valid source in input order takes
     precedence. A missing or masked input never erases a valid elevation.
     """
     _check(cancelled)
-    if step not in (2., .5):
-        raise ValueError("Resolución nativa fina no admitida.")
+    if step not in (5., 2., .5):
+        raise ValueError("Resolución nativa no admitida.")
     if isinstance(paths, (str, os.PathLike)):
         paths = (paths,)
     sources = tuple(dict.fromkeys(Path(path).expanduser().absolute() for path in paths))
     if not sources or not all(source.is_file() for source in sources):
-        raise ValueError('Selecciona uno o varios GeoTIFF existentes del MDT02.')
+        raise ValueError(f'Selecciona uno o varios GeoTIFF existentes del MDT de {step:g} m.')
     destination = Path(destination).expanduser().absolute()
     if destination.suffix.lower() not in ('.tif', '.tiff') or not destination.parent.is_dir():
         raise ValueError('El destino del MDT02 debe ser un GeoTIFF en una carpeta existente.')
@@ -151,7 +151,7 @@ def prepare_local_mdt2(paths, bounds, crs_wkt, destination,
         if info is not None:
             selected.append((source, info))
     if not selected:
-        raise LocalMdt2CoverageError('Las hojas MDT02 seleccionadas no cubren la extensión solicitada.')
+        raise LocalMdt2CoverageError(f'Las hojas MDT de {step:g} m seleccionadas no cubren la extensión solicitada.')
 
     with tempfile.TemporaryDirectory(prefix='.caumax_mdt02_', dir=destination.parent) as folder:
         temporary = Path(folder)/'result.tif'
@@ -196,7 +196,7 @@ def prepare_local_mdt2(paths, bounds, crs_wkt, destination,
                         raise ValueError('No se pueden verificar las cotas del mosaico MDT02.')
                     if not np.isfinite(values).all():
                         raise LocalMdt2CoverageError(
-                            'Las hojas MDT02 contienen NoData o no cubren toda la extensión solicitada. '
+                            f'Las hojas MDT de {step:g} m contienen NoData o no cubren toda la extensión solicitada. '
                             'Añade las hojas que faltan o selecciona una resolución disponible.')
                     completed += cols*rows
                     progress(90+9*completed/(width*height))
