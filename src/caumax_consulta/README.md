@@ -1,5 +1,14 @@
 # HidroCAUMAX v.1.0
 
+## Supervisión de incendios en Satélite
+
+Una clasificación nueva se abre en **Automática**, en modo de solo lectura. Al abrir una revisión guardada se muestra **Supervisada** con los cambios guardados.
+
+- En **Por clase**, elige **Asignar clase** o **Revertir**. Para aceptar la propuesta sin cambiar los valores, selecciona la misma clase de origen y destino.
+- En **Por polígono**, marca al menos tres vértices y elige **Confirmar** o **Revertir**.
+- **Aplicar Re-clasificación** ejecuta la operación y confirma todos los píxeles válidos pendientes, también fuera de la selección. Actualiza la alternativa de P₀ y conserva la clasificación automática original. Las clases **Probable** y **Altamente probable** modifican el P₀ posincendio. Las otras dos conservan el P₀ de partida.
+- Para usar la alternativa en la cuenca, pulsa **Aplicar P₀ supervisado**. Puedes consultar el perímetro en QGIS junto a **Transparencia**. Cambiar la transparencia o la vista conserva los resultados.
+
 ## Umbral de escorrentía de la cuenca
 
 Al cambiar de fuente, la pestaña **Umbral Po** conserva en rojo y negrita las últimas medias de la misma consulta. Cada referencia indica el MDT empleado. Solo la fuente marcada interviene en el cálculo. Al completarse el nuevo ráster, se retiran de QGIS y del disco las copias de trabajo anteriores. Los originales, las ediciones, las exportaciones y los archivos protegidos por otros usos se conservan.
@@ -409,7 +418,7 @@ El filtro de eventos CRS se limita a la barra y acciones del complemento CAUMAX.
 - **IC-5.2** abre en **Caudales Máximos (Qp-T)**. El período calculado en CAUMAX selecciona su fila en azul oscuro y su punto con un círculo amarillo. La MCO permanece como un resultado más y se selecciona automáticamente solo al calcularla. El resumen **Para T=… → Qp=… m³/s** aparece en negrita con fondo cian claro.
 - Guardar y abrir una aplicación conserva los valores efectivos utilizados en el cálculo, su precisión y las marcas de edición, junto con el caudal guardado.
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.259** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.261** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
 
 En IC-5.2 y SNZI, el recuadro de Po incluye las superficies y porcentajes por grupo hidrológico HYSOGs, con recorte y exportación. Seleccionar una fila resalta ese grupo en la cuenca. Con la mano de QGIS, un clic dentro de la cuenca selecciona la fila correspondiente. **Flujo D8** abre en el primer fotograma y espera a que pulses **Reproducir**.
 
@@ -824,11 +833,11 @@ El runtime empaquetado es para Windows de 64 bits. Linux/macOS pueden utilizar m
 
 ## Instalación y uso
 
-Pulsa **Actualizar** en la barra de HidroCAUMAX o instala el complemento desde la [publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.259).
+Pulsa **Actualizar** en la barra de HidroCAUMAX o instala el complemento desde la [publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.261).
 
 En Windows, cierra QGIS y ejecuta el EXE para instalar HidroCAUMAX en el perfil `default`. Para otro perfil, utiliza el ZIP desde QGIS. Si ya tenías CAUMAX, incluso con la versión 1.0.134, se conservan su carpeta y su estado de activación.
 
-1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_259.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
+1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_261.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
 2. Activa CAUMAX e HidroCAUMAX en el administrador de complementos. Carga las capas de CAUMAX y abre **Mapa de caudales máximos → Consulta de capas de caudales máximos**. Selecciona periodo y punto y pulsa **Consultar**.
 3. Una consulta válida habilita **Cuenca hidrográfica**, a la izquierda del informe nativo. Su texto conserva el **110 %** del tamaño de los botones de la derecha; en esta revisión la altura del botón aumenta otro **10 %** respecto a 1.2.10, con redondeo al píxel más cercano. La anchura reserva espacio para el texto completo y el logotipo **GEA-UVa**.
 4. Pulsa el botón para calcular la cuenca. El diálogo se alinea con el borde derecho de QGIS, usa toda su altura y aproximadamente el **36 %** de su anchura. Sigue los cambios de posición y tamaño de QGIS. **Morfología de la Cuenca** presenta la tabla blanca de 19 parámetros: **Parámetro, Valor, Unidad e Interpretación**, con anchuras orientativas **40/13/9/38 %** y espacio mínimo para leer la cabecera Unidad. Valor y Unidad se centran. Interpretación se rellena automáticamente al terminar el cálculo; cada texto ocupa como máximo tres líneas y se conserva completo, con su criterio y referencia, en la ayuda de la celda. Las observaciones técnicas se conservan en los resultados y el informe; se retira su recuadro bajo la tabla.

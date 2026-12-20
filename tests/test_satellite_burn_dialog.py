@@ -36,26 +36,40 @@ class ReviewDialogTests(unittest.TestCase):
             def check(icon,name):
                 self.assertFalse(icon.isNull(),name)
                 self.assertEqual(icon.pixmap(32,32).toImage(),review_icon(name).pixmap(32,32).toImage())
-            for combo,names in ((dialog.view,['review','automatic','status']),
-                                (dialog.tool,['classes','polygon']),
-                                (dialog.action,['assign','confirm','revert']),
+            self.assertEqual(dialog.view.currentData(), 'automatic')
+            self.assertEqual(dialog.editor.view_kind, 'automatic')
+            for control in (dialog.tool,dialog.action,dialog.source_class,dialog.class_choice,dialog.apply_selection):
+                self.assertFalse(control.isEnabled())
+            self.assertEqual(dialog.view.currentText(), 'Automática')
+            self.assertEqual([dialog.view.itemData(i) for i in range(dialog.view.count())],
+                             ['reviewed','automatic','status'])
+            for index,icon in enumerate(('review','automatic','status')):
+                check(dialog.view.itemIcon(index),icon)
+            dialog.view.setCurrentIndex(dialog.view.findData('reviewed'))
+            for control in (dialog.tool,dialog.action,dialog.source_class,dialog.class_choice):
+                self.assertTrue(control.isEnabled())
+            for combo,names in ((dialog.tool,['classes','polygon']),
+                                (dialog.action,['assign','revert']),
                                 (dialog.source_class,['old_0','old_2','old_3','old_4','old_excluded']),
                                 (dialog.class_choice,['new_0','new_2','new_3','new_4','new_excluded'])):
                 self.assertEqual(combo.count(),len(names))
                 for i,name in enumerate(names):check(combo.itemIcon(i),name)
-            for button,name in ((dialog.po_panel.refresh_button,'calc'),
-                                (dialog.po_panel.show_button,'boundary'),
+            for button,name in ((dialog.po_panel.show_button,'boundary'),
                                 (dialog.po_panel.apply_button,'applypo'),
                                 (dialog.apply_selection,'apply')):
                 check(button.icon(),name)
             fit=next(b for b in dialog.findChildren(QPushButton) if b.text()=='Ajustar imagen')
             check(fit.icon(),'fit')
             dialog.tool.setCurrentIndex(dialog.tool.findData('polygon'))
+            self.assertEqual([dialog.action.itemData(i) for i in range(dialog.action.count())],
+                             ['confirm','revert'])
+            check(dialog.action.itemIcon(0),'confirm')
+            check(dialog.action.itemIcon(1),'revert')
             check(dialog.apply_selection.icon(),'applypolygon')
             check(dialog.clear_selection.icon(),'clear')
             self.assertTrue(dialog.clear_selection.isVisible())
             buttons=[b.text() for b in dialog.findChildren(QPushButton)]
-            for label in ('Consultar NASA FIRMS','Evaluar referencia GeoTIFF','Referencia vectorial','Consultar Copernicus EMS'):
+            for label in ('Confirmar pendientes','Recalcular alternativa','Aplicar a clase','Consultar NASA FIRMS','Evaluar referencia GeoTIFF','Referencia vectorial','Consultar Copernicus EMS'):
                 self.assertNotIn(label,buttons)
             self.assertFalse(any('FIRMS:' in l.text() for l in dialog.findChildren(QLabel)))
             dialog.close()
@@ -130,10 +144,22 @@ class ReviewDialogTests(unittest.TestCase):
             dialog.show(); self.app.processEvents()
             self.assertFalse(dialog.editor._image_item.pixmap().isNull())
             self.assertEqual(dialog.editor.class_code, dialog.class_choice.currentData())
+            dialog.view.setCurrentIndex(dialog.view.findData('reviewed'))
+            # Exclusion is assigned by class. Revert one of the two yellow
+            # pixels by polygon to check selective edits and export encoding.
+            dialog.class_choice.setCurrentIndex(dialog.class_choice.findData(EXCLUDED))
+            with patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes):
+                for code in (0, 2):
+                    dialog.source_class.setCurrentIndex(dialog.source_class.findData(code))
+                    dialog.apply_selection.click()
+            np.testing.assert_array_equal(dialog.review.reviewed, [[EXCLUDED,EXCLUDED,EXCLUDED],[3,4,NO_DATA]])
             dialog.tool.setCurrentIndex(dialog.tool.findData('polygon'))
-            dialog.editor._points = [(0,0),(2,0),(2,1),(0,1)]
-            dialog.editor.class_code = EXCLUDED
-            dialog.editor.apply_polygon()
+            dialog.action.setCurrentIndex(dialog.action.findData('revert'))
+            for x,y in [(2,0),(3,0),(3,1),(2,1)]:
+                pos=dialog.editor.mapFromScene(QPointF(x,y))
+                QTest.mouseClick(dialog.editor.viewport(),Qt.LeftButton,pos=pos)
+            with patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes):
+                dialog.apply_selection.click()
             np.testing.assert_array_equal(dialog.review.automatic, original)
             np.testing.assert_array_equal(dialog.review.reviewed, [[EXCLUDED,EXCLUDED,2],[3,4,NO_DATA]])
             first = export_review(temp, dialog.review, dialog.score, grid, dates)
@@ -148,6 +174,8 @@ class ReviewDialogTests(unittest.TestCase):
             self.assertIsNotNone(ds.GetRasterBand(1).GetRasterColorTable())
             ds = None
             standalone = BurnReviewDialog.from_saved(first)
+            self.assertEqual(standalone.view.currentData(), 'reviewed')
+            self.assertEqual(standalone.editor.view_kind, 'reviewed')
             np.testing.assert_array_equal(standalone.review.reviewed, dialog.review.reviewed)
             standalone.close()
             self.assertEqual(polygon_mask((2,3), [(0,0),(2,0),(2,1),(0,1)]).sum(), 2)
@@ -176,8 +204,9 @@ class ReviewDialogTests(unittest.TestCase):
             self.assertEqual(editor._image_item.pixmap().toImage().pixelColor(0,0).alpha(),0)
             self.assertEqual(editor._image_item.pixmap().width(),100)
             self.assertEqual(editor._image_item.pixmap().height(),80)
+            dialog.view.setCurrentIndex(dialog.view.findData('reviewed'))
             dialog.tool.setCurrentIndex(dialog.tool.findData('polygon'))
-            dialog.class_choice.setCurrentIndex(dialog.class_choice.findData(4))
+            self.assertEqual(dialog.action.currentData(),'confirm')
             # Real mouse events in the grey area, with all vertices outside the raster.
             vertices=[(-10,-8),(110,-8),(110,88),(-10,88)]
             for x,y in vertices:
@@ -186,8 +215,10 @@ class ReviewDialogTests(unittest.TestCase):
                 QTest.mouseClick(editor.viewport(),Qt.LeftButton,pos=pos)
             self.assertEqual(len(editor._points),4)
             self.assertLess(editor._points[0][0],0)
-            dialog.apply_selection.click()
-            expected=np.where(original==NO_DATA,NO_DATA,4)
+            with patch.object(QMessageBox,'question',return_value=QMessageBox.Yes):
+                dialog.apply_selection.click()
+            expected=original.copy()
+            np.testing.assert_array_equal(dialog.review.status,np.where(original==NO_DATA,0,1))
             np.testing.assert_array_equal(dialog.review.reviewed,expected)
             np.testing.assert_array_equal(dialog.review.automatic,original)
             self.assertEqual(dialog.review.history[-1]['pixels'],int((original!=NO_DATA).sum()))
@@ -206,7 +237,7 @@ class ReviewDialogTests(unittest.TestCase):
             ds=gdal.Open(str(folder/'clasificacion_supervisada.tif'))
             self.assertEqual((ds.RasterXSize,ds.RasterYSize),(100,80))
             self.assertEqual(ds.GetGeoTransform(),transform)
-            np.testing.assert_array_equal(ds.ReadAsArray(),np.where(original==NO_DATA,255,4))
+            np.testing.assert_array_equal(ds.ReadAsArray(),np.where(original==NO_DATA,255,0))
             ds=None
             dialog._saved_history=len(dialog.review.history)
             dialog.close()
@@ -221,7 +252,8 @@ class ReviewDialogTests(unittest.TestCase):
                        'catalogue_queries':[{'old':True}]})
             dialog.show(); self.app.processEvents()
             self.assertEqual([dialog.tool.itemText(i) for i in range(dialog.tool.count())],
-                             ['Por Clase', 'Por Polígono'])
+                             ['Por clase', 'Por polígono'])
+            dialog.view.setCurrentIndex(dialog.view.findData('reviewed'))
             self.assertFalse(hasattr(dialog,'brush'))
             self.assertTrue(dialog.source_class.isVisible())
             self.assertFalse(dialog.clear_selection.isVisible())
@@ -245,8 +277,10 @@ class ReviewDialogTests(unittest.TestCase):
             np.testing.assert_array_equal(dialog.review.reviewed,
                 [[0,3,3,3,4,NO_DATA],[0,3,3,3,4,0]])
             np.testing.assert_array_equal(original,dialog.review.automatic)
-            self.assertEqual(dialog.review.history[-1]['pixels'],4)
-            self.assertIn('4 revisados',dialog.status.text())
+            self.assertEqual([(item['action'],item['pixels']) for item in dialog.review.history],
+                             [('assign',4),('confirm',7)])
+            self.assertIn('0 pendientes',dialog.status.text())
+            self.assertIn('11 revisados',dialog.status.text())
             # The next operation uses current classes, not the original snapshot.
             dialog.source_class.setCurrentIndex(dialog.source_class.findData(3))
             dialog.class_choice.setCurrentIndex(dialog.class_choice.findData(2))
@@ -259,7 +293,18 @@ class ReviewDialogTests(unittest.TestCase):
             dialog.tool.setCurrentIndex(dialog.tool.findData('polygon'))
             self.assertFalse(dialog.source_class.isVisible())
             self.assertTrue(dialog.clear_selection.isVisible())
-            self.assertEqual(dialog.apply_selection.text(),'Aplicar polígono')
+            self.assertEqual(dialog.apply_selection.text(),'Aplicar Re-clasificación')
+            # Matching source and destination confirm pending pixels without reclassifying.
+            with patch.object(QMessageBox,'question',return_value=QMessageBox.Yes):
+                dialog._revert_all()
+                dialog.tool.setCurrentIndex(dialog.tool.findData('class'))
+                dialog.action.setCurrentIndex(dialog.action.findData('assign'))
+                dialog.source_class.setCurrentIndex(dialog.source_class.findData(2))
+                dialog.class_choice.setCurrentIndex(dialog.class_choice.findData(2))
+                dialog.apply_selection.click()
+            np.testing.assert_array_equal(dialog.review.status,np.where(original==NO_DATA,0,1))
+            np.testing.assert_array_equal(dialog.review.reviewed,original)
+            np.testing.assert_array_equal(dialog.review.automatic,original)
             dialog._saved_history=len(dialog.review.history); dialog.close()
 
     def test_firms_context_does_not_change_automatic_or_reviewed(self):

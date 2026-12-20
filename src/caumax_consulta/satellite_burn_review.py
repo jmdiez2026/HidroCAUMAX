@@ -73,6 +73,13 @@ class BurnReview:
         self.status[mask] = np.where(self.reviewed[mask] == self.automatic[mask], CONFIRMED, CORRECTED)
         self._record("confirm", mask, before, self.reviewed[mask])
 
+    def confirm_pending(self):
+        """Finish a supervision operation without touching NoData or earlier edits."""
+        pending = (self.automatic != NO_DATA) & (self.status == UNTOUCHED)
+        if pending.any():
+            self.confirm(pending)
+            self.history[-1]['scope'] = 'automatic_pending'
+
     def assign(self, mask, class_code):
         mask = self._mask(mask)
         if isinstance(class_code, bool) or not isinstance(class_code, (int, np.integer)) or class_code not in (0, 1, 2, 3, 4, EXCLUDED):

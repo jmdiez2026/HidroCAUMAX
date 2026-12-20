@@ -3,10 +3,11 @@ from pathlib import Path
 from copy import deepcopy
 from osgeo import osr, gdal
 import numpy as np
-from qgis.PyQt.QtCore import Qt, QPointF, QRectF, QUrl
+from qgis.PyQt.QtCore import Qt, QPointF, QRectF, QUrl, QSignalBlocker
 from qgis.PyQt.QtGui import QColor, QImage, QPixmap, QPen, QBrush, QPolygonF, QDesktopServices
 from qgis.PyQt.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QComboBox, QCheckBox, QMessageBox, QFileDialog, QGraphicsView, QGraphicsScene, QGraphicsItem, QInputDialog, QButtonGroup, QSlider)
+    QComboBox, QCheckBox, QMessageBox, QFileDialog, QGraphicsView, QGraphicsScene, QGraphicsItem,
+    QInputDialog, QButtonGroup, QSlider, QGraphicsDropShadowEffect, QSizePolicy)
 from qgis.core import QgsApplication
 from .satellite_firms_dialog import FirmsOptions, FirmsTask, EmsTask
 from .satellite_burn_icons import review_item, set_review_icon
@@ -45,7 +46,7 @@ class _RasterEditor(QGraphicsView):
         super().__init__(parent)
         self.review, self.changed = review, changed
         self.class_code = 2
-        self.action, self.mode, self.view_kind = 'assign', 'class', 'reviewed'
+        self.action, self.mode, self.view_kind = 'assign', 'class', 'automatic'
         self._points, self._pan = [], None
         self.setScene(QGraphicsScene(self))
         self._margin_item = self.scene().addRect(QRectF(), QPen(Qt.NoPen), QBrush(QColor(*EDITOR_GREY)))
@@ -118,7 +119,7 @@ class _RasterEditor(QGraphicsView):
     def set_view(self, kind):
         self.view_kind = kind
         self.clear_polygon()
-        self.refresh()
+        self.refresh(notify=False)
 
     def clear_polygon(self):
         self._points = []
@@ -130,31 +131,42 @@ class _RasterEditor(QGraphicsView):
         # lie outside it, and polygon_mask clips selection to the original grid.
         return (p.x(), p.y()) if self.sceneRect().contains(p) else None
 
-    def _apply(self, mask):
+    def _apply(self, mask, *, keep_classes=False):
+        if self.view_kind != 'reviewed':
+            return False
         mask &= self.review.automatic != NO_DATA
         if not mask.any():
-            return
-        if self.action == 'assign':
-            self.review.assign(mask, self.class_code)
-        elif self.action == 'confirm':
-            self.review.confirm(mask)
-        else:
-            self.review.revert(mask)
+            return False
+        if not keep_classes:
+            if self.action == 'assign':
+                self.review.assign(mask, self.class_code)
+            elif self.action == 'confirm':
+                self.review.confirm(mask)
+            elif self.action == 'revert':
+                self.review.revert(mask)
+            else:
+                return False
+        # Commit both operations before the single redraw / P₀ update. Reverting
+        # restores the original classes and accepts them for the selected pixels.
+        self.review.confirm_pending()
         self.refresh()
+        return True
 
     def apply_polygon(self):
-        if self.view_kind == 'automatic' or self.mode != 'polygon' or len(self._points) < 3:
-            return
+        if self.view_kind != 'reviewed' or self.mode != 'polygon' or len(self._points) < 3:
+            return False
         mask = polygon_mask(self.review.automatic.shape, self._points)
+        if not self._apply(mask):
+            return False
         self.clear_polygon()
-        self._apply(mask)
+        return True
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MiddleButton:
             self._pan = event.pos()
             self.setCursor(Qt.ClosedHandCursor)
             return
-        if event.button() == Qt.LeftButton and self.view_kind != 'automatic':
+        if event.button() == Qt.LeftButton and self.view_kind == 'reviewed':
             if self.mode == 'polygon':
                 point = self._point(event.pos())
                 if point is not None:
@@ -220,8 +232,8 @@ class BurnReviewDialog(QDialog):
         root.addWidget(QLabel('Antes / después: ' + ' / '.join(dates)))
         info = QLabel('1. Automática: compara Sentinel-2 antes/después (NBR, NDVI, NDMI, MIRBI; excluye nubes, agua y sombras). '
                       'Los cuatro niveles básicos son evidencia inicial, no porcentajes calibrados. SWIR (infrarrojo de onda corta): resolución nativa 20 m.\n'
-                      '2. Supervisión: confirma, corrige o excluye por clase completa o por polígono. Se conserva intacta la propuesta automática. '
-                      'La severidad dNBR se calcula aparte.')
+                      '2. En Supervisada puedes reasignar clases, confirmar polígonos y revertir cambios. '
+                      'Al aplicar se confirman también los píxeles pendientes. La propuesta automática se conserva y la severidad dNBR se calcula aparte.')
         info.setWordWrap(True)
         root.addWidget(info)
         legend = QHBoxLayout()
@@ -232,17 +244,18 @@ class BurnReviewDialog(QDialog):
         legend.addWidget(QLabel('Gris: sin datos / margen · Violeta: excluido'))
         root.addLayout(legend)
         row = QHBoxLayout()
+        row.setSpacing(5)
         self.view = QComboBox()
         for label, key, icon in [('Supervisada', 'reviewed', 'review'),
-                                 ('Automática (solo lectura)', 'automatic', 'automatic'),
+                                 ('Automática', 'automatic', 'automatic'),
                                  ('Estado de revisión', 'status', 'status')]:
             review_item(self.view, label, key, icon)
+        self.view.setCurrentIndex(self.view.findData('automatic'))
+        self.view.setItemData(self.view.currentIndex(), 'Propuesta original de solo lectura', Qt.ToolTipRole)
         self.tool = QComboBox()
-        review_item(self.tool, 'Por Clase', 'class', 'classes')
-        review_item(self.tool, 'Por Polígono', 'polygon', 'polygon')
+        review_item(self.tool, 'Por clase', 'class', 'classes')
+        review_item(self.tool, 'Por polígono', 'polygon', 'polygon')
         self.action = QComboBox()
-        for label, key in [('Asignar clase', 'assign'), ('Confirmar', 'confirm'), ('Revertir', 'revert')]:
-            review_item(self.action, label, key, key)
         self.source_label = QLabel('Clase actual:')
         self.source_class = QComboBox()
         self.target_label = QLabel('Nueva clase:')
@@ -250,32 +263,48 @@ class BurnReviewDialog(QDialog):
         for combo, role in ((self.source_class, 'old'), (self.class_choice, 'new')):
             for i, name in BASIC_CLASSES:
                 review_item(combo, name, i, f'{role}_{i}')
-            review_item(combo, 'Excluir / no concluyente', EXCLUDED, role + '_excluded')
+            review_item(combo, 'Excluir', EXCLUDED, role + '_excluded')
+            combo.setItemData(combo.count() - 1, 'Excluir / no concluyente', Qt.ToolTipRole)
         self.source_class.setCurrentIndex(1)
         self.class_choice.setCurrentIndex(2)
         for widget in (self.view, self.tool, self.action, self.source_label, self.source_class,
                        self.target_label, self.class_choice):
+            if isinstance(widget, QComboBox):
+                widget.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+                widget.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
             row.addWidget(widget)
-        root.addLayout(row)
-        row = QHBoxLayout()
         self.status = QLabel()
         self.editor = _RasterEditor(self.review, self._update_status)
-        fit = QPushButton('Ajustar imagen')
-        set_review_icon(fit, 'fit')
-        fit.setAutoDefault(False); fit.clicked.connect(self.editor.fit); row.addWidget(fit)
-        self.apply_selection = QPushButton('Aplicar a clase')
-        self.apply_selection.setAutoDefault(False)
-        self.apply_selection.clicked.connect(self._apply_selection)
-        row.addWidget(self.apply_selection)
         self.clear_selection = QPushButton('Borrar selección')
         set_review_icon(self.clear_selection, 'clear')
         self.clear_selection.setAutoDefault(False)
-        self.clear_selection.clicked.connect(self.editor.clear_polygon); row.addWidget(self.clear_selection)
-        self.mode_hint = QLabel()
-        row.addWidget(self.mode_hint)
-        row.addStretch()
+        self.clear_selection.clicked.connect(self.editor.clear_polygon)
+        row.addWidget(self.clear_selection)
+        row.addStretch(1)
+        self.apply_selection = QPushButton('Aplicar Re-clasificación')
+        self.apply_selection.setAutoDefault(False)
+        self.apply_selection.setToolTip(
+            'Aplica la operación, confirma todos los píxeles pendientes y actualiza la alternativa de P₀. '
+            'Para aceptar la propuesta sin cambios, selecciona la misma clase actual y nueva.')
+        self.apply_selection.setStyleSheet(
+            'QPushButton{background:#087550;color:white;border:1px solid #04583c;'
+            'border-radius:4px;padding:4px 10px;font-weight:bold;}'
+            'QPushButton:hover{background:#09875d;} QPushButton:pressed{background:#055538;}'
+            'QPushButton:disabled{background:#e2eee8;color:#50675c;border-color:#acc7b9;}')
+        shadow = QGraphicsDropShadowEffect(self.apply_selection)
+        shadow.setOffset(0, 1)
+        shadow.setBlurRadius(6)
+        shadow.setColor(QColor(12, 57, 39, 110))
+        self.apply_selection.setGraphicsEffect(shadow)
+        self.apply_selection.clicked.connect(self._apply_selection)
+        row.addWidget(self.apply_selection)
         root.addLayout(row)
-        background_row=QHBoxLayout()
+        background_row = QHBoxLayout()
+        self.fit_button = QPushButton('Ajustar imagen')
+        set_review_icon(self.fit_button, 'fit')
+        self.fit_button.setAutoDefault(False)
+        self.fit_button.clicked.connect(self.editor.fit)
+        background_row.addWidget(self.fit_button)
         background_row.addWidget(QLabel('Sentinel-2 · Color natural'))
         self.background_group=QButtonGroup(self)
         self.background_group.setExclusive(True)
@@ -292,7 +321,7 @@ class BurnReviewDialog(QDialog):
         self.background_status=QLabel('')
         self.background_status.setMinimumWidth(80)
         background_row.addWidget(self.background_status,1)
-        background_row.addWidget(QLabel('Transparencia de clases'))
+        background_row.addWidget(QLabel('Transparencia'))
         self.class_transparency_slider=QSlider(Qt.Horizontal)
         self.class_transparency_slider.setRange(0,100)
         self.class_transparency_slider.setValue(self.editor.class_transparency)
@@ -300,35 +329,42 @@ class BurnReviewDialog(QDialog):
         self.class_transparency_slider.setMaximumWidth(185)
         self.class_transparency_slider.setToolTip('0 %: colores opacos · 100 %: solo fondo. No cambia la clasificación ni el P₀.')
         self.class_transparency_slider.setAccessibleName('Transparencia de las clases de probabilidad')
-        self.class_transparency_label=QLabel(f'{self.editor.class_transparency} %')
-        self.class_transparency_label.setMinimumWidth(38)
-        self.class_transparency_slider.valueChanged.connect(self._class_transparency_changed)
+        self.class_transparency_slider.valueChanged.connect(self.editor.set_class_transparency)
         background_row.addWidget(self.class_transparency_slider)
-        background_row.addWidget(self.class_transparency_label)
         root.addLayout(background_row)
-        root.addWidget(self.editor, 1); root.addWidget(self.status)
+        root.addWidget(self.editor, 1)
+        status_row = QHBoxLayout()
+        status_row.addWidget(self.status)
+        self.mode_hint = QLabel()
+        self.mode_hint.setWordWrap(True)
+        self.mode_hint.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        status_row.addWidget(self.mode_hint, 1)
+        root.addLayout(status_row)
         self.view.currentIndexChanged.connect(self._view_changed)
         self.tool.currentIndexChanged.connect(self._tool_changed)
         self.action.currentIndexChanged.connect(self._action_changed)
         self.source_class.currentIndexChanged.connect(self._update_edit_controls)
         self.class_choice.currentIndexChanged.connect(self._update_edit_controls)
-        self._tool_changed()
         buttons = QHBoxLayout()
-        for label, slot in [('Confirmar pendientes', self._confirm_all), ('Revertir todo', self._revert_all),
-                            ('Abrir revisión guardada', self._open), ('Guardar nueva revisión', self._save)]:
-            button = QPushButton(label); button.setAutoDefault(False); button.clicked.connect(slot); buttons.addWidget(button)
+        self.revert_all_button = QPushButton('Revertir todo')
+        self.revert_all_button.setAutoDefault(False)
+        self.revert_all_button.clicked.connect(self._revert_all)
+        buttons.addWidget(self.revert_all_button)
+        for label, slot in [('Abrir revisión guardada', self._open), ('Guardar nueva revisión', self._save)]:
+            button = QPushButton(label)
+            button.setAutoDefault(False)
+            button.clicked.connect(slot)
+            buttons.addWidget(button)
         root.addLayout(buttons)
+        self._tool_changed()
         # The external reference and FIRMS/EMS controls have been removed
         # from this dialog. Keep legacy provenance readable on saved reviews.
         if basin_source is not None:
             from .burn_po_panel import BurnPoPanel
             self.po_panel = BurnPoPanel(self, basin_source)
             root.insertWidget(3, self.po_panel)
+            background_row.addWidget(self.po_panel.show_button)
             self.finished.connect(self.po_panel.dispose)
-
-    def _class_transparency_changed(self,value):
-        self.class_transparency_label.setText(f'{value} %')
-        self.editor.set_class_transparency(value)
 
     def _select_background(self,slot):
         if self._background_slot==slot:
@@ -374,11 +410,19 @@ class BurnReviewDialog(QDialog):
         dialog = cls(review.automatic, grid['gt'], grid['wkt'], data['base'], data['dates'],
                      parent, score=data['score'], provenance=review.saved_provenance, basin_source=basin_source)
         dialog.review = review
-        dialog.editor.review = review
-        dialog.editor.refresh()
-        dialog._saved_history = len(review.history)
-        dialog._render_firms()
+        dialog._show_saved_review()
         return dialog
+
+    def _show_saved_review(self):
+        # Show the same classification used to compute the loaded P₀ alternative.
+        self.editor.review = self.review
+        with QSignalBlocker(self.view):
+            self.view.setCurrentIndex(self.view.findData('reviewed'))
+        self._view_changed()
+        self._update_status()
+        self._render_firms()
+        self._saved_history = len(self.review.history)
+        self._context_dirty = False
 
     def _reference(self):
         if QMessageBox.question(self, 'Referencia independiente',
@@ -528,7 +572,13 @@ class BurnReviewDialog(QDialog):
     def _tool_changed(self):
         self.editor.mode = self.tool.currentData()
         self.editor.clear_polygon()
-        self._update_edit_controls()
+        action = ('Asignar clase', 'assign') if self.editor.mode == 'class' else ('Confirmar', 'confirm')
+        with QSignalBlocker(self.action):
+            self.action.clear()
+            for title, key in (action, ('Revertir', 'revert')):
+                review_item(self.action, title, key, key)
+            self.action.setCurrentIndex(0)
+        self._action_changed()
 
     def _action_changed(self):
         self.editor.action = self.action.currentData()
@@ -536,61 +586,70 @@ class BurnReviewDialog(QDialog):
 
     def _update_edit_controls(self):
         by_class = self.tool.currentData() == 'class'
-        editable = self.view.currentData() != 'automatic'
-        assign = self.action.currentData() == 'assign'
+        editable = self.view.currentData() == 'reviewed'
+        assign = by_class and self.action.currentData() == 'assign'
         self.editor.class_code = self.class_choice.currentData()
-        self.source_label.setVisible(by_class)
-        self.source_class.setVisible(by_class)
-        self.source_class.setEnabled(editable)
-        self.target_label.setVisible(assign)
-        self.class_choice.setVisible(assign)
-        self.class_choice.setEnabled(editable and assign)
-        self.clear_selection.setVisible(not by_class)
-        self.clear_selection.setEnabled(editable)
-        self.apply_selection.setText('Aplicar a clase' if by_class else 'Aplicar polígono')
+        self.tool.setEnabled(editable)
+        self.action.setEnabled(editable)
+        self.revert_all_button.setEnabled(editable)
+        if by_class:
+            self.clear_selection.hide()
+        for widget in (self.source_label, self.source_class):
+            widget.setVisible(by_class)
+            widget.setEnabled(by_class and editable)
+        for widget in (self.target_label, self.class_choice):
+            widget.setVisible(assign)
+            widget.setEnabled(assign and editable)
+        if not by_class:
+            self.clear_selection.show()
+        self.clear_selection.setEnabled(editable and not by_class)
         set_review_icon(self.apply_selection, 'apply' if by_class else 'applypolygon')
-        self.apply_selection.setEnabled(editable and (not by_class or not assign or
-                                        self.source_class.currentData() != self.class_choice.currentData()))
-        self.mode_hint.setText(('Clase supervisada completa (incluye buffer)' if by_class else
-                                'Polígono: clics y aplicar') + ' · Rueda: zoom · Botón central: desplazar')
+        self.apply_selection.setEnabled(editable)
+        if not editable:
+            hint = 'Para editar selecciona Supervisada'
+        elif not by_class:
+            hint = 'Marca al menos tres vértices y aplica'
+        elif assign and self.source_class.currentData() == self.class_choice.currentData():
+            hint = 'Confirmar pendientes sin cambiar clases'
+        else:
+            hint = 'Clase completa, incluido el margen de la cuenca'
+        self.mode_hint.setText(hint + ' · Rueda para zoom · Botón central para desplazar')
 
     def _apply_selection(self):
-        if self.view.currentData() == 'automatic':
+        if self.view.currentData() != 'reviewed':
             return
         if self.tool.currentData() == 'polygon':
-            self.editor.apply_polygon()
+            if not self.editor.apply_polygon():
+                self.mode_hint.setText('Dibuja un polígono con tres o más vértices que incluya píxeles válidos.')
             return
         source = self.source_class.currentText()
         target = self.class_choice.currentText()
-        action = self.action.currentData()
-        mask = self.review.class_mask(self.source_class.currentData())
+        assign = self.action.currentData() == 'assign'
+        keep = assign and self.source_class.currentData() == self.class_choice.currentData()
+        if keep:
+            mask = (self.review.automatic >= 0) & (self.review.status == 0)
+            operation = 'Mantener las clases actuales'
+        else:
+            mask = self.review.class_mask(self.source_class.currentData())
+            operation = f'{source} → {target}' if assign else f'Revertir {source} a la propuesta automática'
         count = int(mask.sum())
         if not count:
-            QMessageBox.information(self, 'Por Clase', 'No hay píxeles de la clase seleccionada.')
+            message = 'No quedan píxeles pendientes.' if keep else 'No hay píxeles de la clase seleccionada.'
+            QMessageBox.information(self, 'Por clase', message)
             return
-        if action == 'assign':
-            if self.source_class.currentData() == self.class_choice.currentData():
-                return
-            operation = f'{source} → {target}'
-        elif action == 'confirm':
-            operation = f'Confirmar {source}'
-        else:
-            operation = f'Revertir {source} a la propuesta automática'
         if QMessageBox.question(self, 'Supervisión por clase',
-                f'{operation}\n\nSe actuará sobre {count:,} píxeles de la malla supervisada completa, incluido el buffer si existe. '
+                f'{operation} ({count:,} píxeles).\nSe confirmarán todos los pendientes, incluido el margen de la cuenca. '
                 '¿Continuar?', QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
             return
-        self.editor._apply(mask)
-
-    def _confirm_all(self):
-        mask = (self.review.automatic >= 0) & (self.review.status == 0)
-        if mask.any() and QMessageBox.question(self, 'Confirmar', '¿Confirmar todos los píxeles aún pendientes?') == QMessageBox.Yes:
-            self.review.confirm(mask); self.editor.refresh()
+        self.editor._apply(mask, keep_classes=keep)
 
     def _revert_all(self):
+        if self.view.currentData() != 'reviewed':
+            return
         mask = self.review.status != 0
         if mask.any() and QMessageBox.question(self, 'Revertir', '¿Descartar todas las correcciones actuales?') == QMessageBox.Yes:
-            self.review.revert(mask); self.editor.refresh()
+            self.review.revert(mask)
+            self.editor.refresh()
 
     def _open(self):
         path = QFileDialog.getExistingDirectory(self, 'Abrir carpeta de revisión',
@@ -603,13 +662,7 @@ class BurnReviewDialog(QDialog):
         try:
             self.review = load_review(path, self.review.automatic, self.grid, self.dates, self.output_folder)
             self.provenance = deepcopy(self.review.saved_provenance)
-            self._context_dirty = False
-            self.editor.review = self.review
-            self.editor.clear_polygon()
-            self.editor.refresh()
-            self._render_firms()
-            self._saved_history = len(self.review.history)
-            self._context_dirty = False
+            self._show_saved_review()
         except (ValueError, OSError, RuntimeError) as error:
             QMessageBox.warning(self, 'No se pudo abrir la revisión', str(error))
 
@@ -647,7 +700,7 @@ class BurnReviewDialog(QDialog):
                 self._cancel_tasks()
                 if hasattr(self, 'po_panel'):
                     self.po_panel.dispose()
-                    self.po_panel.refresh_button.setEnabled(False)
+                    self.apply_selection.setEnabled(False)
                     self.po_panel.show_button.setEnabled(False)
                     self.po_panel.apply_button.setEnabled(False)
                 QMessageBox.warning(self, 'Revisión sin guardar',

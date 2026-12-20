@@ -1,6 +1,7 @@
 """Preview the hydrological effect of supervised burn classes without applying it."""
 from copy import deepcopy
 
+import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QTimer
 from qgis.PyQt.QtWidgets import (QGroupBox, QHBoxLayout, QLabel, QMessageBox,
@@ -10,6 +11,10 @@ from qgis.core import QgsApplication, QgsTask
 from . import burn_po
 from .satellite_burn_icons import set_review_icon
 from .po_soil import NAMES, applied_basin_mean, inputs
+
+
+class _PendingBasin(ValueError):
+    """The source is still being prepared. Retry without starting a worker."""
 
 
 class BurnPoPanel(QGroupBox):
@@ -30,17 +35,15 @@ class BurnPoPanel(QGroupBox):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         row = QHBoxLayout()
-        self.refresh_button = QPushButton('Recalcular alternativa')
-        self.refresh_button.clicked.connect(self.refresh)
-        self.show_button = QPushButton('Mostrar perímetro en QGIS')
+        # The map command lives beside the class transparency slider.
+        self.show_button = QPushButton('Mostrar perímetro en QGIS', review_dialog)
         self.show_button.clicked.connect(self.show_perimeter)
         self.apply_button = QPushButton('Aplicar P₀ supervisado')
         self.apply_button.clicked.connect(self.apply)
-        for button, icon in ((self.refresh_button, 'calc'), (self.show_button, 'boundary'),
-                             (self.apply_button, 'applypo')):
+        for button, icon in ((self.show_button, 'boundary'), (self.apply_button, 'applypo')):
             set_review_icon(button, icon)
             button.setAutoDefault(False)
-            row.addWidget(button)
+        row.addWidget(self.apply_button)
         row.addStretch()
         layout.addLayout(row)
         self.show_button.setEnabled(False)
@@ -49,15 +52,15 @@ class BurnPoPanel(QGroupBox):
 
     def context(self):
         d = self.basin_source() if self.basin_source else None
-        if d is None or sip.isdeleted(d) or d._disposed or d.analysis is None:
+        if d is None or sip.isdeleted(d) or d._disposed:
             raise ValueError('Seleccione en Satélite la divisoria de una consulta de cuenca abierta.')
-        if d._resolution_pending or d._surface_pending or not d._surface_valid or d._saving_project:
-            raise ValueError('Espere a que finalice el cálculo de la divisoria y el MDT.')
+        if d.analysis is None or d._resolution_pending or d._surface_pending or not d._surface_valid or d._saving_project:
+            raise _PendingBasin('Esperando a que finalice el cálculo de la divisoria y el MDT…')
         controller = d._internal_po_controller
         analysis = d.analysis
         clc = controller.clc.result
         if not clc or not clc.features:
-            raise ValueError('Espere al recorte CLC2000 de esa cuenca.')
+            raise _PendingBasin('Esperando al recorte CLC2000 de esa cuenca…')
         widget = d.basin_hydrology_widget
         choice = widget.po_soil_choice()
         overrides = dict(controller._overrides or {})
@@ -68,39 +71,45 @@ class BurnPoPanel(QGroupBox):
         key = (id(d), id(analysis), id(clc), str(dem), repr(choice), repr(sorted(overrides.items())))
         return d, controller, analysis, clc, choice, overrides, dem, key
 
-    def refresh(self, *_):
-        self.result = None
-        self.schedule()
+    def _matches(self, key):
+        return key == self.key and np.array_equal(self.last_classes, self.review_dialog.review.reviewed)
+
+    def _context_error(self, error):
+        self.status.setText(str(error))
+        if isinstance(error, _PendingBasin) and not self.disposed:
+            self.timer.start(1500)
 
     def schedule(self, *_):
         if self.disposed:
             return
-        if self.result is not None:
-            import numpy as np
+        if self.result is not None or self.task is not None:
             try:
-                if self.context()[-1] == self.key and np.array_equal(
-                        self.last_classes, self.review_dialog.review.reviewed):
-                    self.render()
+                if self._matches(self.context()[-1]):
+                    # Confirmations can change the pending count without
+                    # changing a single pixel of the hydrological input.
+                    if self.result is not None:
+                        self.render()
                     return
             except (ValueError, RuntimeError, OSError):
                 pass
         if self.task is not None:
-            self.task.cancel()
-            self.task = None
-        self.result = None
+            old, self.task = self.task, None
+            old.cancel()
+        self.result = self.key = self.last_classes = None
         self.show_button.setEnabled(False)
         self.apply_button.setEnabled(False)
         self.status.setText('Actualizando la propuesta de P₀…')
         self.timer.start(250)
 
     def calculate(self):
-        if self.disposed:
+        if self.disposed or self.task is not None:
             return
+        self.timer.stop()
         try:
             d, controller, analysis, clc, choice, overrides, dem, key = self.context()
             soil = inputs(d, controller.project, choice)
         except (ValueError, RuntimeError, OSError) as error:
-            self.status.setText(str(error))
+            self._context_error(error)
             return
         review = self.review_dialog.review
         classes = review.reviewed.copy()
@@ -120,15 +129,16 @@ class BurnPoPanel(QGroupBox):
                 self.status.setText('No se pudo calcular la alternativa: ' + str(error or 'cancelada'))
                 return
             try:
-                if self.context()[-1] != key:
+                if not self._matches(self.context()[-1]):
                     self.schedule()
                     return
             except (ValueError, RuntimeError, OSError) as exc:
-                self.status.setText(str(exc))
+                self._context_error(exc)
                 return
-            self.result, self.key, self.last_classes = result, key, classes
+            self.result = result
             self.render()
         job = QgsTask.fromFunction('HidroCAUMAX · Comparación P₀ posincendio', work, on_finished=done)
+        self.key, self.last_classes = key, classes
         self.task = job
         if not QgsApplication.taskManager().addTask(job):
             self.task = None
@@ -161,11 +171,11 @@ class BurnPoPanel(QGroupBox):
         for method in result['choice']['checked']:
             a, b = result['baseline'].get(method, {}), result['adjusted'].get(method, {})
             lines.append(f"{NAMES[method]}: {self._value(a.get('mean_mm'))} → {self._value(b.get('mean_mm'))}.")
-        lines.append('P₀ aplicado según la selección de grupos: ' +
+        lines.append('P₀ según la selección de grupos: ' +
                      self._value(self._applied(result['baseline'])) + ' → ' +
                      self._value(self._applied(result['adjusted'])))
-        lines.append(f'{pending:,} píxeles pendientes de supervisión. No se altera el Método Racional.'
-                     if pending else 'Supervisión completa. Pulse Aplicar para activar el escenario.')
+        lines.append(f'{pending:,} píxeles pendientes. «Aplicar Re-clasificación» confirmará los pendientes.'
+                     if pending else 'Supervisión completa. Pulse «Aplicar P₀ supervisado» para activar el escenario.')
         if scenario['observed_pct'] < 100:
             lines.append('Cobertura parcial: la superficie no observada podría contener otras zonas quemadas.')
         self.status.setText('\n'.join(lines))
@@ -174,9 +184,15 @@ class BurnPoPanel(QGroupBox):
                                      and self._applied(result['adjusted']) is not None)
 
     def _current(self):
-        if self.result is None or self.context()[-1] != self.key:
-            raise ValueError('El resultado ya no corresponde a los datos activos. Recalcule la alternativa.')
-        return self.context()[0]
+        try:
+            context = self.context()
+        except (ValueError, RuntimeError, OSError):
+            self.schedule()
+            raise
+        if self.result is None or not self._matches(context[-1]):
+            self.schedule()
+            raise ValueError('Los datos han cambiado. Espere a que se actualice la alternativa.')
+        return context[0]
 
     def show_perimeter(self):
         try:
@@ -214,7 +230,8 @@ class BurnPoPanel(QGroupBox):
             d = self._current()
             if self.pending():
                 raise ValueError('Confirme o corrija todos los píxeles pendientes antes de aplicar.')
-            scenario = deepcopy(self.result['scenario'])
+            proposal = self.result
+            scenario = deepcopy(proposal['scenario'])
             if self._applied(self.result['adjusted']) is None:
                 raise ValueError('No hay P₀ posincendio válido para la selección de grupos.')
             if QMessageBox.question(self, 'Aplicar P₀ posincendio',
@@ -222,6 +239,9 @@ class BurnPoPanel(QGroupBox):
                     f"{scenario['observed_pct']:.1f} % observado)? Se mantienen los usos originales "
                     "fuera del perímetro y podrá restaurar el P₀ original.") != QMessageBox.Yes:
                 return
+            # The modal confirmation runs a nested Qt event loop.
+            if self._current() is not d or self.pending() or self.result is not proposal:
+                raise ValueError('Los datos han cambiado. Revise la nueva propuesta antes de aplicarla.')
             from .satellite_burn_io import export_review
             review = self.review_dialog
             folder = export_review(review.output_folder, review.review, review.score,

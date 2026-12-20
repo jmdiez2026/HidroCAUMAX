@@ -365,6 +365,12 @@ class SatelliteDialog(QDialog):
         self.emphasize.toggled.connect(self._display_zone)
         self.tolerance.valueChanged.connect(self._classify)
         form.addWidget(self.balance)
+        # Measure with the dialog style before relaxing its minimum heights locally.
+        for control in (self.zone, self.tolerance, self.export):
+            control.ensurePolished()
+            height = max(control.minimumHeight(), control.sizeHint().height())
+            control.setStyleSheet('padding: 2px 8px;' if control is self.export else 'min-height: 0px;')
+            control.setFixedHeight(round(height * .9))
         self.balance.hide()
         self.interpretation = SatelliteInterpretation()
         self.compare = SatelliteCompare(sidebar=self.interpretation)
