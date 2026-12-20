@@ -459,3 +459,6 @@ Mantener 12120 provisional; 14100, 14200, 14210 y 14220 son alternativas sujetas
 
 ### 20/12/2026: control numérico exhaustivo del SNCZI
 Véase [auditoría de las fuentes y divergencias](auditoria_tabla_po_snczi.md): 178 filas históricas y 712 valores A–D coinciden con el motor, 172 bandas compartidas con 5.2-IC. No es una homologación de las clases ni prueba de atributos WFS. WFS 122/220: conservar justificación obligatoria para perfil cero y diferenciar cubierta real y zona descubierta. No incorporar cuantías modernas al cálculo histórico.
+
+### 20/12/2026 · Revisión 4.23 (v1.0.269)
+WFS 231/232 conservan 22221/22210 como propuestas provisionales; toda alternativa requiere justificación. WFS232 incorpora 22220 (frutales regados, subtipo no determinado), numéricamente idéntico a 22221/22222/22223. 31100 sigue condicionado a especie y estructura de frondosa espesa. DA10/11/12/13/15/16 no se reconstruyen desde WFS; detalle PAC/REGEPA obligatorio desde 2019 no acredita 2017. 204 alternativas catalogadas; 46 clases: 15 coincidencias de perfil, 29 provisionales, 2 de supervisión obligatoria. Véase registro §4.23.

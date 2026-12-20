@@ -837,9 +837,9 @@ class AuxiliaryTests(unittest.TestCase):
         self.assertEqual([forward[c] for c in ('231','232','235')],['222','223 224','200 241'])
         self.assertEqual(reverse['224'],'150; 220; 232; 250')
         self.assertIn('220 solo si cultivo protegido',next(r[5] for r in native if r[0]=='224'))
-        for cov,wet in [(222,['22221']),(223,['22223','22222']),(224,['22223'])]:
-            self.assertEqual(propose((cov,(31,))),(['22210']+(['31100'] if cov==224 else []),None))
-            self.assertEqual(propose((cov,(32,))),(wet+(['31100'] if cov==224 else []),None))
+        for cov,wet in [(222,['22221']),(223,['22223','22222','22220']),(224,['22223'])]:
+            self.assertEqual(propose((cov,(31,))),(['22210']+(['31100'] if cov in (223,224) else []),None))
+            self.assertEqual(propose((cov,(32,))),(wet+(['31100'] if cov in (223,224) else []),None))
             self.assertEqual(propose((cov,(31,32)))[0],[])
         self.assertEqual(propose((231,(31,)))[1],'22110')
         self.assertEqual(propose((232,(32,)))[1],'22320')
@@ -932,6 +932,30 @@ class AuxiliaryTests(unittest.TestCase):
                 self.assertEqual(decision_status(key[0],rule,note),'provisional')
                 self.assertEqual(decision_status(key[0],rule,'Auxiliar WFS · CLC2018'),'provisional')
                 self.assertEqual(decision_status(key[0],rule,'Ficha agronómica de prueba'),'supervisada')
+
+    def test_fruit_regime_alternatives_require_documented_evidence(self):
+        from caumax_consulta.siose_wfs import candidate_rules, needs_justification, default_rule
+        from caumax_consulta.siose_wfs_attributes import compatible_rules
+        from caumax_consulta.siose_ar import RULES
+        for code in (231,232):
+            tagged_code=tagged(code)
+            self.assertEqual(default_rule(tagged_code),'22221' if code==231 else '22210')
+            for rule in candidate_rules(tagged_code):
+                if rule==default_rule(tagged_code):
+                    continue
+                self.assertTrue(needs_justification(tagged_code,rule))
+                for note in ('','Auxiliar WFS · SIGPAC 2017','Hipótesis WFS · no verificada'):
+                    with self.assertRaises(ValueError):
+                        decision_note(tagged_code,rule,note,manual=True)
+                evidence='Prueba sintética: identidad, régimen, cubierta, fecha y geometría comprobadas'
+                self.assertEqual(decision_note(tagged_code,rule,evidence),evidence)
+        self.assertIn('22220',compatible_rules(232,regime='R'))
+        self.assertNotIn('22220',compatible_rules(232,regime='S'))
+        self.assertEqual(RULES['22220'].flat.values,(95,42,22,15))
+        self.assertEqual(RULES['22220'].steep.values,(80,34,19,14))
+        original=inv([('x',self.one,[(232,1.)])])
+        self._check_four_groups(original,{(tagged(232),()):'22220'},
+            ((.5,[95,42,22,15]),(.75,[80,34,19,14])))
 
     def test_fruit_threshold_by_regime_and_slope(self):
         from caumax_consulta.siose_ar import RULES

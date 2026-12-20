@@ -37,7 +37,7 @@ SUGGEST = {
     200: '21100 21200 24100',
     210: '21100 21210',
     222: '22221 22210',
-    223: '22210 22222 22223',
+    223: '22210 22222 22223 22220 31100',
     224: '22210 22223 31100',
     231: '22100',
     232: '22300',
@@ -155,10 +155,29 @@ VINE_OLIVE_GUIDANCE = {
 
 FRUIT_GUIDANCE = {
     222: 'Cítricos: 22221 si cumple el perfil histórico; 22210 si secano acreditado. Tras abandono 38/DA22, comprobar si conserva estructura o ha cambiado la cubierta.',
-    223: 'Frutales no cítricos: identificar especie, riego efectivo y estructura conservada; tras abandono, justificar la cubierta actual, no una labor herbácea.',
+    223: 'Frutales no cítricos: incluye frutos secos y algarrobo. 22220 si regadío acreditado sin subtipo; 22222/22223 requieren especie. 31100 solo si algarrobo y estructura forestal espesa acreditados. Tras abandono, justificar la cubierta actual, no una labor herbácea.',
     224: 'Frutos secos: 22210/22223 según régimen. El algarrobo se incluye aquí en SIOSE AR, pero CLC europeo lo remite a 311; 31100 solo si la especie, estructura forestal espesa, fecha y geometría sustentan el perfil histórico.',
     241: 'Otros cultivos permanentes: no equivale por número a CLC 24100 (asociación anual/permanente). Justificar el cultivo real, régimen o cubierta actual si abandonado.',
 }
+
+
+PERMANENT_CROP_GUIDANCE = ('DA10/11/12/13/15/16 declara el producto del año de referencia, no verifica '
+    'por sí solo la cubierta 200, su estructura ni régimen. En 222 sin 31/32, distinguir secano y regadío. '
+    '223 incluye frutos secos y algarrobo; 224 también incluye algarrobo. 22220 identifica frutal regado '
+    'sin subtipo, 22222/22223 requieren especie; 31100 exige comprobar especie y estructura de frondosa '
+    'espesa. 37 en leñosas requiere resolver el estado antes de proponer labor. Justificar cubierta, '
+    'régimen, especie cuando proceda, geometría, fecha y fuente. Las filas 221/223 conservan el mismo P₀ '
+    'entre regímenes, sin afirmar igualdad física de manejo.')
+
+def permanent_crop_review(key):
+    cov, attrs = key[:2]
+    crop = crop_group(key)
+    return (cov == 200 and crop in PERMANENT
+            or cov in (223,224)
+            or cov == 222 and not bool(set(attrs) & {31,32})
+            or cov in (222,223,224,231,232,241) and 37 in attrs)
+
+
 ASSOCIATION_GUIDANCE = ('Asociación leñosa indivisible: confirmar disposición y dominancia, régimen y estado. '
                         '24212/24222 solo con mosaico compatible; 24230 con secano y regadío acreditados y laboreo R/N. '
                         '22x si se justifica composición/dominio; no asumir reparto 50/50. Tras abandono, acreditar cubierta actual.')
@@ -536,7 +555,7 @@ def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or herbaceous_review(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or wetland_review(key) or port_air_review(key) or urban_review(key) or recreation_review(key) or industry_review(key) or utility_review(key) or community_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or herbaceous_review(key) or permanent_crop_review(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or wetland_review(key) or port_air_review(key) or urban_review(key) or recreation_review(key) or industry_review(key) or utility_review(key) or community_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -617,13 +636,16 @@ def conflicts(key):
         problems.append('Estado en construcción y abandono/ruinas simultáneos: identificar cubierta actual')
     if ({37,38} <= flags or (37 in flags and crop == 22) or (38 in flags and crop == 17)):
         problems.append('Barbecho y abandono simultáneos: identificar estado actual')
-    if (crop == 17 and cov not in (200,210,280)) or (37 in flags and woody_association(key)):
+    if ((crop == 17 and cov not in (200,210,280))
+            or (37 in flags and (cov in (222,223,224,231,232,241) or woody_association(key)
+                                 or crop in PERMANENT))):
         problems.append('Barbecho incompatible con la cobertura')
     if 47 in flags and (cov < 200 or cov >= 400 or cov == 335):
         problems.append('Incendio sobre cobertura atípica')
     if crop is not None and crop not in CROPS:
         problems.append('Grupo de cultivo sin catalogar')
-    if ((crop in PERMANENT and cov not in (200,PERMANENT[crop]))
+    if ((crop in PERMANENT and cov not in (200,PERMANENT[crop])
+             and not (cov == 223 and crop == 13))
             or (crop in HERBACEOUS and cov not in (200,210,280))
             or (crop == 2 and 31 in flags)
             or (crop == 14 and cov not in (200,290,300,301,302))):
@@ -784,10 +806,10 @@ def _propose_cover(key):
             return [code], code if auto else None
         if cov in (222,223,224,241):
             codes = (['22210','21100'] if dry and cov == 241 else ['22210'] if dry else ['22221'] if cov == 222 else
-                     ['22223','21210'] if cov == 241 else ['22223'] if cov == 224 else ['22223','22222'])
+                     ['22223','21210'] if cov == 241 else ['22223'] if cov == 224 else ['22223','22222','22220'])
             # Carob is a semantic exception in European CLC, not an
             # inference of a dense historical broadleaf forest profile.
-            if cov == 224:
+            if cov in (223,224):
                 codes = codes + ['31100']
             return codes, None
     if cov == 132 and flags & {26,29}:

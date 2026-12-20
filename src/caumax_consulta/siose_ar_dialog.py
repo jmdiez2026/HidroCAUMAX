@@ -16,7 +16,7 @@ from .siose_ar import (VEGETATION_GUIDANCE, WOODY_GUIDANCE, abandoned_woody_crop
     nave_review, NAVE_GUIDANCE, energy_review, ENERGY_GUIDANCE, vessel_review, VESSEL_GUIDANCE, mining_review, MINING_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE,
     rural_review, open_urban_review, artificial_state_review, road_review, ROAD_GUIDANCE,
     channel_review, over_water_review, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, wetland_review, port_air_review, PORT_AIR_GUIDANCE, urban_review, urban_profile_review, URBAN_GUIDANCE, recreation_review, RECREATION_GUIDANCE, industry_review, INDUSTRY_GUIDANCE, utility_review, UTILITY_GUIDANCE, community_review, COMMUNITY_GUIDANCE)
-from .siose_ar import herbaceous_review, HERBACEOUS_GUIDANCE
+from .siose_ar import herbaceous_review, HERBACEOUS_GUIDANCE, permanent_crop_review, PERMANENT_CROP_GUIDANCE
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
     profile_status, OFFSET, UNCONFIRMED_PREFIXES, AUTO_PREFIXES, CONTEXT_ONLY, WATER_GUIDANCE,
     has_user_evidence, decision_status, decision_note)
@@ -31,7 +31,7 @@ def _isolate_rule_note(box, field, coverage, *, forest=False):
         nonlocal previous
         current = box.currentData()
         drafts[previous] = field.text()
-        if (forest or coverage in (102, 105, 145, 200, 210, 222, 223, 224, 231, 232, 241, 280, 300, 301, 320, 400, 412, 423, OFFSET+411, OFFSET+412, OFFSET+123, OFFSET+150, OFFSET+163, OFFSET+220, OFFSET+232, OFFSET+235, OFFSET+236, OFFSET+320, OFFSET+330) or coverage in WATER_GUIDANCE or coverage in ASSOCIATED_CROPS
+        if (forest or coverage in (102, 105, 145, 200, 210, 222, 223, 224, 231, 232, 241, 280, 300, 301, 320, 400, 412, 423, OFFSET+411, OFFSET+412, OFFSET+123, OFFSET+150, OFFSET+163, OFFSET+220, OFFSET+231, OFFSET+232, OFFSET+235, OFFSET+236, OFFSET+320, OFFSET+330) or coverage in WATER_GUIDANCE or coverage in ASSOCIATED_CROPS
                 or any(k in ('21100-viveros', '21220', '32400-empantanadas') for k in (previous, current))):
             field.setText(drafts.get(current, ''))
         previous = current
@@ -100,6 +100,8 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         association = woody_association(key)
         if woody or association or cov in WOODY_GUIDANCE:
             info.append(WOODY_GUIDANCE[woody or association or cov])
+        if permanent_crop_review(key):
+            info.append(PERMANENT_CROP_GUIDANCE)
         if herbaceous_review(key):
             info.append(HERBACEOUS_GUIDANCE)
         if unidentified_abandoned_crop(key):
@@ -217,7 +219,10 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             if unidentified_abandoned_crop(source) and 47 not in source[1]:
                 field.setPlaceholderText('Cubierta actual, geometría, fecha y fuente')
                 guidance = UNKNOWN_ABANDONMENT_GUIDANCE
-            if source[0] in (OFFSET+232,224,200) and value == '31100':
+            if permanent_crop_review(source) and not woody and 47 not in source[1]:
+                guidance = PERMANENT_CROP_GUIDANCE
+                field.setPlaceholderText('Cubierta, especie, régimen, geometría, fecha y fuente')
+            if source[0] in (OFFSET+232,223,224,200) and value == '31100':
                 field.setPlaceholderText('Especie, estructura forestal, geometría, fecha y fuente')
             if (source[0] == 241 and not woody or special_crop(source)
                     or source[0] == OFFSET+235) and 47 not in source[1]:
@@ -561,6 +566,8 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
             raise ValueError(ENERGY_GUIDANCE)
         if nave_review(key) and not has_user_evidence(note):
             raise ValueError(NAVE_GUIDANCE)
+        if permanent_crop_review(key) and value != '21100-viveros' and not has_user_evidence(note):
+            raise ValueError('Falta la justificación. ' + PERMANENT_CROP_GUIDANCE)
         if herbaceous_review(key) and value != '21100-viveros' and not has_user_evidence(note):
             raise ValueError('Falta la justificación. ' + HERBACEOUS_GUIDANCE)
         if native_review_required(key) and value != '21100-viveros' and not has_user_evidence(note):
@@ -643,7 +650,7 @@ def read_approved_rules(log):
             historical = value in item.get('proposed_rules', ())
         if key[0] == 241 and RULES[value].code in ('22200','24100'):
             historical = value in item.get('proposed_rules', ())
-        if (protected_crop(key) or herbaceous_review(key) or special_crop(key) or forest_review(key) or multifunction_review(key)
+        if (protected_crop(key) or herbaceous_review(key) or permanent_crop_review(key) or special_crop(key) or forest_review(key) or multifunction_review(key)
                 or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key) or road_review(key) or channel_review(key)
                 or wetland_review(key) or port_air_review(key) or urban_review(key) or urban_profile_review(key[0],value) or recreation_review(key) or industry_review(key) or utility_review(key) or community_review(key) or key[0] == 280) and value in item.get('proposed_rules', ()):
             # An old approved profile can be viewed but does not bypass the

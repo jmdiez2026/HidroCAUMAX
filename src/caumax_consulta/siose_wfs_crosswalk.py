@@ -5,7 +5,7 @@ components. CODIIGE collapses land use, cover and attributes. Several
 CODIIGE classes are activity complexes, not native cover codes at all.
 The native catalogue and WFS descriptions are documented by IGN.
 """
-from .siose_ar import HERBACEOUS_GUIDANCE
+from .siose_ar import HERBACEOUS_GUIDANCE, PERMANENT_CROP_GUIDANCE, PERMANENT, permanent_crop_review
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
 from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE, ROAD_COVERS, ROAD_GUIDANCE
 from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, PORT_AIR_COMPONENTS, PORT_AIR_GUIDANCE, URBAN_COMPONENTS, RECREATION_COMPONENTS, INDUSTRY_COMPONENTS, INDUSTRY_USE_CODES, UTILITY_COMPONENTS, UTILITY_USE_CODES, COMMUNITY_COMPONENTS, COMMUNITY_USE_CODES
@@ -37,8 +37,8 @@ CONTEXT.update({
     163: 'Pista sellada, actividad, recinto y estado. Pista no sellada: 142 deportiva/agrícola/forestal o 121 militar. Abandono: conservar 124 solo con estructuras y sin otro uso reconocido. AIP actual no demuestra estado 2017.',
     171: '12120 provisional; 12100/12110 con evidencia. Suministro/depuración/desalación: diferenciar instalaciones, lagunas biológicas y agua libre. EDAR Q2017 es punto a 31/12/2016, no cubierta; panel no mide sello. No inferir fracciones.',
     172: '13200 provisional para vertido; 12120 solo corrección de tratamiento/reciclaje acreditado. CLC132 excluye laguna biológica y restauración. No inferir agua libre o estado tras clausura.',
-    231: 'Riego efectivo y estructura conservada; abandono no declarado.',
-    232: 'Especie, riego efectivo y estructura actual; caso algarrobo 31100 exige justificación específica.',
+    231: '22221 provisional, 22210 solo secano acreditado. Riego efectivo y estructura conservada; abandono no declarado. Alternativa justificada.',
+    232: '22210 provisional. 22220 regadío acreditado sin subtipo; 22222/22223 con especie identificada. Algarrobo 31100 solo con estructura forestal espesa. Alternativas justificadas.',
     235: '200 solo con identidad y estructura leñosa acreditadas; 241 otros permanentes. Industriales/aromáticas: especie, cubierta, régimen, laboreo. No inferir madera.',
     236: 'Asociación o mosaico; comprobar disposición, dominancia y riego. 24230 solo con dos regímenes y laboreo; 22x condicionado. No inferir proporciones.',
     233: 'Régimen 31/32 y manejo no declarados; mismo P₀. Abandono reciente: 221 si conserva alineación; revisar cubierta actual.',
@@ -69,7 +69,7 @@ def rows():
             *(r.flat.values if r else (None,)*4),*(r.steep.values if r else (None,)*4),candidates,CONTEXT[code]])
         for k in keys:
             r=RULES[k]
-            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (111,112,113,114,123,130,140,163,171,172,210,411,412) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
+            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (111,112,113,114,123,130,140,163,171,172,210,231,232,411,412) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
     native=[]
     for c,label in sorted(NAMES.items(),key=lambda x:int(x[0])):
         codes=[str(code) for code,values in NATIVE.items() if c in values.split()]
@@ -84,6 +84,8 @@ def rows():
             row[5] += ' ' + SPECIAL_CROP_GUIDANCE + ' ' + MULTIFUNCTION_GUIDANCE
         if row[0] in ('200','210'):
             row[5] += ' ' + HERBACEOUS_GUIDANCE
+        if row[0] in ('200','222','223','224','231','232','251'):
+            row[5] += ' ' + PERMANENT_CROP_GUIDANCE
         if row[0] == '302':
             row[5] = DEHESA_GUIDANCE
         if row[0] in ('101','104','111'):
@@ -681,6 +683,33 @@ def native_herbaceous_rows():
     for sig, description in scenarios:
         c=str(sig[0]); attrs='/'.join(map(str,sig[1])) or 'sin atributo'
         label=f'{NAMES[c]}, {description} ({attrs}); supervisar'
+        keys=candidate_keys(sig)
+        if not keys:
+            result.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            result.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return result
+
+def native_permanent_crop_rows():
+    """Active declaration signatures and unresolved woody fallow.
+    Examples are not an exhaustive Cartesian product of native attributes.
+    """
+    scenarios=[]
+    for group,cov in PERMANENT.items():
+        for attrs in ((),(31,),(32,)):
+            scenarios.append(((200,attrs,(),group),f'DA{group} {CROPS[group]}, declaración sobre CUL'))
+        scenarios.append(((200,(37,),(),group),f'DA{group} + 37, resolver estado leñoso'))
+        scenarios.append(((cov,(37,),(),group),f'DA{group} + 37, resolver estado leñoso'))
+    for cov,group in ((222,11),(223,12),(223,13),(224,13)):
+        for attrs in ((),(31,),(32,)):
+            scenarios.append(((cov,attrs,(),group),f'DA{group} {CROPS[group]}, cubierta explícita'))
+    for attrs in ((),(31,),(32,)):
+        scenarios.append(((223,attrs),'LFN, especie sin declarar'))
+    result=[]
+    for sig,description in scenarios:
+        c=str(sig[0]); flags='/'.join(map(str,sig[1])) or 'sin atributo'
+        label=f'{NAMES[c]}, {description} ({flags}); '+('supervisar' if permanent_crop_review(sig) else 'perfil según cubierta y régimen declarado')
         keys=candidate_keys(sig)
         if not keys:
             result.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])

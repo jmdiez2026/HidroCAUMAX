@@ -531,6 +531,48 @@ class SioseTests(unittest.TestCase):
                                 ('21300',(47,25,16,13),(47,25,16,13))]:
             self.assertEqual((RULES[key].flat.values,RULES[key].steep.values),(flat,steep))
 
+    def test_permanent_product_is_not_physical_cover_or_fallow(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required, conflicts, PERMANENT
+        from caumax_consulta.siose_ar_dialog import write_approved_po, read_approved_rules
+        import json
+        for group,cov in PERMANENT.items():
+            for regime in ((),(31,),(32,)):
+                sig=(200,regime,(),group)
+                self.assertTrue(native_review_required(sig))
+                self.assertIsNone(propose(sig)[1])
+                self.assertTrue(candidate_keys(sig))
+                for k in (sig,(cov,regime,(),group)):
+                    bad=(k[0],tuple(sorted(regime+(37,))),(),group)
+                    self.assertTrue(conflicts(bad))
+                    self.assertEqual(candidate_keys(bad),[])
+                rule=candidate_keys(sig)[0]
+                with tempfile.TemporaryDirectory() as folder:
+                    log=Path(folder)/'prior.json'
+                    log.write_text(json.dumps({'rules':[dict(coverage=200,attributes=regime,
+                        crop_group=group,rule=rule,proposed_rules=[rule],justification='')]}))
+                    _,saved,notes=read_approved_rules(log)
+                    self.assertEqual(saved,{sig:rule})
+                    with self.assertRaisesRegex(ValueError,'justificación'):
+                        write_approved_po(None,None,None,None,({},{},{sig:1.},1.),None,
+                            saved,notes,Path(folder)/'po.tif',0,lambda:False)
+        for group in (None,12,13):
+            for attrs in ((),(31,),(32,)):
+                sig=(223,attrs,(),group)
+                self.assertFalse(conflicts(sig))
+                self.assertIn('31100',candidate_keys(sig))
+                self.assertTrue(native_review_required(sig))
+                self.assertEqual('22220' in candidate_keys(sig),31 not in attrs)
+                self.assertEqual('22210' in candidate_keys(sig),32 not in attrs)
+        self.assertTrue(native_review_required((222,())))
+        self.assertFalse(native_review_required((222,(31,))))
+        self.assertFalse(native_review_required((222,(32,))))
+        self.assertEqual(propose((231,(31,)))[1],'22110')
+        self.assertEqual(propose((232,(32,)))[1],'22320')
+        for stem in ('221','223'):
+            for k in (stem+'10',stem+'20'):
+                self.assertEqual(RULES[k].flat.values,RULES[stem+'00'].flat.values)
+                self.assertEqual(RULES[k].steep.values,RULES[stem+'00'].steep.values)
+
     def test_conflicts_and_fire(self):
         from caumax_consulta.siose_ar import candidate_keys, conflicts
         for key in [(232,(31,32)),(511,(51,52)),(231,(31,),(),15),
