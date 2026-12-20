@@ -1,11 +1,11 @@
-"""Native-resolution terrain downloads from IGN/CNIG's official coverages API.
+"""Native IGN/CNIG terrain downloads and a 100 m grid derived from MDT25.
 
 The public catalogue currently advertises 25 m and 5 m terrain collections.
 Products merely listed by CNIG (2 m / 0.5 m) are never presented as downloadable
 until the API itself advertises and successfully serves them at the location.
 No QGIS object or installed CAUMAX file is changed by this worker-safe module.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import logging
@@ -29,6 +29,7 @@ CATALOGUE_URL = API_BASE + '/collections?f=json'
 CNIG_CATALOGUE_URL = 'https://centrodedescargas.cnig.es/CentroDescargas/modelos-digitales-elevaciones'
 PROVIDER = 'IGN/CNIG · API-Coverages IDEE'
 TARGET_RESOLUTIONS = (25.0, 5.0, 2.0, 0.5)
+_MDT100_PROVIDER = PROVIDER + ' · MDT25 agregado a 100 m (media 4×4)'
 # The deployed API limits each side to 500 native pixels (MDT25:12,500 m).
 # Leave room for the source margin and minor reprojection expansion.
 TILE_PIXELS = 480
@@ -76,6 +77,25 @@ class ResolutionOption:
     @property
     def reason(self):
         return self.status
+
+
+@dataclass(frozen=True)
+class _Derived100m(ResolutionOption):
+    local_path: str = ''
+
+
+def derive_100m(option25, *, local_path=None):
+    """Offer a local aggregation of the verified MDT25 without another probe."""
+    if getattr(option25, 'resolution_m', getattr(option25, 'resolution', None)) != 25.:
+        raise ValueError('El MDT de 100 m requiere una cobertura de origen de 25 m.')
+    available = bool(option25.available or local_path)
+    status = ('Media de 4×4 celdas del MDT25. Se requieren las 16 cotas válidas.'
+              if available else 'MDT25 de origen no disponible. ' + str(getattr(option25, 'status', '')))
+    provider = 'MDT25 del proyecto · Media 4×4' if local_path else _MDT100_PROVIDER
+    return _Derived100m(100., 'MDT 100 m · Derivado del MDT25', provider,
+                        getattr(option25, 'url', ''), getattr(option25, 'collection_id', ''),
+                        getattr(option25, 'source_crs_wkt', ''), available, status,
+                        getattr(option25, 'metadata_url', ''), str(local_path or ''))
 
 
 def _check(cancelled):
@@ -388,29 +408,96 @@ def _validate_output(path, reference, bounds, cols, rows, step, fingerprint, can
         band = dataset = None
 
 
+def _project_grid(path, target, aligned, cols, rows):
+    """A stored MDT25 is usable only if the entire aligned window is present."""
+    stamp = path.stat()
+    ds = _open_raster(path)
+    try:
+        gt = ds.GetGeoTransform()
+        x = (aligned[0] - gt[0]) / 25.
+        y = (gt[3] - aligned[3]) / 25.
+        if (not _reference(ds.GetProjection(), metric=True).IsSame(target)
+                or gt[1:3] != (25., 0.) or gt[4:] != (0., -25.)
+                or abs(x - round(x)) > 1e-7 or abs(y - round(y)) > 1e-7
+                or min(round(x), round(y)) < 0
+                or round(x) + 4*cols > ds.RasterXSize or round(y) + 4*rows > ds.RasterYSize):
+            raise ValueError('El MDT25 del proyecto no contiene la malla de 100 m completa y alineada.')
+        identity = (str(path.resolve()), stamp.st_size, stamp.st_mtime_ns, ds.GetMetadataItem('CAUMAX_DEM_KEY'))
+        return round(x), round(y), identity
+    finally:
+        ds = None
+
+
+def _mean_4x4(array, width, height):
+    blocks = array.reshape(height, 4, width, 4)
+    return blocks.mean(axis=(1, 3), dtype=np.float64).astype(np.float32)
+
+
+def _aggregate_project(path, grid, output, cols, rows, cancelled, progress):
+    source = _open_raster(path)
+    band = source.GetRasterBand(1)
+    try:
+        x, y, _ = grid
+        nodata = band.GetNoDataValue()
+        use_mask = not band.GetMaskFlags() & (gdal.GMF_ALL_VALID | gdal.GMF_NODATA)
+        for row in range(0, rows, 128):
+            h = min(128, rows-row)
+            for col in range(0, cols, 256):
+                _check(cancelled)
+                w = min(256, cols-col)
+                window = x+4*col, y+4*row, 4*w, 4*h
+                array = band.ReadAsArray(*window)
+                if (array is None or not _valid_values(array, nodata).all() or
+                        (use_mask and not band.GetMaskBand().ReadAsArray(*window).all())):
+                    raise ValueError('El MDT25 del proyecto contiene NoData en la extensión solicitada.')
+                output.WriteArray(_mean_4x4(array, w, h), col, row)
+            progress(95*(row+h)/rows)
+    finally:
+        band = source = None
+
+
 def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, progress=lambda n:None):
     """Download native tiles and install one validated aligned metric GeoTIFF.
 
     Reprojection/alignment uses nearest-neighbour at the advertised native
-    resolution, never a finer invented resolution. Every output cell must
-    have a valid elevation; partial/no-data coverage is rejected explicitly.
+    resolution. For 100 m, reduce complete 4×4 blocks of aligned MDT25 cells
+    before writing each tile. A missing input elevation rejects the result.
     """
     _check(cancelled)
     if not isinstance(option, ResolutionOption) or not option.available:
         raise ValueError('Esta resolución no tiene una descarga automática comprobada para la zona.')
-    match = _COLLECTION.fullmatch(option.collection_id)
-    if (not match or float(match.group(2)) != option.resolution_m
-            or option.resolution_m not in TARGET_RESOLUTIONS):
-        raise ValueError('La opción de MDT no corresponde a una resolución nativa admitida.')
-    target = _reference(crs_wkt, metric=True)
-    source = _reference(option.source_crs_wkt, metric=True)
     step = option.resolution_m
+    factor = 4 if step == 100. else 1
+    native_step = step / factor
+    native_option = replace(option, resolution_m=native_step)
+    target = _reference(crs_wkt, metric=True)
     aligned, cols, rows = _aligned_grid(_bounds(bounds),step)
     destination = Path(destination).expanduser().absolute()
     if destination.suffix.lower() not in ('.tif','.tiff') or not destination.parent.is_dir():
         raise ValueError('El destino del MDT debe ser un GeoTIFF en una carpeta existente.')
-    _official_url(option.url)
+    local = None
+    if factor > 1 and isinstance(option, _Derived100m) and option.local_path:
+        source_path = Path(option.local_path)
+        if destination.resolve() == source_path.resolve():
+            raise ValueError('El MDT de 100 m necesita un destino distinto del MDT25 de origen.')
+        try:
+            local = _project_grid(source_path, target, aligned, cols, rows)
+        except (OSError, ValueError, RuntimeError) as error:
+            if not option.url:
+                raise ValueError('El MDT25 del proyecto no cubre toda la extensión. '
+                                 'Actualiza la consulta de resoluciones para descargar el MDT25.') from error
+    if local is None:
+        match = _COLLECTION.fullmatch(option.collection_id)
+        if (not match or float(match.group(2)) != native_step
+                or native_step not in TARGET_RESOLUTIONS):
+            raise ValueError('La opción de MDT no corresponde a una resolución nativa admitida.')
+        source = _reference(option.source_crs_wkt, metric=True)
+        _official_url(option.url)
     key_data = {'collection':option.collection_id,'resolution_m':step,'bounds':aligned,'crs_wkt':target.ExportToWkt()}
+    if local is not None:
+        key_data['project_mdt25'] = local[2]
+    if factor > 1:
+        key_data['aggregation'] = 'mean_4x4_strict_v1'
     fingerprint = hashlib.sha256(json.dumps(key_data,sort_keys=True).encode('utf-8')).hexdigest()
     cache_folder = destination.parent/'.caumax_dem_cache'
     cache = cache_folder/(fingerprint+'.tif')
@@ -433,8 +520,10 @@ def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, p
             progress(100)
             return destination
     total_cells = cols*rows
-    pending = [(col,row,min(TILE_PIXELS,cols-col),min(TILE_PIXELS,rows-row),0)
-               for row in range(0,rows,TILE_PIXELS) for col in range(0,cols,TILE_PIXELS)]
+    # Split on output cell boundaries, respecting the API's native pixel limit.
+    tile_size = max(1, TILE_PIXELS // factor)
+    pending = [] if local is not None else [(col,row,min(tile_size,cols-col),min(tile_size,rows-row),0)
+               for row in range(0,rows,tile_size) for col in range(0,cols,tile_size)]
     pending.reverse()
     with tempfile.TemporaryDirectory(prefix='.caumax_mdt_',dir=destination.parent) as folder:
         temporary = Path(folder)/'result.tif'
@@ -445,23 +534,35 @@ def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, p
         output.SetProjection(target.ExportToWkt())
         output.SetGeoTransform((aligned[0],step,0,aligned[3],0,-step))
         output.SetMetadataItem('CAUMAX_DEM_KEY',fingerprint)
-        output.SetMetadataItem('MDT_PROVIDER',PROVIDER)
-        output.SetMetadataItem('MDT_COLLECTION',option.collection_id)
-        output.SetMetadataItem('MDT_SOURCE_URL',option.url)
-        output.SetMetadataItem('MDT_NATIVE_RESOLUTION_M',str(step))
+        if local is not None:
+            output.SetMetadataItem('MDT_PROVIDER','MDT25 del proyecto · Media 4×4')
+            output.SetMetadataItem('MDT_SOURCE_FILE',source_path.name)
+            if local[2][3]:
+                output.SetMetadataItem('MDT_SOURCE_KEY',local[2][3])
+        else:
+            output.SetMetadataItem('MDT_PROVIDER',_MDT100_PROVIDER if factor > 1 else PROVIDER)
+            output.SetMetadataItem('MDT_COLLECTION',option.collection_id)
+            output.SetMetadataItem('MDT_SOURCE_URL',option.url)
+        output.SetMetadataItem('MDT_NATIVE_RESOLUTION_M',str(native_step))
+        output.SetMetadataItem('MDT_OUTPUT_RESOLUTION_M',str(step))
+        if factor > 1:
+            output.SetMetadataItem('MDT_AGGREGATION',key_data['aggregation'])
         output.SetMetadataItem('MDT_VALID_PIXEL_FRACTION','1')
         band = output.GetRasterBand(1)
         band.SetNoDataValue(NODATA)
         band.Fill(NODATA)
         completed_cells = size_retries = completed_tiles = 0
         try:
+            if local is not None:
+                _aggregate_project(source_path, local, band, cols, rows, cancelled, progress)
             while pending:
                 _check(cancelled)
                 col,row,width,height,depth = pending.pop()
                 tile_bounds = (aligned[0]+col*step, aligned[3]-(row+height)*step,
                                aligned[0]+(col+width)*step, aligned[3]-row*step)
                 native = _transform_bounds(tile_bounds,target,source)
-                padded = (native[0]-step,native[1]-step,native[2]+step,native[3]+step)
+                padded = (native[0]-native_step,native[1]-native_step,
+                          native[2]+native_step,native[3]+native_step)
                 tile = Path(folder)/'source.tif'
                 try:
                     _fetch_tiff(_coverage_url(option,padded),tile,cancelled,
@@ -481,9 +582,10 @@ def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, p
                     size_retries += 1
                     _LOG.debug('MDT tile split (%s,%s,%s,%s) after %s',col,row,width,height,error.description)
                     continue
-                _native_metadata(tile,option)
+                _native_metadata(tile,native_option)
                 try:
-                    warped = gdal.Warp('',str(tile),format='MEM',outputBounds=tile_bounds,width=width,height=height,
+                    warped = gdal.Warp('',str(tile),format='MEM',outputBounds=tile_bounds,
+                        width=width*factor,height=height*factor,
                         dstSRS=target.ExportToWkt(),resampleAlg='near',dstNodata=NODATA,outputType=gdal.GDT_Float32,
                         callback=lambda fraction,message,data:0 if cancelled() else 1)
                 except RuntimeError as error:
@@ -496,6 +598,8 @@ def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, p
                 if array is None or not bool(_valid_values(array,NODATA).all()):
                     warped = None
                     raise ValueError('El MDT contiene NoData o zonas sin cobertura en la extensión solicitada.')
+                if factor > 1:
+                    array = _mean_4x4(array, width, height)
                 band.WriteArray(array,col,row)
                 warped = None
                 tile.unlink()

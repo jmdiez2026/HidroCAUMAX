@@ -153,13 +153,13 @@ class ResolutionControllerTests(unittest.TestCase):
         self.assertTrue(next(item for item in controller.options
             if item['key']=='25')['available'])
 
-    def test_discovery_has_original_and_only_operational_native_resolutions(self):
+    def test_discovery_has_original_derived_100m_and_native_resolutions(self):
         c=self.controller()
         self.assertEqual(self.options_events,[])
         self.discover(c)
         by_key={o['key']:o for o in c.options}
-        self.assertEqual(list(by_key),['500','25','5','2','0.5'])
-        self.assertTrue(all(by_key[k]['available'] for k in ('500','25','5')))
+        self.assertEqual(list(by_key),['500','100','25','5','2','0.5'])
+        self.assertTrue(all(by_key[k]['available'] for k in ('500','100','25','5')))
         self.assertFalse(by_key['2']['available'])
         self.assertFalse(by_key['0.5']['available'])
         self.assertTrue(all(t is self.app.thread() for t in self.threads))
@@ -389,7 +389,7 @@ class ResolutionControllerTests(unittest.TestCase):
         c.ensure_all(lambda variants:ready.append(variants))
         self.wait(lambda:bool(ready))
         self.assertIs(ready[0]['25']['analysis'],result)
-        self.assertEqual([entry[0] for entry in self.downloads],[5])
+        self.assertEqual([entry[0] for entry in self.downloads],[100,5])
         self.assertEqual(manual.call_count,1)
 
     def test_rational_25m_alternate_basin_requires_confirmation_before_publication(self):
@@ -660,6 +660,9 @@ class ResolutionControllerTests(unittest.TestCase):
         ready=[]
         with (patch.object(rc,'_download_dem',side_effect=prepared_download),
               patch.object(rc,'_analyze_dem',side_effect=hydro.analyze_dem) as calculate,
+              # Keep the fixture's prepared D8 in its temporary directory, including
+              # Windows hosts where a long path normally redirects the runtime cache.
+              patch.object(hydro,'_cache_folder',side_effect=lambda requested: requested),
               patch.object(hydro,'_run_grass',side_effect=AssertionError('Prepared native D8')),
               patch.object(hydro,'_nearest_main_channel',side_effect=AssertionError('No automatic snap'))):
             c.select('5')
@@ -671,14 +674,14 @@ class ResolutionControllerTests(unittest.TestCase):
             self.assertIs(c.variants['5']['analysis'],first)
             self.assertEqual(calculate.call_count,1)
             c.ensure_all(lambda variants:ready.append(variants))
-            self.wait(lambda:bool(ready))
-            self.assertEqual(calculate.call_count,2)
+            self.wait(lambda:bool(ready),timeout=15)
+            self.assertEqual(calculate.call_count,3)
             self.assertTrue(all(call.kwargs['snap_enabled'] is False for call in calculate.call_args_list))
         self.assertFalse(self.errors)
         self.assertEqual(c.active_key,'5')
-        self.assertEqual([entry[0] for entry in self.downloads],[5,25])
-        self.assertEqual(set(ready[0]),{'500','25','5'})
-        for key in ('5','25'):
+        self.assertEqual([entry[0] for entry in self.downloads],[5,25,100])
+        self.assertEqual(set(ready[0]),{'500','100','25','5'})
+        for key in ('5','25','100'):
             analysis=ready[0][key]['analysis']
             query=ready[0][key]['query']
             self.assertEqual((query.x,query.y,query.flow,query.period),(230.2,245.3,177,100))
@@ -805,11 +808,11 @@ class ResolutionControllerTests(unittest.TestCase):
         self.wait(lambda:not c.busy)
         callbacks=[]
         c.ensure_all(lambda variants:callbacks.append(variants))
-        self.wait(lambda:bool(callbacks))
-        self.assertEqual([item[0] for item in self.downloads],[5,25])
+        self.wait(lambda:bool(callbacks),timeout=15)
+        self.assertEqual([item[0] for item in self.downloads],[5,25,100])
         self.assertEqual(c.active_key,'5')
         self.assertEqual([r[0] for r in self.results],['5'])
-        self.assertEqual(set(callbacks[0]),{'500','25','5'})
+        self.assertEqual(set(callbacks[0]),{'500','100','25','5'})
         self.assertTrue(all(t is self.app.thread() for t in self.threads))
 
     def test_bulk_failure_reports_and_disables_only_the_failed_variant(self):
@@ -822,8 +825,8 @@ class ResolutionControllerTests(unittest.TestCase):
         done=[]
         with patch.object(rc,'_download_dem',side_effect=fail_25):
             c.ensure_all(lambda variants:done.append(variants))
-            self.wait(lambda:bool(done))
-        self.assertEqual(set(done[0]),{'500','5'})
+            self.wait(lambda:bool(done),timeout=15)
+        self.assertEqual(set(done[0]),{'500','100','5'})
         self.assertEqual(c.active_key,'500')
         self.assertFalse(next(o for o in c.options if o['key']=='25')['available'])
         self.assertIn('Servidor no disponible',self.errors[-1])

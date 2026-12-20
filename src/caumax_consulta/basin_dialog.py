@@ -712,7 +712,7 @@ class BasinDialog(QDialog):
         resolution_group = QGroupBox('Resolución MDT', self)
         self.resolution_group = resolution_group
         resolution_layout = QVBoxLayout(resolution_group)
-        resolution_help = QLabel('La aplicación CAUMAX original utiliza MDT de tamaño de celda 500mx500m. Aquí puede seleccionar una resolución mejorada con MDT oficiales (www.cnig.es). Todos los cálculos se actualizarán automáticamente', resolution_group)
+        resolution_help = QLabel('La aplicación CAUMAX original utiliza MDT de tamaño de celda 500mx500m. La malla de 100 m se obtiene por media de bloques de 4 × 4 celdas del MDT25 del CNIG. Todos los cálculos se actualizarán automáticamente', resolution_group)
         self.resolution_help = resolution_help
         self._update_context()
         resolution_help.setWordWrap(True)
@@ -1494,7 +1494,7 @@ class BasinDialog(QDialog):
         if is_free_basin_query(query):
             self.resolution_help.setText('Delineado desde el punto elegido libremente con un MDT oficial de 25 m. '
                 'Se conservan las coordenadas del clic y la celda D8 de cierre. Puedes refinar la cuenca '
-                'con MDT oficiales sin consultar caudales CAUMAX.')
+                'con MDT oficiales o usar la malla de 100 m obtenida por media de 4 × 4 celdas del MDT25.')
         elif rational:
             native = getattr(query, 'rational_context', None) or {}
             transform = native.get('geotransform')
@@ -1502,13 +1502,14 @@ class BasinDialog(QDialog):
                           if isinstance(transform, (list, tuple)) and len(transform) == 6 else 'nativo')
             self.resolution_help.setText(
                 'El método racional utiliza el MDT ' + resolution + '. Aquí puede seleccionar '
-                'otros MDT oficiales (www.cnig.es) para actualizar la morfología, la hipsometría '
-                'y las medias de P₀ y Pd de la cuenca. Con Método Racional abierto, el P₀ medio '
+                'otras resoluciones para actualizar la morfología, la hipsometría '
+                'y las medias de P₀ y Pd de la cuenca. La malla de 100 m promedia 4 × 4 celdas del MDT25 del CNIG. '
+                'Con Método Racional abierto, el P₀ medio '
                 'se aplica al cálculo del caudal.')
         else:
             self.resolution_help.setText(
                 'La aplicación CAUMAX original utiliza MDT de tamaño de celda 500mx500m. '
-                'Aquí puede seleccionar una resolución mejorada con MDT oficiales (www.cnig.es). '
+                'La malla de 100 m se obtiene por media de bloques de 4 × 4 celdas del MDT25 del CNIG. '
                 'Todos los cálculos se actualizarán automáticamente')
         snap = analysis.diagnostics.get('outlet_snap') if analysis is not None else None
         context = ''
@@ -1780,7 +1781,7 @@ class BasinDialog(QDialog):
                 {'key': key, 'resolution': float(key), 'available': False,
                  'label': 'MDT ' + key + ' m',
                  'status': 'Preparando cuenca de referencia'}
-                for key in ('500', '25', '5', '2')
+                for key in ('500', '100', '25', '5', '2')
             ])
         try:
             query = self.query if query is None else query
@@ -1867,7 +1868,7 @@ class BasinDialog(QDialog):
         self._invalidate_pd_clip()
         self._interpretations_valid = True
         key = f'{min(self.analysis.cell_width, self.analysis.cell_height):g}'
-        visible = self._grid_visibility_by_resolution.get(key, key in ('500', '25'))
+        visible = self._grid_visibility_by_resolution.get(key, key in ('500', '100', '25'))
         self.cell_grid_check.blockSignals(True)
         self.cell_grid_check.setChecked(visible)
         self.cell_grid_check.blockSignals(False)
@@ -2854,8 +2855,28 @@ class BasinDialog(QDialog):
             self._map_data = {}
             self._restored = False
 
+    def _supervised_po_clip(self, kind):
+        if kind != 'po_internal':
+            return False
+        state = self.basin_hydrology_widget.snapshot() or {}
+        scenario = (state.get('po_internal_info') or {}).get('burn_scenario') or {}
+        return scenario.get('approved') is True
+
     def _apply_clip_style(self, layer, kind, display_range=None):
         from .po_style import apply_raster_style
+        if self._supervised_po_clip(kind):
+            from .po_layer_group import place
+            # This palette describes the supervised raster only. Leave the user's
+            # normal palette and fixed limits intact for the original scenario.
+            apply_raster_style(layer, kind=kind, key='burned')
+            layer.setName('Umbral Po interno // Reclasificado · Recorte cuenca')
+            layer.setCustomProperty('HidroCAUMAX/po_supervised', True)
+            metadata = layer.metadata()
+            metadata.setAbstract('Umbral de escorrentía P₀ en mm tras la supervisión del incendio. '
+                                 'Los colores representan el umbral de cada celda. La severidad se consulta en Satélite.')
+            layer.setMetadata(metadata)
+            place(QgsProject.instance(), layer)
+            return
         style = self._clip_styles[kind]
         apply_raster_style(layer, kind=kind, key=style['key'],
                            limits=style['fixed_range'] or display_range)
@@ -2873,7 +2894,7 @@ class BasinDialog(QDialog):
             views = tracked_crop_files(path, layer, project, views_only=True)
             if views:
                 self._retirable_crops.setdefault(Path(path).absolute(), {}).update(views)
-        if preserve_existing and layer.id() in existing_ids:
+        if preserve_existing and layer.id() in existing_ids and not self._supervised_po_clip(kind):
             # Old JSON did not contain styling. Respect an existing QGIS layer
             # and reuse its HidroCAUMAX palette for the report when available.
             key = layer.customProperty('HidroCAUMAX/ramp_key', '')
@@ -5211,7 +5232,7 @@ class BasinDialog(QDialog):
         return dict(original_checked=self.original_check.isChecked(),smooth_checked=self.smooth_check.isChecked(),
             contour_transparency=self.contour_transparency.value(),degree=degree,base_geometry_wkb=bytes(analysis.geometry_wkb),
             geometry_wkb={kind:bytes(geometry.asWkb()) for kind,geometry in geometries.items()},stats=stats,
-            course_visibility={'main':True,'central':False},cell_grid_visible=key in ('500','25'),
+            course_visibility={'main':True,'central':False},cell_grid_visible=key in ('500','100','25'),
             hypsometric_dimensionless=self.hypsometry_widget.is_dimensionless(),
             hypsometric_selected_index=None,
             hypsometric_opacity=self.hypsometry_widget.opacity_slider.value(),
@@ -5447,7 +5468,7 @@ class BasinDialog(QDialog):
         self._smoothing_loading = True
         self._base_geometry_wkb = bytes(state.get('base_geometry_wkb', self.analysis.geometry_wkb))
         key = f'{min(self.analysis.cell_width, self.analysis.cell_height):g}'
-        visible = bool(state.get('cell_grid_visible', key in ('500', '25')))
+        visible = bool(state.get('cell_grid_visible', key in ('500', '100', '25')))
         self._grid_visibility_by_resolution[key] = visible
         self.cell_grid_check.setChecked(visible)
         self.original_check.setChecked(state['original_checked'])

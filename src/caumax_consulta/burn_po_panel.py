@@ -23,6 +23,7 @@ class BurnPoPanel(QGroupBox):
         self.review_dialog = review_dialog
         self.basin_source = basin_source
         self.task = None
+        self.comparison = None
         self.result = None
         self.key = None
         self.last_classes = None
@@ -40,14 +41,22 @@ class BurnPoPanel(QGroupBox):
         self.show_button.clicked.connect(self.show_perimeter)
         self.apply_button = QPushButton('Aplicar P₀ supervisado')
         self.apply_button.clicked.connect(self.apply)
-        for button, icon in ((self.show_button, 'boundary'), (self.apply_button, 'applypo')):
+        self.generate_button = QPushButton('Generar capa P₀ supervisado')
+        self.generate_button.setToolTip(
+            'Compara el P₀ inicial y el supervisado del método activo y guarda cada GeoTIFF. '
+            'Requiere completar la supervisión. No modifica la cuenca.')
+        self.generate_button.clicked.connect(self.generate)
+        for button, icon in ((self.show_button, 'boundary'), (self.apply_button, 'applypo'),
+                             (self.generate_button, 'classes')):
             set_review_icon(button, icon)
             button.setAutoDefault(False)
         row.addWidget(self.apply_button)
+        row.addWidget(self.generate_button)
         row.addStretch()
         layout.addLayout(row)
         self.show_button.setEnabled(False)
         self.apply_button.setEnabled(False)
+        self.generate_button.setEnabled(False)
         self.schedule()
 
     def context(self):
@@ -95,6 +104,7 @@ class BurnPoPanel(QGroupBox):
         if self.task is not None:
             old, self.task = self.task, None
             old.cancel()
+        self._clear_comparison()
         self.result = self.key = self.last_classes = None
         self.show_button.setEnabled(False)
         self.apply_button.setEnabled(False)
@@ -120,7 +130,7 @@ class BurnPoPanel(QGroupBox):
         def work(task):
             return burn_po.evaluate(analysis, dem, soil, clc, choice, overrides,
                                     classes, grid, dates, cancelled=task.isCanceled,
-                                    progress=task.setProgress)
+                                    progress=task.setProgress, keep_rasters=True)
         def done(error, result=None):
             if self.disposed or sip.isdeleted(self) or self.task is not job:
                 return
@@ -180,8 +190,43 @@ class BurnPoPanel(QGroupBox):
             lines.append('Cobertura parcial: la superficie no observada podría contener otras zonas quemadas.')
         self.status.setText('\n'.join(lines))
         self.show_button.setEnabled(scenario['burned_km2'] > 0)
-        self.apply_button.setEnabled(not pending and scenario['observed_pct'] > 0
-                                     and self._applied(result['adjusted']) is not None)
+        ready = not pending and scenario['observed_pct'] > 0
+        self.apply_button.setEnabled(ready and self._applied(result['adjusted']) is not None)
+        method = result['choice']['active']
+        if (ready and result.get('rasters') is not None and
+                all(result[stage][method].get('mean_mm') is not None for stage in ('baseline', 'adjusted'))):
+            self.generate_button.setEnabled(True)
+        else:
+            self._clear_comparison()
+
+    def _clear_comparison(self):
+        self.generate_button.setEnabled(False)
+        dialog, self.comparison = self.comparison, None
+        if dialog is not None and not sip.isdeleted(dialog):
+            dialog.reject()
+
+    def generate(self):
+        if self.disposed or not self.generate_button.isEnabled():
+            return
+        try:
+            d = self._current()
+            if self.pending():
+                raise ValueError('Completa la supervisión antes de generar la capa de P₀.')
+            if self.comparison is not None:
+                self.comparison.raise_()
+                self.comparison.activateWindow()
+                return
+            from .burn_po_compare import BurnPoComparison
+            dialog = BurnPoComparison(self, d.analysis, self.result, self.review_dialog.output_folder)
+            self.comparison = dialog
+            dialog.finished.connect(self._comparison_closed)
+            dialog.show()
+            dialog.prepare()
+        except (ValueError, RuntimeError, OSError) as error:
+            QMessageBox.warning(self, 'Comparación de P₀', str(error))
+
+    def _comparison_closed(self, *_):
+        self.comparison = None
 
     def _current(self):
         try:
@@ -257,6 +302,8 @@ class BurnPoPanel(QGroupBox):
 
     def dispose(self, *_):
         self.disposed = True
+        self._clear_comparison()
+        self.result = self.last_classes = None
         self.timer.stop()
         if self.task is not None:
             self.task.cancel()

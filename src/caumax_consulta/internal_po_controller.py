@@ -242,11 +242,12 @@ class InternalPoController(QObject):
         d._cancel_po_preview_task(_KIND)
         self.widget.set_internal_po_result(None, info)
         if scenario:
-            self.widget.set_po_source('internal')
-            auto = getattr(d, '_po_auto_preview', None)
-            if auto is not None:
-                auto.initial_pending = False
-                auto.enter()
+            # Use the normal source switch, retaining the previous mean as a
+            # reference while the supervised result becomes the applied P₀.
+            self.widget.set_po_source('internal', user=True)
+        auto = getattr(d, '_po_auto_preview', None)
+        if auto is not None:
+            auto.request_basin_view()
         self.widget.set_internal_po_status('Calculando escenario P₀ posincendio…' if scenario
                                           else 'Restaurando P₀ de la cartografía original…')
         self.schedule()

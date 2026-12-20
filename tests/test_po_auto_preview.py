@@ -131,6 +131,8 @@ class AutoPoPreviewTests(unittest.TestCase):
         request = auto.request_key()
         self.project.removeMapLayer(layer.id())
         self.assertFalse(auto.is_current(request))
+        # Check cancellation before later MDT changes cancel other sources too.
+        d._cancel_po_preview_task.assert_called_once_with('po_internal')
         auto.sync()
         d.basin_hydrology_widget.changed.emit()
         auto.sync()
@@ -141,7 +143,6 @@ class AutoPoPreviewTests(unittest.TestCase):
         self.assertTrue(d.source_path.is_file())
         self.assertIsNone(d._active_clip_layer('po_internal'))
         d._start_official_crop.assert_not_called()
-        d._cancel_po_preview_task.assert_called_with('po_internal')
 
         # Explicit click on the already selected source allows recreation.
         d.basin_hydrology_widget.po_source_checks['internal'].click()

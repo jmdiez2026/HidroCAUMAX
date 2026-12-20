@@ -1,4 +1,4 @@
-"""Asynchronous discovery and analysis of real, native-resolution DEMs.
+"""Asynchronous analysis of native DEMs and the 100 m grid derived from MDT25.
 
 Only a QgsTask's run method performs downloads/GDAL/hydrology work. Public
 callbacks are delivered by QObject slots or QgsTask.finished on the Qt thread.
@@ -18,7 +18,8 @@ from qgis.PyQt.QtCore import QObject, pyqtSignal, pyqtSlot
 from qgis.core import QgsApplication, QgsTask
 
 
-_STANDARD_RESOLUTIONS=(25.0,5.0,2.0,.5)
+_STANDARD_RESOLUTIONS=(100.0,25.0,5.0,2.0,.5)
+_MDT100_LABEL = 'MDT de 100 m · Derivado del MDT25 por media 4×4'
 
 
 class _PortableResolutions(dict):
@@ -112,6 +113,8 @@ def base_variant_key(variants, active, fallback=None):
         if key not in variants:
             raise ValueError('El proyecto no contiene el MDT nativo del método racional.')
         return key
+    if getattr(query, 'source_kind', '') == 'free_basin' and '25' in variants:
+        return '25'
     return '500' if '500' in variants else fallback if fallback in variants else active
 
 
@@ -274,8 +277,10 @@ def _build(option,bounds,basin_crs,source_crs,x,y,cache_root,snap_options,cancel
         _check(cancelled)
         directory=Path(cache_root)/('extent_'+str(attempt))
         directory.mkdir(parents=True,exist_ok=True)
-        label='MDT de '+_key(getattr(option,'resolution_m',getattr(option,'resolution',None)))+' m'
-        action = 'preparando' if isinstance(option, _Mdt2Source) and option.local_paths else 'descargando'
+        step = float(getattr(option, 'resolution_m', getattr(option, 'resolution', None)))
+        label = _MDT100_LABEL if step == 100 else 'MDT de ' + _key(step) + ' m'
+        local = isinstance(option, _Mdt2Source) and option.local_paths
+        action = 'preparando' if local or step == 100 else 'descargando'
         publish(label+': '+action+' cobertura'+(' ampliada' if attempt else ''),0)
         path=_download_dem(option,current,basin_crs,directory/'mdt.tif',cancelled,
                            lambda p:publish(label+': '+action,float(p)*.45))
@@ -301,9 +306,10 @@ def _build(option,bounds,basin_crs,source_crs,x,y,cache_root,snap_options,cancel
             current=_enlarge(current)
     analysis=result.analysis
     metadata=dict(getattr(result,'metadata',{}) or {})
-    metadata.update(download_bounds=current,coverage_attempts=attempt+1,
-                    native_resolution=float(getattr(option,'resolution_m',getattr(option,'resolution',None))))
-    if isinstance(option, _Mdt2Source) or metadata['native_resolution'] == 2:
+    metadata.update(download_bounds=current,coverage_attempts=attempt+1, native_resolution=step)
+    if step == 100:
+        metadata.update(native_resolution=25., output_resolution=100.)
+    if isinstance(option, _Mdt2Source) or step in (2, 100):
         # Keep the actual provider when the first automatic source failed.
         raster = gdal.Open(str(path),gdal.GA_ReadOnly)
         provider = raster.GetMetadataItem('MDT_PROVIDER') if raster is not None else None
@@ -365,7 +371,7 @@ class _WorkTask(QgsTask):
 
 
 class ResolutionController(QObject):
-    """Coordinate native DEM variants without changing the visible one in bulk work.
+    """Coordinate terrain variants without changing the visible one in bulk work.
 
     Callbacks: on_options(list[dict]), on_result(key,analysis,query),
     on_status(text), on_error(text). No callback is called during construction.
@@ -405,7 +411,7 @@ class ResolutionController(QObject):
         self.variants={self._base_key:{'analysis':base_analysis,'query':base_query,
                                       'smoothing_state':None,'metadata':{'provider':'IGN/CNIG' if getattr(base_query, 'source_kind', '') == 'free_basin' else 'CAUMAX'}}}
         self.options=[self._base_option()]+[
-            {'key':_key(r),'resolution':r,'label':f'MDT de {_key(r)} m',
+            {'key':_key(r),'resolution':r,'label':_MDT100_LABEL if r == 100 else f'MDT de {_key(r)} m',
              'provider':'','available':False,'status':'Pendiente de consultar cobertura',
              'metadata_url':'','url':''}
             for r in _STANDARD_RESOLUTIONS if _key(r)!=self._base_key]
@@ -490,12 +496,30 @@ class ResolutionController(QObject):
         self._start('CAUMAX: consultar resoluciones del MDT',operation,'discover')
         return True
 
+    def _mdt100_option(self, source25=None):
+        """Use an available MDT25 grid first, without trusting a project's saved URLs."""
+        from .dem_provider import ResolutionOption, derive_100m
+        cached = self.variants.get('25')
+        path = Path(cached['query'].dem_path) if cached else None
+        if path is not None and not path.is_file():
+            path = None
+        if source25 is None or (not source25.available and path is not None):
+            source25 = ResolutionOption(
+                25., 'MDT de 25 m del proyecto', 'Proyecto', '', '',
+                cached['analysis'].crs_wkt if cached else '', path is not None,
+                'Actualiza la consulta de resoluciones para comprobar la cobertura de 25 m.', '')
+        return derive_100m(source25, local_path=path)
+
     def _merge_options(self,payload):
         self.engine=dict(payload['engine'])
         original=self._base_option()
         by_key={item['key']:dict(item) for item in self.options}
         by_key[self._base_key]=original
-        for source in payload['options']:
+        sources = list(payload['options'])
+        if self._base_key != '100':
+            source25 = next((s for s in sources if getattr(s, 'resolution_m', getattr(s, 'resolution', 0)) == 25), None)
+            sources.append(self._mdt100_option(source25))
+        for source in sources:
             resolution=float(getattr(source,'resolution_m',getattr(source,'resolution',float('nan'))))
             key=_key(resolution)
             if key==self._base_key:continue
@@ -717,6 +741,9 @@ class ResolutionController(QObject):
 
     def _start_build(self,key,kind,*,source=None):
         option=self._source_option(key) if source is None else source
+        if key == '100' and '25' in self.variants and self._base_key != '25':
+            # A 25 m result may now exist even if it wasn't cached at discovery.
+            option = self._mdt100_option(self._option_objects.get('25'))
         reference_analysis,reference_geometry=self._current_reference()
         refinement_reference=None
         if float(key)<min(reference_analysis.cell_width,reference_analysis.cell_height):
@@ -850,6 +877,9 @@ class ResolutionController(QObject):
             _check(cancelled)
             metadata=dict(getattr(result,'metadata',{}) or {})
             metadata.update(native_resolution=float(key),saved_variant_reference_rechecked=True)
+            if key == '100' and key != self._base_key:
+                metadata.update(native_resolution=25., output_resolution=100.,
+                                mdt_source=next(item['provider'] for item in self.options if item['key'] == key))
             snap=(result.analysis.diagnostics or {}).get('outlet_snap')
             if snap:metadata['outlet_snap']=deepcopy(snap)
             return dict(analysis=result.analysis,dem_path=str(result.dem_path),
@@ -866,6 +896,10 @@ class ResolutionController(QObject):
         self._ensure_queue=[item['key'] for item in self.options
                             if item['available'] and (item['key'] not in self.variants
                                                       or self._needs_reference_rebuild(item['key']))]
+        # A fresh MDT25 can feed both resolutions in a single download.
+        if '100' in self._ensure_queue and '25' in self._ensure_queue:
+            self._ensure_queue.remove('100')
+            self._ensure_queue.insert(self._ensure_queue.index('25') + 1, '100')
         self._next_bulk()
         return True
 
@@ -937,6 +971,24 @@ class ResolutionController(QObject):
                     self._mdt2_source = mdt2_source
                 else:
                     self._option_objects[key] = mdt2_source
+            if key == '100' and key != self._base_key:
+                # The engine reports the input grid as native. Preserve both the
+                # source and the actual D8 grid in the portable diagnostics.
+                descriptor = next(o for o in self.options if o['key'] == key)
+                provider = data['metadata'].get('mdt_source') or descriptor.get('provider', '')
+                descriptor['provider'] = provider
+                analysis = data['analysis']
+                diagnostic = dict(analysis.diagnostics or {})
+                routing = dict(diagnostic.get('dem_hydrology') or {})
+                routing.update(native_resolution=(25., 25.), output_resolution=(100., 100.),
+                               elevation_source='MDT25 · media 4×4', mdt_source=provider)
+                diagnostic['dem_hydrology'] = routing
+                note = ('Cada celda de 100 m contiene la media de 4×4 cotas válidas del MDT25. '
+                        'El drenaje D8 se calcula sobre la malla de 100 m.')
+                notes = analysis.notes if note in analysis.notes else (note, *analysis.notes)
+                data['analysis'] = replace(analysis, diagnostics=diagnostic, notes=notes)
+                data['metadata'].update(native_resolution=25., output_resolution=100.,
+                                        elevation_source='MDT25 · media 4×4', mdt_source=provider)
             query=replace(self.base_query,directions_path=data['directions_path'],dem_path=data['dem_path'])
             self._portable_grids.pop(key, None)
             self.variants[key]={'analysis':data['analysis'],'query':query,
@@ -1012,6 +1064,14 @@ class ResolutionController(QObject):
                     self._portable_grids[key] = stamps
         self._option_objects={}
         self._mdt2_source=None
+        # Older projects may have an embedded 25 m grid but no 100 m option.
+        # Offer it on demand, leaving all saved variants and the active one intact.
+        if not any(item['key'] == '100' for item in options) and len(options) < 6:
+            source = self._mdt100_option()
+            self._option_objects['100'] = source
+            index = next((i for i, item in enumerate(options) if float(item['resolution']) < 100), len(options))
+            options.insert(index, dict(key='100', resolution=100., label=source.title, provider=source.provider,
+                                       available=source.available, status=source.status, metadata_url='', url=''))
         self._on_options(deepcopy(self.options))
         selected=self.variants[active]
         self._on_result(active,selected['analysis'],selected['query'])

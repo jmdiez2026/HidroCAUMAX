@@ -6,8 +6,8 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QDate, QLocale, QSignalBlocker, Qt, QTimer, QUrl, QSize
 from qgis.PyQt.QtGui import QColor, QDesktopServices, QIcon
 from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QDialog, QDoubleSpinBox,
-    QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QMessageBox, QLabel, QLineEdit, QProgressBar,
-    QPushButton, QScrollArea, QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
+    QFileDialog, QFrame, QHBoxLayout, QInputDialog, QMessageBox, QLabel, QLineEdit, QProgressBar,
+    QScrollArea, QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry, QgsProject,
                        QgsTask, QgsWkbTypes)
 from qgis.gui import QgsMapCanvas, QgsRubberBand
@@ -16,6 +16,7 @@ from . import (satellite_gibs, satellite_output, satellite_radar, satellite_rain
                satellite_sentinel, satellite_ssm, satellite_stats)
 from .satellite_area import boundaries, freeze_area
 from .satellite_compare import SatelliteCompare
+from .satellite_controls import COMPARISON_STYLE, BalanceCard, _box, _button, _label
 from .satellite_interpretation import SatelliteInterpretation
 from .satellite_burn_dialog import BurnReviewDialog
 from .storage_layout import results_directory
@@ -93,36 +94,6 @@ def _combo():
     return combo
 
 
-def _label(text=''):
-    label = QLabel(text)
-    label.setTextFormat(Qt.PlainText)
-    label.setWordWrap(True)
-    label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-    return label
-
-
-def _button(text, slot, kind='', icon=None):
-    button = QPushButton(text)
-    button.setAutoDefault(False)
-    button.clicked.connect(slot)
-    if kind:
-        button.setObjectName(kind)
-    if icon:
-        button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'satellite_actions' / (icon + '.png'))))
-        button.setIconSize(QSize(14, 14))
-    return button
-
-
-def _box():
-    card = QFrame()
-    card.setObjectName('satCard')
-    grid = QGridLayout(card)
-    grid.setContentsMargins(10, 8, 10, 8)
-    grid.setHorizontalSpacing(8)
-    grid.setVerticalSpacing(5)
-    return card, grid
-
-
 class SatelliteDialog(QDialog):
     def __init__(self, iface, *, preferred_id=None, cover_source=None, basin_source=None):
         super().__init__(iface.mainWindow())
@@ -145,21 +116,7 @@ class SatelliteDialog(QDialog):
         self.setModal(False)
         self.setWindowModality(Qt.NonModal)
         self.setObjectName('satelliteDialog')
-        self.setStyleSheet("""
-            QDialog#satelliteDialog, QWidget#satBody { background: #f3f6f7; }
-            QWidget#satBody QLabel {color: #193745;}
-            QFrame#satCard {background: white; border: 1px solid #cbd9df; border-radius: 5px;}
-            QLabel#satTitle {font-size: 15px; font-weight: bold; color: #115b50;}
-            QLabel#satInfo {background: #e8f4f2; color: #104f49; border-left: 3px solid #178578; padding: 5px;}
-            QPushButton {padding: 4px 8px; border: 1px solid #a9c2ce; border-radius: 4px;
-                         background: #f3f9fc; color: #154e69;}
-            QPushButton:hover {background: #e0f0f8;}
-            QPushButton#satSave {background: #106d51; color: white; font-weight: bold; border-color: #106d51;}
-            QPushButton#satSave:hover {background: #22816f;}
-            QPushButton:disabled, QPushButton#satSave:disabled
-                {color: #77868d; background: #eaf0f3; border-color: #d3dee3;}
-            QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QLineEdit {min-height: 23px;}
-        """)
+        self.setStyleSheet(COMPARISON_STYLE)
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         scroll = QScrollArea()
@@ -323,54 +280,15 @@ class SatelliteDialog(QDialog):
         self.status.setObjectName('satInfo')
         self.status.setToolTip('Cobertura calculada sobre los píxeles de salida utilizables en la zona elegida.')
         form.addWidget(self.status)
-        self.balance, g = _box()
-        self.zone = QComboBox()
-        self.zone.setAccessibleName('Zona de cálculo de las estadísticas')
-        self.zone.setToolTip('La tabla y el visor se ajustan a la zona seleccionada. Los GeoTIFF conservan el recorte completo.')
-        self.emphasize = QCheckBox('Resaltar zona')
-        self.emphasize.setChecked(True)
-        self.emphasize.setToolTip('Atenúa el resto de la imagen solo en el visor.')
-        self.tolerance = QDoubleSpinBox()
-        self.tolerance.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
-        self.tolerance.setDecimals(3)
-        self.tolerance.setRange(0., 2.)
-        self.tolerance.setValue(satellite_output.DEFAULT_TOLERANCE)
-        self.tolerance.setSingleStep(.01)
-        self.tolerance.setKeyboardTracking(False)
-        self.tolerance.setAccessibleName('Tolerancia de cambio del índice')
-        self.tolerance.setToolTip('Se considera estable si el valor absoluto de la diferencia no supera la tolerancia. '
-                                  'Solo cambia la clasificación del resumen y del CSV.')
-        self.export = _button('Exportar CSV', self._export)
-        self.export.setToolTip('Guardar las estadísticas de todas las zonas con la tolerancia actual.')
-        fields = QHBoxLayout()
-        fields.setSpacing(7)
-        for widget in (QLabel('Zona'), self.zone, QLabel('Tolerancia ±'), self.tolerance):
-            fields.addWidget(widget)
-        fields.addWidget(self.emphasize)
-        fields.addStretch()
-        fields.addWidget(self.export)
-        g.addLayout(fields, 0, 0, 1, 3)
-        self.balance_labels = {}
-        for col, (name, color, background) in enumerate((
-                ('loss', '#873b26', '#fceee4'), ('stable', '#36546a', '#eef3f6'),
-                ('gain', '#006358', '#e3f5ef'))):
-            label = self.balance_labels[name] = _label()
-            label.setAlignment(Qt.AlignCenter)
-            label.setStyleSheet(f'color:{color}; background:{background}; padding:3px; border-radius:3px;')
-            label.setToolTip('Superficie estimada a partir de los píxeles válidos en ambas fechas.')
-            g.setColumnStretch(col, 1)
-            g.addWidget(label, 1, col)
+        self.balance = BalanceCard(body, self._export, default=satellite_output.DEFAULT_TOLERANCE, maximum=2.)
+        self.zone, self.tolerance = self.balance.zone, self.balance.tolerance
+        self.emphasize, self.export = self.balance.emphasize, self.balance.export
+        self.balance_labels = self.balance.balance_labels
         self._zones, self._values, self._emphasis = {}, {}, {}
         self.zone.currentIndexChanged.connect(self._display_zone)
         self.emphasize.toggled.connect(self._display_zone)
         self.tolerance.valueChanged.connect(self._classify)
         form.addWidget(self.balance)
-        # Measure with the dialog style before relaxing its minimum heights locally.
-        for control in (self.zone, self.tolerance, self.export):
-            control.ensurePolished()
-            height = max(control.minimumHeight(), control.sizeHint().height())
-            control.setStyleSheet('padding: 2px 8px;' if control is self.export else 'min-height: 0px;')
-            control.setFixedHeight(round(height * .9))
         self.balance.hide()
         self.interpretation = SatelliteInterpretation()
         self.compare = SatelliteCompare(sidebar=self.interpretation)

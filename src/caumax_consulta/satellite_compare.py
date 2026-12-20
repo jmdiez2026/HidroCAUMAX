@@ -389,7 +389,7 @@ class _Scale(QWidget):
         if difference:
             detail += ('. dNBR positivo: descenso del NBR entre la fecha anterior y la posterior.'
                        if difference_label.startswith('dNBR') else
-                       '. Los valores negativos indican descenso del índice y los positivos, aumento.')
+                       '. Los valores negativos indican descenso y los positivos, aumento.')
         self.setAccessibleName(self.title or 'Escala del índice')
         self.setAccessibleDescription(detail if self.stops else '')
         self.setToolTip(self.accessibleDescription())
@@ -473,9 +473,8 @@ class SatelliteCompare(QWidget):
         self._buttons = {}
         for mode, title, hint in _MODES:
             button = QToolButton(self)
-            button.setText(title)
-            button.setToolTip(hint)
-            button.setAccessibleName(title)
+            self._buttons[mode] = button
+            self.set_mode_text(mode, title, hint)
             button.setCheckable(True)
             button.setCursor(Qt.PointingHandCursor)
             button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -495,10 +494,7 @@ class SatelliteCompare(QWidget):
                 button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'satellite_actions' / (mode + '.png'))))
                 button.setIconSize(QSize(14, 14))
                 button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-            # The compact controls still reserve sufficient width for their full label.
-            button.setMinimumWidth(button.fontMetrics().horizontalAdvance(title) + (28 if mode in ('swipe', 'diff') else 10))
             self._group.addButton(button)
-            self._buttons[mode] = button
             button.clicked.connect(lambda checked, key=mode: self._select(key))
             toolbar.addWidget(button)
         toolbar.addSpacing(4)
@@ -512,6 +508,15 @@ class SatelliteCompare(QWidget):
         self.zoom_fit = self._zoom_action(toolbar, 'Ajustar', 'Volver a la extensión completa', 0.)
         self._viewer.zoom_changed.connect(self._sync_zoom)
         self.clear()
+
+    def set_mode_text(self, mode, title, hint):
+        """Adapt the toolbar to other pairs of aligned rasters."""
+        button = self._buttons[mode]
+        button.setText(title)
+        button.setAccessibleName(title)
+        button.setToolTip(hint)
+        button.setMinimumWidth(button.fontMetrics().horizontalAdvance(title) +
+                               (28 if mode in ('swipe', 'diff') else 10))
 
     def _zoom_action(self, toolbar, text, tip, factor):
         button = QToolButton(self)

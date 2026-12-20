@@ -55,7 +55,8 @@ class AutoPanelTests(unittest.TestCase):
     def test_confirm_without_duplicate_workers_or_automatic_adoption(self):
         p = self.panel
         self.assertIs(p.show_button.parent(), self.dialog)
-        self.assertEqual(p.findChildren(QPushButton), [p.apply_button])
+        self.assertEqual(p.findChildren(QPushButton), [p.apply_button, p.generate_button])
+        self.assertFalse(p.generate_button.isEnabled())
         self.assertTrue(p.timer.isActive())
         p.calculate()
         self.dialog.review.confirm(self.dialog.review.automatic >= 0)

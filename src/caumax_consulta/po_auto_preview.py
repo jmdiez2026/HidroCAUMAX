@@ -93,6 +93,17 @@ class AutoPoPreview(QObject):
         self.started = True
         self.schedule()
 
+    def request_basin_view(self):
+        """Explicitly request a fresh internal clip, even before visiting Umbral Po."""
+        if self.widget.selected_po_source() != 'internal':
+            return
+        self.started = True
+        self.initial_pending = False
+        self.reset_buffer('po_internal')
+        # A previous manual removal only vetoes automatic refreshes. Applying
+        # or restoring a fire scenario requests a new map once, not forever.
+        self.force()
+
     def context_key(self):
         d = self.dialog
         if d.analysis is None or not self.widget.snapshot():

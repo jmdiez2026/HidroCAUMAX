@@ -166,7 +166,7 @@ class RationalLayersController(QObject):
             self._publish_options([
                 {'key': key, 'resolution': float(key), 'available': False,
                  'status': 'Preparando cuenca de referencia'}
-                for key in ('500', '25', '5', '2', '0.5')])
+                for key in ('500', '100', '25', '5', '2', '0.5')])
         if snapshot is None:
             self._on_status('Selecciona un punto de cálculo para preparar sus capas.', 0.)
             return True

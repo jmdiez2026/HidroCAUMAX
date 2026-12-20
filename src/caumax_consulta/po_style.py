@@ -88,6 +88,33 @@ def _palette(key, kind='po'):
 PO_GRADUAL_STOPS = 129
 PO_PERCENTILES = (0.02, 0.98)
 
+# Scenario-specific renderers must not change the ordinary P₀ menu or saved
+# preference. Anchor the four 33400 thresholds in mm so even a small burn
+# stands out. Colour always represents P₀, never probability or severity.
+_BURNED = (
+    (0., '#17161A'), (4., '#38262C'), (6., '#781927'), (8., '#C12817'),
+    (15., '#F25118'), (20., '#FFAC2B'), (27., '#FFE79A'), (38., '#A5AF63'),
+    (58., '#51763D'), (95., '#1E4F38'), (155., '#10352A'),
+)
+
+
+def _burned_ramp(low, high):
+    """Clip the physical ramp to the layer extent without moving the anchors."""
+    end = _BURNED[-1][0]
+    source = QgsGradientColorRamp(QColor(_BURNED[0][1]), QColor(_BURNED[-1][1]), False,
+        [QgsGradientStop(mm / end, QColor(color)) for mm, color in _BURNED[1:-1]])
+
+    def at(value):
+        return source.color(min(1., max(0., value / end)))
+
+    points = [(low, at(low))]
+    if high > low:
+        points.extend((mm, QColor(color)) for mm, color in _BURNED if low < mm < high)
+        points.append((high, at(high)))
+    ramp = QgsGradientColorRamp(points[0][1], points[-1][1], False,
+        [QgsGradientStop((mm - low) / (high - low), color) for mm, color in points[1:-1]])
+    return ramp, points
+
 
 def _auto_po_bounds(provider, extent, low, high):
     """Estimate P₂–P₉₈ from the valid-pixel histogram; fall back safely.
@@ -132,7 +159,7 @@ def _gradient(colors):
          for i, color in enumerate(colors[1:-1], 1)])
 
 
-def raster_color_scale(layer, kind, limits=None):
+def raster_color_scale(layer, kind, limits=None, *, stretch=True):
     """Return real and displayed bounds in mm for both QGIS and the PDF."""
     if kind not in ('po', 'po500', 'po_internal', 'pd'):
         raise ValueError('Solo se admite simbología P₀ o Pd.')
@@ -148,7 +175,7 @@ def raster_color_scale(layer, kind, limits=None):
     actual = tuple(sorted((true_low, true_high)))
     if limits is None:
         displayed = (_auto_po_bounds(provider, layer.extent(), *actual)
-                     if kind in ('po', 'po500', 'po_internal') else actual)
+                     if stretch and kind in ('po', 'po500', 'po_internal') else actual)
     else:
         try:
             low, high = limits
@@ -178,20 +205,27 @@ def apply_raster_style(layer, *, key=None, kind='po', limits=None):
     """Apply a cartographic style only, preserving original raster pixels."""
     if key is None:
         key = RAMP_DEFAULTS.get(kind)
-    palette = _palette(key, kind)
-    (true_low, true_high), (low, high) = raster_color_scale(layer, kind, limits)
+    burned = kind == 'po_internal' and key == 'burned'
+    (true_low, true_high), (low, high) = raster_color_scale(layer, kind, limits, stretch=not burned)
     labels = color_scale_labels(low, high)
     minimum = low
     maximum = high if high > low else low + max(0.001, abs(low) * 1e-6)
     if not math.isfinite(maximum):
         minimum, maximum = math.nextafter(low, -math.inf), low
-    ramp = _gradient(palette)
+    if burned:
+        ramp, points = _burned_ramp(low, high)
+    else:
+        palette = _palette(key, kind)
+        ramp = _gradient(palette)
     # Both maps are sequential, in millimetres. Quantile-colored Pd-T can
     # exaggerate weak local gradients and does not match the PDF preview.
     shader_colors = QgsColorRampShader(minimum, maximum, ramp,
         QgsColorRampShader.Interpolated, QgsColorRampShader.Continuous)
     shader_colors.setLabelPrecision(2)
-    if low == high:
+    if burned:
+        items = [QgsColorRampShader.ColorRampItem(mm, color, color_scale_labels(mm, mm)[0] + ' mm')
+                 for mm, color in points]
+    elif low == high:
         # A spatially constant raster never pretends to have five categories.
         items = [QgsColorRampShader.ColorRampItem(
             low, QColor(palette[len(palette) // 2]),
@@ -227,7 +261,8 @@ def apply_raster_style(layer, *, key=None, kind='po', limits=None):
     previous = layer.renderer()
     previous_key = layer.customProperty('HidroCAUMAX/ramp_key', '')
     opacity = RAMP_OPACITY[kind]
-    if previous_key in {code for code, _, _ in _options(kind)}:
+    if previous_key in {code for code, _, _ in _options(kind)} or (
+            previous_key == 'burned' and kind == 'po_internal'):
         if previous is not None and callable(getattr(previous, 'opacity', None)):
             opacity = float(previous.opacity())
     if previous is not None and layer.customProperty('HidroCAUMAX/hydrology_buffer_band', 0):

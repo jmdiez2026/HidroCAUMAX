@@ -9,6 +9,7 @@ from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from weakref import finalize
 import math
 
 import numpy as np
@@ -179,9 +180,34 @@ def overlay_crop(clc, scenario, analysis, *, buffer_metres=0, cancelled=lambda: 
                    uncovered_km2=summary.uncovered_km2)
 
 
+class _ComparisonRasters:
+    """Own only the finished GeoTIFFs of the active soil method."""
+
+    def __init__(self, folder, method):
+        directory = TemporaryDirectory(prefix='hc-burn-compare-')
+        # A cancelled QGIS task may drop its result before a dialog owns it.
+        self._cleanup = finalize(self, directory.cleanup)
+        target = Path(directory.name)
+        try:
+            # Move the exact outputs, without copying pixel data or regenerating
+            # any ancillary class indices. Both directories use the same temp root.
+            self.initial = (folder / f'{method}_0.tif').rename(target / 'Po_inicial.tif')
+            self.supervised = (folder / f'{method}_1.tif').rename(target / 'Po_supervisado.tif')
+        except OSError:
+            self.close()
+            raise
+
+    def close(self):
+        self._cleanup()
+
+
 def evaluate(analysis, dem, sources, clc, choice, overrides, classes, grid, dates,
-             *, cancelled=lambda: False, progress=lambda value: None):
-    """Calculate baseline and candidate independently; no changes to project state."""
+             *, cancelled=lambda: False, progress=lambda value: None, keep_rasters=False):
+    """Calculate baseline and candidate independently, without changing project state.
+
+    With keep_rasters, retain result['rasters'] while using its initial and
+    supervised paths. Calling close() or releasing the owner removes both files.
+    """
     from .internal_po import compute_internal_po
     from .po_soil import normalise_choice, source_for, summary
     choice = normalise_choice(choice)
@@ -207,4 +233,8 @@ def evaluate(analysis, dem, sources, clc, choice, overrides, classes, grid, date
                 if method == choice['active']:
                     raise
                 baseline[method] = adjusted[method] = dict(mean_mm=None,valid_fraction=None,error=str(error))
-    return dict(scenario=scenario, baseline=baseline, adjusted=adjusted, choice=choice)
+        _check(cancelled)
+        output = dict(scenario=scenario, baseline=baseline, adjusted=adjusted, choice=choice)
+        if keep_rasters:
+            output['rasters'] = _ComparisonRasters(folder, choice['active'])
+    return output

@@ -37,13 +37,17 @@ class StudyArea:
                     gt=(x0 * resolution, resolution, 0., y0 * resolution, 0., -resolution))
 
     def outline(self, grid):
-        """Map every ring to the unit image, including the grid's alignment margins."""
-        geometry = QgsGeometry()
-        geometry.fromWkb(self.basin_polygon)
-        x0, dx, _, y0, _, dy = grid['gt']
-        sx, sy = 1 / (dx * grid['width']), 1 / (dy * grid['height'])
-        transform = QTransform(sx, 0., 0., sy, -x0 * sx, -y0 * sy)
-        return transform.map(geometry.constGet().asQPainterPath())
+        return image_outline(self.basin_polygon, grid)
+
+
+def image_outline(basin_polygon, grid):
+    """Map every ring to the unit image, including the grid's alignment margins."""
+    geometry = QgsGeometry()
+    geometry.fromWkb(basin_polygon)
+    x0, dx, _, y0, _, dy = grid['gt']
+    sx, sy = 1 / (dx * grid['width']), 1 / (dy * grid['height'])
+    transform = QTransform(sx, 0., 0., sy, -x0 * sx, -y0 * sy)
+    return transform.map(geometry.constGet().asQPainterPath())
 
 
 def boundaries(project, active=None):
