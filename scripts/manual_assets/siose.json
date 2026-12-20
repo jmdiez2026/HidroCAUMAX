@@ -7,7 +7,7 @@
     "121": ["Instalación agrícola o ganadera", "provisional", "12100-granjas", ["12100-granjas", "12100"]],
     "122": ["Instalación forestal", "provisional", "12100", ["12100", "12120", "21100-viveros"]],
     "123": ["Extracción minera", "provisional", "13100", ["13100", "13200"]],
-    "130": ["Industrial", "stable", "12110", ["12110"]],
+    "130": ["Industrial", "provisional", "12110", ["12110", "12100"]],
     "140": ["Servicio dotacional", "provisional", "12120", ["12120", "14200", "14210", "14220", "14100"]],
     "150": ["Asentamiento agrícola y huerta", "provisional", "21210-R", ["21210-R", "21210-N", "24223", "24120", "11200", "11210", "11220"]],
     "161": ["Red viaria o ferroviaria", "provisional", "12200", ["12200", "12210", "12220"]],

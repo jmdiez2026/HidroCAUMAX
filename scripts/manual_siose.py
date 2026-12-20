@@ -127,8 +127,8 @@ def pages():
         'armonizado CODIIGE. Los códigos de la cartografía SIOSE nativa se interpretan con sus propios atributos.')
     groups = [
         (0, 20, 'Usos urbanos y tierras de labor',
-         'Distingue el uso de una instalación de la superficie que genera escorrentía. Una nave y '
-         'las zonas verdes de su parcela pueden requerir perfiles diferentes.'),
+         'En la clase industrial 130 usa la alternativa 12100 si puedes acreditar una unidad industrial '
+         'o comercial. Comprueba por separado la cubierta de la nave, los patios y las zonas verdes.'),
         (20, 38, 'Regadío y cultivos permanentes',
          'Comprueba el régimen hídrico, la especie cultivada y la persistencia de la plantación. '
          'En invernaderos se requiere justificar el tratamiento de la cubierta y de las zonas descubiertas.'),
