@@ -52,7 +52,15 @@ class AnimationTests(unittest.TestCase):
         self.assertEqual(panel.stop.iconSize().width(),16)
         panel.set_result(result,SimpleNamespace(analysis=fixture.a,dem_path=''),grid)
         with patch.object(QMessageBox,'warning') as warning:panel.show_map();warning.assert_not_called()
+        from qgis.gui import QgsMapCanvas
+        from caumax_consulta.clark_hydrograph import OutletChart
         project=QgsProject.instance()
+        canvas=QgsMapCanvas()
+        canvas.resize(900,600)
+        canvas.setDestinationCrs(project.mapLayer(panel._point_id).crs())
+        canvas.setExtent(project.mapLayer(panel._raster_id).extent())
+        panel._chart=OutletChart(canvas,panel)
+        self.assertFalse(panel._chart.grab().isNull())
         layer=project.mapLayer(panel._raster_id)
         self.assertTrue(layer.isValid())
         self.assertEqual(panel.method.currentData(),'modclark_ki')
@@ -77,16 +85,43 @@ class AnimationTests(unittest.TestCase):
         point=project.mapLayer(panel._point_id)
         f=next(point.getFeatures())
         self.assertAlmostEqual(f['caudal'],result['methods']['modclark_ki']['q'][1])
-        panel.method.setCurrentIndex(panel.method.findData('clark'))
-        self.assertEqual(panel.variable.currentData(),'runoff_inc')
-        self.assertEqual(panel.variable.findData('routed_q'),-1)
-        panel.method.setCurrentIndex(panel.method.findData('modclark_ki'))
-        self.assertEqual(panel.variable.currentData(),'routed_q')
+        self.assertEqual(panel.method.count(),1)
+        self.assertEqual(panel.method.findData('clark'),-1)
+        self.assertEqual([panel.variable.itemData(i) for i in range(panel.variable.count())],
+                         ['routed_q','runoff_inc','runoff_cum','loss_inc','loss_cum'])
+        self.assertEqual((panel.stride.value(),panel.speed.value()),(1,500))
+        for button in (panel.home,panel.loop,panel.record):
+            self.assertFalse(button.icon().isNull())
+            self.assertEqual(button.iconSize().width(),16)
+        panel.loop.click()
+        panel.slider.setValue(panel.slider.maximum())
+        panel.advance()
+        self.assertEqual(panel.slider.value(),0)
+        panel.advance()
+        panel.home.click()
+        self.assertEqual(panel.slider.value(),0)
+        from qgis.PyQt.QtWidgets import QFileDialog
+        from qgis.PyQt.QtGui import QImage
+        with tempfile.TemporaryDirectory() as folder:
+            dest=Path(folder)/'episode.mp4'
+            panel.stride.setValue(panel.slider.maximum())
+            with patch.object(QFileDialog,'getSaveFileName',return_value=(str(dest),'')), patch.object(QMessageBox,'warning') as warning:
+                panel.record_mp4()
+                warning.assert_not_called()
+            video=dest.read_bytes()
+            self.assertIn(b'moov',video)
+            self.assertEqual(video.count(b'\xff\xd8\xff'),2)
+            start=video.index(b'\xff\xd8\xff')
+            self.assertEqual(QImage.fromData(video[start:],'JPEG').width(),1280)
+            self.assertEqual(panel.slider.value(),0)
         old_id=panel._raster_id
         project.removeMapLayer(old_id)
         self.assertIsNone(panel._raster_id)
         panel.slider.setValue(2)
         self.assertIsNone(panel._raster_id)
+        panel.set_result(dict(result,methods={'clark':result['methods']['clark']}),None,None)
+        self.assertFalse(panel.play.isEnabled())
+        self.assertFalse(panel.record.isEnabled())
         panel.dispose()
 
     def test_distributed_routing_conserves_each_interval_and_random_seek(self):

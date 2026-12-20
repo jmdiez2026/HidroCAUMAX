@@ -13,7 +13,7 @@ from .siose_ar import (VEGETATION_GUIDANCE, WOODY_GUIDANCE, abandoned_woody_crop
     woody_association, unidentified_abandoned_crop, native_review_required, protected_crop,
     HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, special_crop, FOREST_GUIDANCE, forest_review,
     MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, multifunction_review, dehesa_review,
-    RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE,
+    nave_review, NAVE_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE,
     rural_review, open_urban_review, artificial_state_review, road_review, ROAD_GUIDANCE,
     channel_review, over_water_review, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE)
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
@@ -106,6 +106,8 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             info.append(MULTIFUNCTION_GUIDANCE)
         if dehesa_review(key):
             info.append(DEHESA_GUIDANCE)
+        if nave_review(key):
+            info.append(NAVE_GUIDANCE)
         if rural_review(key):
             info.append(RURAL_GUIDANCE)
         if open_urban_review(key):
@@ -195,12 +197,13 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                     (dehesa_review(source),DEHESA_GUIDANCE)) if active)
                 if required and value != '33400' and 47 not in source[1]:
                     field.setPlaceholderText('Cubierta, composición, manejo, geometría, fecha y fuente')
-            if rural_review(source) or open_urban_review(source) or artificial_state_review(source):
+            if nave_review(source) or rural_review(source) or open_urban_review(source) or artificial_state_review(source):
                 guidance = ' '.join(text for active,text in (
+                    (nave_review(source),NAVE_GUIDANCE),
                     (rural_review(source),RURAL_GUIDANCE),
                     (open_urban_review(source),OPEN_URBAN_GUIDANCE),
                     (artificial_state_review(source),ARTIFICIAL_STATE_GUIDANCE)) if active)
-            if required and (rural_review(source) or open_urban_review(source) or artificial_state_review(source)
+            if required and (nave_review(source) or rural_review(source) or open_urban_review(source) or artificial_state_review(source)
                              or source[0] in (OFFSET+121,OFFSET+122)):
                 field.setPlaceholderText('Actividad, cubierta, drenaje, geometría, fecha y fuente')
             if source[0] == 102:
@@ -252,7 +255,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             box.setCurrentIndex(box.findData(default))
         _isolate_rule_note(box, note, woody or association or cov,
                            forest=forest_review(key) or multifunction_review(key) or dehesa_review(key)
-                           or rural_review(key) or open_urban_review(key) or artificial_state_review(key)
+                           or nave_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key)
                            or road_review(key) or channel_review(key)
                            or cov in (OFFSET+121,OFFSET+122,OFFSET+161,OFFSET+311,OFFSET+312,OFFSET+313))
         table.setCellWidget(i,3,box)
@@ -292,6 +295,9 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                         return
                     if road_review(key) or key[0] == OFFSET+161:
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique tipo de vía, firme, cubierta, geometría, fecha y fuente.')
+                        return
+                    if nave_review(key):
+                        QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. {NAVE_GUIDANCE}')
                         return
                     if native_review_required(key) and 47 not in key[1]:
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique composición o cubierta actual, régimen, geometría, fecha y fuente.')
@@ -409,6 +415,8 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
             raise ValueError('Falta la justificación de actividad, cubierta, drenaje, geometría y fecha de la instalación o suelo urbano.')
         if road_review(key) and not has_user_evidence(note):
             raise ValueError('Falta la justificación de firme, tipo de vía, cubierta, geometría, fecha y fuente.')
+        if nave_review(key) and not has_user_evidence(note):
+            raise ValueError(NAVE_GUIDANCE)
         if native_review_required(key) and not has_user_evidence(note):
             raise ValueError('Falta la justificación de la composición o cubierta actual del cultivo en Ajustar uso.')
         if key[0] == 423 and not has_user_evidence(note):
@@ -489,7 +497,7 @@ def read_approved_rules(log):
         if key[0] == 241 and RULES[value].code in ('22200','24100'):
             historical = value in item.get('proposed_rules', ())
         if (protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key)
-                or dehesa_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key) or road_review(key) or channel_review(key)
+                or dehesa_review(key) or nave_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key) or road_review(key) or channel_review(key)
                 or key[0] == 280) and value in item.get('proposed_rules', ()):
             # An old approved profile can be viewed but does not bypass the
             # new evidence gate before any recalculation.

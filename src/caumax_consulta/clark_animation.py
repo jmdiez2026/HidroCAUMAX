@@ -6,10 +6,10 @@ import math
 import numpy as np
 from osgeo import gdal
 from qgis.PyQt.QtCore import Qt,QTimer,pyqtSignal,QVariant,QSize
-from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtGui import QColor,QIcon,QPixmap,QPainter
 from qgis.PyQt.QtWidgets import QStyle
 from qgis.PyQt.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,
-    QSlider,QSpinBox,QMessageBox)
+    QSlider,QSpinBox,QMessageBox,QFileDialog,QProgressDialog)
 from qgis.core import (QgsProject,QgsRasterLayer,QgsVectorLayer,QgsCoordinateReferenceSystem,
     QgsFeature,QgsField,QgsGeometry,QgsPointXY,QgsMarkerSymbol,QgsSingleSymbolRenderer,
     QgsColorRampShader,QgsRasterShader,QgsSingleBandPseudoColorRenderer,QgsDataProvider,
@@ -50,6 +50,7 @@ class AnimationPanel(QWidget):
         super().__init__(parent)
         self.result=None;self.grid=None;self.context=None;self._display_grid=None
         self.project=QgsProject.instance()
+        self._chart=None
         self._temp=None;self._raster_id=None;self._point_id=None;self._file=None;self._counter=0
         self._rendering=False;self._cumulative=None;self._running=False
         self._routed=None;self._variable_method=None
@@ -70,8 +71,26 @@ class AnimationPanel(QWidget):
         self.stop=QPushButton('Detener')
         self.stop.setIcon(self.style().standardIcon(QStyle.SP_MediaStop));self.stop.setIconSize(QSize(16,16))
         self.stop.clicked.connect(self.pause);row.addWidget(self.stop)
+        self.home=QPushButton('Inicio')
+        self.home.setIcon(self.style().standardIcon(QStyle.SP_MediaSkipBackward))
+        self.home.clicked.connect(self.rewind)
+        self.loop=QPushButton('Bucle')
+        self.loop.setCheckable(True)
+        self.loop.setIcon(self.style().standardIcon(QStyle.SP_BrowserReload))
+        self.record=QPushButton('Grabar MP4')
+        dot=QPixmap(16,16);dot.fill(Qt.transparent)
+        painter=QPainter(dot);painter.setRenderHint(QPainter.Antialiasing)
+        painter.setBrush(QColor('#cc263a'));painter.setPen(Qt.NoPen)
+        painter.drawEllipse(2,2,12,12);painter.end()
+        self.record.setIcon(QIcon(dot))
+        self.record.clicked.connect(self.record_mp4)
+        for button in (self.home,self.loop,self.record):
+            button.setIconSize(QSize(16,16))
+            row.addWidget(button)
+        row.addStretch();layout.addLayout(row)
+        row=QHBoxLayout()
         row.addWidget(QLabel('Avance por cuadro:'));self.stride=QSpinBox();self.stride.setRange(1,1000);self.stride.setValue(1);self.stride.setSuffix(' intervalos');row.addWidget(self.stride)
-        row.addWidget(QLabel('Cada'));self.speed=QSpinBox();self.speed.setRange(250,5000);self.speed.setSingleStep(250);self.speed.setValue(1000);self.speed.setSuffix(' ms');row.addWidget(self.speed)
+        row.addWidget(QLabel('Cada'));self.speed=QSpinBox();self.speed.setRange(250,5000);self.speed.setSingleStep(250);self.speed.setValue(500);self.speed.setSuffix(' ms');row.addWidget(self.speed)
         row.addStretch();layout.addLayout(row)
         self.slider=QSlider(Qt.Horizontal);self.slider.setRange(0,0);layout.addWidget(self.slider)
         self.frame_summary=QLabel('Calcule primero un episodio.');self.frame_summary.setWordWrap(True);layout.addWidget(self.frame_summary)
@@ -89,24 +108,25 @@ class AnimationPanel(QWidget):
 
     def set_result(self,result,context,grid):
         self.close_map()
+        if result is not None and 'modclark_ki' not in result['methods']:result=None
         self.result=result;self.context=context;self.grid=grid;self._display_grid=grid
         self._routed=None;self._variable_method=None
         self._cumulative=np.cumsum(result['rain']) if result is not None else None
         self.method.blockSignals(True);self.slider.blockSignals(True)
         self.method.clear()
         if result is not None:
-            for m in result['methods']:self.method.addItem(NAMES[m],m)
-            if 'modclark_ki' in result['methods']:self.method.setCurrentIndex(self.method.findData('modclark_ki'))
+            self.method.addItem(NAMES['modclark_ki'],'modclark_ki')
             self.slider.setRange(0,len(result['rain'])-1);self.slider.setValue(0)
         else:self.slider.setRange(0,0)
         self.method.blockSignals(False);self.slider.blockSignals(False)
         self.open_map.setEnabled(result is not None);self.slider.setEnabled(result is not None)
         self.method.setEnabled(result is not None);self.variable.setEnabled(result is not None)
-        self.play.setEnabled(result is not None);self.stop.setEnabled(False)
+        for button in (self.play,self.home,self.loop,self.record):button.setEnabled(result is not None)
+        self.stop.setEnabled(False)
         if result is not None:
-            self.stride.setValue(max(1,math.ceil(len(result['rain'])/240)))
+            self.stride.setValue(1)
             self._method_changed()
-        else:self.frame_summary.setText('Calcule primero un episodio.')
+        else:self.frame_summary.setText('Calcule ModClark distribuido para activar la animación.')
 
     def _method_changed(self,*_):
         method=self.method.currentData()
@@ -117,6 +137,7 @@ class AnimationPanel(QWidget):
             self.variable.clear()
             if method=='modclark_ki':
                 for title,key in ROUTED_VARIABLES:
+                    if key!='routed_q':continue
                     self.variable.addItem(title.replace('en K ','en Kᵢ '),key)
                 for title,key in VARIABLES:
                     self.variable.addItem(title.replace('Escorrentía ','Escorrentía generada '),key)
@@ -129,6 +150,7 @@ class AnimationPanel(QWidget):
         if self._rendering:return
         if self._raster_id in ids or self._point_id in ids:
             self.pause()
+            self._remove_chart()
             self.frame_summary.setText('El usuario retiró una capa de animación. Pulse Mostrar en QGIS para crearla de nuevo.')
             # Do not recreate any layer without an explicit request.
             if self._raster_id in ids:self._raster_id=None
@@ -164,6 +186,10 @@ class AnimationPanel(QWidget):
             self._temp=TemporaryDirectory(prefix='hidroclark-animation-')
             self._make_point(group)
             self._render_frame()
+            from qgis.utils import iface
+            if iface is not None:
+                from .clark_hydrograph import OutletChart
+                self._chart=OutletChart(iface.mapCanvas(),self)
         except Exception as error:
             self.close_map();QMessageBox.warning(self,'Animación en QGIS',str(error))
 
@@ -238,7 +264,7 @@ class AnimationPanel(QWidget):
                 if not layer.isValid():raise ValueError('No se pudo actualizar el fotograma.')
             maximum=self._routed.legend_max(variable) if routed else max(.001,float(self._cumulative[-1] if variable.endswith('_cum') else r['rain'].max()))
             decimals=max(2,min(12,2-int(math.floor(math.log10(maximum))))) if routed else 2
-            colors=('#fff5e9','#e65c42','#9b151c') if variable.startswith(('runoff','routed','translated')) and variable!='routed_storage' else ('#f2fafb','#69b9c9','#164e83')
+            colors=('#e2f6e8','#39ac66','#00552c') if variable.startswith('loss') else ('#e1f3ff','#3197df','#073d96')
             ramp=QgsColorRampShader(0.,maximum)
             ramp.setColorRampType(QgsColorRampShader.Interpolated)
             ramp.setColorRampItemList([QgsColorRampShader.ColorRampItem(v,QColor(c),_fmt(v,decimals)+' '+unit)
@@ -257,13 +283,17 @@ class AnimationPanel(QWidget):
                 point.dataProvider().changeAttributeValues({f.id():{0:q,1:'Q = '+_fmt(q)+' m³/s'}})
                 point.renderer().symbol().setSize(3+12*math.sqrt(max(0.,q/peak)))
                 point.triggerRepaint()
+            if self._chart:self._chart.update()
         finally:self._rendering=False
 
     def advance(self):
         if self.result is None:self.pause();return
+        if self.loop.isChecked() and self.slider.value()==self.slider.maximum():
+            self.slider.setValue(0)
+            return
         i=min(self.slider.maximum(),self.slider.value()+self.stride.value())
         self.slider.setValue(i)
-        if i>=self.slider.maximum():self.pause()
+        if i>=self.slider.maximum() and not self.loop.isChecked():self.pause()
 
     def toggle(self,*_):
         if self.timer.isActive():self.pause();return
@@ -274,7 +304,59 @@ class AnimationPanel(QWidget):
     def pause(self,*_):
         self.timer.stop();self.play.setText('Reproducir');self.stop.setEnabled(False)
 
+    def rewind(self,*_):
+        self.pause()
+        self.slider.setValue(0)
+
+    def _remove_chart(self):
+        if self._chart:
+            self._chart.hide()
+            self._chart.deleteLater()
+            self._chart=None
+
+    def record_mp4(self,*_):
+        if self.result is None:return
+        from .clark_video import save_mp4
+        from .clark_hydrograph import video_frame
+        self.pause()
+        name,_=QFileDialog.getSaveFileName(self,'Grabar un ciclo de ModClark','ModClark.mp4',
+            'Vídeo MP4 (*.mp4)',options=QFileDialog.DontConfirmOverwrite)
+        if not name:return
+        dest=Path(name if name.lower().endswith('.mp4') else name+'.mp4')
+        if dest.exists() and QMessageBox.question(self,'Grabar MP4','¿Reemplazar '+dest.name+'?',
+                QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+        if not self._point_id or not self._raster_id:self.show_map()
+        if not self._point_id or not self._raster_id:return
+        old=self.slider.value()
+        last=self.slider.maximum()
+        indices=list(range(0,last,self.stride.value()))+[last]
+        progress=QProgressDialog('Grabando ModClark…','Cancelar',0,len(indices),self)
+        progress.setWindowModality(Qt.ApplicationModal)
+        progress.setMinimumDuration(0)
+        progress.setAutoClose(False)
+        def frames():
+            for n,i in enumerate(indices):
+                progress.setValue(n)
+                if progress.wasCanceled():raise InterruptedError
+                previous=self.slider.blockSignals(True)
+                self.slider.setValue(i)
+                self.slider.blockSignals(previous)
+                self._rendering=True
+                try:self.update_frame()
+                finally:self._rendering=False
+                self._render_frame()
+                yield video_frame(self,i)
+        try:
+            save_mp4(dest,frames(),self.speed.value())
+        except InterruptedError:pass
+        except Exception as error:QMessageBox.warning(self,'Grabar MP4',str(error))
+        finally:
+            progress.close();progress.deleteLater()
+            self.slider.setValue(old)
+            self.update_frame()
+
     def close_map(self):
+        self._remove_chart()
         self.pause()
         self._rendering=True
         try:

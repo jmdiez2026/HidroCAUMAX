@@ -1075,6 +1075,17 @@ class AuxiliaryTests(unittest.TestCase):
         self._check_four_groups(mixed,{key1:'31130',key2:'32400-claras'},
             ((.5,[72.4,32.,16.4,11.]),(.75,[63.4,27.2,14.6,10.4])),fractional=True)
 
+    def test_nave_requires_evidence_without_inferring_activity(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required, nave_review, propose
+        for uses in ((), (1120,), (4200,)):
+            key=(101,(27,),uses)
+            self.assertTrue(native_review_required(key))
+            self.assertIsNone(propose(key)[1])
+            self.assertEqual(candidate_keys(key),candidate_keys((101,(),uses)))
+        self.assertFalse(nave_review((101,())))
+        self.assertFalse(nave_review((tagged(121),(27,))))
+        self.assertTrue(nave_review((101,(27,29))))
+
     def test_special_crop_signatures_and_legacy_evidence(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required, propose
         from caumax_consulta.siose_ar_dialog import write_approved_po

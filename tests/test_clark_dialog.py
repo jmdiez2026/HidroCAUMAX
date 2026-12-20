@@ -107,6 +107,20 @@ class ClarkDialogTests(unittest.TestCase):
         dialog.tc.setValue(1.);dialog.c.setValue(.5)
         self.assertTrue(dialog.modclark.isChecked())
         self.assertFalse(hasattr(dialog,'modclark_ki'))
+        from dataclasses import replace
+        original=dialog._context
+        dialog._context=replace(original,po_mean=25.004321)
+        dialog._restore_po()
+        self.assertEqual(dialog.po_threshold.value(),25.)
+        self.assertEqual(dialog._effective_po(),25.004321)
+        dialog.po_threshold.setValue(32.5)
+        self.assertEqual(dialog._effective_po(),32.5)
+        self.assertTrue(dialog.restore_po.isEnabled())
+        dialog.restore_po.click()
+        self.assertEqual(dialog._effective_po(),25.004321)
+        self.assertFalse(dialog.restore_po.isEnabled())
+        dialog._context=original
+        dialog._restore_po()
         dialog.po_threshold.setValue(32.5);dialog.suggest_end();dialog.calculate()
         deadline=time.monotonic()+10
         while dialog._task is not None and time.monotonic()<deadline:

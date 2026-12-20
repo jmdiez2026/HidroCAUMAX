@@ -322,6 +322,15 @@ ARTIFICIAL_STATE_GUIDANCE = ('26 (abandono artificial), 29 (ruinas) y 28 (en con
     'identificarla con evidencia de fecha, superficie y fuente. 13300 solo para obra activa.')
 
 
+NAVE_GUIDANCE = ('27 (nave) describe la forma de la construcción. Verifique la actividad antes de '
+    'elegir un perfil agrario o industrial. Delimite la superficie impermeable y su drenaje '
+    'sin extender la cubierta de la nave a toda la parcela. Indique geometría, fecha y fuente.')
+
+
+def nave_review(key):
+    return key[0] < 200 and 27 in key[1]
+
+
 def rural_review(key):
     cov = key[0]
     uses = key[2] if len(key)>2 else ()
@@ -340,7 +349,7 @@ def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):

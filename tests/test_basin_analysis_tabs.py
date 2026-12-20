@@ -448,6 +448,33 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertEqual(selected,result)
                 self.assertEqual(decision_status(web[0],selected[web],notes[web]),'supervisada')
 
+    def test_nave_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from qgis.PyQt.QtWidgets import QDialog,QTableWidget,QDialogButtonBox,QMessageBox
+        key=(101,(27,),(4200,))
+        inventory=({}, {}, {key:2500.},2500.)
+        def inspect(dlg):
+            table=dlg.findChild(QTableWidget)
+            box=table.cellWidget(0,3)
+            self.assertIsNone(box.currentData())
+            box.setCurrentIndex(box.findData('12100'))
+            field=table.cellWidget(0,5)
+            self.assertTrue(field.property('required'))
+            ok=dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok)
+            with patch.object(QMessageBox,'warning') as warning:
+                ok.click()
+                warning.assert_called_once()
+                self.assertNotEqual(dlg.result(),QDialog.Accepted)
+            field.setText('Ensayo 2017, nave industrial, cubierta sellada y drenaje según plano.')
+            ok.click()
+            return dlg.result()
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind),patch.object(QDialog,'exec_',inspect):
+                notes={}
+                selected=review(dialog,inventory,notes,approved={key:'12100'},prior_reasons={key:''})
+                self.assertEqual(selected,{key:'12100'})
+                self.assertIn('industrial',notes[key])
+
     def test_siose_channel_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from qgis.PyQt.QtWidgets import QDialog, QTableWidget, QDialogButtonBox, QMessageBox

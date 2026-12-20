@@ -231,6 +231,13 @@ class ClarkDialog(QDialog):
         self.modclark=QCheckBox('ModClark distribuido');self.modclark.setChecked(True)
         self.modclark.setToolTip('P₀ distribuido por celda, traslado D8 y almacenamiento espacial Kᵢ = C · tᵢ, con tᵢ = Tc · Dᵢ/Dmáx.')
         form.addWidget(self.clark,0,0);form.addWidget(self.modclark,0,1)
+        self.restore_po=QPushButton('Restaurar P₀')
+        self.restore_po.setToolTip('Recuperar el valor original de la cuenca sin redondearlo para el cálculo.')
+        self.restore_po.setEnabled(False)
+        self.restore_po.setIcon(self.style().standardIcon(QStyle.SP_BrowserReload))
+        self.restore_po.clicked.connect(self._restore_po)
+        form.addWidget(self.restore_po,0,2,1,2)
+        self._po_edited=False
         self.tc=QDoubleSpinBox();self.tc.setDecimals(3);self.tc.setRange(0,10000);self.tc.setSuffix(' h')
         self.c=QDoubleSpinBox();self.c.setObjectName('HidroCAUMAXClarkStorageCoefficient')
         self.c.setDecimals(3);self.c.setRange(.01,100.);self.c.setSingleStep(.05);self.c.setValue(.213)
@@ -427,7 +434,7 @@ class ClarkDialog(QDialog):
         self.storm_mode.currentIndexChanged.connect(self._storm_mode_changed)
         for control in (self.tc,self.c):
             control.valueChanged.connect(self._update_storage)
-        self.po_threshold.valueChanged.connect(self.invalidate)
+        self.po_threshold.valueChanged.connect(self._edit_po)
         for control in (self.dt,self.iso):
             control.valueChanged.connect(self.invalidate)
         for control in (self.start,self.end):control.dateChanged.connect(self._period_changed)
@@ -581,7 +588,7 @@ class ClarkDialog(QDialog):
                 raise ValueError('Seleccione una cuenca o abra un proyecto guardado.')
             c=_capture_source(self._dialogs[i])
         except (ValueError,RuntimeError,KeyError,AttributeError) as error:
-            self.po_threshold.setValue(0.);self.po_threshold.setEnabled(False)
+            self._restore_po()
             self.modclark.setChecked(False);self.modclark.setEnabled(False)
             if self.storm_mode.currentData()=='synthetic':
                 self.storm_summary.clear()
@@ -590,8 +597,7 @@ class ClarkDialog(QDialog):
             return
         self._updating=True;self._context=c
         self.tc.setValue(c.tc or 0.)
-        self.po_threshold.setValue(c.po_mean if c.po_mean is not None else 0.)
-        self.po_threshold.setEnabled(c.po_mean is not None)
+        self._restore_po()
         self._update_storage()
         self.storm_summary.setText(c.storm_label)
         self.run.setEnabled(c.po_mean is not None)
@@ -749,6 +755,27 @@ class ClarkDialog(QDialog):
         self.suggest_end()
         self.invalidate()
 
+    def _edit_po(self,*_):
+        self._po_edited=True
+        self.restore_po.setEnabled(True)
+        self.invalidate()
+
+    def _restore_po(self,*_):
+        mean=self._context.po_mean if self._context is not None else None
+        previous=self.po_threshold.blockSignals(True)
+        try:
+            self.po_threshold.setValue(mean if mean is not None else 0.)
+        finally:
+            self.po_threshold.blockSignals(previous)
+        self.po_threshold.setEnabled(mean is not None)
+        self.restore_po.setEnabled(False)
+        self._po_edited=False
+        self.invalidate()
+
+    def _effective_po(self):
+        # The two-decimal display must not quantize the basin mean.
+        return self.po_threshold.value() if self._po_edited else self._context.po_mean
+
     def invalidate(self,*_):
         if self._updating or self._task is not None:return
         self._result=None;self._grid=None;self._folder=None;self._travel_cache_dir=None;self._iso_cache_dir=None
@@ -839,7 +866,7 @@ class ClarkDialog(QDialog):
             if not selected:raise ValueError('Seleccione un método.')
             if 'modclark_ki' in selected and not c.po_path:raise ValueError('Falta el ráster P₀ de la consulta.')
             tc,r=self.tc.value(),self._storage_hours()
-            po_value=self.po_threshold.value()
+            po_value=self._effective_po()
             if not math.isfinite(po_value) or po_value<0:raise ValueError('El umbral P₀ debe ser finito y no negativo.')
             if tc<=0 or r<=0:raise ValueError('Indique Tc y K positivos.')
             ends,depths,label=self.storm_data()
