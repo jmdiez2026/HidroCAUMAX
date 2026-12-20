@@ -157,10 +157,10 @@ class SioseTests(unittest.TestCase):
         self.assertEqual(USES[3431],'14210')
         self.assertEqual(propose((102,())),(['14100','14210'],None))
         self.assertEqual(propose((102,(),(3431,))),(['14210','14100'],None))
-        self.assertEqual(propose((102,(),(3441,))),(['14100','14210'],None))
+        self.assertEqual(propose((102,(),(3441,))),(['14100'],None))
         self.assertEqual(candidate_keys((102,())),['14100','14210'])
         self.assertTrue(needs_justification(102,'14210'))
-        self.assertFalse(needs_justification(102,'14100'))
+        self.assertTrue(needs_justification(102,'14100'))
         self.assertEqual(RULES['14210'].flat.values,(79,32,18,13))
 
     def test_linear_railway_not_automatically_complex(self):
@@ -317,6 +317,27 @@ class SioseTests(unittest.TestCase):
         self.assertEqual(candidate_keys((302,()))[0],'23100-arbolados')
         self.assertEqual(candidate_keys((302,(),(1600,)))[0],'24410')
         self.assertEqual(candidate_keys((210,(),(1600,)))[0],'24420')
+
+    def test_native_recreation_signatures(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required
+        from caumax_consulta.siose_wfs_crosswalk import native_recreation_rows
+        for c in (101,104,121):
+            self.assertIn('14220',candidate_keys((c,(),(3133,))))
+            self.assertTrue({'12120','14220'} <= set(candidate_keys((c,(),(3422,)))))
+            self.assertNotIn('14200',candidate_keys((c,(),(3450,))))
+        self.assertEqual(candidate_keys((102,(),(3441,))),['14100'])
+        self.assertEqual(candidate_keys((102,(),(3431,))),['14210','14100'])
+        self.assertIn('14220',candidate_keys((102,(),(3442,))))
+        self.assertNotIn('14210',candidate_keys((102,(),(3432,))))
+        for c in (102,112):
+            self.assertTrue(native_review_required((c,())))
+        for c in (105,143,290,300,310,122,999):
+            for u in (3133,3431,3442):
+                self.assertEqual(candidate_keys((c,(),(u,))),candidate_keys((c,())))
+        self.assertEqual(candidate_keys((104,(47,),(3133,))),[])
+        self.assertEqual(candidate_keys((104,(28,),(3133,))),['13300'])
+        self.assertNotIn('14220',candidate_keys((104,(26,),(3133,))))
+        self.assertEqual(len(native_recreation_rows()),209)
 
     def test_native_urban_signatures(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required

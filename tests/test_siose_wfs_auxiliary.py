@@ -1489,6 +1489,37 @@ class AuxiliaryTests(unittest.TestCase):
         cases=((.5,[80,35,17,10]),(.75,[53,23,14,9]),(1.,[53,23,14,9]))
         self._check_four_groups(original,{(tagged(260),()):'24420'},cases)
 
+    def test_recreation_evidence_and_four_groups(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        from caumax_consulta.siose_wfs import needs_justification
+        golf=(102,(),(3431,)); road=(143,(),(3431,))
+        original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                  {'x':[(golf,.6),(road,.4)]},{golf:6000.,road:4000.},10000.)
+        for rule,expected in [('14210',[47.8,19.6,11.2,8.2]),('14220',[32.2,14.2,8.8,6.4])]:
+            self._check_four_groups(original,{road:'12200',golf:rule},
+                ((.5,expected),(.75,expected),(1.,expected)),fractional=True)
+        for key,rule in [((102,()),'14100'),((112,()),'14220'),((104,(),(3133,)),'14220'),
+                         ((tagged(140),()),'14210'),((tagged(114),()),'14220')]:
+            for note in ('','Auxiliar WFS · CLC2018 142','Hipótesis WFS'):
+                with TemporaryDirectory() as folder:
+                    target=Path(folder)/'po.tif'
+                    with self.assertRaisesRegex(ValueError,'justificación'):
+                        write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                            {key:rule},{key:note},target,0,lambda:False)
+                    self.assertFalse(target.exists())
+        for code,initial in ((140,'12120'),(114,'14100')):
+            for alt in ('14210','14220','14200'):
+                self.assertTrue(needs_justification(tagged(code),alt))
+                with self.assertRaisesRegex(ValueError,'Justifique'):
+                    decision_note(tagged(code),alt,'Auxiliar WFS · CLC2018 142',manual=True)
+            source=inv([('x',self.one,[(code,1.)])])
+            for family in ('121','141','142'):
+                refined=refine_inventory(source,{'auxiliary_clc2018':data([(family,self.one)])},self.analysis)
+                choice,note=recommend(tagged(code),context_info(refined[1]['x'][0][0]))
+                self.assertEqual(choice,initial)
+                self.assertFalse(has_user_evidence(note))
+                self.assertEqual(refined[0],source[0])
+
     def test_urban_residential_commercial_gate(self):
         from caumax_consulta.siose_ar_dialog import write_approved_po
         from caumax_consulta.siose_wfs import needs_justification

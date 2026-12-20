@@ -105,3 +105,6 @@ WFS 162 mantiene 12300 como perfil funcional; toda alternativa requiere nota. WF
 
 ### 20/12/2026 — tejido urbano y usos residencial/comercial
 WFS 111/112/113 conserva hipótesis iniciales; toda alternativa exige nota con actividad, cubierta, sellado, geometría, fecha y fuente. 11210/11220 españoles no equivalen a Urban Atlas homónimo. Nativo 5000 y 3110/3120/3131/3132/3140 solo contexto; opciones compatibles condicionadas, sin transferir perfil a verde, agua, vía o cultivo separados. No inventar fracciones; P₀ histórico intacto. 118 registros detallados nuevos, tres sin propuesta; 13 fuentes/controles. [Registro acumulativo](registro_equivalencias_siose.md), suplemento 4.15.
+
+### 20/12/2026 · WFS 114/140 y ocio/deporte
+Conservar hipótesis iniciales 14100/12120, alternativas justificadas, sin deducir golf, sellado, material ni drenaje de actividad o CLC auxiliar. 102/112 supervisados, usos 3133/3351/3421–3450 condicionados a cubierta y unidad efectiva; persistir nota por perfil. Véase registro acumulativo §4.16, matriz v3 y fuentes (18 nuevas). Cuatro grupos A–D, pendiente invariante en perfiles recreativos; no se altera SNCZI. Suite 182 (tres regresiones iniciales corregidas y 93 reensayos satisfactorios).

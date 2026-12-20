@@ -198,9 +198,10 @@ def vessel_review(key):
     return cov == 106 or (cov == 133 and (bool(set(uses) & {4321,4322,4331,4332,4340})
                                           or bool(key[1])))
 
-GREEN_GUIDANCE = ('102 nativo · zona verde artificial incluye césped de golf. 14100 para jardín urbano; '
-                  '14210 solo para campo de golf identificado (uso nativo 3431), fecha y geometría. '
-                  'No deducirlo de la presencia de césped.')
+GREEN_GUIDANCE = ('102 nativo incluye jardines particulares, parques, césped de golf y cementerios; no identifica parque CLC 141. '
+                  '14210 solo si se verifica campo de golf y unidad funcional, no por césped ni por uso de parcela aislado. '
+                  'El verde artificial cartográfico es vegetación gestionada, no necesariamente césped sintético. '
+                  'No deducir riego, compactación, drenaje ni fracciones.')
 
 RAIL_GUIDANCE = ('145 nativo · vías de tren y terreno asociado. 12200 para vía lineal; '
                  '12220 solo para complejo ferroviario (estación/cochera). El uso 4121 distingue '
@@ -444,11 +445,29 @@ def urban_profile_review(code, rule):
     return code in (101,104,111,121) and rule in URBAN_PROFILES
 
 
+# Parcel uses from IGN AR 3.3, Annex II / manual 3.9 pp. 46,51–56.
+# They do not measure vegetation, ground sealing or hydraulic connectivity.
+RECREATION_USES = frozenset((3133,3351,3421,3422,3431,3432,3441,3442,3450))
+RECREATION_COMPONENTS = frozenset((101,102,104,111,112,121,122,290,300,301,302,330))
+RECREATION_GUIDANCE = ('Justificación de uso recreativo: 3133 camping acondicionado, excluye acampada natural; '
+    '3421 parque de atracciones/temático/acuático, 3422 ocio también comercial, 3431 golf, 3432 deporte, '
+    '3441 parque urbano, 3442 recreación al aire libre, 3450 incluso plaza o bulevar, 3351 cementerio. '
+    '102 ZAU es vegetación gestionada; 112 DEP es construcción deportiva, no material ni drenaje. '
+    '14100 verde urbano, 14210 golf y 14220 resto recreativo requieren unidad funcional acreditada; '
+    '14200 es genérico y comparte P₀ con golf, no acredita su identidad. '
+    'No transmitir actividad de parcela a agua, vía, verde natural, suelo sellado o cultivo separados. '
+    'Verificar actividad, cubierta, estado, ubicación urbana, compactación, drenaje, geometría, fecha y fuente.')
+
+def recreation_review(key):
+    return key[0] in (102,112) or (key[0] in RECREATION_COMPONENTS and len(key)>2
+                                   and bool(set(key[2]) & RECREATION_USES))
+
+
 def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or wetland_review(key) or port_air_review(key) or urban_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or wetland_review(key) or port_air_review(key) or urban_review(key) or recreation_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -546,7 +565,7 @@ def conflicts(key):
 def propose(key):
     """Physical cover first; a parcel declaration is context, not a component."""
     cov, attrs = key[:2]
-    if (27 in attrs or energy_review(key) or mining_review(key) or cov in (105,106,132,133) or cov in WETLAND_COVERS or (cov < 200 and (port_air_review(key) or urban_review(key)))) and conflicts(key):
+    if (27 in attrs or energy_review(key) or mining_review(key) or cov in (105,106,132,133) or cov in WETLAND_COVERS or (cov < 200 and (port_air_review(key) or urban_review(key) or (cov in (101,104,111,112,121,122) and len(key)>2 and bool(set(key[2]) & RECREATION_USES))))) and conflicts(key):
         # Explicit fire cannot resolve a contradictory construction or
         # mineral-extraction or waste-deposit signature as burnt vegetation.
         return [], None
@@ -718,7 +737,7 @@ def _propose_cover(key):
         return [code], code if not flags and not uses and crop is None and len(options_for(code)) == 1 else None
     codes = SUGGEST.get(cov,'').split()
     if cov in (101,102,104,111,112,121,122,140,142,143,144,145):
-        context = [code for use in uses if use not in (ENERGY_USE_CODES | PORT_AIR_USES | URBAN_USE_CODES)
+        context = [code for use in uses if use not in (ENERGY_USE_CODES | PORT_AIR_USES | URBAN_USE_CODES | RECREATION_USES)
                    for code in USES.get(use,'').split()]
         if flags & {26,29} and set(uses) & MINING_USE_CODES:
             # Abandonment/ruins do not prove an active extraction facility.
@@ -764,7 +783,28 @@ def _propose_cover(key):
             # 3131 includes hotels and holiday resorts; not proof of
             # an independently mapped, exclusively recreational unit.
             urban.extend(('14200','14220'))
-        codes = list(dict.fromkeys(transport + urban + context + codes))
+        recreation = []
+        rec_uses = set(uses) & RECREATION_USES
+        if rec_uses and not flags & {26,29}:
+            # General leisure can be commerce (e.g. a disco) or a
+            # dedicated recreational unit; 3450 includes paved squares.
+            if cov in (101,104,111,121) and 3422 in rec_uses:
+                recreation.extend(('12120','14220'))
+            if cov in (101,104,111,121) and rec_uses & {3133,3421,3432}:
+                recreation.append('14220')
+            if cov == 102:
+                if 3431 in rec_uses:
+                    recreation.append('14210')
+                else:
+                    # Explicitly different recreational use is not evidence
+                    # of golf. A manual override remains available.
+                    codes = [c for c in codes if c != '14210']
+                if rec_uses & {3133,3351,3421,3422,3432,3442}:
+                    recreation.append('14220')
+                # 3441 and 3450 may qualify as urban green only if the
+                # actual vegetated urban unit is identified; never 14200
+                # simply because a plaza or boulevard is a leisure use.
+        codes = list(dict.fromkeys(transport + urban + recreation + context + codes))
     if cov == 101 and 27 in flags:
         # A nave may be agricultural, industrial, commercial or another
         # type of building. No parcel-level use is required to list an

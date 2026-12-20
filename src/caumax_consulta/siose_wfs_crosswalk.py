@@ -7,13 +7,13 @@ The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
 from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE, ROAD_COVERS, ROAD_GUIDANCE
-from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, PORT_AIR_COMPONENTS, PORT_AIR_GUIDANCE, URBAN_COMPONENTS
+from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, PORT_AIR_COMPONENTS, PORT_AIR_GUIDANCE, URBAN_COMPONENTS, RECREATION_COMPONENTS
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
 NATIVE = {
-111:'101 102 104 111 121',112:'101 102 104 111 121',113:'101 102 104 111 121',114:'102',
-121:'101 104 111 121',122:'101 104 111 200 210',123:'132 133 101 104 111',130:'101 104 111',140:'101 102 104 112',150:'101 102 104 111 144 200 210 222 223 224 280',161:'140 141 142 143 144 145',162:'101 104 111 121 511 513 515 523',163:'101 102 104 111 121 300',171:'101 104 111',172:'133 101 104',
+111:'101 102 104 111 121',112:'101 102 104 111 121',113:'101 102 104 111 121',114:'102 101 104 111 112 121',
+121:'101 104 111 121',122:'101 104 111 200 210',123:'132 133 101 104 111',130:'101 104 111',140:'101 102 104 111 112 121',150:'101 102 104 111 144 200 210 222 223 224 280',161:'140 141 142 143 144 145',162:'101 104 111 121 511 513 515 523',163:'101 102 104 111 121 300',171:'101 104 111',172:'133 101 104',
 210:'200 210 280',220:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280',231:'222',232:'223 224',233:'231',234:'232',235:'200 241',236:'251 252 253 254 255 256 257 258 259 260',240:'290',250:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280 290',260:'200 210 290 300 301 302 310 320',
 311:'310 312 313',312:'316 310',313:'310 312 313 316',320:'300',330:'320 301',340:'301 302 310 312 313 316 320 300',351:'331',352:'330 351 354',353:'300 310 312 313 316 320 330',354:'330',411:'400',412:'412',413:'421',414:'423',511:'511 515',512:'513',513:'514',514:'105 106 515',515:'523',516:'335',}
 CONTEXT={
@@ -25,10 +25,10 @@ CONTEXT.update({
     121: 'Granjas/instalaciones del sector primario: actividad, drenaje y sellado. 12100-granjas provisional; 12100 justificada. WFS no declara 27; currentUse catastral resume uso dominante de parcela. No confundir con SNE nativo; agua separada solo si está identificada.',
     122: 'Instalaciones forestales, incluidos viveros, sin bosque anexo. 12100 provisional; 12120/21100-viveros solo justificadas. 122 nativo ZAB no indica instalación.',
     354: 'Sustrato, erosión, vegetación escasa, relieve. No inferir suelo natural desnudo de SNE/ZAB urbanos.',
-    114: 'Jardín urbano funcional; no inferir riego, compactación ni sellado',
+    114: 'Verde urbano funcional: 14100 único perfil; no inferir riego, compactación, drenaje ni sellado. Toda alternativa justificada; vínculos nativos solo como componentes.',
     123: '13100 provisional (extracción, preparación primaria, acopio útil); 13200 residuo acreditado. Resto, incluido terreno restaurado, requiere elección manual con evidencia. Derecho minero no prueba cubierta.',
     130: 'Uso industrial funcional: no recupera 27 ni conectividad; verificar actividad, sellado, patios, drenaje y cubierta actual. Catastro currentUse no acredita uso de cada nave.',
-    140: 'Actividad, perímetro, jardín o deporte; CLC2018 solo como contexto',
+    140: '12120 inicial provisional; 14100 verde urbano, 14210 golf, 14220 otros recintos recreativos, 14200 genérico. Toda alternativa exige evidencia; CLC2018 no decide subtipo ni drenaje.',
     150: 'Fracciones y disposición de huerta/vivienda, riego, laboreo y sellado; verificar toda alternativa',
     161: '12200 provisional; 12210/12220 con fuente. Firme, tipo, cubierta, geometría, fecha y fracciones; BTN/IGR lineal no mide sellado; no inferir 33300 por suelo sin asfalto.',
     162: '12300 funcional; carga incluso no sellada. DEUP no prueba cubierta. Agua e industria independiente separadas solo con fracción/geometría acreditadas. Toda alternativa exige nota.',
@@ -67,7 +67,7 @@ def rows():
             *(r.flat.values if r else (None,)*4),*(r.steep.values if r else (None,)*4),candidates,CONTEXT[code]])
         for k in keys:
             r=RULES[k]
-            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (111,112,113,123,163,171,172,411,412) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
+            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (111,112,113,114,123,140,163,171,172,411,412) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
     native=[]
     for c,label in sorted(NAMES.items(),key=lambda x:int(x[0])):
         codes=[str(code) for code,values in NATIVE.items() if c in values.split()]
@@ -122,6 +122,10 @@ def rows():
             row[5] += ' 4130/4140 son usos de parcela, no cubierta ni sellado. Componentes funcionales 123/124 condicionados; pista no sellada o abandono según actividad/estado. Justificar fecha, geometría y cubierta; no propagar a verde ni agua.'
         if int(row[0]) in URBAN_COMPONENTS:
             row[5] += ' 5000 y 3110/3120/3131/3132/3140: uso, no sellado; no propagar a cubiertas separadas. UA 11210/11220 no son CLC español; supervisar.'
+        if int(row[0]) in RECREATION_COMPONENTS:
+            row[5] += ' 3133/3351/3421–3450: uso recreativo no identifica cubierta. 3441 parque urbano, 3450 plaza/bulevar; 14210 solo golf acreditado. Justificar unidad y drenaje.'
+        if row[0] == '112':
+            row[5] += ' DEP construcción deportiva no acredita césped natural/sintético ni tipo de firme.'
         if row[0] in ('511','513','515','523'):
             row[5] += ' En parcela portuaria, conservar agua identificada; no hereda 12300.'
         # A reverse link to a complex is conditional, not standalone cover.
@@ -521,6 +525,35 @@ def native_urban_rows():
         *[((104,(a,),(5000,)), f'residencial 5000, atributo {a}; revisar estado')
           for a in (26,28,29,47)],
         ((999,(),(5000,)), 'cubierta desconocida; no deducir urbanización'),
+    ]
+    rows=[]
+    for sig,description in scenarios:
+        c=str(sig[0]); label=f'{NAMES[c]}, {description}'
+        keys=candidate_keys(sig)
+        if not keys:
+            rows.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            rows.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return rows
+
+
+def native_recreation_rows():
+    """Conditional functional analogues, preserving separate native covers."""
+    scenarios = [
+        *[((c,(),(u,)), f'{label}; comprobar cubierta y unidad')
+          for u,label in ((3133,'3133 camping acondicionado'),(3351,'3351 cementerio'),
+                          (3421,'3421 parque temático/acuático'),(3422,'3422 ocio comercial/recreativo'),
+                          (3431,'3431 golf'),(3432,'3432 instalación deportiva'),
+                          (3441,'3441 parque urbano'),(3442,'3442 zona recreativa natural'),
+                          (3450,'3450 plaza/bulevar u otro ocio'))
+          for c in (101,102,104,112,121)],
+        *[((c,(),(u,)), f'uso {u}; cubierta separada, no propagar')
+          for u in (3133,3431,3442) for c in (105,143,290,300,310,122)],
+        *[((104,(a,),(3133,)), f'camping 3133, estado {a}; revisar')
+          for a in (26,28,29,47)],
+        ((102,(),(3431,3441)), 'golf/parque: no deducir dominancia'),
+        ((999,(),(3133,)), 'cubierta desconocida; no inferir camping'),
     ]
     rows=[]
     for sig,description in scenarios:

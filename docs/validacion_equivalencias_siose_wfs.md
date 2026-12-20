@@ -447,3 +447,6 @@ WFS 411→41100 provisional (2/2/2/2 mm A–D); 32400-empantanadas (60/24/14/10 
 
 ### 20/12/2026 — revisión residencial/comercial y sellado
 111/112/113 mantienen 11100/11200/11200 provisionales, no equivalencias exactas. Alternativas 11100/112xx solo justificadas; 11210/11220 de Urban Atlas son clases de densidad y no perfiles españoles. 5000 residencial y usos comerciales nativos no identifican cubierta, densidad ni conectividad. El motor histórico se conserva; prueba sintética A–D y pendientes 2/3/4 %; validación de nota por selección en ambos diálogos y al generar. No contraste hidrológico real/MITECO ni petición HTTP WFS integral. Véanse [registro](registro_equivalencias_siose.md) y suplemento 4.15.
+
+### 20/12/2026 · WFS 114/140 y ocio/deporte
+Conservar hipótesis iniciales 14100/12120, alternativas justificadas, sin deducir golf, sellado, material ni drenaje de actividad o CLC auxiliar. 102/112 supervisados, usos 3133/3351/3421–3450 condicionados a cubierta y unidad efectiva; persistir nota por perfil. Véase registro acumulativo §4.16, matriz v3 y fuentes (18 nuevas). Cuatro grupos A–D, pendiente invariante en perfiles recreativos; no se altera SNCZI. Suite 182 (tres regresiones iniciales corregidas y 93 reensayos satisfactorios).

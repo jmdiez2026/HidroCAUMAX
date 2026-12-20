@@ -15,7 +15,7 @@ from .siose_ar import (VEGETATION_GUIDANCE, WOODY_GUIDANCE, abandoned_woody_crop
     MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, multifunction_review, dehesa_review,
     nave_review, NAVE_GUIDANCE, energy_review, ENERGY_GUIDANCE, vessel_review, VESSEL_GUIDANCE, mining_review, MINING_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE,
     rural_review, open_urban_review, artificial_state_review, road_review, ROAD_GUIDANCE,
-    channel_review, over_water_review, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, wetland_review, port_air_review, PORT_AIR_GUIDANCE, urban_review, urban_profile_review, URBAN_GUIDANCE)
+    channel_review, over_water_review, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, wetland_review, port_air_review, PORT_AIR_GUIDANCE, urban_review, urban_profile_review, URBAN_GUIDANCE, recreation_review, RECREATION_GUIDANCE)
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
     profile_status, OFFSET, UNCONFIRMED_PREFIXES, AUTO_PREFIXES, CONTEXT_ONLY, WATER_GUIDANCE,
     has_user_evidence, decision_status, decision_note)
@@ -90,6 +90,8 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             info.append(UNKNOWN_ABANDONMENT_GUIDANCE)
         if cov == 102:
             info.append(GREEN_GUIDANCE)
+        if recreation_review(key):
+            info.append(RECREATION_GUIDANCE)
         if cov == 105:
             info.append(POOL_GUIDANCE)
         if cov == 423:
@@ -139,7 +141,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         saved=(approved or {}).get(key)
         # Match automatic recalculation: an old auxiliary proposal is not
         # a user's choice. Preserve explicit hypotheses and documented edits.
-        if (cov in CONTEXT_ONLY or cov in (OFFSET+162,OFFSET+412)) and (not prior.strip() or prior.startswith(AUTO_PREFIXES)):
+        if (cov in CONTEXT_ONLY or cov in (OFFSET+114,OFFSET+162,OFFSET+412)) and (not prior.strip() or prior.startswith(AUTO_PREFIXES)):
             saved=None
         if not wfs and (native_review_required(key) or needs_justification(cov, saved)) and not has_user_evidence(prior):
             saved=None  # A previous choice is not proof of the specific functional site.
@@ -259,6 +261,11 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                     guidance = URBAN_GUIDANCE
                 if required:
                     field.setPlaceholderText('Tejido, actividad, sellado, geometría, fecha y fuente')
+            if recreation_review(source) or source[0] in (OFFSET+114,OFFSET+140):
+                if recreation_review(source):
+                    guidance = RECREATION_GUIDANCE
+                if required:
+                    field.setPlaceholderText('Actividad, cubierta, drenaje, geometría, fecha y fuente')
             if port_air_review(source) or source[0] in (OFFSET+162,OFFSET+163):
                 if port_air_review(source):
                     guidance = PORT_AIR_GUIDANCE
@@ -290,7 +297,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                            forest=forest_review(key) or multifunction_review(key) or dehesa_review(key)
                            or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key)
                            or road_review(key) or channel_review(key) or port_air_review(key) or urban_review(key)
-                           or cov in (101,104,OFFSET+111,OFFSET+112,OFFSET+113)
+                           or recreation_review(key) or cov in (101,104,OFFSET+111,OFFSET+112,OFFSET+113,OFFSET+114,OFFSET+140)
                            or cov in (OFFSET+121,OFFSET+122,OFFSET+161,OFFSET+171,OFFSET+172,OFFSET+311,OFFSET+312,OFFSET+313))
         table.setCellWidget(i,3,box)
     table.resizeColumnsToContents()
@@ -329,6 +336,9 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                         return
                     if road_review(key) or key[0] == OFFSET+161:
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique tipo de vía, firme, cubierta, geometría, fecha y fuente.')
+                        return
+                    if recreation_review(key) or key[0] in (OFFSET+114,OFFSET+140):
+                        QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. {RECREATION_GUIDANCE}')
                         return
                     if urban_review(key) or urban_profile_review(key[0],boxes[key].currentData()) or key[0] in (OFFSET+111,OFFSET+112,OFFSET+113):
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. {URBAN_GUIDANCE}')
@@ -382,7 +392,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                     previous=(prior_reasons or {}).get(k,'')
                     old=(approved or {}).get(k)
                     suggested,suggestion_note=recommend(k[0],context_info(k))
-                    if not note and old==value and previous.startswith('Auxiliar WFS') and k[0] not in CONTEXT_ONLY:
+                    if not note and old==value and previous.startswith('Auxiliar WFS') and k[0] not in CONTEXT_ONLY and k[0] != OFFSET+114:
                         note=previous
                     elif not note and context_info(k) and value==suggested:
                         note=suggestion_note
@@ -468,6 +478,9 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
             raise ValueError('Falta la justificación. ' + URBAN_GUIDANCE)
         if port_air_review(key) and not has_user_evidence(note):
             raise ValueError(PORT_AIR_GUIDANCE)
+        if (recreation_review(key) or
+                (key[0] in (OFFSET+114,OFFSET+140) and needs_justification(key[0],value))) and not has_user_evidence(note):
+            raise ValueError('Falta la justificación. ' + RECREATION_GUIDANCE)
         if wetland_review(key) and not has_user_evidence(note):
             raise ValueError('Falta la justificación del humedal/turbera. ' + WETLAND_GUIDANCE)
         if mining_review(key) and not has_user_evidence(note):
@@ -563,7 +576,7 @@ def read_approved_rules(log):
             historical = value in item.get('proposed_rules', ())
         if (protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key)
                 or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key) or road_review(key) or channel_review(key)
-                or wetland_review(key) or port_air_review(key) or urban_review(key) or urban_profile_review(key[0],value) or key[0] == 280) and value in item.get('proposed_rules', ()):
+                or wetland_review(key) or port_air_review(key) or urban_review(key) or urban_profile_review(key[0],value) or recreation_review(key) or key[0] == 280) and value in item.get('proposed_rules', ()):
             # An old approved profile can be viewed but does not bypass the
             # new evidence gate before any recalculation.
             historical = True
