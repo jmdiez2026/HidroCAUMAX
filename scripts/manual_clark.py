@@ -59,28 +59,28 @@ def pages():
     """Return one page per task for the manual generator."""
     return [
         _page('Configurar Clark y ModClark',
-            'En la barra de QGIS, pulsa «Hidrograma ModClark», a la izquierda de «Satélite». '
-            'Elige una cuenca ya analizada o pulsa «Abrir» para recuperar un proyecto. '
-            'Comprueba la superficie, la resolución del MDT y el origen del P₀. Si cambiaste '
-            'la cuenca o el aguacero, pulsa «Actualizar».',
-            'Las capturas de este capítulo corresponden a una cuenca sintética de 1 km². '
-            'La malla tiene 100 celdas cuadradas de 100 m de lado. El cierre se encuentra en '
-            'la esquina sureste.',
+            'Pulsa «Hidrograma ModClark» y elige una cuenca o abre un proyecto. Si cambiaste '
+            'la cuenca o el aguacero, pulsa «Actualizar». Comprueba el MDT y el origen del P₀.',
             _shot('modelo'),
-            _heading('Elige uno o ambos modelos'),
-            'Clark (discreto) aplica un umbral de escorrentía uniforme y una curva tiempo–área '
-            'teórica. Puedes editar «Umbral P₀» en mm. «Restaurar P₀» recupera la precisión '
-            'original aunque la pantalla solo muestre dos decimales.',
-            'ModClark (distribuido) necesita el ráster de P₀ y las direcciones de flujo D8. '
-            'Cada celda conserva su umbral aunque edites el valor de Clark. El recorrido D8 '
-            'hasta el cierre determina su tiempo de viaje tᵢ y su almacenamiento Kᵢ = C · tᵢ.',
+            _heading('Elige la humedad antecedente'),
+            'Al cargar una cuenca, el selector naranja «Humedad Antecedente» siempre parte de '
+            '«Normal Po-II», incluso tras una reclasificación de incendio. Para simular suelo húmedo, '
+            'elige «Húmedo Po-III». El recuadro derecho muestra la media ajustada.',
+            _table([118, 102, 126, 136], [
+                ('Condición', 'Factor', 'Si P₀-II = 25 mm', 'Si P₀-II = 34,12 mm'),
+                ('Seco Po-I', '2,4191', '60,48 mm', '82,54 mm'),
+                ('Normal Po-II', '1', '25,00 mm', '34,12 mm'),
+                ('Húmedo Po-III', '0,4417', '11,04 mm', '15,07 mm'),
+            ], numeric=True),
+            'Clark (discreto) aplica esa media a toda la cuenca. Editar «Umbral P₀-II» cambia solo '
+            'su valor de partida. «Restaurar P₀» recupera la media original con toda su precisión.',
+            'ModClark (distribuido) multiplica el P₀ original de cada celda por el factor elegido. '
+            'Puedes cambiar de condición sin acumular ajustes ni alterar el ráster. La trayectoria D8 '
+            'hasta el cierre determina el tiempo de viaje tᵢ y el almacenamiento Kᵢ = C · tᵢ.',
             _heading('Ajusta el almacenamiento y la duración'),
-            'Revisa el tiempo de concentración Tc en horas. El coeficiente C es adimensional '
-            'y permite calcular K = C · Tc. El valor inicial 0,213 requiere calibración. '
-            'En Clark, el paso de cálculo debe cumplir Δt ≤ 2K en las mismas unidades.',
-            'La recesión automática añade Tc + n · K al fin de la lluvia. En el ejemplo, la '
-            'lluvia termina a la 01:00 y n = 5. Con un paso de un minuto, el cálculo llega '
-            'hasta las 03:04. También puedes elegir «Fin manual».'),
+            'Revisa Tc en horas y calibra C, inicialmente 0,213. En Clark, K = C · Tc y Δt ≤ 2K '
+            'en las mismas unidades. La recesión automática añade Tc + n · K al fin de la lluvia. '
+            'Con los datos de la figura y un paso de 1 min, la simulación termina a las 03:04.'),
 
         _page('Introducir el pluviograma',
             '«Sintético · bloques alternos» utiliza el aguacero generado en la cuenca. '
@@ -94,11 +94,16 @@ def pages():
             'con los valores 5, 10, 15, 8 y 5 mm. Escribe 0 en los intervalos secos. '
             'La fila 0 marca el inicio del episodio y no admite lluvia.',
             _shot('lluvia'),
-            '3. Comprueba los 43 mm totales. La barra seleccionada representa los 15 mm '
-            'caídos de 00:24 a 00:36, equivalentes a 75 mm/h. Al recorrer las barras se señala '
-            'la fila correspondiente. «Pluviograma acumulado» añade una curva con eje propio.',
-            'Puedes pegar dos columnas con fecha y hora de fin y lluvia en mm. Las fechas deben '
-            'ser crecientes. La tabla redondea al minuto y el cálculo conserva los tiempos originales.'),
+            '3. Comprueba los 43 mm totales. La barra seleccionada señala en la tabla los 15 mm '
+            'de 00:24 a 00:36, equivalentes a 75 mm/h. «Pluviograma acumulado» añade una curva.',
+            'También puedes pegar dos columnas con fecha y hora de fin en orden creciente y lluvia '
+            'en mm. La tabla redondea al minuto y el cálculo conserva los tiempos originales.',
+            _heading('Guarda y recupera la lluvia sin calcular el hidrograma'),
+            'Pulsa «Guardar pluviograma» (nube con disquete) y elige nombre y carpeta para el XLS. '
+            'Se guardan los intervalos del episodio sintético o manual, incluso si ves la curva acumulada.',
+            'Pulsa «Abrir pluviograma» (nube con carpeta) y selecciona el XLS de dos columnas. '
+            'Las fechas y los milímetros vuelven a la tabla en modo manual. Puedes editarlos sin '
+            'modificar el aguacero sintético de la cuenca. Comprueba el total y pulsa «Calcular».'),
 
         _page('Interpretar el hidrograma',
             'Pulsa «Calcular». El recuadro azul indica precipitación, escorrentía y caudal punta '
@@ -129,8 +134,8 @@ def pages():
             'Para una lluvia acumulada P, la escorrentía acumulada E es cero mientras P ≤ P₀. '
             'Al superar el umbral, E = (P − P₀)² / (P + 4P₀). La diferencia entre dos valores '
             'sucesivos de E da la escorrentía del intervalo. Todas las láminas se expresan en mm.',
-            'En el ejemplo, cada umbral ocupa una cuarta parte de la cuenca. El P₀ medio es '
-            '25 mm. La tabla muestra la respuesta de cada zona a los 43 mm de lluvia.',
+            'En el ejemplo, la cuenca tiene 100 celdas de 100 × 100 m. En condición normal, '
+            'el P₀ medio es 25 mm. La tabla muestra la respuesta de cada zona a los 43 mm de lluvia.',
             _table([200, 136, 146], [
                 ('Superficie considerada', 'P₀ (mm)', 'E acumulada (mm)'),
                 ('25 % de la cuenca', '10', '13,12'),
@@ -178,12 +183,15 @@ def pages():
                 ('Control', 'Contenido y uso'),
                 ('Guardar en la barra superior', 'Conserva el proyecto de cuenca. Con «Abrir» '
                  'puedes recuperar una consulta .json o un proyecto de cálculo .hidrocuenca.'),
+                ('Guardar pluviograma y Abrir pluviograma', 'Utilizan un XLS de una hoja con «Fecha y hora» '
+                 'y «Precipitación (mm)». La fila inicial deja la lluvia en blanco. Los intervalos secos conservan el cero.'),
                 ('Guardar en la fila de Calcular', 'Guarda el episodio en un ZIP. Incluye la lluvia, '
-                 'las series, los parámetros, el balance, los resultados tiempo–área y las capas generadas.'),
+                 'la condición de humedad, el factor aplicado, las series, el balance, los resultados '
+                 'tiempo–área y las capas generadas.'),
                 ('Exportar XLS en Hidrogramas', 'Pide carpeta y nombre para un libro de Excel 97–2003 '
                  'con tres hojas. Para la conversión se necesita Excel o LibreOffice.'),
             ]),
-            _heading('Qué contiene cada hoja del XLS'),
+            _heading('Las tres hojas de «Exportar XLS»'),
             '1. Pluviograma. Reúne los intervalos originales de lluvia, la precipitación '
             'acumulada y la intensidad. En el ejemplo hay cinco intervalos de 12 minutos.',
             '2. Escorrentía. Presenta la lluvia por paso de cálculo, el umbral, la escorrentía '

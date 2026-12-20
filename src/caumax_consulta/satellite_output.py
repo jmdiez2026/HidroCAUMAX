@@ -366,7 +366,7 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
                 fire=manifest.get('fire'), fire_classification=fire_classification)
 
 
-def publish(result, project=None):
+def publish(result, project=None, *, replace_previous=True):
     """Only call from the GUI thread. Prepare every layer before adding a group."""
     from qgis.core import (QgsColorRampShader, QgsProject, QgsRasterLayer, QgsRasterShader,
                            QgsSingleBandPseudoColorRenderer)
@@ -416,6 +416,8 @@ def publish(result, project=None):
         if group.parent():
             group.parent().removeChildNode(group)
         raise
+    if not replace_previous:
+        return group
     try:
         result['replaced'] = retire_previous(project, group, result)
     except (OSError, RuntimeError, TypeError, ValueError) as error:

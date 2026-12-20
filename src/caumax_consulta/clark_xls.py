@@ -1,5 +1,5 @@
 """Editable tables and native charts for a completed Clark / ModClark event."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -349,14 +349,17 @@ def export_rain_xls(destination, data, cancelled=lambda:False, progress=lambda _
             if i % 256 == 0:
                 _check(cancelled)
                 progress(85*i/len(ends))
-            instant = start + timedelta(seconds=(float(ends[i-1]) if i else 0)+30)
-            instant = instant.replace(second=0, microsecond=0)
+            # Keep the actual time in Excel even when the visible format shows minutes.
+            instant = start + timedelta(seconds=float(ends[i-1]) if i else 0)
+            serial = (instant - datetime(1899, 12, 30)).total_seconds() / 86400
+            if instant < datetime(1900, 3, 1):
+                serial -= 1
             if xlwt:
-                sheet.write(i+1, 0, instant, date_style)
+                sheet.write(i+1, 0, serial, date_style)
                 if i:
                     sheet.write(i+1, 1, float(depths[i-1]), mm_style)
             else:
-                sheet.cell(i+2, 1, instant).number_format = _DATE
+                sheet.cell(i+2, 1, serial).number_format = _DATE
                 if i:
                     cell = sheet.cell(i+2, 2, float(depths[i-1]))
                     cell.number_format = '0.00'

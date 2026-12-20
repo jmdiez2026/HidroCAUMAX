@@ -107,10 +107,10 @@ def pages():
         '<b>Umbral básico P₀ en mm.</b> Busca el código SIOSE AR 2017 del servicio WFS, identifica '
         'el perfil CORINE Land Cover (CLC) y cruza la pendiente local con el grupo hidrológico del suelo '
         'A, B, C o D. Una pendiente del 3 % pertenece a la banda verde.',
-        '<b>Cómo leer el anejo.</b> Las tres primeras tablas reúnen las 46 clases WFS. Una propuesta '
-        'provisional exige comprobar la cubierta y el uso. Una coincidencia de perfil indica igualdad '
-        'de umbrales entre opciones. Las tablas siguientes reúnen las alternativas que admite el programa. '
-        'Los valores proceden de las tablas SNCZI implementadas en HidroCAUMAX.')
+        '<b>Cómo leer el anejo.</b> De las 46 clases WFS, 15 tienen umbrales coincidentes entre opciones, '
+        '29 tienen una propuesta provisional y 2 requieren elegir un perfil. Comprueba la cubierta y el uso '
+        'en <b>Ajustar uso</b>. Las ocho tablas recogen 204 combinaciones de clase y perfil, con los valores '
+        'de la tabla 2 del anejo II de la guía del SNCZI.')
     add('SIOSE a CLC · cultivos', initial[15:26],
         '<b>P₀ en mm por grupo de suelo.</b> El código CLC puede tener varias filas según el tipo de cultivo '
         'y el laboreo. R indica laboreo en la línea de máxima pendiente y N, según las curvas de nivel. '
@@ -127,18 +127,20 @@ def pages():
         'armonizado CODIIGE. Los códigos de la cartografía SIOSE nativa se interpretan con sus propios atributos.')
     groups = [
         (0, 20, 'Usos urbanos y tierras de labor',
-         'En la clase industrial 130 usa la alternativa 12100 si puedes acreditar una unidad industrial '
-         'o comercial. Comprueba por separado la cubierta de la nave, los patios y las zonas verdes.'),
-        (20, 38, 'Regadío y cultivos permanentes',
-         'Comprueba el régimen hídrico, la especie cultivada y la persistencia de la plantación. '
-         'En invernaderos se requiere justificar el tratamiento de la cubierta y de las zonas descubiertas.'),
-        (38, 54, 'Mosaicos agrícolas y dehesas',
+         'Para el cultivo herbáceo 210, justifica toda alternativa al perfil inicial. Contrasta el riego '
+         'efectivo de la campaña con los datos de parcela. La declaración de regadío por sí sola resulta '
+         'insuficiente. Distingue el barbecho en rotación del abandono y comprueba el sentido del laboreo.'),
+        (20, 39, 'Regadío y cultivos permanentes',
+         'En 231 y 232, añade una nota que justifique cualquier cambio. Para el frutal no cítrico 232, '
+         'elige 22220 si consta el regadío pero desconoces el subtipo. Para 22222 o 22223 identifica la '
+         'especie. Reserva 31100 para algarrobos con estructura forestal espesa acreditada.'),
+        (39, 55, 'Mosaicos agrícolas y dehesas',
          'En los mosaicos con cultivos de secano y regadío, comprueba la composición, el reparto '
          'de superficies y el sentido de laboreo antes de elegir una variante.'),
-        (54, 75, 'Bosques, pastizales y matorral',
+        (55, 76, 'Bosques, pastizales y matorral',
          'La altura, la fracción de cabida cubierta, el sotobosque y la fase de regeneración permiten '
          'distinguir perfiles con valores hidrológicos diferentes para un mismo uso.'),
-        (75, len(other), 'Vegetación, roquedo y agua',
+        (76, len(other), 'Vegetación, roquedo y agua',
          'Comprueba la cubierta real en las zonas quemadas y el tipo de cuerpo de agua en las '
          'superficies inundadas. Conserva la fuente y la fecha de las evidencias utilizadas.'),
     ]

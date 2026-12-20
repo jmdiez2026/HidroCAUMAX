@@ -202,7 +202,8 @@ class HydrographPlot(QWidget):
         point=QPointF(event.pos())
         upper,lower=self._plot_rects()
         rain=upper.contains(point)
-        if not rain and not lower.contains(point):
+        # The bottom ordinate can fall between pixels. Accept its rounded screen position.
+        if not rain and not lower.adjusted(0,0,0,.5).contains(point):
             self._clear_tip()
             return
         r=self.result

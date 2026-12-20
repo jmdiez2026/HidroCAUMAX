@@ -50,6 +50,56 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertEqual(dialog.moisture.currentData(),1.)
         self.assertEqual(dialog._effective_po(),25.)
 
+    def test_open_rain_round_trip_replaces_dates_and_keeps_model_settings(self):
+        from datetime import datetime
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from qgis.PyQt.QtWidgets import QFileDialog
+        from caumax_consulta.clark_xls import export_rain_xls
+        try:
+            import xlrd, xlwt
+        except ImportError:
+            self.skipTest('La comprobación del XLS utiliza xlrd y xlwt')
+        dialog,_=self._dialog_with_storm()
+        self.assertFalse(dialog.open_rain.icon().pixmap(16,16).isNull())
+        self.assertEqual(dialog.open_rain.text(),'Abrir pluviograma')
+        dialog.moisture.setCurrentIndex(2)
+        original=dialog.storm_data()
+        def choose(path):
+            with patch.object(QFileDialog,'getOpenFileName',return_value=(str(path),'')):
+                dialog.open_rain.click()
+            deadline=time.monotonic()+10
+            while dialog._task is not None and time.monotonic()<deadline:
+                QTest.qWait(20)
+            self.assertIsNone(dialog._task)
+        with TemporaryDirectory() as folder:
+            choose('')
+            self.assertEqual(dialog.storm_data(),original)
+            dest=Path(folder)/'Lluvia 1.xls'
+            dest.write_bytes(b'corrupt')
+            choose(dest)
+            self.assertEqual(dialog.storm_data(),original)
+            self.assertIn('No se pudo abrir',dialog.status.text())
+            start=datetime(2026,12,20,23,55)
+            periods=(300.,600.,720.)
+            values=(1.234567890123,0.,8.75)
+            export_rain_xls(dest,(start,periods,values))
+            choose(dest)
+            self.assertEqual(dialog.storm_mode.currentData(),'manual',dialog.status.text())
+            self.assertEqual(dialog._instant(),start)
+            self.assertEqual(dialog._instant(True),datetime(2026,12,21,0,7))
+            self.assertEqual(dialog.storm_data()[:2],(periods,values))
+            self.assertEqual(dialog.count.currentText(),'3')
+            self.assertEqual(dialog.minutes.currentText(),'5')
+            self.assertEqual(dialog.moisture.currentIndex(),2)
+            self.assertEqual(dialog.iso.value(),3)
+            self.assertEqual(dialog.rain_table.item(3,0).text(),'21/12/2026 00:07')
+            self.assertTrue(dialog.rain_table.isEnabled())
+            self.assertIsNone(dialog._result)
+            dialog.storm_mode.setCurrentIndex(dialog.storm_mode.findData('synthetic'))
+            self.assertEqual(dialog.storm_data(),original)
+
     def test_save_rain_before_calculating_both_modes(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

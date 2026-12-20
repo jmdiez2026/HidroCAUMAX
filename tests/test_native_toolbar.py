@@ -66,11 +66,13 @@ class ToolbarTests(unittest.TestCase):
     def test_toolbar_includes_native_shortcuts_and_locality_is_last(self):
         p = self.plugin
         self.assertEqual(p._toolbar.objectName(), 'HidroCAUMAXToolbar')
-        expected = [p.action, p.clark_action, p.satellite_action, p.hydraulics_action,
+        expected = [p.action, p.clark_action, p.satellite_action,
                     p.open_action, p.clear_layers_action, p.update_action, p.help_action]
         self.assertEqual(p._toolbar.toolButtonStyle(), Qt.ToolButtonTextBesideIcon)
         self.assertEqual([a.iconText() for a in expected], ['HidroCAUMAX v.1.0', 'Hidrograma ModClark',
-                         'Satélite', '13. Hidráulica', 'Abrir', 'Limpiar', 'Actualizar', 'Ayuda'])
+                         'Satélite', 'Abrir', 'Limpiar', 'Actualizar', 'Ayuda'])
+        self.assertNotIn(p.hydraulics_action, p._toolbar.actions())
+        self.iface.addPluginToMenu.assert_any_call(p.MENU, p.hydraulics_action)
         self.assertNotIn(p.reference_action, p._toolbar.actions())
         self.assertEqual(p._toolbar.actions(), expected[:1] + [p.max_flow_action, p.rational_menu_action] + expected[1:] + [p._locality_action])
         for action, caption in (
@@ -91,6 +93,18 @@ class ToolbarTests(unittest.TestCase):
             self.assertFalse(action.icon().isNull(), action.text())
             self.assertTrue(action.toolTip())
             self.assertIs(p._toolbar.widgetForAction(action).defaultAction(), action)
+
+    def test_open_satellite_file_from_menu_does_not_require_a_basin(self):
+        from caumax_consulta import satellite_dialog
+        p = self.plugin
+        self.assertNotIn(p.open_satellite_action, p._toolbar.actions())
+        with patch.object(satellite_dialog.QFileDialog, 'getOpenFileName',
+                          return_value=('', '')) as choose:
+            p.open_satellite_action.trigger()
+            self.assertTrue(p._satellite.isVisible())
+            choose.assert_called_once()
+            self.assertEqual(choose.call_args.args[1], 'Abrir satélite')
+            self.assertIsNone(p._satellite._task)
 
     def test_satellite_toolbar_opens_one_dialog_and_cleans_up(self):
         p = self.plugin

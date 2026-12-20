@@ -69,9 +69,12 @@ class DialogTests(unittest.TestCase):
 
     def test_requested_action_icons(self):
         d=self.d
-        visible_actions=[d.save,d.open_folder,d.burn_review]
-        visible_actions += [b for b in d.findChildren(QPushButton) if b.text()=='Abrir revisión de incendio']
-        self.assertEqual(len(visible_actions),4)
+        visible_actions=[d.save,d.save_satellite,d.open_satellite,d.burn_review,d.open_review]
+        self.assertEqual(d.save_satellite.text(), 'Guardar satélite')
+        self.assertEqual(d.open_satellite.text(), 'Abrir satélite')
+        self.assertEqual(d.open_review.text(), 'Abrir Reclasificación de Imágenes')
+        self.assertTrue(d.open_satellite.isEnabled())
+        self.assertFalse(d.save_satellite.isEnabled())
         self.assertTrue(all(not b.icon().isNull() for b in visible_actions))
         compare=next(w for w in d.findChildren(ui.SatelliteCompare))
         for mode in ('swipe','diff'):
@@ -260,7 +263,98 @@ class DialogTests(unittest.TestCase):
         self.assertTrue(d.compare._buttons['diff'].isEnabled())
         delta = next(l for l in self.project.mapLayers().values() if l.name().startswith('B − A'))
         self.assertEqual(raster_lines(delta, QgsPointXY(400050,4500050)), ['B - A NDVI = 0,4'])
-        self.assertTrue(d.open_folder.isEnabled())
+        self.assertTrue(d.save_satellite.isEnabled())
+
+    def test_save_and_open_portable_query_without_original_files_or_layer(self):
+        d = self.d
+        d.product.setCurrentIndex(d.product.findData('s2_ndvi'))
+        d.buffer.setValue(.1)
+        d.load_map.setChecked(False)
+        d._show_dates([[{'date': '2023-05-02'}, {'date': '2023-05-06'}]])
+        a = np.full((40, 40), .5, np.float32)
+        b = a - .3
+        b[10:30, 10:30] = .6
+        with patch.object(ui.satellite_sentinel, 'fetch', side_effect=[a, b]):
+            d.save.click()
+            task = self.complete()
+            self.assertFalse(task.error, task.error)
+        d.compare._buttons['diff'].click()
+        d.tolerance.setValue(.135)
+        d.zone.setCurrentIndex(1)
+        d.expand_view.setChecked(True)
+        target = Path(self.temp.name) / 'Consulta'
+        with patch.object(ui.QFileDialog, 'getSaveFileName', return_value=(str(target), '')):
+            d.save_satellite.click()
+            job = self.complete()
+            self.assertFalse(job.error, job.error)
+        archive = target.with_suffix('.hidrosat')
+        self.assertTrue(archive.is_file(), d.status.text())
+        d._output.rename(Path(self.temp.name) / 'sin_originales')
+        self.project.removeMapLayer(self.layer.id())
+        d.dispose()
+        d.close()
+        self.d = d = ui.SatelliteDialog(self.iface)
+        d.setAttribute(Qt.WA_DontShowOnScreen)
+        d.show()
+        d.folder.setText(self.temp.name)
+        self.assertTrue(d.open_satellite.isEnabled())
+        submitted = len(self.tasks)
+        with patch.object(ui.QFileDialog, 'getOpenFileName', return_value=(str(archive), '')):
+            d.open_satellite.click()
+            job = self.complete()
+            self.assertFalse(job.error, job.error)
+        d.refresh.click()
+        self.assertIsNotNone(d._query_result, d.status.text())
+        self.assertEqual(len(self.tasks), submitted + 1)
+        self.assertFalse(d._search_timer.isActive())
+        self.assertEqual(d.product.currentData(), 's2_ndvi')
+        self.assertEqual(d.first.date(), QDate(2023, 5, 1))
+        self.assertEqual(d.last.date(), QDate(2023, 5, 10))
+        self.assertEqual(d._area.buffer_m, 100)
+        self.assertEqual(d.zone.currentIndex(), 1)
+        self.assertAlmostEqual(d.tolerance.value(), .135)
+        self.assertTrue(d.expand_view.isChecked())
+        self.assertTrue(d.compare._buttons['diff'].isChecked())
+        self.assertEqual(len(list(d._output.glob('*.tif'))), 3)
+        self.assertTrue(d.save_satellite.isEnabled())
+        copy = target.with_name('Copia.hidrosat')
+        with patch.object(ui.QFileDialog, 'getSaveFileName', return_value=(str(copy), '')):
+            d.save_satellite.click()
+            job = self.complete()
+            self.assertFalse(job.error, job.error)
+        self.assertTrue(copy.is_file())
+
+    def test_reopen_natural_colour_pair_keeps_qgis_layers_and_curtain(self):
+        d = self.d
+        d.product.setCurrentIndex(d.product.findData('s2_rgb'))
+        d.buffer.setValue(0)
+        d.load_map.setChecked(True)
+        d._show_dates([[{'date': '2023-05-02'}, {'date': '2023-05-06'}]])
+        def read(product, scene, grid, *_):
+            pixels = np.full((4, grid['height'], grid['width']), 255, np.uint8)
+            pixels[0] = 60 if scene['date'].endswith('02') else 120
+            return pixels
+        with patch.object(ui.satellite_sentinel, 'fetch', side_effect=read):
+            d.save.click()
+            task = self.complete()
+            self.assertFalse(task.error, task.error)
+        before = set(self.project.mapLayers())
+        d.compare._viewer.fraction = .36
+        path = str(Path(self.temp.name) / 'Comparación.hidrosat')
+        with patch.object(ui.QFileDialog, 'getSaveFileName', return_value=(path, '')):
+            d.save_satellite.click()
+            job = self.complete()
+            self.assertFalse(job.error, job.error)
+        d.load_map.setChecked(False)
+        d.compare._viewer.fraction = .5
+        with patch.object(ui.QFileDialog, 'getOpenFileName', return_value=(path, '')):
+            d.open_satellite.click()
+            job = self.complete()
+            self.assertFalse(job.error, job.error)
+        self.assertTrue(d.load_map.isChecked(), d.status.text())
+        self.assertAlmostEqual(d.compare._viewer.fraction, .36)
+        self.assertTrue(before.issubset(self.project.mapLayers()))
+        self.assertEqual(len(set(self.project.mapLayers()) - before), 2, d.status.text())
 
     def test_zone_summary_csv_and_tolerance_are_local(self):
         d = self.d

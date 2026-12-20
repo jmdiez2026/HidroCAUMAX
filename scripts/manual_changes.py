@@ -1,7 +1,8 @@
 """Guía operativa de Satélite, P₀, SIOSE AR y proyectos de HidroCAUMAX."""
+from pathlib import Path
 from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.platypus import Paragraph, Table, TableStyle
+from reportlab.platypus import Image, Paragraph, Table, TableStyle
 
 
 BLUE = colors.HexColor('#006F9B')
@@ -49,16 +50,16 @@ def pages():
     """Each title and its content occupy one page of the illustrated handbook."""
     return [
         ('Satélite en la cuenca', [
-            p('Abre <b>Satélite</b> en la barra de HidroCAUMAX, a la derecha de <b>Hidrograma ModClark</b>. '
-              'Puedes consultar una sola imagen o comparar dos observaciones sobre la misma divisoria.'),
+            p('Abre <b>Satélite</b> en la barra. '
+              'Consulta una imagen o compara dos sobre la misma divisoria.'),
             h('1. Delimita el área que quieres estudiar'),
             p('Comprueba la capa seleccionada en <b>Divisoria</b>. Si falta, el programa intenta delimitar la cuenca '
               'con el MDT y las direcciones de CAUMAX de 500 × 500 m. Si te pide un cierre, márcalo en el mapa o pulsa Esc para cancelar.'),
             p('El <b>Buffer</b> añade una franja exterior de 1 km por defecto. Escribe 0 para recortar solo la cuenca. '
               'Activa <b>Ver buffer en el mapa</b> para comprobar el alcance antes de descargar.'),
             h('2. Elige el producto y las observaciones'),
-            p('En <b>Ámbito</b>, elige <b>Forestal</b> o <b>Meteorología</b>. Selecciona el producto y el tamaño de píxel. '
-              'Al cambiar las fechas, el área o los filtros, el programa vuelve a buscar imágenes disponibles.'),
+            p('Elige el <b>Ámbito</b> (Forestal o Meteorología), el producto y el tamaño de píxel. '
+              'Al cambiar el área, las fechas o los filtros se actualizan las imágenes disponibles.'),
             table((139, 343),
                   ('Objetivo', 'Cómo configurar las fechas'),
                   ('Una imagen', 'Indica el mismo día en A y B o desmarca Comparar. Elige una toma en Escenario A y pulsa Descargar imagen.'),
@@ -66,12 +67,14 @@ def pages():
                   ('Años diferentes', 'Activa Buscar alrededor de cada fecha. Ajusta el margen de días de las dos ventanas de búsqueda.')),
             p('Con Sentinel-2, <b>Nubes máx.</b> filtra teselas completas. Una tesela con poca nubosidad puede tener '
               'nubes justo sobre el cierre. Activa <b>Excluir nubes y sombras</b> y comprueba la cobertura en la cuenca.'),
-            h('3. Conserva los archivos que necesites'),
-            p('Selecciona la <b>Carpeta</b> de salida. <b>Abrir carpeta</b> da acceso a los GeoTIFF. '
-              'Si no hay imágenes, amplía el intervalo o revisa el filtro de nubes.'),
-            p('<b>Antes de activar Cargar en QGIS</b>, copia las descargas anteriores que quieras conservar. '
-              'Al cargar fechas nuevas del mismo producto, el programa retira los grupos previos y borra sus descargas. '
-              'Conserva las exportaciones y los archivos en uso.'),
+            h('3. Guarda la consulta y vuelve a abrirla sin conexión'),
+            Image(str(Path(__file__).parent / 'manual_assets' / 'satelite-archivos.png'), width=478, height=478*36/825),
+            p('Después de descargar, pulsa <b>Guardar satélite</b> y elige nombre y carpeta. El archivo <b>.hidrosat</b> '
+              'incluye los GeoTIFF, la divisoria, los ajustes de búsqueda, las estadísticas, la vista y la revisión de incendio, si la hay.'),
+            p('Pulsa <b>Abrir satélite</b> y selecciona el archivo. Incluso con un proyecto vacío puedes abrirlo desde '
+              '<b>Complementos → HidroCAUMAX → Abrir satélite</b>. Recuperar la consulta no aplica cambios al P₀ de la cuenca.'),
+            p('Guarda la consulta antes de descargar otras fechas con <b>Cargar en QGIS</b>. El programa retira los grupos '
+              'anteriores del mismo producto y limpia las descargas que ya no están en uso.'),
         ]),
         ('Cómo interpretar las imágenes', [
             p('Comprueba el producto, la fecha y las unidades. Un píxel de salida más pequeño facilita la superposición '
@@ -97,28 +100,47 @@ def pages():
               'aporta el contexto regional de los 7 y 30 días UTC anteriores.'),
         ]),
         ('Incendios y P₀ supervisado', [
-            p('Para estudiar un incendio, mantén abierta la consulta de cuenca y espera a que estén disponibles el MDT '
-              'y el recorte CLC2000. Abre <b>Satélite</b> y selecciona la divisoria de esa misma consulta.'),
-            h('1. Compara dos fechas de Sentinel-2'),
-            p('En <b>Forestal</b> elige <b>NBR · Áreas quemadas</b>. Busca una imagen anterior y otra posterior al incendio. '
-              'Activa <b>Excluir nubes y sombras</b> y revisa la cobertura común. El filtro de nubes se refiere a toda la tesela.'),
-            p('<b>dNBR = NBR anterior − NBR posterior.</b> Si el índice baja de 0,62 a 0,18, el dNBR es +0,44. '
-              'Intercambiar A y B conserva el signo cronológico. Un descenso también puede deberse a cosechas o cambios estacionales.'),
-            h('2. Comprueba el perímetro y corrige la clasificación'),
-            p('Pulsa <b>Clasificar / supervisar incendio</b> si la descarga permite calcular la propuesta automática. '
-              'La clasificación combina NBR, NDVI, NDMI y MIRBI. Las clases expresan indicios espectrales y carecen de una probabilidad calibrada.'),
-            table((128, 354),
-                  ('Control', 'Uso durante la revisión'),
-                  ('Escenario A o B', 'Activa el fondo en color natural. Ajusta Transparencia de clases para comprobar los límites sobre cada imagen.'),
-                  ('Por Polígono', 'Marca los vértices, elige la acción y pulsa Aplicar polígono. Puedes confirmar, cambiar de clase, excluir o revertir.'),
-                  ('Por Clase', 'Revisa la extensión antes de aplicar la acción a toda la clase. También incluye los píxeles de la franja exterior.')),
-            h('3. Evalúa el cambio de umbral'),
-            p('Pulsa <b>Recalcular alternativa</b> y <b>Mostrar perímetro en QGIS</b>. Solo «Probable» y «Altamente probable» '
-              'se tratan como zonas quemadas. El perfil 33400 asigna 15, 8, 6 y 4 mm a los grupos A, B, C y D. '
-              'Las zonas sin observación mantienen su uso anterior.'),
-            p('Usa <b>Guardar nueva revisión</b> para continuar más tarde. Sin píxeles pendientes, '
-              '<b>Aplicar P₀ supervisado</b> activa el escenario tras tu confirmación. En el cálculo interno puedes pulsar '
-              '<b>Restaurar P₀ original</b>.'),
+            p('Mantén abierta la consulta con su MDT y el cálculo de P₀ interno CLC. En <b>Satélite</b>, '
+              'selecciona la misma divisoria y el producto <b>NBR · Áreas quemadas</b> de Sentinel-2.'),
+            h('1. Compara dos fechas'),
+            p('Elige una toma anterior y otra posterior al incendio. Excluye nubes y sombras y revisa la cobertura común. '
+              'Pulsa <b>Descargar y comparar</b> y después <b>Clasificar / supervisar incendio</b>.'),
+            p('<b>dNBR = NBR anterior − NBR posterior.</b> Al bajar de 0,62 a 0,18, el dNBR es +0,44. '
+              'Una cosecha o el cambio estacional también pueden explicar un descenso. La propuesta combina NBR, NDVI, '
+              'NDMI y MIRBI. Cada clase expresa indicios espectrales, sin asignar un porcentaje de probabilidad.'),
+            h('2. Revisa las clases sobre el fondo en color natural'),
+            p('La vista <b>Automática</b> es de solo lectura. Cambia a <b>Supervisada</b> para editar. Alterna los escenarios A y B, '
+              'ajusta <b>Transparencia</b> y pulsa <b>Mostrar perímetro en QGIS</b> para revisar los límites.'),
+            Image(str(Path(__file__).parent / 'manual_assets' / 'supervision.png'), width=482, height=482*67/1110),
+            table((122, 360),
+                  ('Modo', 'Operación'),
+                  ('Por clase', 'Con Asignar clase elige la clase actual y la nueva. La operación alcanza toda la clase, incluido el margen. Revertir recupera la propuesta original.'),
+                  ('Por polígono', 'Marca al menos tres vértices. Selecciona Confirmar o Revertir para actuar sobre los píxeles de la zona delimitada.'),
+                  ('Sin correcciones', 'En Por clase, elige Asignar clase e indica la misma clase de origen y destino para conservar la clasificación.')),
+            p('Usa la rueda para acercarte y el botón central para desplazarte. <b>Ajustar imagen</b> recupera la vista completa. '
+              'En <b>Estado de revisión</b> puedes localizar los píxeles ya revisados.'),
+            h('3. Confirma la revisión y guárdala'),
+            p('<b>Aplicar Re-clasificación</b> ejecuta la operación, confirma todos los píxeles pendientes y recalcula la alternativa de P₀. '
+              'Comprueba el cambio antes de aplicarlo a la cuenca.'),
+            p('Abajo a la derecha, <b>Guardar nueva revisión</b> permite elegir el nombre y la carpeta de un ZIP con los rásteres, '
+              'el estado y el historial. En Satélite, <b>Abrir Reclasificación de Imágenes</b> recupera ese ZIP o el archivo <b>revision.json</b>. '
+              '<b>Revertir todo</b> descarta las correcciones actuales tras pedir confirmación.'),
+        ]),
+        ('Comparar y aplicar el P₀ tras un incendio', [
+            p('Solo las clases <b>Probable</b> y <b>Altamente probable</b> cambian el uso a zona quemada. El perfil 33400 asigna '
+              '15, 8, 6 y 4 mm a los grupos A, B, C y D. Las clases No detectado y Poco probable, las exclusiones y las zonas sin datos conservan el uso inicial.'),
+            h('Compara el umbral inicial y el supervisado'),
+            p('Una vez confirmada la revisión, pulsa <b>Generar capa P₀ supervisado</b>. Desliza la <b>Cortina</b>, cambia a '
+              '<b>Lado a lado</b> o consulta <b>Diferencia</b>. Ajusta la tolerancia para distinguir descenso, estabilidad y aumento.'),
+            Image(str(Path(__file__).parent / 'manual_assets' / 'po-incendio.png'), width=478, height=478*558/940),
+            p('<b>Ejemplo de cuatro celdas.</b> La media baja de 31,00 a 18,50 mm. La diferencia B − A es −12,50 mm. '
+              'La cobertura común de ambos rásteres es del 100 %, aunque las imágenes permiten clasificar solo el 75 % de la superficie.'),
+            h('Guarda los dos mapas y activa el escenario'),
+            p('Guarda el P₀ inicial y el supervisado como dos GeoTIFF con nombres distintos. <b>Exportar CSV</b> conserva las estadísticas. '
+              'Cuando <b>Aplicar P₀ supervisado</b> se ilumine en verde claro, púlsalo y confirma el cambio en la cuenca.'),
+            p('Comprueba la nueva media en <b>Umbral Po</b> y la capa <b>Umbral Po interno // Reclasificado · Recorte cuenca</b> '
+              'en el grupo <b>HidroCAUMAX · Umbral Po</b>. El color expresa P₀ en mm. Guarda el proyecto para conservar el escenario. '
+              'Para volver al cálculo previo, pulsa <b>Restaurar P₀ original</b>.'),
         ]),
         ('Umbral P₀ y grupos hidrológicos', [
             p('En <b>Umbral Po</b> de Análisis Cuenca, elige el ráster que vas a aplicar y comprueba la superficie con datos. '
@@ -151,22 +173,23 @@ def pages():
               'la aplicación consulta las cubiertas de 2017 mediante el servicio vectorial WFS del IGN.'),
             h('Cómo seguir la descarga'),
             p('Los avisos en <b>rojo y negrita</b> indican tareas en curso. El programa descarga hasta tres teselas a la vez, '
-              'consulta fuentes auxiliares en paralelo y conserva las partes verificadas. Sitúa el puntero sobre el estado para consultar el detalle.'),
+              'adapta el tamaño de las peticiones y conserva los fragmentos verificados. Sitúa el puntero sobre el estado para consultar el detalle.'),
             table((150, 332),
                   ('Situación', 'Acción recomendada'),
                   ('Descarga interrumpida', 'Pulsa Reintentar P₀ para continuar desde los fragmentos completos. El tiempo depende de la respuesta del servidor y de la complejidad de las cubiertas.'),
                   ('Datos incompletos', 'En el menú Abrir WMS elige Reconsultar WFS sin caché para solicitar una copia nueva. Comprueba la cuenca y la franja solicitada.'),
                   ('Inventario provincial', 'En ese menú, elige Descargar GeoPackage oficial o Abrir GeoPackage SIOSE AR. Revisa la cobertura provincial y las equivalencias del inventario nativo.')),
             h('Cómo revisar un uso'),
-            p('Abre <b>Ajustar uso</b>. Contrasta la cubierta con una ortofoto o una inspección y documenta la alternativa. '
-              'Por ejemplo, el atributo nativo 27 identifica una nave. Para distinguir una granja de una instalación industrial, '
-              'verifica su actividad, la superficie sellada y el drenaje. La clase WFS por sí sola no recupera ese atributo.'),
-            p('En una celda mixta se pondera cada uso por su superficie. La pendiente del 3 % pertenece al tramo superior. '
-              'En los cultivos, R indica laboreo a favor de la pendiente y N, según las curvas de nivel.'),
+            p('En <b>Ajustar uso</b> contrasta las hipótesis con la campaña de la imagen. Una declaración de regadío en SIGPAC '
+              'por sí sola no acredita el riego efectivo. Para herbáceos 210, comprueba el cultivo, el riego y el posible barbecho. '
+              'En frutales 231 y 232, justifica los cambios con una nota. El anejo recoge las 204 combinaciones de las 46 clases WFS.'),
+            p('El cálculo pondera cada cubierta por su superficie. La pendiente del 3 % pertenece al tramo superior. '
+              'R y N distinguen el laboreo a favor de la pendiente y según curvas de nivel. Revisa las hectáreas y el porcentaje '
+              'con P₀ igual a cero en cada grupo y pendiente. Un cero válido es distinto de una celda sin datos.'),
             h('Qué hacer si quedan huecos'),
             p('El control de cobertura utiliza un umbral del 99 %. Pulsa <b>Ver celdas sin P₀</b> para localizar las causas. '
               'Si aparece <b>Autorizar media parcial</b>, comprueba el área válida. La autorización permite usar esa media en el '
-              'Método Racional y en Clark. Los huecos del ráster de ModClark permanecen sin rellenar.'),
+              'Método Racional y en Clark. ModClark completa los huecos en la malla de cálculo por rondas con vecinas D8 válidas. Revisa la cobertura y las celdas completadas en el resumen.'),
         ]),
         ('Guardar y recuperar el trabajo', [
             p('Elige el archivo según lo que quieras recuperar. En la ventana del <b>Método Racional</b>, '
@@ -200,7 +223,7 @@ def pages():
 def hydraulics_pages():
     return [
         ('13. Hidráulica · tramo aguas abajo', [
-            p('Abre <b>13. Hidráulica</b>, a la derecha de <b>Satélite</b>. El asistente parte del punto de cierre '
+            p('En QGIS abre <b>Complementos → HidroCAUMAX → 13. Hidráulica…</b>. El asistente parte del cierre '
               'y del cálculo seleccionado. Para trabajar directamente en el diálogo de la UVa, '
               'elige <b>Sección independiente</b>.'),
             h('1. Elige la entrada y comprueba el régimen de cálculo'),

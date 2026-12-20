@@ -174,6 +174,9 @@ class NativeCaumaxPlugin(QObject):
         self.satellite_action = QAction('Satélite…', self.iface.mainWindow())
         self._command_crs.bind(self.satellite_action.triggered, self._open_satellite)
         self.iface.addPluginToMenu(self.MENU, self.satellite_action)
+        self.open_satellite_action = QAction('Abrir satélite…', self.iface.mainWindow())
+        self._command_crs.bind(self.open_satellite_action.triggered, self._open_satellite_file)
+        self.iface.addPluginToMenu(self.MENU, self.open_satellite_action)
         self.hydraulics_action = QAction('13. Hidráulica…', self.iface.mainWindow())
         self._command_crs.bind(self.hydraulics_action.triggered, self._show_hydraulics)
         self.iface.addPluginToMenu(self.MENU, self.hydraulics_action)
@@ -266,6 +269,8 @@ class NativeCaumaxPlugin(QObject):
         self.open_action.setIcon(QgsApplication.getThemeIcon('/mActionFileOpen.svg'))
         self.reference_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'load_reference_layers.svg')))
         self.satellite_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'satellite.svg')))
+        if hasattr(self, 'open_satellite_action'):
+            self.open_satellite_action.setIcon(self.open_action.icon())
         self.hydraulics_action.setIcon(QIcon(str(Path(__file__).parent / 'hydraulics' / 'tool_20.svg')))
         from .clark_plot import hydrograph_icon
         self.clark_action.setIcon(hydrograph_icon())
@@ -277,7 +282,6 @@ class NativeCaumaxPlugin(QObject):
                  'Actualizar y cargar las capas CAUMAX y las referencias HidroCAUMAX'),
                 (self.clark_action, 'Hidrograma ModClark', 'Calcular hidrogramas de avenida con P₀, isocronas y pluviograma de la cuenca activa'),
                 (self.satellite_action, 'Satélite', 'Usar la divisoria actual o delimitarla a 500 × 500 m para comparar dos fechas'),
-                (self.hydraulics_action, '13. Hidráulica', 'Simular el tramo aguas abajo con el caudal punta o el hidrograma completo'),
                 (self.open_action, 'Abrir',
                  'Limpiar las capas de HidroCAUMAX y elegir un JSON o un paquete .hidrocuenca. '
                  'Si cancelas, el mapa queda limpio y los archivos se conservan.'),
@@ -436,10 +440,20 @@ class NativeCaumaxPlugin(QObject):
         dialog.raise_()
         dialog.activateWindow()
 
+    def _open_satellite_file(self, *_):
+        self._cancel_satellite_boundary()
+        if self._satellite is None:
+            self._show_satellite()
+        else:
+            self._satellite.showNormal()
+            self._satellite.raise_()
+        self._satellite._open_satellite()
+
     def _open_satellite(self, *args):
         from .satellite_boundary import SatelliteBoundary
-        if (self._satellite is not None and self._satellite._task is not None
-                and self._satellite._task.mode == 'download'):
+        if self._satellite is not None and (
+                getattr(self._satellite, '_archive_area', None) is not None or
+                (self._satellite._task is not None and self._satellite._task.mode != 'search')):
             self._show_satellite()
             return
         if self._satellite_boundary is None:
@@ -469,7 +483,7 @@ class NativeCaumaxPlugin(QObject):
                                               basin_source=self._satellite_basin)
             self._satellite.setWindowIcon(self.satellite_action.icon())
             self._satellite.finished.connect(self._release_satellite)
-        else:
+        elif not getattr(self._satellite, '_archive_area', None) or preferred_id:
             self._satellite.refresh_boundaries(preferred_id=preferred_id)
         self._satellite.showNormal()
         self._satellite.raise_()
@@ -1007,7 +1021,7 @@ class NativeCaumaxPlugin(QObject):
             except (RuntimeError, TypeError):
                 pass
         for attribute in ('action', 'restore_action', 'open_action', 'migrate_action',
-                          'update_action', 'clear_layers_action', 'reference_action', 'satellite_action', 'clark_action', 'hydraulics_action', 'weather_refresh_action',
+                          'update_action', 'clear_layers_action', 'reference_action', 'satellite_action', 'open_satellite_action', 'clark_action', 'hydraulics_action', 'weather_refresh_action',
                           'lucas_texture_action', 'hysogs_original_action'):
             action = getattr(self, attribute, None)
             if action is not None:

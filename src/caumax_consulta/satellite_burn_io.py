@@ -77,7 +77,7 @@ def classify_observations(folder, observations, grid, cancel=lambda: False):
 
 
 def _write(path, grid, data, kind, palette=None):
-    floating = kind == 'HEURISTIC_EVIDENCE'
+    floating = kind in ('HEURISTIC_EVIDENCE', 'DNBR_PRE_MINUS_POST')
     nodata = -9999. if floating else 255
     ds = gdal.GetDriverByName('GTiff').Create(
         str(path), grid['width'], grid['height'], 1,

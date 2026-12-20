@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import Qt, QStandardPaths, QUrl, QSaveFile, QIODevice
+from qgis.PyQt.QtCore import Qt, QSignalBlocker, QStandardPaths, QUrl, QSaveFile, QIODevice
 from qgis.PyQt.QtGui import QDesktopServices
 from qgis.PyQt.QtWidgets import QCheckBox, QFrame, QLabel, QPushButton, QMessageBox, QSizePolicy, QTextBrowser, QVBoxLayout
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
@@ -107,26 +107,38 @@ class SatelliteInterpretation(QFrame):
             self._cancel(kind)
         self._rows = ()
         self._stats = None
-        self._land, self._rain = {}, None
+        self._land, self._rain, self._saved_rain = {}, None, None
+        self._offline = False
         if product is not None:
             self._key = product
             self.title.setText('Interpretación')
             self.text.setPlainText(guide(product) + '\n\nElige una fecha o compara dos para interpretar la zona visible.')
 
-    def load(self, result, area, masked, clc=None):
+    def load(self, result, area, masked, clc=None, *, archived=None):
         self.clear()
         self._key = result['product']['id']
         self._masked = masked
         self._rows = tuple(row for row in result['rows'] if row['label'] in ('A', 'B'))
         self.title.setText('Interpretación · Cuenca' if 'basin' in self._rows[0] else 'Interpretación')
         self._latitude, self._longitude = _location(area)
+        if archived is not None:
+            # Offline comparison. Rebuild the explanation from numeric data, never stored HTML.
+            from .satellite_view_state import saved_context
+            enabled, self._land, self._saved_rain = saved_context(archived)
+            self._offline = True
+            with QSignalBlocker(self.weather):
+                self.weather.setChecked(enabled)
+            self._rain = self._saved_rain if enabled else None
+            return
         self._launch('land', (area, clc))
         self._toggle_weather(self.weather.isChecked())
 
     def _toggle_weather(self, enabled):
         self._cancel('rain')
         self._rain = None
-        if self._rows and enabled:
+        if self._rows and enabled and self._offline:
+            self._rain = self._saved_rain
+        elif self._rows and enabled:
             days = tuple(sorted({row['day'][:10] for row in self._rows}))
             self._launch('rain', (round(self._latitude, 3), round(self._longitude, 3), days))
         self._render()
@@ -145,6 +157,8 @@ class SatelliteInterpretation(QFrame):
             self._land = result
         else:
             self._rain = result
+            if ok and not task.isCanceled():
+                self._saved_rain = result
         self._render()
 
     def set_zone(self, stats, zone):

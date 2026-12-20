@@ -9,7 +9,7 @@ import tempfile
 import zipfile
 import numpy as np
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import Qt,QEvent,QTimer,QDateTime,QDate,QTime,QSize,QAbstractTableModel,QModelIndex,QLocale,QItemSelection,QItemSelectionModel,pyqtSignal
+from qgis.PyQt.QtCore import Qt,QSignalBlocker,QEvent,QTimer,QDateTime,QDate,QTime,QSize,QAbstractTableModel,QModelIndex,QLocale,QItemSelection,QItemSelectionModel,pyqtSignal
 from qgis.PyQt.QtGui import QColor,QIcon,QFont,QKeySequence,QPainter,QPen
 from qgis.PyQt.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QGroupBox,
     QLabel,QLineEdit,QComboBox,QCheckBox,QPushButton,QDoubleSpinBox,QSpinBox,QDateTimeEdit,QDateEdit,
@@ -427,8 +427,18 @@ class ClarkDialog(QDialog):
         left_panel=QWidget();left_layout=QVBoxLayout(left_panel);left_layout.setContentsMargins(0,0,0,0);left_layout.setSpacing(2)
         self.storm_mode=QComboBox();self.storm_mode.addItem('Sintético · bloques alternos','synthetic')
         self.storm_mode.addItem('Entrada manual · copiar/pegar','manual')
+        self.storm_mode.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.storm_mode.setMinimumContentsLength(8)
+        self.storm_mode.currentTextChanged.connect(self.storm_mode.setToolTip)
+        self.storm_mode.setToolTip(self.storm_mode.currentText())
         storm_row=QHBoxLayout()
+        storm_row.setSpacing(3)
         storm_row.addWidget(self.storm_mode,1)
+        self.open_rain=QPushButton('Abrir pluviograma')
+        self.open_rain.setIcon(QIcon(str(Path(__file__).parent/'assets'/'abrir_pluviograma.svg')))
+        self.open_rain.setToolTip('Recuperar en la tabla las fechas y la lluvia de un pluviograma XLS guardado.')
+        self.open_rain.clicked.connect(self._open_rain)
+        storm_row.addWidget(self.open_rain)
         self.save_rain=QPushButton('Guardar pluviograma')
         self.save_rain.setIcon(QIcon(str(Path(__file__).parent/'assets'/'guardar_pluviograma.svg')))
         self.save_rain.setToolTip('Guardar las fechas y la precipitación por intervalo en XLS, sin calcular el hidrograma.')
@@ -454,7 +464,7 @@ class ClarkDialog(QDialog):
         self.instructions.setWordWrap(True)
         rain_actions.addWidget(self.instructions,1);rain_actions.addWidget(self.rain_clear)
         right_layout.addLayout(rain_actions)
-        self.storm_layout.addWidget(left_panel,1);self.storm_layout.addWidget(right_panel,1)
+        self.storm_layout.addWidget(left_panel,53);self.storm_layout.addWidget(right_panel,47)
         inputs.addWidget(self.storm_box,1)
         scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(self.inputs)
         scroll.setMinimumHeight(215)
@@ -761,7 +771,7 @@ class ClarkDialog(QDialog):
         self.end.setDate(QDate(instant.year,instant.month,instant.day))
         self.end_time.setCurrentIndex(instant.hour*60+instant.minute)
 
-    def _storm_mode_changed(self,*_):
+    def _storm_mode_changed(self,*_,imported=None):
         if self._updating:return
         manual=self.storm_mode.currentData()=='manual'
         for field in (self.manual_box,self.instructions,self.rain_clear):field.setVisible(manual)
@@ -769,14 +779,21 @@ class ClarkDialog(QDialog):
             field.setEnabled(manual)
             field.setToolTip('' if manual else 'Fin determinado por los bloques importados. El cálculo conserva los tiempos exactos.')
         self._sync=True
-        if manual:
+        if imported is not None:
+            start,ends,depths=imported
+            self.start.setDate(start.date())
+            self.start_time.setCurrentIndex(start.hour*60+start.minute)
+            self._imported=ends
+            self._set_final(start+timedelta(seconds=ends[-1]+30))
+        elif manual:
             if self._manual_period:
                 start,end=self._manual_period
                 self.start.setDate(start.date());self.start_time.setCurrentIndex(start.hour*60+start.minute)
                 self._set_final(end)
             else:self._set_final(self._instant()+timedelta(hours=1))
         self._sync=False
-        self._schedule(force=True)
+        values=[repr(v).replace('.',',') for v in depths] if imported is not None else None
+        self._schedule(values=values,force=True)
 
     def _period_changed(self,*_):
         if self._sync:return
@@ -1243,6 +1260,45 @@ class ClarkDialog(QDialog):
         if self._result is None or self._task is not None or self._disposed:return
         from .clark_xls import export_xls
         self._save_workbook(self._result,export_xls,self._result['event'].start,False)
+
+    def _open_rain(self,*_):
+        if self._disposed or self._task is not None:return
+        from .clark_rain_import import read_rain_xls
+        from .storage_layout import results_directory
+        try:folder=results_directory('Hidrogramas')
+        except (ValueError,OSError):folder=Path.home()
+        filename,_=QFileDialog.getOpenFileName(self,'Abrir pluviograma',str(folder),
+                                                'Pluviograma de Excel 97-2003 (*.xls)')
+        if not filename or self._disposed or self._task is not None:return
+
+        def done(error,out=None):
+            if self._disposed or sip.isdeleted(self) or self._task is not job:return
+            self._task=None
+            self._ready()
+            if job.isCanceled():
+                self.status.setText('Apertura del pluviograma cancelada.')
+                return
+            if error or out is None:
+                self.status.setText('No se pudo abrir el pluviograma. '+str(error or 'Revise el archivo XLS.'))
+                return
+            start,ends,_=out
+            try:
+                final=start+timedelta(seconds=ends[-1]+30)
+                for field,dt in ((self.start,start),(self.end,final)):
+                    if not field.minimumDate().toPyDate()<=dt.date()<=field.maximumDate().toPyDate():
+                        raise ValueError
+            except (ValueError,OverflowError):
+                self.status.setText('Las fechas del pluviograma quedan fuera del calendario del modelo.')
+                return
+            # A saved series is editable rainfall, never a change to the basin's synthetic storm.
+            with QSignalBlocker(self.storm_mode):
+                self.storm_mode.setCurrentIndex(self.storm_mode.findData('manual'))
+            self.storm_mode.setToolTip(self.storm_mode.currentText())
+            self._storm_mode_changed(imported=out)
+            self.status.setText('Pluviograma abierto · '+Path(filename).name)
+
+        job=_Job('HidroCAUMAX · Abrir pluviograma',lambda task:read_rain_xls(filename),done)
+        self._busy(job,'Leyendo el pluviograma XLS…')
 
     def _save_rain(self,*_):
         if self._disposed or self._task is not None:return

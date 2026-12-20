@@ -40,6 +40,17 @@ class BurnPoPanel(QGroupBox):
         self.show_button = QPushButton('Mostrar perímetro en QGIS', review_dialog)
         self.show_button.clicked.connect(self.show_perimeter)
         self.apply_button = QPushButton('Aplicar P₀ supervisado')
+        self.apply_button.setStyleSheet("""
+            QPushButton {border:1px solid #bec7c3; border-radius:4px; padding:3px 8px;}
+            QPushButton:enabled {
+                background:qlineargradient(x1:0,y1:0,x2:0.18,y2:1,stop:0 #ecfff1,
+                    stop:0.38 #bcf2cf,stop:0.47 #ddfbe7,stop:0.56 #aff0c4,stop:1 #92e4b0);
+                color:#073f29; border-color:#3a9963; font-weight:bold;
+            }
+            QPushButton:enabled:hover {background:#cafbd8; border-color:#107844;}
+            QPushButton:enabled:pressed {background:#80d59d;}
+            QPushButton:disabled {background:#eef1f0; color:#808985;}
+        """)
         self.apply_button.clicked.connect(self.apply)
         self.generate_button = QPushButton('Generar capa P₀ supervisado')
         self.generate_button.setToolTip(
