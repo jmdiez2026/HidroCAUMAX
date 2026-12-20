@@ -1124,6 +1124,60 @@ class AuxiliaryTests(unittest.TestCase):
             self.assertEqual(result[0],source[0])
         self.assertIn('27',choice_reason(tagged(130),'12110'))
 
+    def test_energy_native_candidates_and_no_parcel_propagation(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required, energy_review, propose
+        self.assertTrue(energy_review((111,())))
+        self.assertIsNone(propose((111,()))[1])
+        for use in (2400,2410,2420,2430,2441,2442,2443,2444):
+            for cov in (101,111):
+                key=(cov,(),(use,))
+                self.assertTrue(native_review_required(key))
+                self.assertIsNone(propose(key)[1])
+                self.assertTrue({'12100','12110','12120'} <= set(candidate_keys(key)))
+            for cov in (104,121,300,320,514,142,999):
+                self.assertEqual(candidate_keys((cov,(),(use,))),candidate_keys((cov,())))
+            for cov in (300,320,514,142,999):
+                self.assertFalse(energy_review((cov,(),(use,))))
+        self.assertEqual(candidate_keys((111,(28,),(2442,))),['13300'])
+        self.assertFalse(candidate_keys((111,(26,28),(2442,))))
+        self.assertFalse(candidate_keys((111,(47,),(2442,))))
+        self.assertFalse(candidate_keys((999,(),(2442,))))
+        self.assertFalse(energy_review((tagged(171),(),(2442,))))
+
+    def test_energy_profiles_fraction_and_legacy_evidence(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        from caumax_consulta.siose_wfs import decision_note, needs_justification, default_rule
+        panel=(111,(),(2442,)); grass=(300,(),(2442,))
+        original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                  {'x':[(panel,.2),(grass,.8)]},{panel:2000.,grass:8000.},10000.)
+        for rule,flat,steep in [('12120',[65.2,28.8,14.2,8.6],[43.6,19.2,11.8,7.8]),
+                                ('12110',[66.4,29.4,14.6,8.8],[44.8,19.8,12.2,8.])]:
+            selected={panel:rule,grass:'32100'}
+            self._check_four_groups(original,selected,((.5,flat),(.75,steep),(1.,steep)),fractional=True)
+            with TemporaryDirectory() as folder:
+                target=Path(folder)/'po.tif'
+                for note in ('','Auxiliar WFS · IMD 2018','Hipótesis WFS · anterior'):
+                    with self.assertRaisesRegex(ValueError,'111 OCT'):
+                        write_approved_po(None,None,None,None,original,None,selected,{panel:note},target,0,lambda:False)
+                    self.assertFalse(target.exists())
+        c=tagged(171)
+        self.assertEqual(default_rule(c),'12120')
+        self.assertFalse(needs_justification(c,'12120'))
+        for r in ('12100','12110'):
+            self.assertTrue(needs_justification(c,r))
+            for note in ('','Auxiliar WFS · CLC2018 121','Hipótesis WFS · anterior'):
+                with self.assertRaisesRegex(ValueError,'energética'):
+                    decision_note(c,r,note)
+            self.assertEqual(decision_note(c,r,'Ensayo: recinto de producción, ortofoto 2017 y plano de drenaje.'),'Ensayo: recinto de producción, ortofoto 2017 y plano de drenaje.')
+        original=inv([('x',self.one,[(171,1.)])])
+        refined=refine_inventory(original,{'auxiliary_clc2018':data([('121',self.one)])},self.analysis)
+        key=refined[1]['x'][0][0]
+        rule,note=recommend(c,context_info(key))
+        self.assertEqual(rule,'12120')
+        self.assertFalse(has_user_evidence(note))
+        self.assertEqual(refined[0],original[0])
+        self.assertEqual(sum(refined[2].values()),10000.)
+
     def test_special_crop_signatures_and_legacy_evidence(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required, propose
         from caumax_consulta.siose_ar_dialog import write_approved_po

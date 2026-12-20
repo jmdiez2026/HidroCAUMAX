@@ -132,8 +132,8 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 121. Inicial: 12120. Estado: Condicionada.
 - Alternativas SNCZI: 12120, 12100, 12110.
 - P₀ <3 %: 6–12 / 4–7 / 3–5 / 3–4; ≥3 %: 6–12 / 4–7 / 3–5 / 3–4.
-- Decisión: 12120/12100 para servicios técnicos (incluye depuradoras); 12110 si se acredita complejo productor industrial. No equivale a sellado total.
-- Evidencia: Actividad, perímetro, pavimento, suelo y agua separados. CLC 121 no discrimina perfiles SNCZI.
+- Decisión: 12120 provisional para servicios técnicos (incluye depuradoras y suministro energético); 12100 industrial/comercial y 12110 condicionados, este último si se acredita complejo productor industrial. Toda alternativa al inicial requiere nota específica aunque el P₀ coincida. No equivale a sellado total.
+- Evidencia: Actividad, perímetro, pavimento, suelo bajo paneles, vegetación, compactación, drenaje y agua separados; verificar geometría y fecha. CLC 121 no discrimina perfiles SNCZI y HRL IMD incluye parques solares abiertos, por lo que tampoco prueba el sellado efectivo del suelo. No reconstruir fracciones ni sustituir la tabla histórica. Véase [registro acumulativo](registro_equivalencias_siose.md).
 
 ### 172 · Infraestructura de residuos
 

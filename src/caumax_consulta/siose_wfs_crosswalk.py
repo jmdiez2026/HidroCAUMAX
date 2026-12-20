@@ -7,7 +7,7 @@ The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
 from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE, ROAD_COVERS, ROAD_GUIDANCE
-from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE
+from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
@@ -33,7 +33,7 @@ CONTEXT.update({
     161: '12200 provisional; 12210/12220 con fuente. Firme, tipo, cubierta, geometría, fecha y fracciones; BTN/IGR lineal no mide sellado; no inferir 33300 por suelo sin asfalto.',
     162: 'Recinto portuario; agua separada solo con fracción o geometría acreditada',
     163: 'Pista sellada, actividad y perímetro; alternativas no selladas requieren fuente',
-    171: 'Servicio técnico, producción o depuración; CLC 121 no distingue filas',
+    171: '12120 provisional; 12100/12110 con evidencia. Instalaciones energéticas o de suministro: no inferir suelo sellado de paneles solares, ni subsuelo, agua o fracciones. CLC 121/HRL IMD no deciden perfil.',
     172: 'Vertido sólido/líquido o tratamiento; CLC 512 no acredita agua libre',
     231: 'Riego efectivo y estructura conservada; abandono no declarado.',
     232: 'Especie, riego efectivo y estructura actual; caso algarrobo 31100 exige justificación específica.',
@@ -64,7 +64,7 @@ def rows():
             *(r.flat.values if r else (None,)*4),*(r.steep.values if r else (None,)*4),candidates,CONTEXT[code]])
         for k in keys:
             r=RULES[k]
-            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
+            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code==171 else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
     native=[]
     for c,label in sorted(NAMES.items(),key=lambda x:int(x[0])):
         codes=[str(code) for code,values in NATIVE.items() if c in values.split()]
@@ -85,6 +85,10 @@ def rows():
             row[5] += ' ' + NAVE_GUIDANCE
         elif row[0] in ('104','111'):
             row[5] += ' 27 no identifica EDF ni permite extender un perfil de nave a esta cubierta.'
+        if row[0] == '111':
+            row[5] += ' ' + ENERGY_GUIDANCE
+        elif row[0] in ('101','104'):
+            row[5] += ' Usos 2400–2444: supervisar actividad, cubierta, sellado, drenaje y fecha; el uso de parcela no prueba sellado.'
         if row[0] in ('121','122'):
             row[5] = OPEN_URBAN_GUIDANCE
         if int(row[0]) in ROAD_COVERS:
@@ -98,7 +102,7 @@ def rows():
         if row[0] == '999':
             row[5] = 'Cubierta desconocida: sin propuesta. Uso de parcela, incluso 6320 (agua), no identifica la cubierta. Exigir evidencia antes de asignar P₀.'
         if row[0] == '121':
-            row[5] += ' CODIIGE 113/121 solo como componentes de un recinto funcional acreditado.'
+            row[5] += ' CODIIGE 113/121 solo como componentes de un recinto funcional acreditado. Uso energético no convierte SNE en cubierta industrial.'
         # A reverse link to a complex is conditional, not standalone cover.
         if '150' in row[2].split('; '):
             row[5] += ' CODIIGE 150 solo con contexto de huerta/asentamiento.'
@@ -309,6 +313,35 @@ def native_nave_rows():
     for sig,description in scenarios:
         c = str(sig[0]); label = f'{NAMES[c]}, {description}; supervisar'
         keys = candidate_keys(sig)
+        if not keys:
+            rows.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            rows.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return rows
+
+def native_energy_rows():
+    """Conditional profiles for energy use and other fixed constructions."""
+    scenarios = [
+        ((111,()), 'OCT sin actividad, identificar estructura y suelo'),
+        *[((111,(),(u,)), f'OCT + uso energético {u}, no equivale a sellado')
+          for u in (2400,2410,2420,2430,2441,2442,2443,2444)],
+        ((111,(28,),(2442,)), 'solar en construcción, acreditar obra activa'),
+        ((111,(26,),(2442,)), 'solar abandonada, comprobar cubierta actual'),
+        ((111,(47,),(2442,)), 'incendio vegetal sobre OCT, discordante'),
+        ((111,(26,28),(2442,)), 'estados contradictorios'),
+        ((101,(),(2442,)), 'edificio en parcela solar'),
+        ((104,(),(2442,)), 'pavimento separado en parcela solar'),
+        ((121,(),(2442,)), 'suelo no sellado en parcela solar'),
+        ((300,(),(2442,)), 'herbazal separado, no extensión del uso solar'),
+        ((320,(),(2441,)), 'matorral separado, no extensión del uso eólico'),
+        ((514,(),(2443,)), 'embalse separado, 2443 excluye lámina de agua'),
+        ((999,(),(2442,)), 'cubierta desconocida, uso solar insuficiente'),
+    ]
+    rows = []
+    for sig,description in scenarios:
+        c=str(sig[0]); label=f'{NAMES[c]}, {description}'
+        keys=candidate_keys(sig)
         if not keys:
             rows.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
         for k in keys:

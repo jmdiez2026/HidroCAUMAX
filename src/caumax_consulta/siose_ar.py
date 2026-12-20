@@ -90,7 +90,16 @@ for _id in (3110,3120,3131,3132,3140,3210,3220,3230,3240,3250,3310,3311,
 
 # Estructura de la base de datos SIOSE AR v3.3, anexos I y IV.
 # https://www.siose.es/documents/d/guest/estructura_base_datos_siose_ar
+# Renewable-energy parcel uses identify the activity, not the physical
+# ground cover. Only offer the functional industrial analogue for structures.
+ENERGY_USE_CODES = frozenset((2400,2410,2420,2430,2441,2442,2443,2444))
 USES.update(dict.fromkeys((2441,2442,2443,2444), ''))
+ENERGY_GUIDANCE = ('111 OCT incluye paneles solares, molinos, pozos, torres y presas, no una medida de sellado. '
+    '2400–2444 identifica actividad energética de parcela; 2442 es solar y 2443 excluye la lámina de agua. '
+    '12110 (producción), 12100/12120 (recinto funcional) solo como analogías justificadas. '
+    'Distinguir proyección de panel, suelo inferior, pavimento, vegetación, compactación y drenaje; '
+    'HRL IMD incluye parques solares y no demuestra impermeabilización efectiva del suelo. '
+    'No trasladar el uso energético a cubiertas separadas ni crear fracciones. Justificar actividad, cubierta, geometría, fecha y fuente.')
 ATTRS = {26:'abandonado (artificial)',27:'nave',28:'en construcción',29:'ruinas',31:'secano',32:'regadío',
          36:'forzado',37:'barbecho',38:'abandono',40:'plantación',41:'ribera',
          42:'dehesa',43:'desarbolado natural',44:'cortafuegos',45:'corta',
@@ -334,6 +343,13 @@ def nave_review(key):
     return key[0] < 200 and 27 in key[1]
 
 
+def energy_review(key):
+    cov = key[0]
+    uses = key[2] if len(key)>2 else ()
+    # OCT alone does not distinguish an elevated panel, tower or foundation.
+    return cov == 111 or (cov in (101,104,121) and bool(set(uses) & ENERGY_USE_CODES))
+
+
 def rural_review(key):
     cov = key[0]
     uses = key[2] if len(key)>2 else ()
@@ -352,7 +368,7 @@ def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -448,7 +464,7 @@ def conflicts(key):
 def propose(key):
     """Physical cover first; a parcel declaration is context, not a component."""
     cov, attrs = key[:2]
-    if 27 in attrs and conflicts(key):
+    if (27 in attrs or energy_review(key)) and conflicts(key):
         # Do not let an explicit fire (47) resolve a contradictory nave
         # signature as burnt vegetation before checking the physical cover.
         return [], None
@@ -602,7 +618,12 @@ def _propose_cover(key):
         return [code], code if not flags and not uses and crop is None and len(options_for(code)) == 1 else None
     codes = SUGGEST.get(cov,'').split()
     if cov in (101,102,104,111,112,121,122,140,142,143,144,145):
-        context = [code for use in uses for code in USES.get(use,'').split()]
+        context = [code for use in uses if use not in ENERGY_USE_CODES
+                   for code in USES.get(use,'').split()]
+        if cov in (101,111) and set(uses) & ENERGY_USE_CODES:
+            # Functional 121 candidates for identified structures, not for
+            # each ground component of a renewable-energy parcel.
+            context.extend(('12110','12100','12120'))
         if cov in RURAL_ARTIFICIAL and set(uses) & {1200,1410}:
             context.append('12100')
         if cov == 121:
