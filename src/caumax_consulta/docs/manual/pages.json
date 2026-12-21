@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.288",
+  "revision": "1.0.290",
   "titles": [
     "Portada",
     "Índice",
@@ -1036,10 +1036,10 @@
       },
       {
         "rect": [
-          0.23889120726505036,
-          0.6806116305900698,
-          0.3220548662231448,
-          0.6962906391855539
+          0.3426270340546673,
+          0.7221847690531831,
+          0.42579087244482333,
+          0.7378637776486673
         ],
         "url": "https://hidromet-esp.streamlit.app"
       }
@@ -1969,9 +1969,9 @@
       }
     ]
   ],
-  "pdf_sha256": "759deed6a452fa78d7d8fc6e744da301a916c7a68063b496218df78ca8d74fa5",
+  "pdf_sha256": "71e2f37220d04969d0b4c590ba7c7889b0b270baf806293fb51ec62dc95619d0",
   "sources_sha256": {
-    "scripts/build_manual.py": "a7f8e3f856dd4bc9c77bce74d8a8e746061abb3391746ac836fd20e50a7524e3",
+    "scripts/build_manual.py": "40ecada88ccb95a06648741af7f7d215c562b6b87ece5febe1e26a84279a88b0",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",
@@ -2020,7 +2020,7 @@
     "scripts/manual_assets/supervision.png": "267b55ca272cfb398956b0323994782f2d6a12ad89e0c578d2917d3f2768d1ef"
   },
   "chapter_sources_sha256": {
-    "scripts/manual_changes.py": "ba411bcdd0e5e618650c75b1d7251fbbd8675e02aa3c74b0070dfdd4b1466c0e",
+    "scripts/manual_changes.py": "ba800979624824fa04ad64303a8e27e47df99a7ecad2114265a78a456a56746c",
     "scripts/manual_clark.py": "40c0459b4977e63dc63102edac83e5810fc5a9917742802789193fcd3dba0ab7",
     "scripts/manual_siose.py": "2da4863fe6e8c9d7db501356872812772b90736a7a84f2202cc2e025b23229bf",
     "scripts/siose_rows.py": "84104fed38b7fa47d0968080ba9ac5ec244e8302f51225a0842391dde4480aae",
