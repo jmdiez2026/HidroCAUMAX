@@ -112,8 +112,9 @@ def save_manual(dialog, destination, document):
 def _records(node):
     if isinstance(node, dict):
         yield node
-        for child in node.values():
-            yield from _records(child)
+        for key, child in node.items():
+            if key != 'hidromet':
+                yield from _records(child)
     elif isinstance(node, list):
         for child in node:
             yield from _records(child)

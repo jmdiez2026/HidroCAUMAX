@@ -241,6 +241,8 @@ class BasinDialog(QDialog):
         self._new_selection_pending = None
         self._rational_input_handler = None
         self._incoming_rational_query = None
+        self._saved_hidromet = (saved_session.smoothing_state.get('hidromet') if saved_session
+                                else getattr(parent, '_hidrocaumax_hidromet', None))
         self._surface_task = None
         self._surface_generation = 0
         self._surface_pending = False
@@ -526,8 +528,7 @@ class BasinDialog(QDialog):
         # P₀ and all six precipitation means are computed automatically in
         # background. The active basin/closure is the only calculation input.
         if self.rational_frequency_widget is not None:
-            self.rational_frequency_widget.form_rainfall_changed.connect(
-                self.basin_hydrology_widget.show_form_rainfall)
+            self.rational_frequency_widget.form_rainfall_changed.connect(self._show_form_rainfall)
             self.rational_frequency_widget.set_query(query)
             self.basin_hydrology_widget.changed.connect(self._sync_frequency_rainfall)
         self.basin_hydrology_widget.changed.connect(self._basin_hydrology_changed)
@@ -1732,6 +1733,7 @@ class BasinDialog(QDialog):
 
         if self._disposed:
             return
+        self._sync_project_hidromet()
         pending = self._incoming_rational_query
         if pending is not None and same_rational_reference(pending, query):
             self._incoming_rational_query = query
@@ -1838,6 +1840,7 @@ class BasinDialog(QDialog):
             self._delineation_cleared = False
             self._surface_valid = True
             self.query = self._native_query = incoming
+            self._saved_hidromet = getattr(self._rational_project_origin(), '_hidrocaumax_hidromet', None)
             self._seed_rational_precipitation_queries(incoming)
         self.analysis = task.result
         self._base_geometry_wkb = bytes(self.analysis.geometry_wkb)
@@ -1996,6 +1999,14 @@ class BasinDialog(QDialog):
         self._render_interpretations()
         self._refresh_snczi_storm_inputs()
         self._cache_variant_state()
+
+    def _show_form_rainfall(self, form):
+        # A fitted station quantile is an alternative to the CEDEX series.
+        # Copying it into the table as an edit would destroy the reference.
+        state = self._saved_hidromet
+        if state and (state['choice'] != 'cedex' or state['manual'] is not None):
+            return
+        self.basin_hydrology_widget.show_form_rainfall(form)
 
     def _sync_frequency_rainfall(self):
         # Also refresh when a saved study is restored with recalculation paused.
@@ -4877,6 +4888,17 @@ class BasinDialog(QDialog):
             if limits is not None:
                 record['display_range'] = list(limits)
 
+    def _rational_project_origin(self):
+        # A pinned analysis can outlive the native window that opened it.
+        from qgis.PyQt import sip
+        origin = self._placement_origin
+        return origin if origin is not None and not sip.isdeleted(origin) else None
+
+    def _sync_project_hidromet(self):
+        origin = self._rational_project_origin()
+        if origin is not None and hasattr(origin, '_hidrocaumax_hidromet'):
+            self._saved_hidromet = origin._hidrocaumax_hidromet
+
     def get_smoothing_state(self):
         self._normalise_drainage_encoding()
         state = dict(original_checked=self.original_check.isChecked(), smooth_checked=self.smooth_check.isChecked(),
@@ -4893,6 +4915,12 @@ class BasinDialog(QDialog):
         state['hypsometric_selected_index'] = hypso_selection['selected_index']
         state['hypsometric_opacity'] = hypso_selection['opacity']
         state['pd_clip_period'] = self.basin_hydrology_widget.selected_pd_period()
+        if is_rational_query(self.query):
+            # The imported distribution belongs to the study, not to the
+            # displayed CEDEX raster, the rainfall chart or an individual MDT.
+            self._sync_project_hidromet()
+            if self._saved_hidromet is not None:
+                state['hidromet'] = deepcopy(self._saved_hidromet)
         torrentiality = self._torrentiality_controller.snapshot()
         if torrentiality is not None:
             state['torrentiality'] = torrentiality
@@ -5264,6 +5292,13 @@ class BasinDialog(QDialog):
                              'Utiliza «Abrir proyecto» de la barra superior para '
                              'abrir su diálogo SNCZI o IC-5.2 adecuado.')
         native = self.parentWidget()
+        # Independent basin windows are parented to QGIS, not to the native
+        # calculator. Use the actual calculator to replace or clear an import.
+        if incoming == 'rational':
+            origin = self._rational_project_origin()
+            if origin is not None and ('hidromet' in saved.smoothing_state
+                                       or getattr(origin, '_hidrocaumax_hidromet', None)):
+                native = origin
         if (incoming == 'rational' and native is not None
                 and getattr(native, 'basinCalc', None) is not None):
             raise ValueError('Hay un cálculo nativo del Método Racional activo. '
@@ -5322,6 +5357,7 @@ class BasinDialog(QDialog):
             self._native_query = self.query
         self._delineation_cleared = False
         state = saved.smoothing_state
+        self._saved_hidromet = deepcopy(state.get('hidromet'))
         if is_rational_query(self.query):
             self._seed_rational_precipitation_queries(self.query, state.get('basin_hydrology'))
         self._restore_clip_styles(state)

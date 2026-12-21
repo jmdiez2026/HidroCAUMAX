@@ -52,7 +52,7 @@ _STATE_OPTIONAL = {'geometry_wkb', 'stats', 'map_png', 'map_caption', 'map_exten
                    'base_geometry_wkb', 'cell_grid_visible', 'base_drainage_state',
                    'chart_snapshots', 'course_flow_profile', 'contour_transparency', 'pd_clip_period',
                    'hypsometric_selected_index', 'hypsometric_opacity', 'hydrology_clips',
-                   'hydrology_clip_styles', 'torrentiality', 'erosivity', 'storm_blocks'}
+                   'hydrology_clip_styles', 'torrentiality', 'erosivity', 'storm_blocks', 'hidromet'}
 # Both clip kinds share these stable serialized IDs. Loading a consultation
 # does not need to import the raster renderer or construct a palette.
 _CLIP_PALETTE_KEYS = frozenset({
@@ -1764,6 +1764,10 @@ def _decode_single(document):
     if 'erosivity' in state:
         from .basin_erosivity import normalise_snapshot as normalise_erosivity
         state['erosivity'] = normalise_erosivity(state['erosivity'], analysis)
+    if 'hidromet' in state:
+        if not rational:
+            _fail('HidroMET', 'la importación requiere un proyecto del Método racional')
+        state['hidromet'] = _hidromet(state['hidromet'])
     if 'storm_blocks' in state:
         from .storm_blocks_state import normalise_storm_state
         state['storm_blocks'] = normalise_storm_state(state['storm_blocks'])
@@ -1778,6 +1782,20 @@ def _decode_single(document):
         state['course_flow_profile'] = _course_flow_snapshot(
             state['course_flow_profile'], analysis)
     return SavedSession(analysis, query, state)
+
+
+def _hidromet(value):
+    """Validate the imported curves separately from the native CEDEX reference."""
+    from .hidromet_rainfall import validate_package
+    _keys(value, {'package', 'choice', 'manual', 'period'}, 'HidroMET')
+    choice = value['choice']
+    if choice not in ('gumbel', 'sqrt_et_max', 'log_pearson_iii', 'mean', 'max', 'min', 'cedex'):
+        _fail('HidroMET', 'selección de Pd no válida')
+    period = _float(value['period'], 'periodo de HidroMET')
+    manual = _float(value['manual'], 'Pd manual de HidroMET', nullable=True)
+    if not 2 <= period <= 500 or (manual is not None and manual < 0):
+        _fail('HidroMET', 'periodo o precipitación fuera de rango')
+    return dict(package=validate_package(value['package']), choice=choice, period=period, manual=manual)
 
 
 def _basin_hydrology(value, analysis):

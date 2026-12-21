@@ -156,6 +156,9 @@ class _Collector:
 
 def _walk(value, convert, key=''):
     """Only GIS file fields are inputs. Do not copy arbitrary text entered by users."""
+    if key == 'hidromet':
+        # All imported data is embedded JSON. Its metadata cannot name GIS inputs.
+        return value
     if isinstance(value, dict):
         if key=='po_siose_info':
             # SIOSE has historically called its paths 'log' and 'clip'.

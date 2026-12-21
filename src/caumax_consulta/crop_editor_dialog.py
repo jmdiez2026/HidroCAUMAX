@@ -197,6 +197,10 @@ class CropEditModel(QAbstractTableModel):
             'Introduce un valor finito y representable en este ráster.')
         self.edits = {}
         self.invalid_edits = {}
+        self.patches = None
+        if getattr(grid, 'kind', '') in ('po', 'po500', 'po_internal'):
+            from .po_polygon_history import PoPatches
+            self.patches = PoPatches(self)
 
     def rowCount(self, parent=None):
         return 0 if parent is not None and parent.isValid() else self.grid.raw.shape[0]
@@ -263,6 +267,8 @@ class CropEditModel(QAbstractTableModel):
             self.dataChanged.emit(index, index, [Qt.DisplayRole, Qt.EditRole, Qt.BackgroundRole])
             self.message.emit(self.invalid_value_message)
             return False
+        if self.patches is not None:
+            self.patches.record([row * self.columnCount() + col], number)
         self._assign(row, col, number)
         self.dataChanged.emit(index,index,[Qt.DisplayRole,Qt.EditRole,Qt.BackgroundRole])
         self._report_edits()
@@ -357,14 +363,20 @@ class CropEditModel(QAbstractTableModel):
                 raise ValueError('El factor resultante debe ser mayor o igual que cero.')
             return current * number
 
-    def apply_operation(self, mask, operation, value):
+    def apply_operation(self, mask, operation, value, *, vertices=None):
         """Validate every result before staging any change."""
         mask = mask & self.grid.valid
-        rows, columns = np.nonzero(mask)
-        if not len(rows):
+        if not mask.any():
             return
         values = self._operation_values(mask, operation, value)
         self._validate_values(values)
+        if self.patches is not None:
+            previous = self._current_values(mask) if vertices is not None else None
+            self.patches.record(np.flatnonzero(mask), values, vertices, previous)
+        self.stage_values(mask, values)
+
+    def stage_values(self, mask, values):
+        rows, columns = np.nonzero(mask)
         for row, col, number in zip(rows, columns, np.broadcast_to(values, rows.shape)):
             self._assign(int(row), int(col), float(number))
         first = self.index(int(rows[0]), int(columns.min()))
@@ -418,6 +430,12 @@ class CropEditorDialog(QDialog):
         else:
             help_text += ('En la tabla, pulsa Intro para confirmar una celda. '
                           'Aplicar o confirmar crea una copia y actualiza los estadísticos y el mapa. ')
+        polygon_editor = self._map_tool is not None and getattr(grid, 'kind', '') in ('po', 'po500', 'po_internal')
+        self.polygon_history = None
+        if polygon_editor:
+            help_text = ('Celdas · Clic o recuadro. Ctrl añade zonas. Polígono · Haz clic o arrastra, '
+                         'doble clic o Intro para asignar P₀. Clic derecho quita un punto. Esc borra el trazo. '
+                         'Se incluyen las celdas cuyo centro está dentro. ')
         instructions = QLabel(help_text + 'Las celdas grises quedan excluidas.')
         instructions.setWordWrap(True)
         layout.addWidget(instructions)
@@ -458,6 +476,14 @@ class CropEditorDialog(QDialog):
             self.freehand_pick.setToolTip('Dibuja el contorno de una zona; selecciona todas las celdas que toca, incluido el interior. Ctrl añade a la selección.')
             self.freehand_pick.toggled.connect(lambda active:self._choose_map_mode("freehand",active))
             selection_buttons.append(self.freehand_pick)
+        if polygon_editor:
+            self.freehand_pick.setToolTip('Dibuja por puntos o a mano alzada. Doble clic para asignar el P₀ en mm.')
+            self.follow_edge = QPushButton('Seguir borde', self)
+            self.follow_edge.setCheckable(True)
+            self.follow_edge.setAutoDefault(False)
+            self.follow_edge.setToolTip('Haz clic dentro de un polígono, sal y vuelve a entrar, o marca dos puntos del borde.')
+            self.follow_edge.toggled.connect(self._map_tool.set_follow_edge)
+            self.follow_edge.hide()
         self.assign_value = QPushButton('Asignar valor…', self)
         self.assign_value.setStyleSheet(_COMPACT_BUTTON_STYLE)
         self.assign_value.setEnabled(False)
@@ -510,7 +536,19 @@ class CropEditorDialog(QDialog):
             self._map_tool.sketchChanged.connect(self._update_drawings)
             self._map_tool.message.connect(lambda message:self.status.setText(message))
             self._update_drawings(self._map_tool.sketch.count())
-        layout.addWidget(self.view)
+        if polygon_editor:
+            from .po_polygon_history import PoPolygonHistory
+            self.polygon_history = PoPolygonHistory(self)
+            self.polygon_table = self.polygon_history.table
+            self.polygon_modify = self.polygon_history.modify
+            self.polygon_toggle = self.polygon_history.toggle
+            drawings.insertWidget(0, self.follow_edge)
+            tables = QHBoxLayout()
+            tables.addWidget(self.view, 1)
+            tables.addWidget(self.polygon_history)
+            layout.addLayout(tables, 1)
+        else:
+            layout.addWidget(self.view)
         self.view.selectionModel().selectionChanged.connect(self._selection_from_table)
         self.status = QLabel('Celdas modificadas en esta edición: 0',self)
         self.status.setWordWrap(True)
@@ -576,6 +614,18 @@ class CropEditorDialog(QDialog):
         self._cell_save_timer.stop()
         self.undo_edits.setFocus(Qt.OtherFocusReason)
         self.model.clear_edits()
+        patches = self.model.patches
+        if patches is not None and patches.state != patches.initial:
+            previous = patches.rows()
+            patches.load(patches.initial)
+            self.model.grid.polygon_history = patches.state
+            if self.polygon_history:
+                self._map_tool.clear_polygon()
+                self.polygon_history.refresh()
+            if not self._initial_values and self._on_save and previous:
+                cell = tuple(map(int, np.unravel_index(patches.indices(previous[0])[0], self.model.grid.raw.shape)))
+                self.model.edits[cell] = self.model.grid.physical(*cell)
+                self._request_save()
         if self._initial_values:
             self.model.restore_values(self._initial_values)
             self._request_save()
@@ -598,6 +648,9 @@ class CropEditorDialog(QDialog):
 
     def set_saving(self, saving):
         self._saving = saving
+        if self.polygon_history:
+            self.polygon_history.setEnabled(not saving)
+            self.follow_edge.setEnabled(not saving and any(row['enabled'] for row in self.polygon_history.rows))
         self.view.setEnabled(not saving)
         self.assign_value.setEnabled(not saving and bool(self.selection_mask.any()))
         self.undo_edits.setEnabled(not saving)
@@ -685,6 +738,29 @@ class CropEditorDialog(QDialog):
             blocked = button.blockSignals(True)
             button.setChecked(checked)
             button.blockSignals(blocked)
+        if self.polygon_history:
+            self.follow_edge.setVisible(mode == 'freehand')
+            self.polygon_history.setVisible(mode == 'freehand' and bool(self.polygon_history.rows))
+
+    def keyPressEvent(self, event):
+        if self.polygon_history and self._map_tool and self._map_tool.has_polygon:
+            if event.key() == Qt.Key_Escape:
+                self._map_tool.clear_polygon()
+                return
+            if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+                self._map_tool.complete_polygon()
+                return
+        super().keyPressEvent(event)
+
+    def ask_polygon_value(self, mask, apply, initial=None):
+        # Keep all existing P₀ operations, including the CLC-SNCZI reference tables.
+        text = str(initial).replace('.', ',') if isinstance(initial, (int, float)) else ''
+        dialog = _CropValueDialog(self, int(mask.sum()), text, apply, kind=self.model.grid.kind)
+        dialog.setWindowTitle('Asignar P₀ al polígono · mm')
+        result = dialog.exec()
+        if not sip.isdeleted(dialog):
+            dialog.deleteLater()
+        return result == QDialog.Accepted and not sip.isdeleted(self)
 
     def _selection_from_table(self, *args):
         mask = np.zeros_like(self.selection_mask)

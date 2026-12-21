@@ -1,0 +1,52 @@
+{
+  "schema": "HidroMET-Pd",
+  "version": 1,
+  "variable": "annual_max_daily_precipitation",
+  "unit": "mm",
+  "method": "L-moments",
+  "station": {
+    "name": "Estación de ensayo",
+    "id": "TEST-01",
+    "lat": 39.9,
+    "lon": -0.24
+  },
+  "sample": {
+    "n": 30,
+    "first_year": 1991,
+    "last_year": 2020,
+    "filled_years": [
+      2001
+    ]
+  },
+  "distributions": {
+    "gumbel": {
+      "location": 54,
+      "scale": 16
+    },
+    "sqrt_et_max": {
+      "k": 110,
+      "alpha": 0.72
+    },
+    "log_pearson_iii": {
+      "mean": 4.1,
+      "sigma": 0.34,
+      "skew": 0.67,
+      "normal": false,
+      "log_base": "e"
+    }
+  },
+  "references": [
+    {
+      "period": 10,
+      "gumbel": 90.00587723699913,
+      "sqrt_et_max": 119.63881546240756,
+      "log_pearson_iii": 94.89606512016225
+    },
+    {
+      "period": 100,
+      "gumbel": 127.60238762842526,
+      "sqrt_et_max": 195.1731022230354,
+      "log_pearson_iii": 156.502866414393
+    }
+  ]
+}

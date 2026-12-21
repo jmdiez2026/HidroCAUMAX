@@ -19,7 +19,7 @@ _TOOLTIP = ('Abrir HidroMET en el navegador para estimar la serie histórica. '
             'Activa «HidroMET» o el logotipo con el ratón, o usa Tab e Intro.')
 
 
-def _label_html(cell_height=24):
+def _label_html(cell_height=24, provider='CEDEX'):
     # Scale both displayed dimensions from the cell, never from a previous resize.
     base_height = max(1, round(cell_height * .90))
     base_width = max(1, round(base_height * 46 / 48))
@@ -32,7 +32,7 @@ def _label_html(cell_height=24):
     return (
         f'<span style="font-weight: normal; color: #000000;">{RAINFALL_QUANTILE} '
         '<span style="font-style: normal; font-weight: normal; color: #000000;">'
-        '[CEDEX] Serie histórica</span> '
+        f'[{escape(provider)}] Serie histórica</span> '
         f'<a href="{target}" style="color: #000000; text-decoration: underline;">{HIDROMET_NAME}</a></span> '
         f'<a href="{target}"><img src="{escape(source, quote=True)}" '
         f'width="{icon_width}" height="{icon_height}" style="vertical-align: top;" '
@@ -45,6 +45,7 @@ class PrecipitationLink(QObject):
         super().__init__(label)
         self.label = label
         self.field = field
+        self.source = 'CEDEX'
         self.html = _label_html(max(1, field.height()) if field is not None else 24)
         self._disposed = False
         self._timer = QTimer(self)
@@ -78,11 +79,17 @@ class PrecipitationLink(QObject):
             field.installEventFilter(self)
             self._timer.start(0)
 
+    def set_source(self, source):
+        if self.source != source:
+            self.source = source
+            self.label.setAccessibleName(RAINFALL_LABEL.replace('[CEDEX]', f'[{source}]'))
+            self._match_cell_height()
+
     def _match_cell_height(self):
-        if (self._disposed or sip.isdeleted(self.label) or self.field is None
-                or sip.isdeleted(self.field)):
+        if (self._disposed or sip.isdeleted(self.label)
+                or (self.field is not None and sip.isdeleted(self.field))):
             return
-        html = _label_html(max(1, self.field.height()))
+        html = _label_html(max(1, self.field.height()) if self.field is not None else 24, self.source)
         if html != self.html:
             previous, self.html = self.html, html
             if self.label.text() == previous:

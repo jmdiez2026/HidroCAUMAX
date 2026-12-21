@@ -8,7 +8,7 @@ from qgis.PyQt.QtCore import QPointF
 from qgis.PyQt.QtGui import QImage, QPolygonF
 
 from .satellite_burn_dialog import BurnReviewDialog
-from .satellite_burn_review import EXCLUDED, NO_DATA
+from .satellite_burn_review import EXCLUDED, NO_DATA, validate_polygon_history
 
 
 def _matches(result, view):
@@ -29,7 +29,7 @@ def _capture(view, opened):
                 source_name=view._source_name, slot=view._background_slot or 'B',
                 size=[view.width(), view.height()], zoom=editor.transform().m11(),
                 centre=[centre.x(), centre.y()], points=[list(p) for p in editor._points],
-                transparency=editor.class_transparency)
+                transparency=editor.class_transparency, follow_edge=view.follow_edge.isChecked())
     for name in ('view', 'tool', 'action', 'source_class', 'class_choice'):
         data[name] = getattr(view, name).currentData()
     # Persist precisely what is visible, even if its external cache has been removed.
@@ -93,6 +93,7 @@ def _validate(fire, state):
             or not all(isinstance(op, dict) for op in state['history'])
             or not isinstance(state['provenance'], dict) or state['slot'] not in ('A', 'B')):
         raise ValueError('La revisión no coincide con la clasificación del incendio.')
+    validate_polygon_history(state['history'], original.shape)
     if 'rgba' in state:
         rgba = state['rgba']
         if (not isinstance(rgba, np.ndarray) or rgba.dtype != np.uint8 or rgba.ndim != 3
@@ -153,6 +154,8 @@ def reopen_review(dialog):
         editor = view.editor
         editor._points = [_coordinates(p) for p in state['points']]
         editor._polygon.setPolygon(QPolygonF([QPointF(*p) for p in editor._points]))
+        if view.follow_edge.isEnabled() and state.get('follow_edge') is True:
+            view.follow_edge.setChecked(True)
         slot = view._background_slot = state['slot']
         view.background_checks[slot].setChecked(True)
         day = view._background_options[slot][0]

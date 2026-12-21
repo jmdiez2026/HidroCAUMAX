@@ -33,7 +33,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.288'
+REVISION = '1.0.290'
 REVIEW_DATE = '21/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -139,7 +139,7 @@ CHAPTERS = [
  ('Método Racional IC-5.2 en modo normal', [
    ('1. Selecciona la cuenca', 'Abre <b>Método Racional</b>. Si necesitas localizar un río, despliega <b>Búsqueda de ríos</b> y utiliza <b>Nombre</b> y <b>Zoom</b>. En <b>Configurar capas de cálculo</b> puedes revisar el MDT, las direcciones D8, la lluvia, la torrencialidad, el umbral y la cuenca mínima. El MDT y las direcciones deben compartir sistema de coordenadas, tamaño de celda y origen de malla.'),
    ('2. Define el periodo y el cierre', 'Elige un periodo de retorno o escribe un valor de <b>2 a 500 años</b>. Pulsa <b>Seleccionar en mapa</b> y marca un cierre válido en la red. Al soltar el ratón se calculan las variables intermedias, se propone el corrector regional medio del umbral y se obtiene el caudal punta. Si escribes X e Y, termina la edición de las coordenadas.'),
-   ('3. Revisa los datos', 'Puedes modificar cualquiera de las <b>19 variables intermedias</b>. Cada cambio válido recalcula las variables que dependen de él y el caudal. La marca verde identifica una sustitución manual. Borra el valor para recuperar el automático. Al elegir otro cierre se descartan las sustituciones del anterior.'),
+   ('3. Revisa los datos', 'Puedes modificar cualquiera de las <b>19 variables intermedias</b>. Cada cambio válido recalcula las variables que dependen de él y el caudal. La marca verde identifica una sustitución manual. Borra el valor para recuperar el automático. Al elegir otro cierre se descartan las sustituciones del anterior. Para usar la lluvia de una estación, consulta <b>HidroMET</b> (pág. 10).'),
    ('4. Abre IC-5.2 Análisis Cuenca', 'Al cambiar el MDT o la capa de P₀, el modo automático ejecuta <b>Calcular variables intermedias</b> y recalcula el caudal cuando los datos están listos. Con un MDT más fino que 500 m se aplican el área y <b>Tc(L)</b>. Para usar <b>Tc(L10-85)</b> se pide confirmación.'),
    ('Botones junto al logotipo de GEA', None),
    ('5. Guarda el trabajo', 'Con la cuenca calculada, pulsa <b>Guardar</b> junto al logotipo GEA. Si aún no has abierto el análisis, se abrirá y el programa esperará a que esté listo para pedirte el nombre del archivo .hidrocuenca. Para exportar el cierre a SHP, usa <b>Guardar Cierre</b> dentro del análisis.'),
@@ -151,7 +151,9 @@ CHAPTERS = [
    ('Cómo leer las celdas en modo normal', 'El fondo azul claro señala Pd-T. La tasa Ccc se distingue en rojo. Las cifras de A, I, C y Kt están en negrita y el resultado Q tiene fondo verde claro. Puedes escribir también en los campos calculados.'),
    ('Qué cambia al editar un dato', None),
    ('De la lluvia al caudal punta', 'La intensidad diaria Id-T se obtiene al dividir la precipitación diaria corregida entre 24. La intensidad para Tc es <b>I = Id-T × Fa</b>. La precipitación del aguacero de duración Tc es <b>P(Tc) = I × Tc</b>. Esta última celda es informativa.'),
-   ('Comprobación de unidades', 'Usa A en km², I en mm/h y Tc en horas. El programa calcula <b>Q = C × I × A × Kt / 3,6</b> en m³/s con los cuatro factores redondeados a dos decimales. La fila de precipitación incluye el enlace a la serie histórica de <link href="https://hidromet-esp.streamlit.app" color="#006F9B"><u>HidroMET</u></link>.'),
+   ('Comprobación de unidades', 'Usa A en km², I en mm/h y Tc en horas. El programa calcula <b>Q = C × I × A × Kt / 3,6</b> en m³/s con los cuatro factores redondeados a dos decimales.'),
+   ('1. Exporta los ajustes desde HidroMET', 'En la fila <b>Pd-T</b>, abre el enlace <link href="https://hidromet-esp.streamlit.app" color="#006F9B"><u>HidroMET</u></link>. Selecciona la estación y su serie de <b>precipitaciones máximas diarias anuales</b>. En <b>Funciones de distribución</b>, pulsa <b>Exportar para HidroCAUMAX</b> y guarda el archivo <b>.hidromet</b>.'),
+   ('2. Elige la lluvia en el Método Racional', 'Pulsa el botón <b>HidroMET</b> junto al enlace y abre el archivo. Revisa la estación y los años. Compara los ajustes por <b>L-momentos</b> de Gumbel, SQRT-ET máx y Log-Pearson III. Elige un ajuste o la media, el mínimo o el máximo de los tres cuantiles. También puedes marcar <b>Volver a CEDEX</b>. Pulsa <b>Aplicar</b> (pág. 15).'),
  ], [
    ('A y FRA', 'El área determina el factor reductor por área. Revisa las unidades antes de modificarlo.'),
    ('Longitud, cotas y Tc', 'La longitud en metros y las dos cotas permiten estimar Tc. Si escribes Tc directamente, prevalece tu valor.'),
@@ -174,7 +176,7 @@ CHAPTERS = [
    ('Colores del formulario', None),
    ('Cuándo se calcula el caudal', 'Cada cambio actualiza los resultados disponibles. Si escribes Tc, ese dato prevalece sobre la estimación por longitud y cotas. Si quieres utilizar un corrector igual a la unidad, escribe <b>1</b>. Comprueba los campos pendientes si el caudal queda vacío.'),
    ('Las cinco pestañas de IC-5.2 Análisis Cuenca', 'El análisis se abre en <b>Aguacero Bloques</b>. Puedes elegir la duración y la distribución de la lluvia, comparar estados de humedad y examinar la escorrentía por intervalos. El botón <b>Guardar APLICACIÓN</b> de la esquina superior derecha del recuadro verde guarda los mismos datos que el del formulario, desde cualquiera de las cinco pestañas.'),
-   ('Lluvias Máximas (Pd-T) y Caudales Máximos (Qp-T)', 'Escribe o pega la lluvia en <b>Pd-Externo (mm)</b> o usa <b>Editar Pd y Ccc por periodo…</b>, incluso sin punto. En cada periodo tiene prioridad la lluvia externa. Los valores de βm y FT que fijes se aplican a toda la serie. La intensidad que escribas solo afecta al periodo activo.'),
+   ('Lluvias Máximas (Pd-T) y Caudales Máximos (Qp-T)', 'En <b>Pd-Externo (mm)</b> verás los cuantiles de HidroMET. Escribe o pega la lluvia o usa <b>Editar Pd y Ccc por periodo…</b>. <b>Supr</b> recupera el cuantil sin cambiar las otras filas. βm y FT se aplican a toda la serie. La intensidad manual solo afecta al periodo activo.'),
    ('Umbral Po y Agroclimático', 'Con un punto puedes comparar los dos mapas de P₀ y consultar suelos, usos, hidrogeología y clima del círculo. Las medias son orientativas y conservas el P₀ introducido. El modo manual carece de divisoria, por lo que se omiten Morfometría, el perfil longitudinal y la curva hipsométrica.'),
  ], [
    ('Azul claro', 'Pd-T, Ccc, I1/Id, βm y FT. Admiten valores de las capas de referencia o escritos a mano.'),
@@ -186,7 +188,9 @@ CHAPTERS = [
    ('Escenarios y horizontes', 'Compara <b>RCP4.5</b> y <b>RCP8.5</b> para 2011-2040, 2041-2070 o 2071-2100. La tasa expresa un cambio porcentual respecto a la precipitación histórica. Revisa que el horizonte y el periodo de retorno sean los de tu estudio.'),
    ('Aplicar un escenario en modo normal', 'Abre <b>Lluvias Máximas (Pd-T)</b> en el análisis IC-5.2 y selecciona una alternativa. Pulsa <b>Aplicar Ccc al Método Racional</b> y comprueba el porcentaje en la fila de cambio climático. Para volver al dato histórico usa <b>Restaurar Ccc = 0,00 %</b>. En SNCZI la tabla sirve de consulta.'),
    ('Cobertura y procedencia', 'Comprueba la superficie con datos oficiales significativos, la superficie con tasas no significativas y la parte estimada en los bordes. Una celda sin datos no equivale a una tasa cero. Por debajo de T = 10 años se evita extrapolar la tasa del CEDEX. Si falta una tasa, documenta el valor que utilices.'),
-   ('Ejemplo de cálculo', 'Con Pd-T = 80 mm, FRA = 0,95 y Ccc = 10 %, la lluvia diaria corregida es <b>80 × 0,95 × 1,10 = 83,60 mm</b>. La intensidad diaria es 83,60 / 24 = <b>3,48 mm/h</b>. Introduce <b>10</b> en la casilla de porcentaje y conserva los 80 mm como dato histórico. Así evitas aplicar dos veces el incremento.'),
+   ('Ejemplo con HidroMET y un periodo intermedio', 'En el Método Racional, escribe <b>T = 37,5 años</b>. Abre el <b>.hidromet</b> (pág. 10). HidroCAUMAX evalúa las funciones ajustadas para ese periodo, sin interpolar entre los valores tabulados. Compara la Pd-T de <b>Gumbel</b> con la <b>Media</b> y pulsa <b>Aplicar</b> con tu opción marcada.'),
+   ('Editar la celda Pd-T y guardar', 'Puedes editar la celda <b>Pd-T</b> en mm para ese periodo. El proyecto <b>.hidrocuenca</b> guarda los ajustes importados, la selección, el periodo y el valor manual, si lo hay.'),
+   ('Aplica la reducción de área una sola vez', 'El Método Racional ya aplica el factor de reducción de área (FRA). Escribe <b>80 mm</b> en Pd-T y <b>10</b> en Ccc (%). Con FRA = 0,95, la lluvia corregida es <b>80 × 0,95 × 1,10 = 83,60 mm</b>. La intensidad diaria es 83,60 / 24 = <b>3,48 mm/h</b>.'),
    ('Qué cambia con la humedad', 'Ccc modifica la lluvia de partida. En <b>Aguacero Bloques</b>, la humedad antecedente actúa únicamente sobre el umbral de la escorrentía SCS. Puedes variar la humedad manteniendo fijo el escenario climático.'),
  ]),
  ('Tabla Q-T e interpolación', [
@@ -362,11 +366,13 @@ CHAPTERS = [
    ('Escala fija', 'En el menú <b>Rampa</b>, elige <b>Escala fija…</b> e indica el mínimo y el máximo en milímetros. Usa los mismos límites para comparar dos representaciones de una misma variable. <b>Escala automática</b> recupera la escala calculada. El informe PDF recoge la rampa y los límites disponibles al generarlo.'),
  ]),
  ('Editar celdas desde el mapa y la tabla', [
-   ('Abrir el editor', 'Con el recorte cargado, pulsa <b>Editar</b> en Umbral Po o <b>Editar ráster</b> en Pd-T. El editor queda abierto mientras trabajas en el mapa y activa <b>Seleccionar en mapa</b>. Puedes desactivar ese botón para usar otras herramientas de QGIS y activarlo de nuevo para retomar la selección.'),
-   ('Una celda o varias', 'Haz clic en el mapa para seleccionar una celda. Usa <b>Ctrl+clic</b> para añadir o quitar celdas. Arrastra para seleccionar las celdas válidas de un rectángulo. La selección y el resaltado se sincronizan entre el mapa y la tabla.'),
-   ('Iniciar la edición', 'Haz doble clic en una celda válida del mapa, o clic derecho en una celda seleccionada para aplicar una operación a la selección. En la tabla, haz doble clic en una celda y confirma con <b>Intro</b>. <b>Asignar valor…</b> actúa sobre todas las celdas seleccionadas.'),
-   ('Celdas y valores válidos', 'Las celdas grises corresponden a NoData o a posiciones excluidas. Los nuevos valores se expresan en milímetros, han de ser finitos y no negativos, y deben poder guardarse en el recorte. El editor muestra cuántas celdas están seleccionadas y cuántas tienen cambios pendientes.'),
-   ('Comprobar la selección', 'Antes de confirmar una operación, comprueba en el mapa que el resaltado coincide con la zona de la cuenca que deseas editar. Puedes realizar varias operaciones sucesivas con el editor abierto.'),
+   ('Abrir el editor de Umbral Po', 'Desde <b>Método racional</b> (IC-5.2) o <b>Mapa de caudales máximos</b> (SNCZI), abre <b>Análisis Cuenca → Umbral Po</b>. En la fuente que quieras editar, pulsa <b>Recortar</b> y luego <b>Editar</b>. Puedes desactivar la selección para usar otras herramientas de QGIS y volver a activarla sin cerrar el editor.'),
+   ('Selección por celdas', 'Haz clic en una celda o arrastra para marcar un rectángulo. <b>Ctrl+clic</b> añade o quita una celda y <b>Ctrl+arrastrar</b> añade otro rectángulo. El mapa y la tabla muestran la misma selección. Las celdas grises quedan excluidas.'),
+   ('Cambiar el valor de una o varias celdas', 'Haz doble clic en una celda válida del mapa. Para editar toda la selección, pulsa <b>Asignar valor…</b> o haz clic derecho en una celda seleccionada. En la tabla, haz doble clic, escribe el valor y confirma con <b>Intro</b>. Introduce un P₀ finito y no negativo en milímetros.'),
+   ('Selección por polígono en P₀', 'Dibuja por puntos o a mano alzada, como en Satélite (pág. 66). Con clic derecho o <b>Retroceso</b> quitas el último vértice. <b>Esc</b> borra solo el dibujo en curso. Cierra con doble clic o <b>Intro</b>. Comprueba el resaltado, escribe el <b>P₀ en mm</b> y confirma. Si pulsas <b>Cancelar</b> en la ventana del valor, puedes seguir dibujando.'),
+   ('Qué celdas entran en el polígono', 'En P₀ solo se incluyen las celdas válidas cuyo <b>centro</b> queda dentro del polígono en la malla del recorte. Si el borde apenas roza una esquina de la celda, esta conserva su valor. En los demás rásteres, como Pd-T (<b>Editar ráster</b>), se incluyen también las celdas que corta el contorno.'),
+   ('Seguir borde', 'Activa <b>Seguir borde</b>. Haz clic dentro de un polígono aplicado y luego fuera. Dibuja la parte exterior y vuelve a pulsar dentro del mismo polígono. El tramo compartido entre los dos cruces cierra la figura. También puedes marcar puntos sobre el borde o desactivar el botón en pleno dibujo para continuar a mano alzada.'),
+   ('Historial de polígonos', 'Selecciona una fila para destacar su contorno numerado. Usa <b>Modificar P₀</b> para cambiar su valor en mm. <b>Revertir polígono</b> lo desactiva y <b>Recuperar polígono</b> lo reactiva. En los solapes prevalece el último polígono activo. Guarda la copia editada y luego el proyecto <b>.hidrocuenca</b> para recuperar tanto el ráster como el historial.'),
  ]),
  ('Operaciones, deshacer y guardar', [
    ('Valor, suma y factor', '<b>Asignar un valor</b> escribe los mismos milímetros en todas las celdas seleccionadas. <b>Sumar una cantidad</b> añade el mismo incremento al valor actual de cada celda. Usa una cantidad negativa para restar. <b>Multiplicar por un factor</b> aplica una proporción, por ejemplo 1,2 para pasar de 20 a 24 mm.'),
@@ -374,7 +380,7 @@ CHAPTERS = [
    ('Media y percentiles de referencia', 'La <b>media</b> y los <b>percentiles 10, 50 y 90</b> se calculan con las celdas válidas que están dentro de la divisoria y fuera de la selección. El percentil 50 es la mediana. Se asigna el mismo estadístico a toda la selección. Hace falta al menos una celda válida de referencia.'),
    ('Aplicar y ver el resultado', 'Pulsa <b>Aplicar</b> para guardar un GeoTIFF independiente y cargar la nueva copia en QGIS. La tabla, la rampa y los estadísticos se actualizan automáticamente. Con <b>Escala automática</b> se recalculan los límites de la rampa. Si seleccionaste <b>Escala fija</b>, el nuevo valor toma su color según esa escala.'),
    ('Guardar cambios pendientes', 'Usa <b>Guardar copia y recalcular</b> para guardar los cambios pendientes y cerrar el editor tras el guardado. Si el guardado falla puedes intentarlo otra vez. Para guardar y seguir editando, confirma la celda con <b>Intro</b> o usa <b>Aplicar</b> al editar la selección.'),
-   ('Deshacer y cerrar', '<b>Deshacer edición</b> recupera los valores con los que abriste el editor y conserva la selección. Si ya guardaste cambios, recalcula la copia restaurada. <b>Cancelar</b> conserva la última copia aplicada y descarta lo que siga pendiente. El ráster oficial queda intacto.'),
+   ('Deshacer y cerrar', '<b>Deshacer</b> recupera los valores con los que abriste el editor y conserva la selección. Si ya guardaste cambios, recalcula la copia restaurada. <b>Cancelar</b> conserva la última copia aplicada y descarta lo que siga pendiente. El ráster oficial queda intacto.'),
  ]),
  ('Consultar los cuantiles Pd y el período T', [
    ('Lluvias Máximas (Pd-T)', 'En IC-5.2 y SNCZI, <b>Pd-CEDEX (mm)</b> conserva la media del ráster para cada periodo. Las dos columnas siguientes muestran el mínimo y el máximo cuando hay datos espaciales. La última columna recoge tus lluvias externas.'),
@@ -704,7 +710,7 @@ GUIDES = {
     ],
     'Editar celdas desde el mapa y la tabla': [
         ('Asignar un umbral a una zona quemada',
-         'Con <b>Editar</b> selecciona las celdas afectadas y abre <b>Asignar valor…</b>. En el selector de operaciones elige <b>Tablas CLC-SNCZI</b>. Este ejemplo afecta a una celda del grupo C.',
+         'En <b>Editar → Selección por celdas</b>, marca una celda del grupo C. Pulsa <b>Asignar valor…</b> y elige <b>Tablas CLC-SNCZI</b> en el selector de operaciones.',
          [('po-editar', 'Comprueba el número de celdas seleccionadas y el umbral anterior. Puedes buscar por código o descripción.'),
           ('po-quemadas', 'Escribe <b>zonas quemadas</b>, localiza el código 33400 y pulsa el valor de la columna C. La casilla seleccionada muestra <b>6 mm</b>.')],
          'Comprueba el grupo antes de pulsar <b>Aplicar</b>. Guarda la copia y revisa cómo ha cambiado el umbral medio de la cuenca.'),

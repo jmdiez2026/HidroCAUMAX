@@ -242,7 +242,9 @@ class ManualHydrologyWidget(QWidget):
             ('Las medias CEDEX y los estadísticos corresponden al círculo de 500 m. '
              if self.analysis else '')
             + 'Escribe o pega los valores en Pd-Externo. Cada dato externo tiene prioridad para su periodo. '
-            + 'Pulsa Supr para volver a usar la Pd del CEDEX.')
+            + ('Pulsa Supr para recuperar el cuantil de HidroMET.'
+               if getattr(context, 'hidromet_active', False)
+               else 'Pulsa Supr para volver a usar la Pd del CEDEX.'))
         w._rainfall_rows_timer.start(0)
         w.plots.selected = None
 

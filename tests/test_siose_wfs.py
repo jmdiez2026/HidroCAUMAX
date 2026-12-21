@@ -130,6 +130,71 @@ class WfsTests(unittest.TestCase):
             self.assertIn('00:03',line)
             self.assertIn('Teselas WFS: 4.00 s',tracker.display()[1])
 
+    def test_large_pages_follow_next_and_show_records_before_tile_completion(self):
+        from caumax_consulta import siose_wfs as w, siose_controls as ui
+        from threading import get_ident
+        tracker = ui._WfsProgress()
+        owner = get_ident()
+        updates, requests = [], []
+        def update(value):
+            self.assertEqual(get_ident(),owner)
+            updates.append(value)
+        def response(request,**kw):
+            query = parse_qs(urlsplit(request.full_url).query)
+            start,count = (int(query[key][0]) for key in ('STARTINDEX','COUNT'))
+            requests.append((start,count))
+            if start == 50:
+                status,_ = tracker.display()
+                self.assertIn('1 página', status)
+                self.assertIn('50 registros leídos', status)
+                self.assertNotIn('0 %', status)
+                self.assertEqual(tracker.tiles, 0)
+            return self._page_at(start,min(count,412-start),412)
+        with TemporaryDirectory() as tmp, patch.object(w,'bounds_for',return_value=(42.6,-4.88,42.602,-4.878)), \
+                patch.object(w,'urlopen',side_effect=response),patch.object(w,'_enrich',side_effect=lambda a,r,*args:r):
+            path = w.fetch(None,tmp,progress=tracker.reporter(SimpleNamespace(setProgress=update),.85))
+            self.assertEqual(requests,[(0,50),(50,100),(150,200),(350,200)])
+            self.assertEqual((tracker.pages,tracker.records,tracker.tiles),(4,412,1))
+            self.assertEqual(updates[-1],85)
+            self.assertEqual(len(json.loads(path.read_text())['features']),412)
+
+    def test_large_page_rejection_falls_back_to_one_at_same_offset(self):
+        from caumax_consulta import siose_wfs as w
+        seen=[]
+        def respond(request,**kw):
+            query=parse_qs(urlsplit(request.full_url).query)
+            start,count=(int(query[key][0]) for key in ('STARTINDEX','COUNT'))
+            seen.append((start,count))
+            if start==150 and count>1:
+                raise HTTPError(request.full_url,413 if count>50 else 503,'Limit',{},BytesIO())
+            return self._page_at(start,min(count,151-start),151)
+        with TemporaryDirectory() as tmp, patch.object(w,'bounds_for',return_value=(42.6,-4.88,42.602,-4.878)), \
+                patch.object(w,'urlopen',side_effect=respond),patch.object(w,'_enrich',side_effect=lambda a,r,*args:r), \
+                patch.object(w.time,'monotonic',side_effect=iter(i*.1 for i in range(5000))),patch.object(w.time,'sleep'):
+            data=json.loads(w.fetch(None,tmp).read_text())
+        self.assertEqual(seen[2:],[(150,n) for n in (200,50,25,12,6,3,1)])
+        self.assertEqual(len(data['features']),151)
+
+    def test_server_page_cap_and_resumed_large_checkpoints(self):
+        from caumax_consulta import siose_wfs as w, siose_controls as ui
+        seen=[]
+        def respond(request,**kw):
+            query=parse_qs(urlsplit(request.full_url).query)
+            start,count=(int(query[key][0]) for key in ('STARTINDEX','COUNT'))
+            seen.append((start,count))
+            return self._page_at(start,min(count,125,378-start),378)
+        with TemporaryDirectory() as tmp, patch.object(w,'bounds_for',return_value=(42.6,-4.88,42.602,-4.878)), \
+                patch.object(w,'urlopen',side_effect=respond),patch.object(w,'_enrich',side_effect=lambda a,r,*args:r):
+            with patch.object(w,'MAX_WFS_REQUESTS',3), self.assertRaises(RuntimeError):
+                w.fetch(None,tmp)
+            self.assertEqual(seen,[(0,50),(50,100),(150,200)])
+            seen.clear()
+            tracker=ui._WfsProgress()
+            path=w.fetch(None,tmp,progress=tracker.reporter(SimpleNamespace(setProgress=lambda v:None)))
+            self.assertEqual(seen,[(275,50),(325,50),(375,50)])
+            self.assertEqual((tracker.resumed,tracker.records),(3,378))
+            self.assertEqual(set(json.loads(path.read_text())['features']),{f'polygon-{i}' for i in range(378)})
+
     def test_force_refresh_bypasses_both_cache_and_tiles(self):
         from caumax_consulta import siose_wfs
         with TemporaryDirectory() as tmp, patch.object(siose_wfs, 'bounds_for',

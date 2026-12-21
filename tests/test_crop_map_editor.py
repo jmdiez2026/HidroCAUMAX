@@ -165,6 +165,9 @@ class CropMapEditorTests(unittest.TestCase):
         QTest.mouseRelease(self.viewport,Qt.LeftButton,modifiers,pos=points[-1])
 
     def test_freehand_includes_intersected_edge_cells_excludes_nodata_and_can_add(self):
+        # Pd retains the selection of touched cells. P₀ now shares the polygon
+        # editor and cell-centre rule with the satellite review.
+        self.grid.kind = 'pd'
         dialog = self.open_editor()
         dialog.freehand_pick.click()
         self.assertTrue(dialog.freehand_pick.isChecked())

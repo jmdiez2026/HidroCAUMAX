@@ -1,6 +1,8 @@
 """Independent, non-destructive editor for existing P0 and Pd basin crops."""
-from dataclasses import dataclass
+from copy import deepcopy
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
+import json
 import math
 import os
 from pathlib import Path
@@ -11,7 +13,53 @@ from osgeo import gdal, osr
 from qgis.core import QgsTask
 
 from .basin_hydrology import MAX_CANDIDATE_CELLS, basin_fingerprint, basin_raster_mean
-from .po_clip import clipped_raster_sha256, crop_buffer_metres, inspect_clipped_raster
+from .po_clip import PO_KINDS, clipped_raster_sha256, crop_buffer_metres, inspect_clipped_raster
+
+
+_POLYGON_TAG = 'HIDROCAUMAX_PO_POLYGON_HISTORY'
+_MAX_POLYGON_JSON = 16 * 1024**2
+
+
+def _polygon_grid(grid):
+    """Bind the outlines to their pixel coordinates, irrespective of file relocation."""
+    return dict(kind=grid.kind, basin=grid.fingerprint, shape=list(grid.raw.shape),
+                transform=list(grid.transform), mask=sha256(np.packbits(grid.valid)).hexdigest())
+
+
+def _polygon_metadata(grid):
+    if grid.kind not in PO_KINDS:
+        return None
+    if not isinstance(grid.polygon_history, dict):
+        raise ValueError('Historial de polígonos de P₀ no válido.')
+    if not grid.polygon_history:
+        return None
+    try:
+        data = dict(version=1, grid=_polygon_grid(grid), history=grid.polygon_history)
+        text = json.dumps(data, ensure_ascii=True, separators=(',', ':'), allow_nan=False)
+    except (TypeError, ValueError, RecursionError) as error:
+        raise ValueError('Historial de polígonos de P₀ no válido.') from error
+    if len(text) > _MAX_POLYGON_JSON:
+        raise ValueError('El historial de polígonos de P₀ supera 16 MiB.')
+    return text
+
+
+def _read_polygon_metadata(crop, grid):
+    if grid.kind not in PO_KINDS or crop.GetMetadataItem('HIDROCAUMAX_EDITED') != '1':
+        return {}
+    text = crop.GetMetadataItem(_POLYGON_TAG)
+    if text is None:
+        return {}
+    if len(text) > _MAX_POLYGON_JSON or len(text.encode('utf-8')) > _MAX_POLYGON_JSON:
+        raise ValueError('El historial de polígonos de P₀ supera 16 MiB.')
+    try:
+        data = json.loads(text)
+        if (not isinstance(data, dict) or data.get('version') != 1
+                or not isinstance(data.get('history'), dict) or not isinstance(data.get('grid'), dict)):
+            raise ValueError
+    except (ValueError, RecursionError) as error:
+        raise ValueError('Historial de polígonos de P₀ no válido.') from error
+    # A warped crop may inherit TIFF metadata from a different buffer.
+    return data['history'] if data['grid'] == _polygon_grid(grid) else {}
 
 
 def _stamp(path):
@@ -74,6 +122,7 @@ class EditGrid:
     crop_stamp: str
     crs_wkt: str = ''
     buffered: bool = False
+    polygon_history: dict = field(default_factory=dict)
 
     def physical(self, row, col):
         return float(self.raw[row, col]) * self.scale + self.offset
@@ -165,9 +214,11 @@ def read_edit_grid(path, source, kind, fingerprint, *, expected_sha256=None):
             raise ValueError('Falta el valor NoData del recorte.')
         if _source_stamp(source) != source_stamp or _stamp(path) != crop_stamp:
             raise ValueError('Los archivos han cambiado durante la lectura.')
-        return EditGrid(path, source, source_text, kind, fingerprint, ct, (row,col), scale,
+        grid = EditGrid(path, source, source_text, kind, fingerprint, ct, (row,col), scale,
                         offset, float(nodata), raw, original, valid, source_stamp, crop_stamp,
                         crop.GetProjectionRef(), crop_buffer_metres(crop) > 0)
+        grid.polygon_history = _read_polygon_metadata(crop, grid)
+        return grid
     finally:
         src = crop = None
 
@@ -239,7 +290,9 @@ def transplant_internal_po_edits(analysis, previous_grid, new_grid, destination,
     if not edits:
         return None
     rows = []
-    stats, _ = _prepare_edited_clip(analysis, new, edits, destination, cancelled=cancelled,
+    # Only the overlapping edited cells move. Outlines use the previous crop's coordinates.
+    stats, _ = _prepare_edited_clip(analysis, replace(new, polygon_history={}), edits, destination,
+                                    cancelled=cancelled,
                                     progress=progress, internal_rows=rows)
     return stats, rows
 
@@ -258,6 +311,7 @@ def _prepare_edited_clip(analysis, grid, edits, destination, *, cancelled, progr
         raise ValueError('No se han modificado celdas.')
     if cancelled():
         raise InterruptedError('Edición cancelada.')
+    polygons = _polygon_metadata(grid)
     values = grid.raw.copy()
     for (row, col), value in edits.items():
         value = float(value)
@@ -265,6 +319,10 @@ def _prepare_edited_clip(analysis, grid, edits, destination, *, cancelled, progr
                 or not grid.valid[row,col] or not math.isfinite(value) or value < 0
                 or (grid.kind in ('k', 'ccc') and value == 0)):
             raise ValueError('Solo se permiten valores finitos no negativos en celdas válidas.')
+        # A polygon can change its history while retaining the current P₀.
+        # Avoid rounding an unchanged stored value through its scale and offset.
+        if grid.kind in PO_KINDS and value == grid.physical(row, col):
+            continue
         raw = (value-grid.offset)/grid.scale
         if not math.isfinite(raw) or raw == grid.nodata:
             raise ValueError('El valor introducido no se puede representar en este ráster.')
@@ -329,9 +387,17 @@ def _prepare_edited_clip(analysis, grid, edits, destination, *, cancelled, progr
                 band.SetMetadataItem(key, None)
         out.SetMetadataItem('HIDROCAUMAX_EDITED','1')
         out.SetMetadataItem('HIDROCAUMAX_EDIT_SOURCE_STAMP',grid.source_stamp)
+        # CreateCopy also inherits the old value when the user has cleared the list.
+        if grid.kind in PO_KINDS and out.SetMetadataItem(_POLYGON_TAG, polygons) not in (0, None):
+            raise ValueError('No se pudo guardar el historial de polígonos de P₀.')
         out.FlushCache()
         band = out = src = None
+        # The final TIFF is published alone. Never validate against a temporary PAM sidecar.
+        if polygons is not None:
+            Path(str(staging) + '.aux.xml').unlink(missing_ok=True)
         saved_grid = _inspect_edited_grid(staging, grid.kind, grid.source_text, grid.fingerprint)
+        if polygons is not None and not saved_grid.polygon_history:
+            raise ValueError('El TIFF editado no conserva los polígonos de P₀.')
         if keep_grid:
             saved_grid.path = target
         else:
@@ -367,7 +433,9 @@ def _prepare_edited_clip(analysis, grid, edits, destination, *, cancelled, progr
 class CropEditTask(QgsTask):
     def __init__(self, analysis, grid, edits, destination, period, callback, *, keep_grid=False):
         super().__init__('HidroCAUMAX: edición de ráster hidrológico',QgsTask.CanCancel)
-        self.analysis, self.grid, self.edits = analysis, grid, dict(edits)
+        self.analysis, self.edits = analysis, dict(edits)
+        self.grid = (replace(grid, polygon_history=deepcopy(grid.polygon_history))
+                     if isinstance(grid, EditGrid) and grid.kind in PO_KINDS else grid)
         self.path, self.period, self.callback = Path(destination), period, callback
         self.keep_grid = keep_grid
         self.internal_po_rows = [] if grid.kind == 'po_internal' else None

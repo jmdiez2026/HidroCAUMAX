@@ -13,6 +13,8 @@ from qgis.gui import QgsMapTool, QgsRubberBand
 from .delineation_cleanup import register_overlay, remove_overlay
 from .grid import cell_at_point
 from .crop_sketch import SketchLayers, polygon_cell_mask
+from .crop_polygon_overlay import CropPolygonOverlay
+from .polygon_drawing import PolygonDraft
 
 
 def _selection_rectangles(mask):
@@ -45,6 +47,7 @@ class CropMapTool(QgsMapTool):
     contextRequested = pyqtSignal(QPoint)
     editRequested = pyqtSignal(QPoint)
     sketchChanged = pyqtSignal(int)
+    polygonFinished = pyqtSignal(object)
     message = pyqtSignal(str)
 
     def __init__(self, canvas, grid, native_crs):
@@ -52,6 +55,11 @@ class CropMapTool(QgsMapTool):
         self._canvas = canvas
         self._native_crs = native_crs
         self._valid = np.asarray(grid.valid, dtype=bool)
+        self._grid_transform = grid.transform
+        self._draft = PolygonDraft() if getattr(grid, 'kind', '') in ('po', 'po500', 'po_internal') else None
+        self._polygons = []
+        self._polygon_overlay = self._highlight = None
+        self._awaiting_polygon = False
         self._west, self._dx, _, self._north, _, self._dy = grid.transform
         height, width = self._valid.shape
         self._extent = (self._west, self._north + self._dy * height,
@@ -71,6 +79,7 @@ class CropMapTool(QgsMapTool):
         self.setCursor(Qt.CrossCursor)
         self.setToolName('HidroCAUMAX · Seleccionar celdas del recorte')
         canvas.destinationCrsChanged.connect(self._render_selection)
+        canvas.destinationCrsChanged.connect(self._render_polygons)
 
     def _coordinate_transform(self):
         settings = self._canvas.mapSettings()
@@ -108,6 +117,7 @@ class CropMapTool(QgsMapTool):
             raise ValueError('Modo de mapa desconocido.')
         self._clear_drag()
         self.mode = mode
+        self._render_polygons()
         if mode in ('line','polygon'):
             self.sketch.ensure(mode)
             self.sketchChanged.emit(self.sketch.count())
@@ -115,6 +125,159 @@ class CropMapTool(QgsMapTool):
     def clear_drawings(self):
         self.sketch.clear()
         self.sketchChanged.emit(self.sketch.count())
+
+    @property
+    def _polygon_mode(self):
+        return self.mode == 'freehand' and self._draft is not None
+
+    @property
+    def has_polygon(self):
+        return self._draft is not None and bool(self._draft.points)
+
+    def set_polygons(self, rows):
+        if self._draft is None:
+            return
+        self._polygons = list(rows)
+        self._draft.set_polygons(self._polygons)
+        if not any(row['sequence'] == self._highlight for row in self._polygons):
+            self._highlight = None
+        self._render_polygons()
+
+    def highlight_polygon(self, sequence, locate=False):
+        self._highlight = sequence
+        self._render_polygons(locate=locate)
+
+    def set_follow_edge(self, checked):
+        if self._draft is not None:
+            self._draft.toggle(bool(checked))
+            self._render_polygons()
+
+    def _render_polygons(self, preview=(), marker=None, locate=False):
+        if self._draft is None or self._disposed or sip.isdeleted(self._canvas):
+            return
+        active = self._polygon_mode and self.isActive()
+        overlay = self._polygon_overlay
+        if self._highlight is None and not (active and (self._polygons or self.has_polygon)):
+            if overlay is not None and not sip.isdeleted(overlay):
+                overlay.hide()
+            return
+        if overlay is None or sip.isdeleted(overlay):
+            self._polygon_overlay = overlay = register_overlay(self._canvas,
+                CropPolygonOverlay(self._canvas, self._native_crs, self._grid_transform))
+        overlay.render(self._polygons, self._highlight, active, self._draft.points,
+                       preview, marker, locate)
+
+    def clear_polygon(self):
+        if self._draft is not None:
+            self._press = None
+            self._awaiting_polygon = False
+            self._draft.clear()
+            self._render_polygons()
+
+    def complete_polygon(self):
+        """Ask the dialog to apply the draft. The tool never selects P₀ cells here."""
+        self._press = None
+        if not self._polygon_mode or self._awaiting_polygon or self.suspended or self._disposed:
+            return
+        if len(self._draft.points) < 3:
+            self.message.emit('Marca al menos tres vértices para cerrar el polígono.')
+            return
+        self._awaiting_polygon = True
+        self._render_polygons()
+        self.polygonFinished.emit(list(self._draft.points))
+
+    def finish_polygon(self, accepted):
+        if accepted:
+            self.clear_polygon()
+        elif self._draft is not None:
+            self._awaiting_polygon = False
+            self._draft.resume()
+            self._render_polygons()
+
+    def _polygon_point(self, pos):
+        """Convert the cursor and a ten-screen-pixel radius to crop grid units."""
+        try:
+            transform = self._coordinate_transform()
+
+            def pixel(position):
+                p = transform.transform(self.toMapCoordinates(position), Qgis.TransformDirection.Reverse)
+                return (p.x() - self._west) / self._dx, (p.y() - self._north) / self._dy
+
+            point = pixel(pos)
+            tolerance = math.dist(point, pixel(pos + QPoint(10, 0)))
+            if math.isfinite(tolerance) and tolerance > 0:
+                return point, tolerance
+        except (ValueError, RuntimeError, QgsCsException):
+            pass
+        return None, 0.
+
+    def _undo_polygon(self):
+        self._press = None
+        self._draft.undo()
+        self._render_polygons()
+
+    def _polygon_press(self, event):
+        if self._awaiting_polygon:
+            return
+        if event.button() == Qt.RightButton:
+            self._undo_polygon()
+        elif event.button() == Qt.LeftButton:
+            point, tolerance = self._polygon_point(event.pos())
+            if point is None:
+                return
+            if len(self._draft.points) >= 3 and math.dist(point, self._draft.points[0]) <= .6 * tolerance:
+                self.complete_polygon()
+                return
+            self._press = QPoint(event.pos())
+            self._draft.append(point, tolerance)
+            self._render_polygons()
+
+    def _polygon_move(self, event):
+        if self._awaiting_polygon or self._draft.closed:
+            return
+        dragging = self._press is not None and event.buttons() & Qt.LeftButton
+        if not dragging and not self._draft.follow:
+            return
+        point, tolerance = self._polygon_point(event.pos())
+        if point is None:
+            return
+        if dragging and (event.pos() - self._press).manhattanLength() >= 5:
+            self._draft.append(point, tolerance, freehand=True)
+            self._press = QPoint(event.pos())
+            self._render_polygons()
+        elif self._draft.follow:
+            path, first, snap, _, closed = self._draft.plan(point, tolerance)
+            if closed and path:
+                path = path + [path[0]]
+            target = snap or (first if self._draft.inside is not None else None)
+            self._render_polygons(path, target[1][1] if target else None)
+
+    def _polygon_release(self, event):
+        if event.button() != Qt.LeftButton or self._press is None or self._awaiting_polygon:
+            return
+        if not self._draft.closed and (event.pos() - self._press).manhattanLength() >= 3:
+            point, tolerance = self._polygon_point(event.pos())
+            if point is not None:
+                self._draft.append(point, tolerance)
+        self._press = None
+        if self._draft.closed:
+            self.complete_polygon()
+        else:
+            self._render_polygons()
+
+    def keyPressEvent(self, event):
+        if self._polygon_mode and not self._disposed and not self.suspended and not self._awaiting_polygon:
+            if event.key() in (Qt.Key_Enter, Qt.Key_Return):
+                self.complete_polygon()
+            elif event.key() == Qt.Key_Escape:
+                self.clear_polygon()
+            elif event.key() == Qt.Key_Backspace:
+                self._undo_polygon()
+            else:
+                return super().keyPressEvent(event)
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def _stroke_point(self, position):
         position = QPoint(position)
@@ -182,8 +345,10 @@ class CropMapTool(QgsMapTool):
             self._clear_drag()
 
     def canvasPressEvent(self, event):
-        if self.suspended:
+        if self.suspended or self._disposed:
             return
+        if self._polygon_mode:
+            return self._polygon_press(event)
         if self.mode != 'rectangle':
             if not self._disposed and event.button() == Qt.LeftButton and self.mode != 'erase':
                 self._clear_drag()
@@ -196,8 +361,10 @@ class CropMapTool(QgsMapTool):
             self._add_rectangle = bool(event.modifiers() & Qt.ControlModifier)
 
     def canvasMoveEvent(self, event):
-        if self.suspended:
+        if self.suspended or self._disposed:
             return
+        if self._polygon_mode:
+            return self._polygon_move(event)
         if self.mode != 'rectangle':
             if self._press is not None and not self._disposed:
                 self._add_rectangle |= bool(event.modifiers() & Qt.ControlModifier)
@@ -222,6 +389,8 @@ class CropMapTool(QgsMapTool):
             return
         if self._disposed:
             return
+        if self._polygon_mode:
+            return self._polygon_release(event)
         position = event.pos()
         if self.mode != 'rectangle':
             if event.button() == Qt.RightButton:
@@ -259,7 +428,14 @@ class CropMapTool(QgsMapTool):
                     self.cellsPicked.emit(mask, False)
 
     def canvasDoubleClickEvent(self, event):
-        if self.suspended:
+        if self.suspended or self._disposed:
+            return
+        if self._polygon_mode and event.button() == Qt.LeftButton:
+            if self.has_polygon and not self._awaiting_polygon:
+                point, tolerance = self._polygon_point(event.pos())
+                if point is not None and not self._draft.closed:
+                    self._draft.append(point, tolerance)
+                self.complete_polygon()
             return
         if self.mode == "rectangle" and not self._disposed and event.button() == Qt.LeftButton:
             self._clear_drag()
@@ -368,9 +544,21 @@ class CropMapTool(QgsMapTool):
         self._clear_drag()
         self._remove_selection_band()
         self._selection.fill(False)
+        if self._draft is not None:
+            self._draft.clear()
+            self._awaiting_polygon = False
+            self._highlight = None
+            remove_overlay(self._polygon_overlay)
+            self._polygon_overlay = None
+
+    def activate(self):
+        super().activate()
+        self._render_polygons()
 
     def deactivate(self):
         self._clear_drag()
+        if self._polygon_overlay is not None and not sip.isdeleted(self._polygon_overlay):
+            self._polygon_overlay.hide()
         super().deactivate()
 
     def dispose(self):
@@ -382,5 +570,6 @@ class CropMapTool(QgsMapTool):
         if not sip.isdeleted(self._canvas):
             try:
                 self._canvas.destinationCrsChanged.disconnect(self._render_selection)
+                self._canvas.destinationCrsChanged.disconnect(self._render_polygons)
             except (TypeError, RuntimeError):
                 pass

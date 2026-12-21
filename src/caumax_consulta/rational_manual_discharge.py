@@ -91,7 +91,7 @@ def manual_comparison(result, context, model):
     for period in sorted({*PERIODS, result.period}):
         active = period == result.period
         rainfall = result.values['pd'] if active else getattr(context, 'rainfall', {}).get(period)
-        manual = result.origins['pd'] == 'manual' if active else period in external_periods
+        manual = result.origins['pd'] in ('manual', 'hidromet') if active else period in external_periods
         point = selected.get(period)
         if manual and rainfall is not None and point and point.flow is not None:
             external.append(FrequencyPoint(period, point.flow, 'Externo', point.note))

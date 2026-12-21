@@ -6,6 +6,7 @@ from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import QLineEdit
 
 from .native_decimal import format_decimal
+from .hidromet_controller import active_state, estimate
 from .rational_manual import calculate_manual, checked, FORMULAS, intensity_factor, number
 
 
@@ -65,7 +66,7 @@ class RationalIntermediateEdits:
 
     @property
     def active(self):
-        return bool(self.overrides)
+        return bool(self.overrides) or active_state(self.dialog) is not None
 
     def _base(self):
         values = {key: field.native.text() for key, field in self.rows.items()}
@@ -147,7 +148,8 @@ class RationalIntermediateEdits:
         if ordinary is not None and ordinary.isChecked():
             period = self.dialog.txtResultReturnPeriod.text()
         base = self._base()
-        signature = (base, period, dict(self.overrides))
+        station = active_state(self.dialog)
+        signature = (base, period, dict(self.overrides), id(station))
         if not force and signature == self._signature:
             return
         self._signature = signature
@@ -166,9 +168,16 @@ class RationalIntermediateEdits:
                 if any(base.get(k) != self._original_sources.get(k) for k in sources):
                     current.pop(target, None)
             edits = self.overrides
+            imported = station is not None and 'pd' not in edits
+            if imported:
+                # Treat station Pd as a fresh input so FRA and Ccc are applied
+                # once, but leave the editor free of any manual override.
+                edits = dict(edits, pd=estimate(station, float(period.replace(',', '.'))))
             if self._terrain_tc and {'distance', 'highest', 'lowest'} & edits.keys():
                 edits = dict(edits, tc=base['tc'])
             self.result = calculate_manual(edits, period=period, native=current)
+            if imported:
+                self.result.origins['pd'] = 'hidromet'
         else:
             self.result = self._original_sources = None
         for key in self.rows:
@@ -178,7 +187,7 @@ class RationalIntermediateEdits:
 
     def reset(self):
         self._terrain_tc = False
-        if self.active:
+        if self.active or self.result is not None:
             self.overrides.clear()
             self.sync(force=True)
 
@@ -198,7 +207,10 @@ class RationalIntermediateEdits:
         return snapshot
 
     def edited_names(self):
-        return {ROWS[key] for key in self.overrides if key != 'id'}
+        names = {ROWS[key] for key in self.overrides if key != 'id'}
+        if active_state(self.dialog):
+            names.add('txtRainfall')
+        return names
 
     def dispose(self):
         for signal, slot in self._signals:

@@ -3,7 +3,7 @@ from pathlib import Path
 from copy import deepcopy
 from osgeo import osr, gdal
 import numpy as np
-from qgis.PyQt.QtCore import Qt, QPointF, QRectF, QUrl, QSignalBlocker
+from qgis.PyQt.QtCore import Qt, QPointF, QRectF, QUrl, QSignalBlocker, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QImage, QPixmap, QPen, QBrush, QPolygonF, QDesktopServices
 from qgis.PyQt.QtWidgets import (QDialog, QGridLayout, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QComboBox, QCheckBox, QMessageBox, QFileDialog, QGraphicsView, QGraphicsScene, QGraphicsItem,
@@ -14,6 +14,8 @@ from .satellite_burn_icons import review_item, set_review_icon
 from .satellite_burn_classification import BASIC_CLASSES
 from .satellite_burn_background import BackgroundTask,background_selection
 from .satellite_burn_review import BurnReview, EXCLUDED, NO_DATA
+from .polygon_drawing import polygon_mask
+from .satellite_polygon_editor import PolygonClassDialog, PolygonGuides, PolygonHistory, class_button
 from .satellite_burn_io import BASIC_COLORS as COLORS, EXCLUDED_COLOR, export_review, load_review, validate_reference, reopen_saved, validate_vector_reference
 
 
@@ -21,33 +23,15 @@ from .satellite_burn_io import BASIC_COLORS as COLORS, EXCLUDED_COLOR, export_re
 EDITOR_GREY = (103, 109, 115)
 EDITOR_MARGIN = 0.20
 
-def polygon_mask(shape, points):
-    """Select raster pixel centres inside the polygon (even/odd fill)."""
-    mask = np.zeros(shape, dtype=bool)
-    if len(points) < 3:
-        return mask
-    h, w = shape
-    xs, ys = zip(*points)
-    x0, x1 = max(0, int(np.floor(min(xs)))), min(w, int(np.ceil(max(xs))))
-    y0, y1 = max(0, int(np.floor(min(ys)))), min(h, int(np.ceil(max(ys))))
-    if x0 >= x1 or y0 >= y1:
-        return mask
-    yy, xx = np.ogrid[y0:y1, x0:x1]
-    xx, yy = xx + .5, yy + .5
-    inside = mask[y0:y1, x0:x1]
-    for (ax, ay), (bx, by) in zip(points, points[1:] + points[:1]):
-        if ay != by:
-            inside ^= ((ay > yy) != (by > yy)) & (xx < ax + (yy-ay)*(bx-ax)/(by-ay))
-    return mask
-
-
 class _RasterEditor(QGraphicsView):
+    polygon_finished = pyqtSignal()
+
     def __init__(self, review, changed, parent=None):
         super().__init__(parent)
         self.review, self.changed = review, changed
         self.class_code = 2
         self.action, self.mode, self.view_kind = 'assign', 'class', 'automatic'
-        self._points, self._pan = [], None
+        self._pan = None
         self.setScene(QGraphicsScene(self))
         self._margin_item = self.scene().addRect(QRectF(), QPen(Qt.NoPen), QBrush(QColor(*EDITOR_GREY)))
         self._margin_item.setZValue(-1)
@@ -59,10 +43,20 @@ class _RasterEditor(QGraphicsView):
         self.class_transparency=29
         self._image_item = self.scene().addPixmap(QPixmap())
         self._polygon = self.scene().addPolygon(QPolygonF(), QPen(QColor('#ffffff'), 0))
-        self._polygon.setZValue(1)
+        self._polygon.setZValue(4)
+        self.guides = PolygonGuides(self)
+        self._drag = None
         self.setMinimumSize(320, 220)
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
-        self.refresh()
+        self.refresh(notify=False)
+
+    @property
+    def _points(self):
+        return self.guides.points
+
+    @_points.setter
+    def _points(self, points):
+        self.guides.points = points
 
     def refresh(self, notify=True):
         classes = self.review.automatic if self.view_kind == 'automatic' else self.review.reviewed
@@ -122,7 +116,8 @@ class _RasterEditor(QGraphicsView):
         self.refresh(notify=False)
 
     def clear_polygon(self):
-        self._points = []
+        self._drag = None
+        self.guides.clear()
         self._polygon.setPolygon(QPolygonF())
 
     def _point(self, pos):
@@ -131,13 +126,15 @@ class _RasterEditor(QGraphicsView):
         # lie outside it, and polygon_mask clips selection to the original grid.
         return (p.x(), p.y()) if self.sceneRect().contains(p) else None
 
-    def _apply(self, mask, *, keep_classes=False):
+    def _apply(self, mask, *, keep_classes=False, vertices=None):
         if self.view_kind != 'reviewed':
             return False
         mask &= self.review.automatic != NO_DATA
         if not mask.any():
             return False
-        if not keep_classes:
+        if vertices is not None:
+            self.review.apply_polygon(mask, vertices, self.action, self.class_code)
+        elif not keep_classes:
             if self.action == 'assign':
                 self.review.assign(mask, self.class_code)
             elif self.action == 'confirm':
@@ -156,12 +153,47 @@ class _RasterEditor(QGraphicsView):
         if self.view_kind != 'reviewed' or self.mode != 'polygon' or len(self._points) < 3:
             return False
         mask = polygon_mask(self.review.automatic.shape, self._points)
-        if not self._apply(mask):
+        if not self._apply(mask, vertices=self._points):
             return False
         self.clear_polygon()
         return True
 
+    def finish_polygon(self):
+        if self.view_kind == 'reviewed' and self.mode == 'polygon' and len(self._points) >= 3:
+            self._drag = None
+            self.guides.preview.hide()
+            self.guides.marker.hide()
+            self.polygon_finished.emit()
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.LeftButton and self.mode == 'polygon' and self.view_kind == 'reviewed':
+            point = self._point(event.pos())
+            if point and not self.guides.closed and (not self._points or self._points[-1] != point):
+                self.guides.append(point)
+            self.finish_polygon()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def keyPressEvent(self, event):
+        if self.mode == 'polygon' and self.view_kind == 'reviewed':
+            if event.key() == Qt.Key_Escape:
+                self.clear_polygon()
+                return
+            if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+                self.finish_polygon()
+                return
+            if event.key() == Qt.Key_Backspace and self._points:
+                self.undo_point()
+                return
+        super().keyPressEvent(event)
+
+    def undo_point(self):
+        self.guides.undo()
+
     def mousePressEvent(self, event):
+        if event.button() == Qt.RightButton and self.mode == 'polygon' and self.view_kind == 'reviewed':
+            self.undo_point()
+            return
         if event.button() == Qt.MiddleButton:
             self._pan = event.pos()
             self.setCursor(Qt.ClosedHandCursor)
@@ -170,8 +202,13 @@ class _RasterEditor(QGraphicsView):
             if self.mode == 'polygon':
                 point = self._point(event.pos())
                 if point is not None:
-                    self._points.append(point)
-                    self._polygon.setPolygon(QPolygonF([QPointF(*p) for p in self._points]))
+                    if len(self._points) >= 3:
+                        start = self.mapFromScene(QPointF(*self._points[0]))
+                        if (event.pos() - start).manhattanLength() <= 6:
+                            self.finish_polygon()
+                            return
+                    self._drag = event.pos()
+                    self.guides.append(point)
             return
         super().mousePressEvent(event)
 
@@ -181,6 +218,13 @@ class _RasterEditor(QGraphicsView):
             self.horizontalScrollBar().setValue(self.horizontalScrollBar().value()-delta.x())
             self.verticalScrollBar().setValue(self.verticalScrollBar().value()-delta.y())
             self._pan = event.pos()
+        elif self.mode == 'polygon' and self.view_kind == 'reviewed':
+            point = self._point(event.pos())
+            self.guides.hover(point)
+            if (point and self._drag is not None and event.buttons() & Qt.LeftButton
+                    and (event.pos() - self._drag).manhattanLength() >= 5):
+                self.guides.append(point, freehand=True)
+                self._drag = event.pos()
         else:
             super().mouseMoveEvent(event)
 
@@ -188,6 +232,13 @@ class _RasterEditor(QGraphicsView):
         if event.button() == Qt.MiddleButton:
             self._pan = None
             self.unsetCursor()
+        elif event.button() == Qt.LeftButton and self._drag is not None:
+            point = self._point(event.pos())
+            if point and (event.pos()-self._drag).manhattanLength() >= 3:
+                self.guides.append(point)
+            self._drag = None
+            if self.guides.closed:
+                self.finish_polygon()
         else:
             super().mouseReleaseEvent(event)
 
@@ -247,9 +298,12 @@ class BurnReviewDialog(QDialog):
         info.setWordWrap(True)
         root.addWidget(info)
         legend = QHBoxLayout()
+        self.class_buttons = {}
         for code, label in BASIC_CLASSES:
-            swatch = QLabel(label + (' · Cambia P₀' if code in (3, 4) else ' · Mantiene P₀'))
-            swatch.setStyleSheet('background: rgb(%d,%d,%d); color: #172028; padding: 5px;' % COLORS[code])
+            text = label + (' · Cambia P₀' if code in (3, 4) else ' · Mantiene P₀')
+            swatch = self.class_buttons[code] = class_button(code, text)
+            swatch.setToolTip('Elegir para el polígono en dibujo · ' + label)
+            swatch.clicked.connect(lambda _, c=code: self._choose_polygon_class(c))
             legend.addWidget(swatch, 1)
         legend.addWidget(QLabel('Gris: sin datos / margen · Violeta: excluido'))
         root.addLayout(legend)
@@ -285,6 +339,19 @@ class BurnReviewDialog(QDialog):
             row.addWidget(widget)
         self.status = QLabel()
         self.editor = _RasterEditor(self.review, self._update_status)
+        self.polygon_prompt = PolygonClassDialog(self)
+        self.editor.polygon_finished.connect(self._finish_polygon)
+        self.polygon_prompt.accepted.connect(self._assign_finished_polygon)
+        self.polygon_prompt.rejected.connect(self.editor.guides.resume)
+        self.follow_edge = QPushButton('Seguir borde')
+        self.follow_edge.setCheckable(True)
+        self.follow_edge.setAutoDefault(False)
+        self.follow_edge.setStyleSheet('QPushButton:checked {background:#056962; color:white; font-weight:bold;}')
+        self.follow_edge.setToolTip(
+            'Pulsa dos puntos del mismo borde para copiar el tramo. También puedes empezar dentro, '
+            'salir y volver a entrar para cerrar por el borde. Desactiva para seguir a mano alzada o por puntos.')
+        self.follow_edge.toggled.connect(self.editor.guides.toggle)
+        row.addWidget(self.follow_edge)
         self.clear_selection = QPushButton('Borrar selección')
         set_review_icon(self.clear_selection, 'clear')
         self.clear_selection.setAutoDefault(False)
@@ -345,6 +412,13 @@ class BurnReviewDialog(QDialog):
         root.addLayout(background_row)
         canvas = QGridLayout()
         canvas.addWidget(self.editor, 0, 0)
+        self.polygon_history = PolygonHistory(self)
+        self.polygon_table = self.polygon_history.table
+        self.polygon_modify = self.polygon_history.modify
+        self.polygon_class = self.polygon_history.target
+        self.polygon_toggle = self.polygon_history.toggle
+        canvas.addWidget(self.polygon_history, 0, 1)
+        canvas.setColumnStretch(0, 1)
         root.addLayout(canvas, 1)
         self.view.currentIndexChanged.connect(self._view_changed)
         self.tool.currentIndexChanged.connect(self._tool_changed)
@@ -371,6 +445,7 @@ class BurnReviewDialog(QDialog):
         self.revert_all_button = self.review_buttons[0]
         canvas.addLayout(buttons, 0, 0, Qt.AlignBottom | Qt.AlignRight)
         self._tool_changed()
+        self._update_status()
         # The external reference and FIRMS/EMS controls have been removed
         # from this dialog. Keep legacy provenance readable on saved reviews.
         if basin_source is not None:
@@ -432,6 +507,9 @@ class BurnReviewDialog(QDialog):
     def _show_saved_review(self):
         # Show the same classification used to compute the loaded P₀ alternative.
         self.editor.review = self.review
+        self.follow_edge.setChecked(False)
+        if self.review.polygons():
+            self.tool.setCurrentIndex(self.tool.findData('polygon'))
         with QSignalBlocker(self.view):
             self.view.setCurrentIndex(self.view.findData('reviewed'))
         self._view_changed()
@@ -578,6 +656,7 @@ class BurnReviewDialog(QDialog):
         pending = int(np.count_nonzero(valid & (self.review.status == 0)))
         self.status.setText(f'{count:,} píxeles válidos · {pending:,} pendientes · {count-pending:,} revisados')
         self.view.setToolTip(self.status.text())
+        self.polygon_history.update_history()
         if hasattr(self, 'po_panel'):
             self.po_panel.schedule()
 
@@ -594,6 +673,8 @@ class BurnReviewDialog(QDialog):
             self.action.clear()
             for title, key in (action, ('Revertir', 'revert')):
                 review_item(self.action, title, key, key)
+            if self.editor.mode == 'polygon':
+                review_item(self.action, 'Asignar clase', 'assign', 'assign')
             self.action.setCurrentIndex(0)
         self._action_changed()
 
@@ -601,31 +682,53 @@ class BurnReviewDialog(QDialog):
         self.editor.action = self.action.currentData()
         self._update_edit_controls()
 
+    def _choose_polygon_class(self, code):
+        self.action.setCurrentIndex(self.action.findData('assign'))
+        self.class_choice.setCurrentIndex(self.class_choice.findData(code))
+        self._update_edit_controls()
+
+    def _finish_polygon(self):
+        if self.polygon_prompt.isVisible():
+            return
+        mask = polygon_mask(self.review.automatic.shape, self.editor._points)
+        if not (mask & (self.review.automatic != NO_DATA)).any():
+            self.editor.guides.resume()
+            QMessageBox.information(self, 'Polígono', 'El polígono no incluye píxeles válidos. Revisa el contorno.')
+            return
+        self.polygon_prompt.open()
+
+    def _assign_finished_polygon(self):
+        self._choose_polygon_class(self.polygon_prompt.code)
+        self._apply_selection()
+
     def _update_edit_controls(self):
         by_class = self.tool.currentData() == 'class'
         editable = self.view.currentData() == 'reviewed'
-        assign = by_class and self.action.currentData() == 'assign'
+        assign = self.action.currentData() == 'assign'
         self.editor.class_code = self.class_choice.currentData()
+        for code, button in self.class_buttons.items():
+            button.setEnabled(editable and not by_class)
+            button.setChecked(button.isEnabled() and assign and code == self.editor.class_code)
         self.tool.setEnabled(editable)
         self.action.setEnabled(editable)
         self.revert_all_button.setEnabled(editable)
-        if by_class:
-            self.clear_selection.hide()
+        self.follow_edge.setVisible(editable and not by_class)
+        self.polygon_history.update_history()
         for widget in (self.source_label, self.source_class):
             widget.setVisible(by_class)
             widget.setEnabled(by_class and editable)
-        for widget in (self.target_label, self.class_choice):
-            widget.setVisible(assign)
-            widget.setEnabled(assign and editable)
-        if not by_class:
-            self.clear_selection.show()
+        self.target_label.setVisible(by_class and assign)
+        self.target_label.setEnabled(editable)
+        self.class_choice.setVisible(assign)
+        self.class_choice.setEnabled(assign and editable)
+        self.clear_selection.setVisible(not by_class)
         self.clear_selection.setEnabled(editable and not by_class)
         set_review_icon(self.apply_selection, 'apply' if by_class else 'applypolygon')
         self.apply_selection.setEnabled(editable)
         if not editable:
             hint = 'Para editar selecciona Supervisada'
         elif not by_class:
-            hint = 'Marca al menos tres vértices y aplica'
+            hint = 'Doble clic o Intro para elegir clase · Clic derecho para quitar un punto · Esc para borrar el dibujo'
         elif assign and self.source_class.currentData() == self.class_choice.currentData():
             hint = 'Confirmar pendientes sin cambiar clases'
         else:
@@ -636,8 +739,11 @@ class BurnReviewDialog(QDialog):
         if self.view.currentData() != 'reviewed':
             return
         if self.tool.currentData() == 'polygon':
-            if not self.editor.apply_polygon():
-                self.editor.setToolTip('Dibuja un polígono con tres o más vértices que incluya píxeles válidos.')
+            try:
+                if not self.editor.apply_polygon():
+                    self.editor.setToolTip('Dibuja un polígono con tres o más vértices que incluya píxeles válidos.')
+            except ValueError as error:
+                QMessageBox.warning(self, 'No se pudo aplicar el polígono', str(error))
             return
         source = self.source_class.currentText()
         target = self.class_choice.currentText()
@@ -665,7 +771,8 @@ class BurnReviewDialog(QDialog):
             return
         mask = self.review.status != 0
         if mask.any() and QMessageBox.question(self, 'Revertir', '¿Descartar todas las correcciones actuales?') == QMessageBox.Yes:
-            self.review.revert(mask)
+            self.review.reset_polygons(mask)
+            self.editor.clear_polygon()
             self.editor.refresh()
 
     @staticmethod
@@ -732,6 +839,12 @@ class BurnReviewDialog(QDialog):
 
     def has_unsaved_changes(self):
         return self._context_dirty or len(self.review.history) != self._saved_history
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape and self.editor.mode == 'polygon' and self.editor._points:
+            self.editor.clear_polygon()
+            return
+        super().keyPressEvent(event)
 
     def reject(self):
         if getattr(self, '_satellite_owner', None) is not None and self.has_unsaved_changes():

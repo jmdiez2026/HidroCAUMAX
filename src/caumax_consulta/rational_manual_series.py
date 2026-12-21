@@ -39,6 +39,7 @@ class ManualContext:
     errors: tuple = ()
     # Effective values and the original CEDEX series have distinct lifetimes.
     cedex: dict | None = None
+    hidromet_active: bool = False
 
 
 def manual_rainfall_curve(result, context):
@@ -52,7 +53,8 @@ def manual_rainfall_curve(result, context):
         rain.setdefault(period, None)
     if period is not None and (pd is not None or result.origins.get('pd') == 'manual'):
         rain[period] = pd
-        if result.origins.get('pd') == 'manual':
+        # Both imported and typed values belong to the editable external column.
+        if result.origins.get('pd') in ('manual', 'hidromet'):
             edits.add(period)
         else:
             edits.discard(period)
@@ -129,6 +131,8 @@ class ManualSeries(QObject):
         self.edits = {}
         self.sampled_pd = {}
         self.current_pd = None
+        self.hidromet_state = None
+        self.hidromet_pd = {}
         self._requested = False
 
     def set_location(self, point, scenario, horizon, dem_path):
@@ -158,6 +162,24 @@ class ManualSeries(QObject):
 
     def cedex(self):
         return {**self.base.rainfall, **self.sampled_pd}
+
+    def set_hidromet(self, state):
+        """Store the fit independently of both point samples and table edits."""
+        values = {}
+        if state and state['choice'] != 'cedex':
+            from .hidromet_controller import estimate
+            values = {t: estimate(state, t) for t in PERIODS}
+        self.hidromet_state = state
+        self.hidromet_pd = values
+
+    def imported_rainfall(self, period):
+        if period is None or not self.hidromet_pd:
+            return None
+        if period in self.hidromet_pd:
+            return self.hidromet_pd[period]
+        # Evaluate the fit at the exact custom T, without interpolating anchors.
+        from .hidromet_controller import estimate
+        return estimate(self.hidromet_state, period)
 
     def interpolated_rainfall(self, period):
         if period is None or period in PERIODS:
@@ -198,7 +220,8 @@ class ManualSeries(QObject):
         if result is not None and result.origins.get('ccc') == 'manual':
             rate = result.values.get('ccc')
             climate = {} if rate is None else dict.fromkeys(PERIODS, rate)
-        manual, rates = set(), set()
+        rain.update(self.hidromet_pd)
+        manual, rates = set(self.hidromet_pd), set()
         if include_edits:
             for (key, t), value in self.edits.items():
                 if key == 'pd':
@@ -219,10 +242,10 @@ class ManualSeries(QObject):
                 edits.discard(t)
                 if result.values.get(key) is not None:
                     series[t] = result.values[key]
-                    if result.origins.get(key) == 'manual':
+                    if result.origins.get(key) in ('manual', 'hidromet'):
                         edits.add(t)
         return replace(base, rainfall=rain, cedex=cedex, climate=climate, manual_periods=frozenset(manual),
-                       manual_climate_periods=frozenset(rates))
+                       manual_climate_periods=frozenset(rates), hidromet_active=bool(self.hidromet_pd))
 
     def cancel(self):
         task, self.task = self.task, None

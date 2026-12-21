@@ -30,6 +30,7 @@ from .rational_manual_dialog import (MANUAL_BUTTON_NAME, MANUAL_PROPERTY, MANUAL
                                       RationalManualMode)
 from .caumax_bridge import ANALYSIS_BUTTON_COLORS, BASIN_ANALYSIS_ACCENT, LOGO_PATH
 from .rational_basin import rational_query_with_flow, same_rational_reference
+from .hidromet_controller import active_state, estimate, install_hidromet, restore_hidromet
 from .rational_value_styles import (CAPTION_COLOR, apply_rational_value_styles, rational_style_base,
                                     rational_value_weight)
 from .resolution_action_style import (
@@ -153,6 +154,7 @@ class _Binding:
     fitted_width: object = None
     decimal_presentation: object = None
     intermediate_edits: object = None
+    hidromet: object = None
     previous_flow: object = None
     value_presentation: object = None
     hidden_native_outline: object = None
@@ -325,6 +327,9 @@ class RationalLayersBridge(QObject):
 
     def _coordinates_changed(self, binding):
         binding.dialog._hidrocaumax_restored_terrain = None
+        if getattr(binding.dialog, '_hidrocaumax_hidromet', None):
+            restore_hidromet(binding.dialog, None)
+            binding.intermediate_edits.sync(force=True)
         if binding.intermediate_edits is not None:
             binding.intermediate_edits.reset()
         binding.exact_point = binding.exact_fields = None
@@ -444,7 +449,7 @@ class RationalLayersBridge(QObject):
             return None
         combo = getattr(dialog, 'comboReturnPeriod', None)
         try:
-            period = float(combo.currentText()) if combo is not None else 0
+            period = float(combo.currentText().replace(',', '.')) if combo is not None else 0
         except ValueError:
             return None
         return period if 2 <= period <= 500 else None
@@ -630,7 +635,7 @@ class RationalLayersBridge(QObject):
             # Explicit editor input takes precedence, even for an identical Pd.
             owned = binding.precipitation_inputs.get('txtRainfall', {}).get('owned', False)
             overridden = 'pd' in getattr(binding.intermediate_edits, 'overrides', {})
-            manual = overridden or ('txtRainfall' in edits and not owned)
+            manual = overridden or bool(active_state(binding.dialog)) or ('txtRainfall' in edits and not owned)
             accepted.update(inputs=inputs, input_edits=edits,
                             manual_rainfall=inputs['txtRainfall'] is not None and manual)
         return inputs
@@ -667,7 +672,7 @@ class RationalLayersBridge(QObject):
             return ()
         rain = self._reference_rainfall(binding)
         # A saved Qp is valid only for the external Pd that produced it.
-        external = self._external_series(binding)
+        external = self._study_rainfall(binding) if active_state(binding.dialog) else self._external_series(binding)
         snapshot['external_pd'] = [external.get(p) for p in PERIODS]
         snapshot['cedex_flows'] = [None] * len(PERIODS)
         if not rain:
@@ -857,11 +862,13 @@ class RationalLayersBridge(QObject):
             if binding.basin_ready or binding.recalculate_parameters:
                 self._schedule_recalculation(binding, parameters=period)
             edits = binding.intermediate_edits
-            if edits is not None and edits.active:
+            if edits is not None and (edits.active or edits.result is not None):
                 if period and binding.dialog.chkOrdinaryMaxFlood.isChecked():
                     edits.reset()
                 else:
                     edits.sync(force=True)
+            if period:
+                self._refresh_restored_station(binding)
 
     def _accept_parameters(self, binding, *, observed):
         button = getattr(binding.dialog, 'btnCalculate', None)
@@ -1249,6 +1256,10 @@ class RationalLayersBridge(QObject):
         if binding.intermediate_edits is not None:
             binding.intermediate_edits.on_rainfall_edit = lambda value: self._form_pd_edited(binding, value)
         binding.value_presentation = apply_rational_value_styles(dialog)
+        if binding.intermediate_edits is not None:
+            binding.hidromet = install_hidromet(
+                dialog, lambda state: self._hidromet_changed(binding, state),
+                lambda: self._selected_period(dialog))
         binding.previous_precipitation_context = vars(dialog).get(_PRECIPITATION_CONTEXT, _MISSING)
         binding.precipitation_context = lambda: self._prepare_precipitation_context(binding)
         setattr(dialog, _PRECIPITATION_CONTEXT, binding.precipitation_context)
@@ -2225,6 +2236,10 @@ class RationalLayersBridge(QObject):
         if period is None or period in PERIODS or binding.precipitation_blocked is not None:
             self._set_consulted_rainfall(binding, None)
             return
+        state = active_state(binding.dialog)
+        if state:
+            self._set_consulted_rainfall(binding, estimate(state, period))
+            return
         rain = self._study_rainfall(binding)
         if rain is None or (binding.precipitation_basis is not None
                             and binding.precipitation_basis[0] != self._display_basis(binding)):
@@ -2279,6 +2294,9 @@ class RationalLayersBridge(QObject):
                 setter = getattr(display, 'set_rational_storm_inputs', None)
                 if not callable(setter):
                     return
+                if (not binding.basin_ready and getattr(binding.dialog, '_hidrocaumax_hidromet', None)
+                        and binding.dialog.property('HidroCAUMAX/restored_project_kind')):
+                    return  # Keep the saved event until the native basin is ready.
                 from .rational_basin import capture_effective_inputs
                 from .rational_storm_inputs import (
                     calculation_rainfall_mm, read_native_storm_inputs, runoff_context_from_effective_inputs,
@@ -2361,12 +2379,46 @@ class RationalLayersBridge(QObject):
             return {}
         return self._external_pd.setdefault(self._display_basis(binding), {})
 
+    def _refresh_restored_station(self, binding):
+        state = getattr(binding.dialog, '_hidrocaumax_hidromet', None)
+        if (binding.basin_ready or not state or self._selected_period(binding.dialog) is None
+                or not getattr(binding.dialog, '_hidrocaumax_restored_terrain', None)):
+            return False
+        from .project_native_restore import restore_station_change
+        return restore_station_change(binding, state)
+
+    def _hidromet_changed(self, binding, state):
+        """Switch Pd source at the current T, preserving independent CEDEX edits."""
+        restore_hidromet(binding.dialog, state)
+        binding.precipitation_signature = binding.previous_flow = None
+        self._unblock_precipitation(binding)
+        self._select_external_pd(binding)
+        if self._refresh_restored_station(binding):
+            return
+        if binding.basin_display_ref is not None:
+            self._apply_linked_precipitation(binding, binding.basin_display_ref, automatic=True, schedule=False)
+        else:
+            self._refresh_unlinked_consulted_rainfall(binding)
+        binding.intermediate_edits.sync(force=True)
+        self._queue_linked_storm_inputs(binding)
+        if state['choice'] == 'cedex':
+            self._schedule_recalculation(binding)
+
     def _select_external_pd(self, binding):
         """A change of T must never copy one period's explicit Pd to another."""
         edits = binding.intermediate_edits
         if edits is None:
             return
         period = self._selected_period(binding.dialog)
+        state = getattr(binding.dialog, '_hidrocaumax_hidromet', None)
+        if state:
+            if binding.hidromet:
+                binding.hidromet.refresh()
+            if period is not None and state['period'] != period:
+                state.update(period=period, manual=None)
+                edits.overrides.pop('pd', None)
+            if active_state(binding.dialog):
+                return
         value = self._external_series(binding).get(period)
         if value is not None and self._linked_basin(binding) is None:
             edits.overrides['pd'] = str(value).replace('.', ',')
@@ -2375,6 +2427,11 @@ class RationalLayersBridge(QObject):
 
     def _form_pd_edited(self, binding, value):
         period = self._selected_period(binding.dialog)
+        state = getattr(binding.dialog, '_hidrocaumax_hidromet', None)
+        if state and period is not None and (state['choice'] != 'cedex' or not binding.basin_ready):
+            state.update(period=period, manual=value)
+            self._refresh_restored_station(binding)
+            return
         if period not in PERIODS or not binding.basin_ready or binding.basin_stamp is None:
             return
         series = self._external_series(binding)
@@ -2416,7 +2473,7 @@ class RationalLayersBridge(QObject):
                 else:
                     series[period] = value
         edits = binding.intermediate_edits
-        if (edits is not None and 'pd' in edits.overrides
+        if (edits is not None and not active_state(binding.dialog) and 'pd' in edits.overrides
                 and self._selected_period(binding.dialog) in changes):
             edits.overrides.pop('pd')
             edits.sync(force=True)
@@ -2441,6 +2498,9 @@ class RationalLayersBridge(QObject):
 
     def _study_rainfall(self, binding):
         """Overlay form entries for supporting Qp, including before opening IC-5.2."""
+        state = active_state(binding.dialog)
+        if state:
+            return {p: estimate(state, p) for p in PERIODS}
         series = self._external_series(binding)
         # A table can have supplied its reference before the first transfer.
         origin = binding.precipitation_basis or binding.rainfall_sync_key
@@ -2508,6 +2568,11 @@ class RationalLayersBridge(QObject):
         self._sync_external_series(binding, display)
         period = self._selected_period(binding.dialog)
         direct = period in PERIODS
+        state = active_state(binding.dialog)
+        if state:
+            self._unblock_precipitation(binding)
+            self._set_consulted_rainfall(binding, None if direct else estimate(state, period))
+            return True
         series = None
         if callable(series_reader):
             # Only direct events can use a partial series. Interpolation and
@@ -2788,7 +2853,7 @@ class RationalLayersBridge(QObject):
     def _current_precipitation_series(self, binding):
         if (self._running and self._bindings.get(id(binding.dialog)) is binding
                 and binding.basin_ready and binding.precipitation_blocked is None):
-            if self._external_series(binding) or (
+            if active_state(binding.dialog) or self._external_series(binding) or (
                     binding.precipitation_series is not None and binding.precipitation_basis is not None
                     and binding.precipitation_basis[0] == self._display_basis(binding)):
                 values = self._climate_frequency_series(binding)
@@ -3122,6 +3187,8 @@ class RationalLayersBridge(QObject):
                 if binding.intermediate_edits.active:
                     self._clear_native_flow(binding)
                 binding.intermediate_edits.dispose()
+            if binding.hidromet is not None:
+                binding.hidromet.dispose()
             if binding.value_presentation is not None:
                 binding.value_presentation.dispose()
             if binding.decimal_presentation is not None:

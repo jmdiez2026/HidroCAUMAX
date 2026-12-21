@@ -1,5 +1,6 @@
 """Manual 5.2-IC presentation, isolated from the installed CAUMAX calculator."""
 import math
+from html import escape
 from pathlib import Path
 
 from qgis.PyQt import sip
@@ -113,7 +114,8 @@ class ManualRationalPanel(QWidget):
         self.period_combo.setInsertPolicy(QComboBox.NoInsert)
         self.period_combo.setToolTip(
             'Selecciona un periodo o escribe un valor entre 2 y 500 años. '
-            'Se interpolan Pd, FT y las tasas climáticas disponibles.')
+            'Se interpolan Pd del CEDEX, FT y las tasas climáticas disponibles. '
+            'HidroMET calcula el cuantil directamente para el periodo indicado.')
         self.period_combo.addItems(['2', '5', '10', '25', '100', '500'])
         try:
             t = period_number(initial_period)
@@ -196,10 +198,23 @@ class ManualRationalPanel(QWidget):
                 edit.setFont(font)
             label.setBuddy(edit)
             self.fields[key], self.labels[key] = edit, label
-            grid.addWidget(label, row, 0)
+            if key == 'pd':
+                from .hidromet_controller import make_hidromet_button
+                source = QHBoxLayout()
+                source.setSpacing(3)
+                source.addWidget(label, 1)
+                self.hidromet_button = make_hidromet_button(self.input_group)
+                self.hidromet_button.setObjectName('HidroCAUMAXManualHidromet')
+                self.hidromet_button.setToolTip(
+                    'Importar cuantiles de un archivo .hidromet o volver a la precipitación del CEDEX.')
+                self.hidromet_button.clicked.connect(self._choose_hidromet)
+                source.addWidget(self.hidromet_button)
+                grid.addLayout(source, row, 0)
+            else:
+                grid.addWidget(label, row, 0)
             grid.addWidget(edit, row, 1)
             edit.textChanged.connect(lambda text, k=key: self._edited(k, text))
-        install_precipitation_link(self.labels['pd'], self.fields['pd'])
+        self.pd_link = install_precipitation_link(self.labels['pd'], self.fields['pd'])
         self.input_scroll = QScrollArea(self)
         self.input_scroll.setFrameShape(QFrame.NoFrame)
         self.input_scroll.setWidgetResizable(True)
@@ -268,6 +283,24 @@ class ManualRationalPanel(QWidget):
         if self.result is not None and self.result.period not in PERIODS and 'pd' not in self.overrides:
             self.recalculate()
 
+    def _choose_hidromet(self):
+        from .hidromet_controller import choose_hidromet
+        try:
+            period = period_number(self.period_combo.currentText())
+            state = choose_hidromet(self, period, self.series.hidromet_state)
+            if state is None:
+                return
+            self._set_hidromet(state)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, 'HidroMET', str(error))
+            return
+        # A confirmed selection replaces the active override only.
+        self._apply_table_rainfall(None)
+
+    def _set_hidromet(self, state):
+        self.series.set_hidromet(state)
+        self.pd_link.set_source('HidroMET' if self.series.hidromet_pd else 'CEDEX')
+
     def recalculate(self):
         if self._disposed:
             return
@@ -283,12 +316,13 @@ class ManualRationalPanel(QWidget):
         # switching periods offline or waiting for the current raster read.
         original = self.sampled.get('pd', self.series.cedex().get(period))
         self.series.current_pd = original
-        estimate = self.series.interpolated_rainfall(period)
+        imported = self.series.imported_rainfall(period)
+        estimate = imported if imported is not None else self.series.interpolated_rainfall(period)
         pd = original if estimate is None else estimate
         sampled = self.sampled if pd is None else dict(self.sampled, pd=pd)
         result = calculate_manual(self.overrides, sampled, self.period_combo.currentText())
         if estimate is not None and 'pd' not in self.overrides:
-            result.origins['pd'] = 'calculated'
+            result.origins['pd'] = 'hidromet' if imported is not None else 'calculated'
         self.series.set_rainfall(period, result.values['pd'] if result.origins['pd'] == 'manual' else None)
         self.result = result
         for key, edit in self.fields.items():
@@ -315,11 +349,14 @@ class ManualRationalPanel(QWidget):
                 tips.append('Interpolación en ln(T) con las precipitaciones externas disponibles.')
             if origin == 'manual':
                 tips.append('Valor introducido por el usuario. Bórralo para recuperar el cálculo automático.')
+            elif origin == 'hidromet':
+                station = escape(self.series.hidromet_state['package']['station']['name'])
+                tips.append(f'HidroMET · {station} · T = {period:g} años. Puedes sustituir la Pd a mano.')
             elif origin == 'raster':
                 tips.append(self.sample_notes.get(key, 'Valor obtenido en el punto de estudio.'))
             elif origin == 'calculated':
                 tips.append('Calculado automáticamente. Puedes sustituirlo por un valor manual.')
-            if key in self.sample_errors and origin != 'manual':
+            if key in self.sample_errors and origin not in ('manual', 'hidromet'):
                 tips.append(self.sample_errors[key])
             if error:
                 tips.append(error)
@@ -674,6 +711,7 @@ class ManualRationalPanel(QWidget):
         self.series = ManualSeries(self)
         self.series.changed.connect(self._series_changed)
         self.series.set_location(self.point, *climate, self.dem_path)
+        self._set_hidromet(data.get('hidromet'))
         self.series.sampled_pd.update({int(t): pd for t, pd in data.get('pd_cedex', {}).items()})
         self.series.edits = {(key, t): value for key, t, value in data['series_edits']}
         active = period_number(data['period'])

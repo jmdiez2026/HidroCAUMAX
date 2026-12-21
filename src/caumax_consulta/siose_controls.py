@@ -30,6 +30,26 @@ class _WfsProgress:
         self.phase = 'cache'
         self.times = {}
         self.count = self.tiles = self.cached = self.percent = 0
+        self.pages = self.records = self.resumed = 0
+
+    def page_read(self, received, *, cached=False):
+        # Called by concurrent readers. Raw records may repeat across tiles,
+        # so they are not the unique polygon count or an area percentage.
+        with self.lock:
+            self.pages += 1
+            self.records += received
+            self.resumed += int(cached)
+
+    def reporter(self, task, fraction=1.):
+        def progress(value):
+            if value <= 90:
+                self.update('tiles', percent=round(value*100/90))
+            elif value == 100:
+                self.update('clip')
+            task.setProgress(fraction*value)
+        progress.details = self.update
+        progress.page_read = self.page_read
+        return progress
 
     def update(self, phase, count=None, tiles=None, cached=None, percent=None):
         with self.lock:
@@ -52,12 +72,25 @@ class _WfsProgress:
             times = dict(self.times)
             times[self.phase] = times.get(self.phase, 0.) + now-self.since
             label = names[self.phase]
-            if self.phase == 'tiles':
-                label += f' {self.percent} % · {self.tiles} verificadas ({self.cached} en caché)'
             elapsed = int(now-self.start)
             polygons = '1 polígono' if self.count == 1 else f'{self.count} polígonos'
+            if self.phase == 'tiles':
+                if self.pages:
+                    pages = '1 página' if self.pages == 1 else f'{self.pages} páginas'
+                    label = f'WFS · {pages}'
+                    if self.tiles:
+                        label += f' · {self.percent} % verificado'
+                    polygons = f'{self.records} registros leídos'
+                elif self.tiles:
+                    label += f' {self.percent} % · {self.tiles} verificadas ({self.cached} en caché)'
+                else:
+                    polygons = 'Solicitando la primera página'
             text = f'Calculando P₀ SIOSE · {label} · {polygons} · {elapsed//60:02d}:{elapsed%60:02d}'
             detail = ' · '.join(f'{names[k]}: {duration:.2f} s' for k,duration in times.items())
+            if self.pages:
+                detail += (f'\nPáginas leídas: {self.pages} ({self.resumed} recuperadas). '
+                           f'Teselas verificadas: {self.tiles} ({self.cached} en caché). '
+                           'Un recinto puede aparecer en varias teselas.')
             return text, f'Total: {now-self.start:.2f} s · {polygons}\n' + detail
 
 
@@ -681,15 +714,8 @@ class SioseControls:
             log.unlink(missing_ok=True)
         tracker = _WfsProgress()
         def work(task):
-            def progress(value):
-                if value <= 90:
-                    tracker.update('tiles', percent=round(value*100/90))
-                elif value == 100:
-                    tracker.update('clip')
-                task.setProgress(.85*value)
-            progress.details = tracker.update
             path,pair=wfs_pair(analysis,context,cache,task.isCanceled,
-                               progress,previous_cache,upgrade=True)
+                               tracker.reporter(task,.85),previous_cache,upgrade=True)
             count = len(pair[0][0].keys() | pair[1][0].keys())
             tracker.update('rules', count)
             task.setProgress(90)
@@ -1017,10 +1043,11 @@ class SioseControls:
             from .siose_layers import wfs_pair
             from .siose_ar_dialog import read_approved_rules,same_source
             cache=self.wfs_cache_path
+            tracker=_WfsProgress()
             def prepare(task):
                 return wfs_pair(analysis,metres,results_directory('SioseWFS',create=True),
-                                task.isCanceled,task.setProgress,cache,force_refresh=refresh_wfs)
-            outcome=_run(self.parent,'Consultando SIOSE AR 2017 · WFS…',prepare)
+                                task.isCanceled,tracker.reporter(task),cache,force_refresh=refresh_wfs)
+            outcome=_run(self.parent,'Consultando SIOSE AR 2017 · WFS…',prepare,tracker=tracker)
             if not outcome:
                 return False
             path,pair=outcome
@@ -1228,15 +1255,16 @@ class SioseControls:
         if metres and metres!=self.metres:
             from .siose_ar_dialog import _run
             a=self.parent.analysis
+            tracker=_WfsProgress() if 'SIOSE_AR_WFS_' in Path(self.path).name else None
             def load_context(t):
                 from .siose_wfs import fetch
                 from .siose_layers import expanded
                 from .storage_layout import results_directory
                 path=self.path
-                if 'SIOSE_AR_WFS_' in Path(path).name:
-                    path=str(fetch(expanded(a,metres),results_directory('SioseWFS',create=True),t.isCanceled,t.setProgress))
+                if tracker is not None:
+                    path=str(fetch(expanded(a,metres),results_directory('SioseWFS',create=True),t.isCanceled,tracker.reporter(t)))
                 return path,load_pair(path,a,metres,t.isCanceled)
-            response=_run(self.parent,'Recalculando la franja…',load_context)
+            response=_run(self.parent,'Recalculando la franja…',load_context,tracker=tracker)
             if not response: return
             self.path,pair=response
             if not pair or self.parent.analysis is not a:

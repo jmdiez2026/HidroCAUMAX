@@ -11,7 +11,7 @@ import numpy as np
 from osgeo import gdal, osr
 
 from .satellite_burn_classification import CLASSES, BASIC_CLASSES, classify_burn_probability
-from .satellite_burn_review import BurnReview, NO_DATA, EXCLUDED
+from .satellite_burn_review import BurnReview, NO_DATA, EXCLUDED, validate_polygon_history
 from .satellite_fire_sources import source_manifest
 
 COLORS = ((217, 232, 245), (131, 184, 223), (242, 214, 109), (237, 152, 76), (201, 76, 67))
@@ -235,6 +235,7 @@ def load_review(folder, automatic, grid, dates, source_folder, *, source_name=No
     history = json.loads((folder / 'historial_revision.json').read_text(encoding='utf-8'))
     if not isinstance(history, list) or not all(isinstance(item, dict) for item in history):
         raise ValueError('Historial de revisión no válido.')
+    validate_polygon_history(history, original.shape)
     review.reviewed[:] = corrected
     review.status[valid] = state[valid].astype(np.uint8)
     review.history = history

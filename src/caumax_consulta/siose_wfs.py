@@ -30,6 +30,9 @@ URL = 'https://servicios.idee.es/wfs-inspire/ocupacion-suelo'
 FORMAT = 'HidroCAUMAX-SIOSE-WFS-1'
 PAGING_REVISION = 2  # 2026-12-19: IGN reports the page length as numberMatched
 PAGE_SIZE = 50
+# Start conservatively. Only healthy tiles with a verified continuation
+# can grow, and an overloaded tile falls back at the very same offset.
+MAX_PAGE_SIZE = 200
 # The IGN WFS can fail even at COUNT=5 for one complex/dense page.
 # Adapt only the failed tile, keep confirmed pages and cap all network work.
 MAX_TILE_DEPTH = 4
@@ -560,6 +563,8 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
     partial.mkdir(exist_ok=True)
     nearby=[] if force_refresh else list(_nearby_tiles(folder,partial,bounds))
     budget=Lock()
+    # Optional thread-safe counters. Qt progress still runs on the coordinator.
+    report_page=getattr(progress,'page_read',None)
     class TemporaryFailure(RuntimeError): pass
     class DownloadBudget(RuntimeError): pass
     def page(tile,start,count):
@@ -593,7 +598,8 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                 # with HTTP 200: parse_page rejects these before checkpointing.
                 return (*parse_page(bytes(body),cancelled,include_next=True),count)
             except HTTPError as exc:
-                if exc.code not in (408,429,500,502,503,504): raise
+                size_rejected=exc.code in (400,413,422) and count>1
+                if not size_rejected and exc.code not in (408,429,500,502,503,504): raise
                 failure=f'HTTP {exc.code}: {exc.reason}'
                 try:
                     retry_after=max(0,int(exc.headers.get('Retry-After','0')))
@@ -606,7 +612,9 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                 break
             # COUNT=5 itself can exceed the backend's limit. Try down to a
             # single complete feature at the exact same offset, not a skip.
-            count=max(1,count//2)
+            # A large probe must leave enough attempts to fall back through
+            # 50, 25, 12, 6, 3 and 1 while retaining the original retry budget.
+            count=min(PAGE_SIZE,max(1,count//2))
             until=min(deadline,time.monotonic()+max(min(4,2**attempt),retry_after))
             while time.monotonic()<until:
                 _check(cancelled); time.sleep(.2)
@@ -659,19 +667,28 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                     'bounds':tile,'features':data},cancelled)
         if data is None:
             preferred_count=PAGE_SIZE
+            ceiling=MAX_PAGE_SIZE
             streak=0
             grow_after=3
             probing=False
-            def adjust(count, returned, next_start):
+            def adjust(count, returned, next_start, *, cached=False):
                 # Replay the same policy for checkpoints. Increase COUNT only
                 # on the following request, never recompute the next offset.
-                nonlocal preferred_count, streak, grow_after, probing
+                nonlocal preferred_count, ceiling, streak, grow_after, probing
+                if report_page:
+                    report_page(returned,cached=cached)
+                if count<preferred_count or (returned<count and next_start is not None):
+                    # Obey smaller pages (including a silent server cap) and
+                    # avoid repeated large probes against a struggling tile.
+                    ceiling=PAGE_SIZE
                 if probing and count < preferred_count:
                     grow_after=min(24, grow_after*2)
                 probing=False
                 if count!=preferred_count:
                     streak=0
-                preferred_count=count
+                preferred_count=min(ceiling,count)
+                if PAGE_SIZE<=count<ceiling and returned==count and next_start is not None:
+                    preferred_count=min(ceiling,count*2)
                 if 0 < returned == count < PAGE_SIZE and next_start is not None:
                     streak+=1
                     if streak>=grow_after:
@@ -693,10 +710,10 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                         count=saved.get('count')
                         if (saved.get('format')==FORMAT and saved.get('paging_revision')==PAGING_REVISION
                                 and tuple(saved.get('bounds',()))==tile and saved.get('start')==start
-                                and isinstance(batch,dict) and type(count) is int and 1<=count<=PAGE_SIZE
+                                and isinstance(batch,dict) and type(count) is int and 1<=count<=MAX_PAGE_SIZE
                                 and (matched is None or type(matched) is int and matched>=0)
                                 and (next_start is None or type(next_start) is int and next_start==start+len(batch))):
-                            adjust(count, len(batch), next_start)
+                            adjust(count, len(batch), next_start, cached=True)
                             return batch,matched,next_start
                     except (ValueError,OSError,TypeError,AttributeError): pass
                 batch,matched,next_start,count=page(tile,start,preferred_count)

@@ -2,7 +2,7 @@
 from pathlib import Path
 import json
 import hashlib
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtCore import Qt, QTimer
 from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QLabel, QLineEdit, QMessageBox, QProgressDialog, QTableWidget, QTableWidgetItem, QVBoxLayout)
 from qgis.core import QgsApplication, QgsTask
@@ -473,7 +473,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         return {k:b.currentData() for k,b in boxes.items()}
 
 
-def _run(parent, title, function):
+def _run(parent, title, function, *, tracker=None):
     progress = QProgressDialog(title, 'Cancelar', 0, 0, parent)
     progress.setWindowTitle('SIOSE AR')
     progress.setWindowModality(Qt.WindowModal)
@@ -486,7 +486,13 @@ def _run(parent, title, function):
     task = QgsTask.fromFunction(title, function, on_finished=finished)
     if not QgsApplication.taskManager().addTask(task):
         raise RuntimeError('No se pudo iniciar el cálculo.')
+    if tracker is not None:
+        timer = QTimer(progress)
+        timer.timeout.connect(lambda: progress.setLabelText(tracker.display()[0]))
+        timer.start(1000)
     progress.exec_()
+    if tracker is not None:
+        timer.stop()
     if not outcome:
         task.cancel()
         return None

@@ -5,6 +5,7 @@ El BasinDialog recupera el análisis guardado. Las acciones modales se abren med
 QAction.trigger y se restauran en el siguiente ciclo de eventos Qt.
 """
 
+from copy import deepcopy
 import math
 import re
 from .project_session_routing import classify_session
@@ -137,6 +138,14 @@ def _restore_effective_inputs(dialog, result, reference=None):
         rainfall_reference=(reference or {}).get('txtRainfall'))
 
 
+def _imported_rainfall(state):
+    """Keep the original CEDEX choice available alongside an imported fit."""
+    if not state:
+        return None
+    from .hidromet_rainfall import selected_pd
+    return selected_pd(state, state['period'])
+
+
 def _restore_native_snapshot(dialog, saved, kind):
     """Display persisted values but never fabricate the original calculation.
 
@@ -145,6 +154,8 @@ def _restore_native_snapshot(dialog, saved, kind):
     native computation; the complete saved results are in BasinDialog.
     """
     query = saved.query
+    imported_pd = None
+    edits = None
     # Un cálculo racional nativo existente no puede convertirse en otro
     # resultado mediante campos de texto: basinCalc y su máscara seguirían
     # perteneciendo a la cuenca anterior. En ese caso no se toca el diálogo.
@@ -171,20 +182,23 @@ def _restore_native_snapshot(dialog, saved, kind):
                     radio.blockSignals(old)
                 break
     else:
+        hidromet = (getattr(saved, 'smoothing_state', None) or {}).get('hidromet')
+        period = hidromet['period'] if hidromet else query.period
         result = query.rational_context.get('flow_result') or {}
         frequency = result.get('frequency') or {}
+        is_ordinary = frequency.get('accepted_ordinary') is True
         ordinary = getattr(dialog, 'chkOrdinaryMaxFlood', None)
         if ordinary is not None:
             old = ordinary.blockSignals(True)
             try:
-                ordinary.setChecked(frequency.get('accepted_ordinary', False) is True)
+                ordinary.setChecked(is_ordinary)
             finally:
                 ordinary.blockSignals(old)
         combo = getattr(dialog, 'comboReturnPeriod', None)
-        if combo is not None and query.period is not None:
+        if combo is not None and period is not None:
             old = combo.blockSignals(True)
             try:
-                combo.setCurrentText(_print_number(query.period))
+                combo.setCurrentText(_print_number(period))
             finally:
                 combo.blockSignals(old)
         native = query.rational_context.get('native', {})
@@ -200,12 +214,25 @@ def _restore_native_snapshot(dialog, saved, kind):
             'txtRainfall': None,
         }
         rain = native.get('rainfall_mm') or {}
-        if query.period in (2, 5, 10, 25, 100, 500):
-            numeric_fields['txtRainfall'] = rain.get(str(int(query.period)))
+        rainfall_period = query.period if is_ordinary else period
+        if rainfall_period in (2, 5, 10, 25, 100, 500):
+            numeric_fields['txtRainfall'] = rain.get(str(int(rainfall_period)))
         for name, value in numeric_fields.items():
             _set_text_quiet(getattr(dialog, name, None), _print_number(value),
                             clear_missing=True)
         _restore_effective_inputs(dialog, query.rational_context.get('flow_result'), numeric_fields)
+        if hidromet or getattr(dialog, '_hidrocaumax_hidromet', None):
+            from .hidromet_controller import restore_hidromet
+            imported_pd = None if is_ordinary else _imported_rainfall(hidromet)
+            if imported_pd is not None:
+                _set_text_quiet(dialog.txtRainfall, repr(float(imported_pd)))
+                dialog.txtRainfall.hasBeenEdited = hidromet['manual'] is not None
+            elif not result.get('inputs'):
+                dialog.txtRainfall.hasBeenEdited = False
+            restore_hidromet(dialog, deepcopy(hidromet))
+            edits = getattr(dialog, '_hidrocaumax_intermediate_edits', None)
+            if is_ordinary and edits is not None:
+                edits.overrides.pop('pd', None)
         sections = getattr(dialog, '_hidrocaumax_rational_sections', None)
         if sections is not None:
             sections.refresh_derived_rainfall()
@@ -234,7 +261,15 @@ def _restore_native_snapshot(dialog, saved, kind):
     if kind == 'rational' and getattr(analysis, 'cell_width', None):
         dialog._hidrocaumax_restored_terrain = dict(
             query=query, coordinates=(dialog.txtX.text(), dialog.txtY.text()),
-            resolution=min(analysis.cell_width, analysis.cell_height), original=None)
+            resolution=min(analysis.cell_width, analysis.cell_height), original=None,
+            corrector_period=query.period)
+    if edits is not None:
+        # A linked storm can read these values before the next bridge scan.
+        # Restore the historical Q independently of the editor's preview.
+        edits.sync(force=True)
+        _set_text_quiet(dialog.txtResultFlow, _print_number(query.flow), clear_missing=True)
+        _set_text_quiet(dialog.txtResultReturnPeriod, _print_number(query.period), clear_missing=True)
+    return imported_pd is not None
 
 
 def refresh_restored_terrain(binding, display, terrain, iface):
@@ -264,23 +299,18 @@ def refresh_restored_terrain(binding, display, terrain, iface):
     # instead of the initial None. Both represent an unavailable I1/Id.
     if torrentiality is not None and not torrentiality[1] and torrentiality[2] is None:
         torrentiality = None
-    sources = (display.rational_p0_input(), torrentiality,
-               display.rational_precipitation_input(query.period) if query.period else None)
+    ordinary = dialog.chkOrdinaryMaxFlood.isChecked()
+    hidromet = None if ordinary else getattr(dialog, '_hidrocaumax_hidromet', None)
+    pd = _imported_rainfall(hidromet)
+    period = hidromet['period'] if hidromet else query.period
+    precipitation = ((fingerprint, 'hidromet', pd) if pd is not None else
+                     display.rational_precipitation_input(period) if period else None)
+    sources = (display.rational_p0_input(), torrentiality, precipitation)
     if same_grid:
         saved['original'] = terrain, sources
         return
     saved['resolution'] = resolution
-    from .rational_intermediate_edits import ROWS
-    from .rational_manual import calculate_manual
-    from .rational_basin import capture_effective_inputs, capture_effective_input_edits
-
-    # Reuse the same dependency rules as a live edit. Never copy Q, I, Kt or
-    # FRA from the preceding resolution, or assume a missing parameter is zero.
-    native = {key: getattr(dialog, name).text() for key, name in ROWS.items()
-              if hasattr(dialog, name) and key not in ('id', 'computed_rainfall')}
     historical = query.rational_context.get('flow_result') or {}
-    climate = historical.get('climate_change')
-    native['ccc'] = (climate['factor'] - 1.) * 100. if climate else 0.
     changes = {'area': area, 'tc': tc}
     for key, source in zip(('p0', 'torrentiality', 'pd'), sources):
         if key == 'p0' and source is not None and source[1] == 'none':
@@ -294,15 +324,16 @@ def refresh_restored_terrain(binding, display, terrain, iface):
     if edits is not None:
         edits.accept_terrain()
     try:
-        same_period = float(dialog.comboReturnPeriod.currentText().replace(',', '.')) == query.period
+        same_period = float(dialog.comboReturnPeriod.currentText().replace(',', '.')) == period
     except ValueError:
         same_period = False
-    ordinary = dialog.chkOrdinaryMaxFlood.isChecked()
     # The historic Q can have been accepted by an older CAUMAX build.
     # Returning to the exact original grid and sources must also recover
     # that Q and its frequency curve, not a reconstruction from rounded cells.
     prior = historical.get('inputs') or {}
     if (saved['original'] == (terrain, sources) and (not edits or not edits.active)
+            and period == query.period
+            and (pd is None or pd == prior.get('txtRainfall'))
             and prior.get('txtArea') == area and prior.get('txtConcentrationTime') == tc
             and (same_period or ordinary)
             and ordinary == bool(historical.get('frequency', {}).get('accepted_ordinary'))):
@@ -313,7 +344,89 @@ def refresh_restored_terrain(binding, display, terrain, iface):
         if binding.decimal_presentation is not None:
             binding.decimal_presentation.sync()
         return
-    result = calculate_manual(changes, period=query.period, native=native)
+    _recalculate_restored(binding, display, current, period, changes, historical)
+
+
+def _restored_period_factor(query, period):
+    """FT belongs to a return period. Never reuse another period's coefficient."""
+    if period == query.period:
+        result = query.rational_context.get('flow_result') or {}
+        factor = (result.get('inputs') or {}).get('txtP0CorrectorReturnPeriod')
+        if factor is not None:
+            return factor
+    from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException,
+                           QgsPointXY, QgsProject)
+    from .rational_manual_correctors import query_correctors
+
+    point = QgsPointXY(query.x, query.y)
+    target = QgsCoordinateReferenceSystem('EPSG:25830')
+    if query.crs != target:
+        try:
+            point = QgsCoordinateTransform(query.crs, target, QgsProject.instance()).transform(point)
+        except QgsCsException:
+            return None
+    values, _, _ = query_correctors(point, period, keys={'ft'})
+    return values.get('ft')
+
+
+def restore_station_change(binding, state):
+    """Switch rainfall on a restored form without pretending CAUMAX has a basinCalc."""
+    from .rational_basin import same_rational_reference
+    dialog = binding.dialog
+    saved = getattr(dialog, '_hidrocaumax_restored_terrain', None)
+    if (binding.basin_ready or not saved or getattr(dialog, 'basinCalc', None) is not None
+            or saved['coordinates'] != (dialog.txtX.text(), dialog.txtY.text())
+            or dialog.chkOrdinaryMaxFlood.isChecked()):
+        return False
+    display = binding.basin_display_ref() if binding.basin_display_ref else None
+    query = saved['query']
+    if display is not None and getattr(display, '_disposed', False):
+        display = None
+    current = getattr(display, '_native_query', query)
+    if not same_rational_reference(query, current):
+        return False
+    period = state['period']
+    pd = _imported_rainfall(state)
+    if pd is None:
+        # A previously imported station value in txtRainfall can never serve
+        # as the CEDEX reference. Prefer the active basin's own daily means.
+        source = display.rational_precipitation_input(period) if display else None
+        if source is not None:
+            pd = source[2]
+        else:
+            from .flow_quantiles import estimate_flow, PERIODS
+            rain = query.rational_context['native']['rainfall_mm']
+            pd = estimate_flow(period, [rain.get(str(t)) for t in PERIODS])['flow']
+    historical = query.rational_context.get('flow_result') or {}
+    changes = {'pd': pd}
+    if period != saved.get('corrector_period', query.period):
+        changes['ft'] = _restored_period_factor(query, period)
+        saved['corrector_period'] = period
+    _recalculate_restored(binding, display, current, period, changes, historical)
+    return True
+
+
+def _recalculate_restored(binding, display, current, period, changes, historical):
+    """Recompute dependent fields after replacing inputs on a portable snapshot."""
+    from .rational_intermediate_edits import ROWS
+    from .rational_manual import calculate_manual
+    from .rational_basin import capture_effective_inputs, capture_effective_input_edits, rational_query_with_flow
+
+    dialog = binding.dialog
+    edits = binding.intermediate_edits
+    ordinary = dialog.chkOrdinaryMaxFlood.isChecked()
+    hidromet = None if ordinary else getattr(dialog, '_hidrocaumax_hidromet', None)
+    native = {key: getattr(dialog, name).text() for key, name in ROWS.items()
+              if hasattr(dialog, name) and key not in ('id', 'computed_rainfall')}
+    climate = historical.get('climate_change')
+    if climate and climate['period'] != period:
+        climate = None
+    native['ccc'] = (climate['factor'] - 1.) * 100. if climate else 0.
+    try:
+        same_period = float(dialog.comboReturnPeriod.currentText().replace(',', '.')) == period
+    except ValueError:
+        same_period = False
+    result = calculate_manual(changes, period=period, native=native)
     for key in (*changes, 'fra', 'corrected', 'fa', 'intensity', 'computed_rainfall',
                 'kt', 'p0_corrected', 'c'):
         name = 'txtIntensityFactor' if key == 'fa' else ROWS[key]
@@ -321,7 +434,7 @@ def refresh_restored_terrain(binding, display, terrain, iface):
         value = result.values.get(key)
         _set_text_quiet(widget, repr(float(value)) if value is not None else None, clear_missing=True)
         if key in changes and widget is not None:
-            widget.hasBeenEdited = False
+            widget.hasBeenEdited = key == 'pd' and bool(hidromet) and hidromet['manual'] is not None
     if binding.decimal_presentation is not None:
         binding.decimal_presentation.sync()
     if edits is not None:
@@ -330,16 +443,25 @@ def refresh_restored_terrain(binding, display, terrain, iface):
             result = edits.result
     # MCO needs a new frequency fit. Keep it pending until recalculation.
     accepted = None
-    if not ordinary and same_period and result.flow is not None and result.period == query.period:
+    if not ordinary and same_period and result.flow is not None and result.period == period:
         inputs = capture_effective_inputs(dialog)
         if inputs is not None:
-            accepted = dict(flow=round(result.flow, 2), period=query.period, inputs=inputs,
+            accepted = dict(flow=round(result.flow, 2), period=period, inputs=inputs,
                             input_edits=capture_effective_input_edits(dialog))
             if climate:
                 accepted['climate_change'] = climate
     _set_text_quiet(dialog.txtResultFlow, None if accepted is None else f"{accepted['flow']:.2f}",
                     clear_missing=True)
-    display.update_rational_query(rational_query_with_flow(current, accepted, query.period))
+    if hidromet:
+        _set_text_quiet(dialog.txtResultReturnPeriod, _print_number(period) if accepted else None,
+                        clear_missing=True)
+    if display is not None:
+        display.update_rational_query(rational_query_with_flow(current, accepted, period))
+        if hidromet and hasattr(display, 'set_rational_storm_inputs'):
+            from .rational_storm_inputs import read_native_storm_inputs, runoff_context_from_effective_inputs
+            runoff = runoff_context_from_effective_inputs(accepted['inputs']) if accepted else None
+            display.set_rational_storm_inputs(read_native_storm_inputs(dialog), runoff_context=runoff)
+            display.set_rational_precipitation_defaults(period, result.values['computed_rainfall'])
     if binding.decimal_presentation is not None:
         binding.decimal_presentation.sync()
 
@@ -363,21 +485,26 @@ def _show_restored_basin(plugin, native, saved, kind):
     results = BasinDialog(saved.query, plugin.iface, native, saved_session=saved)
     registered = False
     try:
-        _restore_native_snapshot(native, saved, kind)
+        imported = _restore_native_snapshot(native, saved, kind)
         message = 'Consulta recuperada. La ventana de cuenca contiene los resultados.'
         # Use the original controls after restoring X/Y, T and MCO but before
         # linking the panel, so a failed run cannot erase the saved analysis.
-        try:
-            bridge = plugin._rational_layers if kind == 'rational' else plugin._bridge
-            ready = bridge.calculate_restored_flow(native)
-        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
-            ready = False
+        # A fresh native run would replace the selected fit or manual Pd with CEDEX.
+        ready = False
+        if imported:
+            message += ' Se ha recuperado la precipitación de HidroMET sin repetir el cálculo.'
+        else:
+            try:
+                bridge = plugin._rational_layers if kind == 'rational' else plugin._bridge
+                ready = bridge.calculate_restored_flow(native)
+            except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+                ready = False
         if ready:
             message += ' Caudal actualizado en CAUMAX.'
             native.btnReport.setToolTip('')
             if kind == 'rational':
                 native.btnCalculate.setToolTip('')
-        else:
+        elif not imported:
             message += ' Revisa el punto, el periodo y las capas antes de repetir el cálculo del caudal.'
         results._native_query = saved.query
         if kind == 'snczi' and hasattr(results, 'set_new_selection_handler'):
@@ -403,7 +530,7 @@ def _show_restored_basin(plugin, native, saved, kind):
         try:
             from qgis.core import Qgis
             native.bar.pushMessage('HidroCAUMAX', message,
-                level=Qgis.Info if ready else Qgis.Warning, duration=12)
+                level=Qgis.Info if ready or imported else Qgis.Warning, duration=12)
         except (AttributeError, RuntimeError, TypeError):
             pass
         history = getattr(plugin, '_query_history', None)

@@ -19,13 +19,20 @@ def _numeric(value):
 
 def validate_manual_session(document):
     """Validate before opening the dialog. Only source inputs are authoritative."""
-    if (not isinstance(document, dict) or set(document) - {'pd_cedex'} != _KEYS
+    if (not isinstance(document, dict) or set(document) - {'pd_cedex', 'hidromet'} != _KEYS
             or document['format'] != FORMAT or type(document['version']) is not int
             or document['version'] != 1):
         raise ValueError('Formato o versión de la aplicación manual no admitidos.')
     if not isinstance(document['period'], str):
         raise ValueError('Falta el periodo de retorno de la aplicación manual.')
-    period_number(document['period'])
+    active = period_number(document['period'])
+    if 'hidromet' in document:
+        from .session_store import _hidromet
+        imported = _hidromet(document['hidromet'])
+        # Manual applications already have dedicated overrides by period.
+        if imported['manual'] is not None or imported['period'] != active:
+            raise ValueError('HidroMET no coincide con la aplicación manual.')
+        document['hidromet'] = imported
     scenario, horizon = document['scenario'], document['horizon']
     if ((scenario, horizon) != (None, None)
             and (scenario not in SCENARIOS or horizon not in HORIZONS)):
@@ -91,4 +98,7 @@ def manual_document(panel):
     originals = panel.series.cedex()
     if point is not None and originals:
         document['pd_cedex'] = {str(int(t)): pd for t, pd in originals.items() if pd is not None}
+    state = panel.series.hidromet_state
+    if state is not None:
+        document['hidromet'] = dict(state, manual=None, period=period_number(document['period']))
     return validate_manual_session(document)

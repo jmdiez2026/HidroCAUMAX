@@ -62,9 +62,10 @@ class ReviewDialogTests(unittest.TestCase):
             check(fit.icon(),'fit')
             dialog.tool.setCurrentIndex(dialog.tool.findData('polygon'))
             self.assertEqual([dialog.action.itemData(i) for i in range(dialog.action.count())],
-                             ['confirm','revert'])
+                             ['confirm','revert','assign'])
             check(dialog.action.itemIcon(0),'confirm')
             check(dialog.action.itemIcon(1),'revert')
+            check(dialog.action.itemIcon(2),'assign')
             check(dialog.apply_selection.icon(),'applypolygon')
             check(dialog.clear_selection.icon(),'clear')
             self.assertTrue(dialog.clear_selection.isVisible())
@@ -301,9 +302,9 @@ class ReviewDialogTests(unittest.TestCase):
                 self.assertNotIn(label,buttons)
             from qgis.PyQt.QtWidgets import QLabel
             labels=[b.text() for b in dialog.findChildren(QLabel)]
-            self.assertIn('Probable · Cambia P₀',labels)
-            self.assertIn('Altamente probable · Cambia P₀',labels)
-            self.assertIn('Poco probable · Mantiene P₀',labels)
+            self.assertIn('Probable · Cambia P₀',buttons)
+            self.assertIn('Altamente probable · Cambia P₀',buttons)
+            self.assertIn('Poco probable · Mantiene P₀',buttons)
             dialog.source_class.setCurrentIndex(dialog.source_class.findData(2))
             dialog.class_choice.setCurrentIndex(dialog.class_choice.findData(3))
             with patch.object(QMessageBox,'question',return_value=QMessageBox.No):
