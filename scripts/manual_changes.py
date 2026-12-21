@@ -50,132 +50,116 @@ def pages():
     """Each title and its content occupy one page of the illustrated handbook."""
     return [
         ('Satélite en la cuenca', [
-            p('Pulsa <b>Satélite</b> para abrir <b>Imágenes satélite de la cuenca</b>. '
-              'Consulta una imagen o compara dos sobre la misma divisoria.'),
-            h('1. Delimita el área que quieres estudiar'),
-            p('Comprueba la capa seleccionada en <b>Divisoria</b>. Si falta, el programa intenta delimitar la cuenca '
-              'con el MDT y las direcciones de CAUMAX de 500 × 500 m. Si te pide un cierre, márcalo en el mapa o pulsa Esc para cancelar.'),
-            p('El <b>Buffer</b> añade una franja exterior de 1 km por defecto. Escribe 0 para recortar solo la cuenca. '
-              'Activa <b>Ver buffer en el mapa</b> para comprobar el alcance antes de descargar.'),
-            h('2. Elige el producto y las observaciones'),
-            p('Elige el <b>Ámbito</b> (Forestal o Meteorología), el producto y el tamaño de píxel. '
-              'Al cambiar el área, las fechas o los filtros se actualizan las imágenes disponibles.'),
+            p('Puedes abrir <b>Satélite</b> desde la barra sin iniciar <b>Análisis Cuenca</b>.'),
+            h('1. Elige o delimita una cuenca'),
+            p('Si ya tienes una divisoria en QGIS, selecciónala en <b>Divisoria</b>. Para crearla, pulsa '
+              '<b>Indicar con ratón (500x500m)</b>. La ventana se minimiza. Haz clic izquierdo en el punto de cierre '
+              'o pulsa Esc para cancelar. CAUMAX debe estar activo para usar su malla de 500 × 500 m.'),
+            p('Con <b>Abrir proyecto</b> puedes elegir un <b>.hidrocuenca</b> con divisoria. Satélite usa una copia '
+              'de esa cuenca sin cambiar la configuración de QGIS. Activa <b>Ver buffer en el mapa</b> para comprobar '
+              'la franja exterior de 1 km. Escribe 0 en <b>Buffer</b> para recortar solo la cuenca.'),
+            h('2. Busca las fechas disponibles'),
+            p('En <b>Forestal</b> y <b>Meteorología</b>, el nombre termina con el píxel de partida, por ejemplo <b>Sentinel-2 · Color natural · 10×10m</b>. Elige la malla de salida en <b>Píxel</b>. La búsqueda es automática. Cambia de mes y año en la cabecera del calendario y comprueba las fechas de A y B.'),
             table((139, 343),
-                  ('Objetivo', 'Cómo configurar las fechas'),
-                  ('Una imagen', 'Indica el mismo día en A y B o desmarca Comparar. Elige una toma en Escenario A y pulsa Descargar imagen.'),
-                  ('Dos imágenes', 'Indica días distintos, marca Comparar y revisa las fechas reales de A y B. Pulsa Descargar y comparar.'),
-                  ('Años diferentes', 'Activa Buscar alrededor de cada fecha. Ajusta el margen de días de las dos ventanas de búsqueda.')),
-            p('Con Sentinel-2, <b>Nubes máx.</b> filtra teselas completas. Una tesela con poca nubosidad puede tener '
-              'nubes justo sobre el cierre. Activa <b>Excluir nubes y sombras</b> y comprueba la cobertura en la cuenca.'),
-            h('3. Guarda la consulta y vuelve a abrirla sin conexión'),
+                  ('Objetivo', 'Cómo elegir las tomas'),
+                  ('Una imagen', 'Pon el mismo día en Desde (A) y Hasta (B) o desmarca Comparar. Selecciona A y pulsa Descargar imagen.'),
+                  ('Dos imágenes', 'Indica días distintos. Con Comparar marcado, elige dos tomas diferentes y pulsa Descargar y comparar.'),
+                  ('Fechas alejadas', 'Deja activado Buscar alrededor de cada fecha. El margen inicial de ±10 días se aplica a cada fecha por separado.')),
+            p('Usa margen 0 para un día exacto. Para un intervalo continuo, '
+              'desmarca <b>Buscar alrededor de cada fecha</b>.'),
+            h('3. Guarda las imágenes para volver a abrirlas'),
             Image(str(Path(__file__).parent / 'manual_assets' / 'satelite-archivos.png'), width=441, height=441*30/579, hAlign='LEFT'),
-            p('Pulsa <b>Guardar satélite</b> en el visor o en la clasificación. El archivo <b>.hidrosatelite</b> reúne el producto, '
-              'las fechas y escenas elegidas, los GeoTIFF, la divisoria, los ajustes, la vista y las estadísticas. '
-              'Si has revisado las clases, guarda de nuevo para incluir las correcciones y el perímetro.'),
-            p('Usa <b>Abrir</b> para continuar sin descargar de nuevo. También admite consultas <b>.hidrosat</b> '
-              'y revisiones antiguas en ZIP o <b>revision.json</b>. Cierra la ventana con la X.'),
-            p('Guarda la consulta antes de descargar otras fechas con <b>Cargar en QGIS</b>. El programa retira los grupos '
-              'anteriores del mismo producto y limpia las descargas que ya no están en uso.'),
+            p('<b>Guardar satélite</b> reúne en un <b>.hidrosatelite</b> la divisoria, fechas, imágenes, ajustes y estadísticas. Tras supervisar, guarda en el mismo archivo para añadir la revisión.'),
+            p('En la cabecera, <b>Abrir proyecto</b> (<b>Abrir</b> en la captura) recupera las imágenes y abre <b>Reclasificación</b> si guardaste la revisión. Admite también <b>.hidrosat</b>, ZIP y <b>revision.json</b>.'),
+            p('Guarda antes de descargar otras fechas con <b>Cargar en QGIS</b>. Se retiran los grupos del mismo producto y se borran las descargas sin uso.'),
         ]),
         ('Cómo interpretar las imágenes', [
-            p('Comprueba el producto, la fecha y las unidades. Un píxel de salida más pequeño facilita la superposición '
-              'con otras capas, pero conserva el límite de detalle de la observación original.'),
-            table((124, 96, 262),
-                  ('Producto', 'Detalle', 'Lectura en el visor'),
-                  ('Sentinel-2', '10 m', 'El color natural muestra la escena. El NDVI refleja la actividad de la vegetación.'),
-                  ('Sentinel-2', '20 m', 'El NDMI indica humedad de la vegetación. El NBR ayuda a detectar zonas quemadas y el BSI, suelo expuesto.'),
-                  ('Sentinel-1 SSM', '1 km', 'Saturación superficial del suelo en %. Si pasa del 35 % al 50 %, aumenta 15 puntos porcentuales.'),
-                  ('Meteosat H40B', '2 km en el nadir', 'Intensidad instantánea en mm/h. Puede haber datos cada 10 min. En España el detalle es menor.'),
-                  ('Radar AEMET', 'Salida a 400 m', 'Reflectividad en dBZ o lluvia acumulada en 1 o 6 h. Los colores indican intervalos de la leyenda.'),
-                  ('NASA GIBS', 'Según capa', 'Imágenes en color de temperatura, nubes, nieve y tasa de lluvia. Interpreta cada producto con su leyenda.')),
-            p('Para descargar <b>SSM</b>, usa una cuenta de Copernicus Data Space o selecciona los GeoTIFF originales. '
-              'Al comparar con un pluviómetro, comprueba que las dos series utilizan el mismo horario.'),
-            p('En H40B, una tasa de <b>12 mm/h</b> equivaldría a <b>2 mm</b> en 10 minutos si se mantuviera constante. '
-              'Una imagen aislada solo describe el instante de observación.'),
+            p('En <b>Forestal</b>, las cinco primeras opciones proceden de Sentinel-2, misión del programa Copernicus de la UE operada por la ESA. Su sensor óptico MSI mide la luz solar reflejada. HidroCAUMAX usa reflectancia de superficie (nivel 2A).'),
+            table((128, 87, 267),
+                  ('Producto', 'Píxel', 'Qué puedes observar'),
+                  ('Color natural', '10 m', 'Rojo, verde y azul (B04, B03 y B02). Identifica masas forestales, caminos, claros y sombras.'),
+                  ('NDVI', '10 m', 'Compara infrarrojo cercano y rojo para seguir el verdor. NDVI = (B08 − B04) / (B08 + B04).'),
+                  ('NDMI, NBR y BSI', '20 m', 'Usan infrarrojo de onda corta. Indican humedad de la vegetación, áreas quemadas y suelo expuesto, respectivamente.'),
+                  ('Sentinel-1 SSM', '1 km', 'El radar de banda C atraviesa las nubes y estima la saturación superficial del suelo. Del 35 % al 50 % hay 15 puntos de aumento.')),
+            p('Las nubes ocultan el terreno en Sentinel-2. <b>Nubes máx.</b> filtra la tesela completa. <b>Excluir nubes y sombras</b> omite los píxeles que la máscara SCL identifica como nube, cirro o sombra de nube. Para SSM usa un token de Copernicus Data Space o los GeoTIFF originales.'),
+            h('Productos meteorológicos'),
+            p('<b>NASA GIBS</b> ofrece imágenes en color de temperatura, nubes, nieve y tasa de lluvia. Consulta la leyenda de cada capa. Los radares terrestres de <b>AEMET</b> muestran reflectividad en dBZ o lluvia acumulada en 1 o 6 h en una malla de salida de 400 m.'),
+            p('<b>Meteosat H40B</b> de EUMETSAT estima la intensidad cada 10 min si hay datos. El detalle es de 2 km en el nadir y más grueso en España. Una tasa de 12 mm/h daría 2 mm en 10 min solo si se mantuviera constante. Comprueba las horas UTC.'),
             h('Compara solo las zonas con datos válidos'),
-            p('Arrastra la línea de <b>Cortina</b> o selecciona <b>Lado a lado</b>. Usa la rueda para ampliar. '
-              'En <b>Diferencia</b> el cambio habitual es B − A. El dNBR sigue otra convención, descrita en la página siguiente.'),
-            p('Para los índices, elige <b>Cuenca</b>, <b>Solo buffer</b> o <b>Cuenca y buffer</b> según disponibilidad. '
-              '<b>Tolerancia ±</b> define el cambio que se considera estable. <b>Exportar CSV</b> guarda las estadísticas por zona.'),
-            p('En <b>Explicación detallada</b> puedes consultar la interpretación. <b>Lluvia previa · NASA POWER</b> '
-              'aporta el contexto regional de los 7 y 30 días UTC anteriores.'),
+            p('Activa <b>Ampliar visor</b>. Arrastra la línea de <b>Cortina</b> o elige <b>Lado a lado</b>. Usa la rueda para acercarte. <b>Diferencia</b> muestra B − A. El dNBR sigue el orden de la página siguiente.'),
+            p('Elige <b>Cuenca</b>, <b>Solo buffer</b> o <b>Cuenca y buffer</b>. <b>Tolerancia ±</b> indica qué cambio consideras estable. <b>Exportar CSV</b> guarda las estadísticas por zona.'),
+            p('Pulsa <b>Explicación detallada</b> para interpretar el producto. <b>Lluvia previa · NASA POWER</b> aporta el contexto regional de los 7 y 30 días UTC anteriores.'),
         ]),
         ('Incendios y P₀ supervisado', [
-            p('Mantén abierta la consulta con su MDT y el cálculo de P₀ interno CLC. En <b>Satélite</b>, '
-              'selecciona la misma divisoria y el producto <b>NBR · Áreas quemadas</b> de Sentinel-2.'),
-            h('1. Compara dos fechas'),
-            p('Elige una toma anterior y otra posterior al incendio. Excluye nubes y sombras y revisa la cobertura común. '
-              'Pulsa <b>Descargar y comparar</b> y después <b>Clasificar imágenes</b>.'),
-            p('<b>dNBR = NBR anterior − NBR posterior.</b> Al bajar de 0,62 a 0,18, el dNBR es +0,44. '
-              'Una cosecha o el cambio estacional también pueden explicar un descenso. La propuesta combina NBR, NDVI, '
-              'NDMI y MIRBI. Cada clase expresa indicios espectrales, sin asignar un porcentaje de probabilidad.'),
+            p('En <b>Satélite</b>, selecciona la divisoria, el ámbito <b>Forestal</b> y el producto '
+              '<b>Sentinel-2 · NBR · Áreas quemadas</b>. Puedes empezar sin tener una cuenca abierta.'),
+            h('1. Compara dos fechas y abre la clasificación'),
+            p('Elige una toma anterior y otra posterior al incendio. Pulsa <b>Descargar y comparar</b>. '
+              'Revisa la cobertura común. <b>Clasificar imágenes</b> abre la propuesta automática e inicia el '
+              'cálculo de P₀ inicial y posincendio.'),
+            p('<b>dNBR = NBR anterior − NBR posterior.</b> Si el NBR baja de 0,62 a 0,18, el dNBR es +0,44. '
+              'El orden cronológico se mantiene aunque intercambies A y B. Una cosecha o el cambio estacional '
+              'también pueden explicar un descenso.'),
+            p('La clasificación combina NBR, NDVI, NDMI y MIRBI y excluye nubes, agua y sombras. Las cuatro clases '
+              'expresan indicios espectrales. La severidad dNBR se calcula aparte.'),
             h('2. Revisa las clases sobre el fondo en color natural'),
-            p('En <b>Automática</b> comprueba el mapa, el recuento por clase y el P₀ inicial y posincendio. '
-              'Para corregir la propuesta, pasa a <b>Supervisada</b>. Alterna A y B y ajusta la transparencia.'),
+            p('En <b>Automática</b> revisa el mapa. Alterna A y B y ajusta la transparencia. '
+              'Pasa a <b>Supervisada</b> para confirmar o corregir las clases.'),
             Image(str(Path(__file__).parent / 'manual_assets' / 'supervision.png'), width=482, height=482*67/1110),
             table((122, 360),
                   ('Modo', 'Operación'),
                   ('Por clase', 'Con Asignar clase elige la clase actual y la nueva. La operación alcanza toda la clase, incluido el margen. Revertir recupera la propuesta original.'),
                   ('Por polígono', 'Marca al menos tres vértices. Selecciona Confirmar o Revertir para actuar sobre los píxeles de la zona delimitada.'),
-                  ('Sin correcciones', 'En Por clase, elige Asignar clase e indica la misma clase de origen y destino para conservar la clasificación.')),
-            p('Usa la rueda para acercarte y el botón central para desplazarte. <b>Ajustar imagen</b> recupera la vista completa. '
-              'En <b>Estado de revisión</b> puedes localizar los píxeles ya revisados.'),
+                  ('Sin correcciones', 'En Por clase, elige Asignar clase e indica la misma clase de origen y destino para conservar las clases actuales.')),
+            p('Usa la rueda para ampliar y el botón central para desplazarte. <b>Ajustar imagen</b> recupera la vista. '
+              '<b>Estado de revisión</b> muestra los píxeles revisados.'),
             h('3. Confirma la revisión y guárdala'),
-            p('<b>Aplicar Re-clasificación</b> ejecuta la operación, confirma todos los píxeles pendientes y recalcula la alternativa de P₀. '
-              'Comprueba el cambio antes de aplicarlo a la cuenca.'),
-            p('Espera a que termine el cálculo y pulsa <b>Guardar satélite</b>. Elige el mismo archivo y confirma '
-              'el reemplazo para actualizarlo con los dos rásteres de P₀. Con <b>Abrir</b> recuperarás la revisión. '
+            p('<b>Aplicar Re-clasificación</b> ejecuta la operación y confirma <b>todos</b> los píxeles pendientes, '
+              'incluido el margen. Si cambian las clases, se actualiza la propuesta de P₀. '
               '<b>Revertir todo</b> descarta las correcciones tras pedir confirmación.'),
+            p('<b>Guardar satélite</b> conserva la propuesta original, las correcciones y el perímetro. Para incluir ambos rásteres de P₀, guarda cuando termine el cálculo. Si cierras la revisión, pulsa <b>Clasificar imágenes</b> y elige <b>Supervisada</b> para retomarla.'),
         ]),
         ('Comparar y aplicar el P₀ tras un incendio', [
-            p('Solo las clases <b>Probable</b> y <b>Altamente probable</b> cambian el uso a zona quemada. El perfil 33400 asigna '
-              '15, 8, 6 y 4 mm a los grupos A, B, C y D. Las clases No detectado y Poco probable, las exclusiones y las zonas sin datos conservan el uso inicial.'),
-            h('Si faltan los dos valores de P₀'),
-            p('Abre el análisis de la misma divisoria con MDT, CLC2000 y grupos hidrológicos o pulsa '
-              '<b>Vincular cuenca…</b> y elige su <b>.hidrocuenca</b>. La vinculación permite consultar los umbrales '
-              'sin cambiar el mapa. Espera a que termine el recorte de CLC.'),
-            p('Tras confirmar la revisión, pulsa <b>Generar capa P₀ supervisado</b>. Compara las capas con '
-              '<b>Cortina</b>, <b>Lado a lado</b> o <b>Diferencia</b>.'),
+            p('Solo las clases <b>Probable</b> y <b>Altamente probable</b> pasan a zona quemada (33400). '
+              'Se asignan 15, 8, 6 y 4 mm a los grupos A, B, C y D. El resto de la cuenca conserva el uso inicial, '
+              'incluidas las zonas sin datos.'),
+            h('Comprueba con qué datos se ha calculado el P₀'),
+            p('Sin cuenca abierta ni vinculada, Satélite usa el <b>MDT25 del IGN</b>, <b>CLC2000</b> y <b>HYSOGs</b> '
+              'dentro de la divisoria. Si faltan datos, pulsa <b>Reintentar P₀</b>. Con <b>Vincular cuenca…</b> puedes '
+              'elegir un <b>.hidrocuenca</b> de la misma divisoria con MDT y recorte CLC2000.'),
+            p('Con la cuenca abierta o vinculada se usan su MDT y su selección de grupos. Tras confirmar la revisión, '
+              'pulsa <b>Generar capa P₀ supervisado</b> para comparar los dos mapas y guardar cada GeoTIFF.'),
             Image(str(Path(__file__).parent / 'manual_assets' / 'po-incendio.png'), width=478, height=478*558/940),
-            p('<b>Ejemplo de cuatro celdas.</b> La media baja de 31,00 a 18,50 mm. La diferencia B − A es −12,50 mm. '
-              'La cobertura común de ambos rásteres es del 100 %, aunque las imágenes permiten clasificar solo el 75 % de la superficie.'),
-            h('Guarda los dos mapas y activa el escenario'),
-            p('Para aplicar la propuesta, abre el análisis de la cuenca. '
-              'Cuando <b>Aplicar P₀ supervisado</b> se ilumine en verde claro, púlsalo y confirma el cambio en la cuenca.'),
-            p('Comprueba la nueva media en <b>Umbral Po</b> y la capa <b>Umbral Po interno // Reclasificado · Recorte cuenca</b> '
-              'en el grupo <b>HidroCAUMAX · Umbral Po</b>. El color expresa P₀ en mm. Guarda el proyecto para conservar el escenario. '
-              'Para volver al cálculo previo, pulsa <b>Restaurar P₀ original</b>.'),
+            p('<b>Ejemplo.</b> La media baja de 31,00 a 18,50 mm (B − A = −12,50 mm). Los dos rásteres '
+              'cubren el 100 % de la cuenca, aunque solo se clasificó el 75 %.'),
+            h('Activa el escenario en Análisis Cuenca'),
+            p('La vinculación es de solo lectura. Para cambiar el P₀, abre <b>Análisis Cuenca</b> con la misma '
+              'divisoria. Espera a que se actualice la propuesta, pulsa <b>Aplicar P₀ supervisado</b> y confirma.'),
+            p('Comprueba la nueva media en <b>Umbral Po</b>. Guarda el <b>.hidrocuenca</b> para conservar el escenario '
+              'y usa <b>Guardar satélite</b> para conservar la revisión. Para deshacer el cambio en la cuenca, pulsa '
+              '<b>Restaurar P₀ original</b>.'),
         ]),
         ('Umbral P₀ y grupos hidrológicos', [
-            p('En <b>Umbral Po</b> de Análisis Cuenca, elige el ráster que vas a aplicar y comprueba la superficie con datos. '
-              'El P₀ se expresa en mm.'),
-            table((158, 324),
+            p('En <b>Umbral Po</b> de IC-5.2 o SNCZI, comprueba la cobertura y la media en mm.'),
+            table((155, 327),
                   ('Fuente de P₀', 'Qué conviene comprobar'),
-                  ('MITECO · 500 m<br/>AdrlBallesteros · 100 m', 'Son rásteres de referencia. El tamaño de celda del MDT aparece junto al de la fuente y puede ser diferente.'),
-                  ('HidroCAUMAX CLC', 'El cálculo combina los usos CLC2000, el grupo hidrológico y la pendiente. Revisa el subtipo y el laboreo en Ajustar uso.'),
-                  ('HidroCAUMAX SIOSE-AR', 'El cálculo utiliza superficies de las cubiertas y sus equivalencias CLC–SNCZI. Revisa las asignaciones provisionales en el anejo.')),
-            h('Cómo usar tu propio ráster de P₀'),
-            p('En IC-5.2 o SNCZI, marca <b>Capa externa (tif • EPSG25830)</b> y elige un GeoTIFF de una banda en mm, '
-              'con el norte arriba y sin rotación. Se aplica la rampa predeterminada. La media pondera la superficie '
-              'válida dentro de la cuenca, incluye los ceros y excluye negativos y NoData. Si cancelas o el archivo '
-              'es incompatible, se mantiene la selección anterior.'),
-            h('Qué cambia al elegir el grupo de suelo'),
-            p('En <b>Capa de Grupos Hidrológicos</b> marca una o ambas fuentes y selecciona el criterio en <b>Aplicar</b>. '
-              'En consultas nuevas se marcan ambas y se aplica IGME.'),
-            p('<b>IGME-Permeabilidad</b> utiliza el mapa geológico de permeabilidad a escala 1:200.000. '
-              'La indicación de 50 × 50 m en la interfaz no garantiza ese detalle en el terreno. Contrasta el grupo inferido del sustrato con el suelo local.'),
-            table((106, 178, 198),
+                  ('MITECO · 500 m<br/>AdrLBallesteros · 100 m', 'Son rásteres de referencia. El tamaño de celda de la fuente y el del MDT pueden ser distintos.'),
+                  ('HidroCAUMAX CLC', 'Combina usos CLC2000, suelo y pendiente. En Ajustar uso revisa el subtipo y el laboreo.'),
+                  ('HidroCAUMAX SIOSE-AR', 'Pondera las cubiertas por superficie. Consulta en el anejo las equivalencias provisionales con CLC y SNCZI.')),
+            h('Cómo elegir entre IGME-Permeabilidad y HYSOGs'),
+            p('Con CLC o SIOSE-AR, las casillas indican qué fuentes se calculan. En una consulta nueva se marcan ambas y <b>Aplicar</b> selecciona <b>IGME-Permeabilidad</b>.'),
+            Image(str(Path(__file__).parent / 'manual_assets' / 'po-aplicar-igme.png'), width=450, height=450*63/642, hAlign='LEFT'),
+            p('Para usar <b>HYSOGs</b>, elígelo en <b>Aplicar</b>. Si dejas una sola fuente, se aplica directamente. Al reactivar las dos vuelve a proponerse IGME. Al abrir un proyecto se respeta la selección guardada.'),
+            p('<b>IGME</b> estima el grupo a partir de la permeabilidad del sustrato a escala 1:200.000. La malla de 50 m no aumenta el detalle del mapa. Contrasta el grupo con el suelo local.'),
+            table((110, 211, 161),
                   ('Grupo', 'Permeabilidad IGME', 'Infiltración potencial'),
                   ('A', 'Muy alta o alta', 'Alta'),
                   ('B', 'Media', 'Moderada'),
                   ('C', 'Baja', 'Lenta'),
                   ('D', 'Muy baja', 'Muy lenta')),
-            p('<b>HYSOGs</b> clasifica el suelo en una malla de unos 250 m. El programa trata los grupos duales '
-              'como D bajo la hipótesis de suelo sin drenaje artificial.'),
-            p('Para <b>viñedo 22100</b> y suelo B, el umbral pasa de 34 mm por debajo '
-              'del 3 % de pendiente a 28 mm a partir del 3 %. Con suelo C, esos valores son 19 y 15 mm.'),
-            p('Con ambas fuentes, <b>Po mayor</b>, <b>Po menor</b> y <b>Po media</b> combinan únicamente los dos promedios '
-              'de cuenca para el Método Racional. El ráster y la tabla conservan el criterio activo.'),
+            p('<b>HYSOGs</b> usa una malla de unos 250 m. Los grupos duales se tratan como D (sin drenaje artificial). <b>Po mayor</b>, <b>Po menor</b> y <b>Po media</b> combinan las dos medias de cuenca para el Método Racional. El ráster y la tabla mantienen el criterio de base.'),
+            h('Cómo usar un ráster propio'),
+            p('En <b>Capa externa (tif • EPSG25830)</b> elige un GeoTIFF de una banda en mm, sin rotación, norte arriba. La media por superficie incluye ceros y omite negativos y NoData. Si cancelas o falla la carga, se mantiene la selección.'),
         ]),
         ('SIOSE AR y cobertura del cálculo', [
             p('Selecciona <b>HidroCAUMAX SIOSE-AR</b> en <b>Umbral Po</b>. Cuando estén disponibles el MDT y los grupos de suelo, '
@@ -201,34 +185,23 @@ def pages():
               'Método Racional y en Clark. ModClark completa los huecos en la malla de cálculo por rondas con vecinas D8 válidas. Revisa la cobertura y las celdas completadas en el resumen.'),
         ]),
         ('Guardar y recuperar el trabajo', [
-            p('Elige el archivo según lo que quieras recuperar. En la ventana del <b>Método Racional</b>, '
-              '<b>Guardar</b> ocupa el extremo izquierdo. <b>Guardar punto</b> aparece sobre <b>Guardar Divisoria</b>. '
-              'Para recuperar un proyecto utiliza <b>Abrir</b> en la barra general de HidroCAUMAX.'),
-            table((133, 119, 230),
-                  ('Acción', 'Archivo', 'Qué conserva'),
-                  ('Guardar punto', 'GeoPackage<br/>(.gpkg)', 'Punto de estudio con geometría, coordenadas X e Y y sistema de referencia (SRC). Elige un nombre nuevo.'),
-                  ('Guardar Divisoria', 'GeoPackage o Shapefile', 'Polígonos de la divisoria. Si usas Shapefile, traslada juntos todos los archivos del mismo nombre.'),
-                  ('Guardar', 'Proyecto<br/>(.hidrocuenca)', 'Aplicación, resultados y capas de cálculo para volver a abrir la cuenca.')),
+            p('Para continuar el análisis guarda el proyecto. Usa las exportaciones de punto o divisoria para compartir únicamente la geometría.'),
+            table((138, 106, 238),
+                  ('Dónde guardar', 'Archivo', 'Qué recuperas'),
+                  ('Análisis Cuenca', '.hidrocuenca', 'Cuenca, datos de las pestañas, capas y aguacero sintético. Se conserva el episodio compatible, si existe.'),
+                  ('Hidrograma ModClark', '.hidrocuenca', 'La misma cuenca y un episodio de Clark, ModClark o ambos, con su lluvia, ajustes y resultados disponibles.'),
+                  ('Guardar satélite', '.hidrosatelite', 'Imágenes, fechas, ajustes y revisión de la clasificación en un archivo independiente.'),
+                  ('Guardar punto', 'GeoPackage', 'Punto de estudio, coordenadas y sistema de referencia.'),
+                  ('Guardar Divisoria', 'GeoPackage o Shapefile', 'Polígonos de la divisoria. Traslada juntos los archivos del Shapefile.')),
             h('Antes de abrir un proyecto'),
-            p('Guarda los cambios pendientes. <b>Abrir</b> limpia las capas de HidroCAUMAX antes de pedir el archivo, '
-              'incluso si cancelas el selector. Los archivos se conservan. Elige un proyecto <b>.hidrocuenca</b> o un <b>JSON</b> compatible. '
-              'Cada archivo nuevo conserva solo la última resolución de la divisoria. Para comparar dos mallas, guarda cada una con un nombre distinto.'),
+            p('Guarda tus cambios. <b>Abrir</b> en la barra general limpia las capas de HidroCAUMAX antes de pedir el <b>.hidrocuenca</b> o JSON, incluso si cancelas. Los archivos se conservan. Cada proyecto guarda la última malla. Usa nombres distintos para comparar resoluciones o episodios.'),
             h('Cómo recuperar una ventana minimizada en Windows'),
-            p('Al minimizar <b>Método racional</b>, la consulta de máximos o su <b>Análisis Cuenca</b>, '
-              'la barra aparece sobre la otra ventana o a un lado si falta espacio. Arrástrala por el título. '
-              'Pulsa la chincheta para fijarla y vuelve a pulsarla para moverla. Haz doble clic en el título para restaurar la ventana.'),
-            h('Vista 3D y datos del episodio'),
-            p('En las vistas nuevas, <b>Inicio</b> restablece la escala vertical real (1×). Si abres un HTML antiguo, '
-              'genera la vista de nuevo. Al comparar datos de satélite comprueba las fechas propias de cada sensor.'),
-            h('Conservar los datos del cálculo hidráulico'),
-            p('Antes de cambiar de cuenca guarda el episodio desde <b>Hidrograma ModClark</b>. Si has usado '
-              'el asistente de <b>13. Hidráulica</b>, conserva también el MDT del tramo y la red de drenaje. '
-              'Conserva las condiciones de contorno y la entrada del modelo. El Método Racional usa el caudal '
-              'punta Qp. Clark y ModClark transfieren el hidrograma completo Q(t).'),
+            p('Al minimizar la consulta o el análisis, arrastra la barra por el título. Usa la chincheta para fijarla o soltarla. Haz doble clic en el título para restaurar la ventana.'),
+            h('Vista 3D y cálculo hidráulico'),
+            p('En vistas nuevas, <b>Inicio</b> restablece la escala vertical real (1×). Para actualizar un HTML antiguo, genera la vista de nuevo.'),
+            p('Antes de cambiar de cuenca guarda el episodio desde <b>Hidrograma ModClark</b>. Para <b>13. Hidráulica</b>, conserva el MDT del tramo, la red de drenaje, las condiciones de contorno y la entrada del modelo. El Método Racional usa Qp. Clark y ModClark transfieren Q(t).'),
             h('Cómo actualizar el complemento'),
-            p('Guarda el proyecto y espera a que terminen las tareas. Pulsa <b>Actualizar</b> en la barra general. '
-              'Tras verificar e instalar la descarga, el complemento inicia la limpieza de capas y vuelve a abrir '
-              'HidroCAUMAX. En <b>Ayuda → Manual de Usuario</b> encontrarás la guía local.'),
+            p('Guarda el proyecto y espera a que terminen las tareas. Pulsa <b>Actualizar</b>. Tras verificar e instalar la descarga, el complemento limpia las capas y vuelve a abrirse. Consulta la guía local en <b>Ayuda → Manual de Usuario</b>.'),
         ]),
     ]
 

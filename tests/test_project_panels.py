@@ -4,18 +4,24 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+import numpy as np
+from osgeo import gdal
 from qgis.PyQt.QtCore import Qt
 from qgis.core import QgsPointXY
 
 import test_agroclimate_dialog as agro_fixture
 import test_clc2000_dialog as vector_fixture
-import test_internal_po_dialog as internal_fixture
+from test_igme_permeability import official, rectangle
+import test_rational_basin_dialog as basin_fixture
 import test_rational_manual_session as manual_fixture
 import test_soil_basin_dialog as soil_fixture
 
+from caumax_consulta import igme_hydrogeology, igme_hydrogeology_source as igme_source
 from caumax_consulta.basin_hydrology import basin_fingerprint
+from caumax_consulta.clc2000 import CLCFeature, clipped_edition
+from caumax_consulta.po_clip import crop_buffer_metres
 from caumax_consulta.project_files import read_archive, write_archive
 from caumax_consulta.project_map import capture_map, restore_map
 from caumax_consulta.project_panels import (capture_panels, remember_panels, restore_cached_panels,
@@ -34,8 +40,8 @@ class ProjectPanelTests(TestCase):
     def fixture(self, cls):
         cls.setUpClass()
         item = cls()
-        item.setUp()
         self.addCleanup(item.doCleanups)
+        item.setUp()
         self.addCleanup(item.tearDown)
         return item
 
@@ -45,7 +51,23 @@ class ProjectPanelTests(TestCase):
                         geometry_wkb=fx.wkb((500000, 4699800, 500150, 4700000)))
         dialog.analysis = replace(dialog.analysis, basin=basin)
         clc = fx.calculate(dialog, dialog.analysis)
-        igme = fx.publish_hydrogeology(dialog)
+        # Legacy 1:1M tables are intentionally invalidated on restore.
+        igme = dialog._igme_hydrogeology_controller
+        features = [
+            official(1, 'Q-A', 'ALTA', 'DETRÍTICAS (CUATERNARIO)-ALTA', 996,
+                     rectangle(500000, 4699800, 500050, 4699900)),
+            official(2, 'Q-A', 'ALTA', 'DETRÍTICAS (CUATERNARIO)-ALTA', 996,
+                     rectangle(500100, 4699800, 500150, 4699900)),
+            official(3, 'C-M', 'MEDIA', 'CARBONATADAS-MEDIA', 75,
+                     rectangle(500000, 4699900, 500150, 4700000)),
+        ]
+        response = dict(type='FeatureCollection', crs=igme_source._CRS, features=features)
+        with patch.object(igme_source, '_query', side_effect=[dict(objectIds=[1, 2, 3]), response]):
+            igme.show_result(igme_hydrogeology.analyze_hydrogeology(
+                dialog.analysis.geometry_wkb, dialog.analysis.crs_wkt))
+        self.assertEqual(igme.result.source_id, igme_source.IGME_SOURCE_ID)
+        self.assertCountEqual([f.code for f in igme.result.features], ['Q-A', 'C-M'])
+        self.assertAlmostEqual(igme.result.uncovered_km2, .005)
         soil = dialog._soil_basin_controller
         summary = SoilClipSummary((SoilClassArea(3, 30000., 100.),), 100., 30000., 30000.)
         soil.show_summary(dialog.analysis, (basin_fingerprint(dialog.analysis), None), summary)
@@ -211,26 +233,71 @@ class ProjectPanelTests(TestCase):
             self.assertTrue(soil.project.mapLayer(soil._clip_id).isValid())
 
     def test_extended_clc_buffer_survives_without_second_service_request(self):
-        fx = self.fixture(internal_fixture.InternalPoDialogTests)
-        fx.select_and_crop()
-        dialog = fx.fx.dialog
+        fx = self.fixture(basin_fixture.RationalBasinDialogTests)
+        fx.iface.messageBar = Mock()
+        dialog = fx.dialog
+        widget = dialog.basin_hydrology_widget
         internal = dialog._internal_po_controller
-        field = fx.fx.widget.po_internal_buffer_metres
+        soil = fx.fixture.folder / 'hysogs.tif'
+        basin_fixture._write(soil, np.full((9, 9), 3, np.float32),
+                             fx.fixture.transform, fx.fixture.reference)
+        dialog._soil_basin_controller.project_source = soil
+        for module in ('internal_po_controller', 'basin_dialog'):
+            self.enterContext(patch(f'caumax_consulta.{module}.results_directory',
+                                    return_value=fx.fixture.folder))
+        warnings = self.enterContext(patch('caumax_consulta.basin_dialog.QMessageBox.warning'))
+
+        def complete(task):
+            self.assertIsNotNone(task, widget.po_internal_status_label.text())
+            self.assertTrue(task.run(), task.error)
+            task.finished(True)
+            warnings.assert_not_called()
+
+        def calculate():
+            self.assertTrue(internal.timer.isActive())
+            internal.timer.stop()
+            internal._calculate()
+            complete(internal._task)
+
+        widget.set_po_soil_choice(dict(checked=['hysogs'], active='hysogs'))
+        widget.set_po_source('internal')
+        clc = dialog._clc2000_controller
+        clc._timer.stop()
+        a = dialog.analysis
+        feature = CLCFeature('112', 'Uso simulado', bytes(a.geometry_wkb))
+        clc.result = clipped_edition((feature,), a.geometry_wkb, a.crs_wkt)
+        clc.crop_changed.emit()
+        calculate()
+        self.assertEqual(dialog.rational_p0_input()[1:], ('internal', 8.))
+        self.assertIn('8,00 mm', widget.po_internal_interpretation.text())
+        self.assertEqual(widget.snapshot()['po_internal_info']['rows'][0]['code'], '11200')
+        self.assertEqual(widget.po_internal_table.rowCount(), 3)
+        widget.po_internal_clip_button.click()
+        complete(dialog._po_internal_clip_task)
+        self.assertTrue(widget.po_internal_edit_button.isEnabled())
+        self.assertTrue(widget.po_internal_buffer_check.isChecked())
+        field = widget.po_internal_buffer_metres
+        self.assertTrue(field.isEnabled())
+        self.assertEqual(crop_buffer_metres(gdal.Open(str(dialog._po_internal_clip_path))), 500)
         field.setValue(1100)
         field.editingFinished.emit()
-        source = dialog._clc2000_controller.result
+        source = clc.result
         context = replace(source, buffered_features=source.features)
-        with patch('caumax_consulta.clc2000.clip_basin', return_value=context):
-            fx.complete(fx.pending())
+        with patch('caumax_consulta.clc2000.clip_basin', return_value=context) as remote:
+            calculate()
+            remote.assert_called_once()
+            self.assertEqual(remote.call_args.kwargs['buffer_m'], 1100)
         data = document(dialog)
         internal.expanded_clc = None
-        restore_panels(dialog, data)
+        self.assertTrue(restore_panels(dialog, data))
         self.assertEqual(internal.expanded_clc, (1100, context.buffered_features))
         with patch('caumax_consulta.clc2000.clip_basin') as remote:
             field.setValue(800)
             field.editingFinished.emit()
-            fx.complete(fx.pending())
+            calculate()
             remote.assert_not_called()
+        self.assertEqual(widget.snapshot()['po_internal_info']['buffer_metres'], 800)
+        self.assertEqual(crop_buffer_metres(gdal.Open(str(dialog._po_internal_clip_path))), 800)
         self.assertEqual(dialog.rational_p0_input()[2], 8.)
 
     def test_manual_series_retains_edited_and_reference_values(self):

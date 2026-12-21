@@ -383,15 +383,19 @@ class SatelliteDialog(QDialog):
             for provider in _SOURCES[source_index]:
                 for item in provider.PRODUCTS:
                     icon = Path(__file__).parent / 'assets' / 'satellite_products' / f"{item['id']}_{model}.svg"
-                    if icon.is_file():
-                        self.product.addItem(QIcon(str(icon)),item['label'],item['id'])
-                    else:self.product.addItem(item['label'], item['id'])
+                    metres = item['resolution']
+                    label = f"{item['label']} · {metres}×{metres}m"
+                    self.product.addItem(QIcon(str(icon)) if icon.is_file() else QIcon(), label, item['id'])
+            # Keep the suffix visible in a narrow dialog without widening the form.
+            popup = self.product.view()
+            popup.setMinimumWidth(popup.sizeHintForColumn(0) + 2 * popup.frameWidth())
         self._product_changed()
 
     def _product_changed(self, *_):
         product = self._product()
         self.note.setText(product['note'])
-        self.product.setToolTip(product['label'])
+        self.product.setToolTip(self.product.currentText() + '\nTamaño de píxel de partida. '
+                                'El detalle real depende del sensor y del producto.')
         provider = self._provider()
         for widget in (self.cloud_label, self.cloud, self.mask):
             widget.setVisible(provider is satellite_sentinel)

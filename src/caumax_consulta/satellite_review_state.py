@@ -42,8 +42,13 @@ def _capture(view, opened):
         data.update(rgba=pixels.transpose(2, 0, 1).copy(), factor=item.scale(),
                     offset=[item.pos().x(), item.pos().y()])
     panel = getattr(view, 'po_panel', None)
-    if panel is not None and panel.result is not None and np.array_equal(panel.last_classes, view.review.reviewed):
-        data['po'] = dict(panel.result)
+    if panel is not None and np.array_equal(panel.last_classes, view.review.reviewed):
+        if panel.result is not None:
+            data['po'] = dict(panel.result)
+        elif getattr(panel.archived, 'perimeter', None) is not None:
+            # Closing the editor before P₀ is ready must keep the saved outline
+            # available on the next opening, even without the source layers.
+            data['perimeter'] = deepcopy(panel.archived.perimeter)
     return data
 
 

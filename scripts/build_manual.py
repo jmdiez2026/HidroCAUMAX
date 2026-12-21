@@ -32,7 +32,8 @@ MANUAL_BARS = {
     'Las cinco pestañas de IC-5.2 Análisis Cuenca': 'analisis-manual.png',
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
-REVISION = '1.0.5'
+PUBLIC_VERSION = '1.0.5'
+REVISION = '1.0.288'
 REVIEW_DATE = '21/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -92,8 +93,8 @@ CHAPTERS = [
    ('Acciones de la barra', None),
  ], [
    ('Cuenca', 'Elige el mapa de caudales máximos para más de 50 km² o el Método Racional para 50 km² o menos.'),
-   ('Hidrograma ModClark', 'Configura la lluvia, la humedad antecedente y los modelos Clark y ModClark.'),
-   ('Satélite', 'Compara imágenes y supervisa la clasificación de incendios.'),
+   ('Hidrograma ModClark', 'Abre una cuenca, elige lluvia sintética o manual y guarda el episodio de Clark, ModClark o ambos en el mismo <b>.hidrocuenca</b>.'),
+   ('Satélite', 'Pulsa <b>Indicar con ratón (500x500m)</b> o <b>Abrir proyecto</b>. Puedes trabajar sin abrir Análisis Cuenca.'),
    ('Abrir', 'Limpia el mapa antes de elegir el proyecto. Si cancelas, los archivos se conservan.'),
    ('Limpiar','Conserva los dos grupos de inicio y Google Terrain. Pide confirmación para retirar las demás capas y borrar sus archivos locales.'),
    ('Actualizar','Comprueba si hay una versión compatible y permite instalarla.'),
@@ -129,7 +130,7 @@ CHAPTERS = [
  ('Consulta SNCZI de caudales máximos', [
    ('Acceso', 'En CAUMAX selecciona <b>Mapa de caudales máximos → Consulta de capas de caudales máximos</b>. Este diálogo conserva la consulta nativa de CAUMAX, con coordenadas y periodos de retorno.'),
    ('Periodos', 'Los mapas de caudales máximos corresponden a <b>2, 5, 10, 25, 100 y 500 años</b>. En la ventana SNCZI se elige uno de estos mapas nativos. Las opciones de interpolación Q-T son herramientas diferentes y no sustituyen por sí mismas un mapa oficial. Verifica siempre el punto, su sistema de coordenadas y la capa oficial seleccionada.'),
-   ('Análisis de cuenca', 'El botón azul <b>SNZI-Análisis Cuenca</b> abre la delineación, la tabla de morfología con <b>J y J10-85</b>, la hipsometría y el perfil longitudinal interactivo. Permite recortar, aplicar rampas, editar y exportar <b>P₀</b> y <b>Pd-T</b>, así como consultar y exportar los grupos del suelo <b>HYSOGs</b>. Los resultados Qci conservan sus fuentes oficiales.'),
+   ('Análisis de cuenca', 'El botón azul <b>SNZI-Análisis Cuenca</b> abre la delineación, la tabla de morfología con <b>J y J10-85</b>, la hipsometría y el perfil longitudinal interactivo. Permite recortar, aplicar rampas, editar y exportar <b>P₀</b> y <b>Pd-T</b> y comparar <b>IGME-Permeabilidad</b> con <b>HYSOGs</b>. Los resultados Qci conservan sus fuentes oficiales.'),
    ('Caudales máximos régimen natural SNCZI', 'La tabla muestra los seis cuantiles oficiales del punto. Usa <b>Consultar Q(T)</b> o <b>Consultar T(Q)</b> para estimar la relación entre caudal y período. Los dos gráficos se mantienen lado a lado al estrechar la ventana. <b>Permitir extrapolación</b> empieza marcada.'),
    ('Caudal a lo largo del curso', '<b>Caudal máximo (Qci-n) · Curso principal</b> muestra las celdas del curso con caudal de la red SNCZI &gt; 50 km². El gráfico termina en la última celda con caudal. Si está disponible el área drenante D8, aparece también <b>Aportación específica · Curso principal</b>, calculada al dividir caudal entre área. Haz clic en el gráfico para localizar la celda en el mapa.'),
    ('Guardado', 'Pulsa <b>Guardar consulta Caudales SNZI</b> y elige una ubicación para el archivo <b>.hidrocuenca</b>. El programa propone <b>C:\\HidroCAUMAX\\ConsultaMapasMaximos</b>. <b>Abrir Consulta</b>, dentro de esta ventana de cuenca, admite documentos SNCZI. Para cambiar de método utiliza el botón de la barra superior.'),
@@ -139,7 +140,7 @@ CHAPTERS = [
    ('1. Selecciona la cuenca', 'Abre <b>Método Racional</b>. Si necesitas localizar un río, despliega <b>Búsqueda de ríos</b> y utiliza <b>Nombre</b> y <b>Zoom</b>. En <b>Configurar capas de cálculo</b> puedes revisar el MDT, las direcciones D8, la lluvia, la torrencialidad, el umbral y la cuenca mínima. El MDT y las direcciones deben compartir sistema de coordenadas, tamaño de celda y origen de malla.'),
    ('2. Define el periodo y el cierre', 'Elige un periodo de retorno o escribe un valor de <b>2 a 500 años</b>. Pulsa <b>Seleccionar en mapa</b> y marca un cierre válido en la red. Al soltar el ratón se calculan las variables intermedias, se propone el corrector regional medio del umbral y se obtiene el caudal punta. Si escribes X e Y, termina la edición de las coordenadas.'),
    ('3. Revisa los datos', 'Puedes modificar cualquiera de las <b>19 variables intermedias</b>. Cada cambio válido recalcula las variables que dependen de él y el caudal. La marca verde identifica una sustitución manual. Borra el valor para recuperar el automático. Al elegir otro cierre se descartan las sustituciones del anterior.'),
-   ('4. Abre IC-5.2 Análisis Cuenca', 'Con un MDT más fino que 500 m, el área y el tiempo de concentración del curso principal <b>Tc(L)</b> pasan al cálculo. Para utilizar <b>Tc(L10-85)</b> se pide confirmación. Comprueba también la media de P₀ de la fuente seleccionada y la precipitación para el T de cálculo. Los recortes y el terreno pueden cambiar estas medias.'),
+   ('4. Abre IC-5.2 Análisis Cuenca', 'Al cambiar el MDT o la capa de P₀, el modo automático ejecuta <b>Calcular variables intermedias</b> y recalcula el caudal cuando los datos están listos. Con un MDT más fino que 500 m se aplican el área y <b>Tc(L)</b>. Para usar <b>Tc(L10-85)</b> se pide confirmación.'),
    ('Botones junto al logotipo de GEA', None),
    ('5. Guarda el trabajo', 'Con la cuenca calculada, pulsa <b>Guardar</b> junto al logotipo GEA. Si aún no has abierto el análisis, se abrirá y el programa esperará a que esté listo para pedirte el nombre del archivo .hidrocuenca. Para exportar el cierre a SHP, usa <b>Guardar Cierre</b> dentro del análisis.'),
  ], [
@@ -202,6 +203,7 @@ CHAPTERS = [
    ('Duración y número de bloques', 'La duración D comienza en <b>Tc</b>. Para fijar otra, elige <b>Otra (h)</b>. Las flechas permiten cambiarla de minuto en minuto hasta 24 h. Se proponen 10 bloques. Elige <b>N.º bloques</b> para calcular Δt o escribe <b>Δt (min)</b> para ajustar N al entero más próximo. Con D en horas y Δt en minutos, <b>60 × D = N × Δt</b>.'),
    ('Patrón temporal', 'Elige el máximo central, al 25 %, al 75 %, al inicio o al final, o selecciona una lluvia uniforme. El reparto conserva el total P(D). Con bloques alternos centrados y N par, el máximo ocupa el segundo de los dos intervalos centrales. El segundo mayor va justo antes y el tercero justo después.'),
    ('Cómo se obtiene cada bloque', 'Para cada duración t se calcula P(t) = I(t) × t con t en horas. Los incrementos entre duraciones sucesivas se distribuyen según el patrón. La intensidad de un bloque de precipitación Pi es <b>60 × Pi / Δt</b> en mm/h.'),
+   ('Si utilizas lluvia manual en Hidrograma', 'Esta pestaña conserva el aguacero sintético. Para ver o editar la serie manual, abre el mismo <b>.hidrocuenca</b> desde <b>Hidrograma ModClark</b> (pág. 76).'),
    ('Duración crítica', 'En SNCZI, especialmente para cuencas de más de 50 km², D = Tc puede no producir el caso más desfavorable. Compara varias duraciones con el mismo periodo de retorno.'),
  ], [
    ('IC-5.2 manual', 'Usa la Id-T efectiva del formulario. Si incorpora Ccc o una edición, se respeta una sola vez. Modificar I(Tc) o P(Tc) por separado no fija toda la curva IDF.'),
@@ -236,9 +238,9 @@ CHAPTERS = [
    ('Exportar XLS', 'El libro XLSX contiene la hoja <b>IDF y Pluviograma</b> con las tablas y dos gráficos. La selección de series se conserva. En el libro interactivo, B6 selecciona el punto IDF y O6 el bloque. Usa 0 para quitar el resaltado. Los formatos adicionales dependen del conversor y de Excel. También puedes exportar las figuras en PNG, SVG o PDF.'),
  ]),
  ('Resolución MDT y hojas nativas de 2 m', [
-   ('Elegir la resolución', 'En <b>Resolución MDT</b> elige la malla de partida de CAUMAX o cambia a <b>100, 25, 5 o 2 m</b>. SNCZI parte de 500 m. El cambio recalcula la cuenca y sus parámetros. Con el Método Racional vinculado se actualiza también el P₀ medio.'),
+   ('Elegir la resolución', 'En <b>Resolución MDT</b> elige la malla de CAUMAX o cambia a <b>100, 25, 5 o 2 m</b>. SNCZI parte de 500 m. Comprueba el cierre y la nueva divisoria.'),
    ('Cómo se obtiene el MDT de 100 m', 'Cada cota es la media de <b>4 × 4 celdas del MDT25</b> del CNIG. Si la casilla está desactivada, comprueba el aviso de cobertura y actualiza la consulta de resoluciones. El MDT25 debe cubrir toda la zona de cálculo.'),
-   ('Qué se actualiza en modo automático', 'Comprueba el cierre al cambiar de malla. <b>Morfometría</b> transfiere el área y el tiempo de concentración del curso completo <b>Tc(L)</b>. La cruz verde marca el nuevo punto más alejado.'),
+   ('Qué se actualiza en modo automático', 'Al cambiar el MDT o el P₀, el Método Racional actualiza las variables y el caudal. Si el P₀ está pendiente, espera y comprueba la cobertura. <b>Morfometría</b> aporta el área y <b>Tc(L)</b>. La cruz verde indica el punto más alejado.'),
    ('Relieve y altitud en el mapa', 'QGIS sustituye las capas de relieve y altitud al cambiar de malla y las retira al volver a 500 m. Los rásteres de origen se conservan.'),
    ('Cobertura oficial de 25 y 5 m', 'El complemento consulta la cobertura IGN/CNIG mediante la API de coberturas de IDEE. Si hay datos válidos para la zona, descarga y prepara el terreno a su resolución nativa. El estado y el texto de ayuda de cada casilla muestran la disponibilidad.'),
    ('MDT02 regional de Castilla y León', 'Al elegir <b>2mx2m</b>, HidroCAUMAX puede buscar teselas de la cobertura regional de ITACyL distribuida por SCAYLE. La búsqueda comprueba la extensión de trabajo. Si la cobertura regional no basta, el aviso ofrece seleccionar hojas locales.'),
@@ -314,7 +316,7 @@ CHAPTERS = [
  ]),
  ('Recortes de P₀ y Pd-T', [
    ('Dónde empezar', 'Delinea la cuenca y comprueba el cierre y el MDT activo. En ambos diálogos de análisis, los recortes aparecen en las pestañas <b>Umbral Po</b> y <b>Lluvias Máximas (Pd-T)</b>.'),
-   ('Umbral de escorrentía P₀', 'Con una cuenca delimitada, compara <b>MITECO</b> a 500 × 500 m, <b>AdrLBallesteros</b> a 100 × 100 m y los cálculos de <b>HidroCAUMAX</b> con <b>CLC</b> o <b>SIOSE AR</b> en la malla del MDT activo. Marca una fuente y pulsa <b>Recortar</b>. En IC-5.2 automático, la media de la fuente elegida se transfiere como P₀ básico antes de aplicar βm y FT. En el formulario manual el umbral lo introduces tú.'),
+   ('Umbral de escorrentía P₀', 'Compara <b>MITECO</b> (500 m), <b>AdrLBallesteros</b> (100 m) o <b>HidroCAUMAX CLC</b> y <b>SIOSE-AR</b> con el MDT activo. Para estos últimos, <b>Aplicar</b> propone <b>IGME-Permeabilidad</b>. Puedes elegir HYSOGs (pág. 68). Marca la fuente y pulsa <b>Recortar</b>. IC-5.2 toma la media como P₀ básico antes de βm y FT. En modo manual lo introduces tú.'),
    ('Precipitación Pd-T', 'Elige el período en el selector situado junto a <b>Recorte capa Pd-T</b> y pulsa el botón. El selector ofrece las capas CEDEX de 2, 5, 10, 25, 100 y 500 años. El período del recorte puede elegirse independientemente del valor usado para <b>Consultar Pd(T)</b>.'),
    ('Capas en QGIS', 'QGIS muestra el último recorte de cada tipo fuera de <b>CAUMAX_CAPAS</b>. Puedes tener a la vez un recorte P₀ y otro Pd-T. El recorte guarda una copia de trabajo y conserva intacto el ráster oficial.'),
    ('Conservar un resultado de P₀', 'La media calculada de cada fuente permanece en <b>rojo y negrita</b> para comparar resultados. Al cambiar de fuente, HidroCAUMAX sustituye la capa de trabajo anterior en QGIS y retira su copia temporal. Pulsa <b>Exportar</b> antes de cambiar si necesitas conservar el GeoTIFF.'),
@@ -324,8 +326,9 @@ CHAPTERS = [
  ('Grupos hidrológicos HYSOGs y textura LUCAS', [
    ('Ver el mapa de grupos', 'En <b>Complementos → HidroCAUMAX</b> pulsa <b>Cargar o retirar capas HidroCAUMAX</b> y activa <b>HYSOGs250m · Grupos hidrológicos</b> en el árbol de QGIS. La cobertura incluida comprende la Península, Illes Balears, Canarias, Ceuta y Melilla. Puedes combinar su transparencia con <b>Corine Land Cover</b> para examinar los grupos bajo distintos usos del suelo.'),
    ('Interpretar las clases', 'HYSOGs250m clasifica el potencial relativo de escorrentía a escala regional. El grupo A tiene el menor potencial y el D el mayor. Una clase doble, por ejemplo <b>B/D</b>, indica B en condiciones drenadas y D en condiciones sin drenar. Consulta la <link href="https://daac.ornl.gov/cgi-bin/dsviewer.pl?ds_id=1566HSGs" color="#006F9B"><u>ficha oficial de ORNL DAAC</u></link> en inglés.'),
-   ('Consultar una cuenca', 'En <b>Umbral Po</b>, la tabla del cálculo interno combina los grupos HYSOGs, los usos de CLC2000 y la pendiente del terreno. La primera columna agrupa las filas con el mismo comportamiento hidrológico del suelo. En un grupo dual se toma la condición D, salvo que se justifique el drenaje y se adapte el dato de entrada.'),
+   ('Consultar una cuenca', 'En <b>Umbral Po</b> elige <b>HidroCAUMAX CLC</b> y cambia <b>Aplicar</b> de IGME-Permeabilidad a <b>HYSOGs</b>. La tabla cruza el grupo de suelo con el uso CLC2000 y la pendiente. Los grupos duales se tratan como D, salvo que se justifique el drenaje y se adapte el dato de entrada.'),
    ('Vincular la tabla y el mapa', 'Pulsa en la primera columna de la tabla para destacar el grupo entero en QGIS. Pulsa en el código o la descripción para restringir el realce al uso dentro del grupo. Si la pendiente o el laboreo distinguen varias filas, pulsa su casilla para ver esa clase. Repite el clic para quitar el realce temporal.'),
+   ('Ejemplo con viñedo 22100', 'Con suelo B, el P₀ pasa de 34 mm por debajo del 3 % de pendiente a 28 mm a partir del 3 %. Con suelo C, esos valores son 19 y 15 mm.'),
    ('Recortar y guardar', 'Pulsa <b>Recorte capa HYSOGs</b> para añadir al mapa el recorte de la cuenca con los colores de sus clases. El recorte conserva la malla de HYSOGs, se carga fuera de <b>CAUMAX_CAPAS</b> y aparece visible con la leyenda plegada. Pulsa <b>Exportar HYSOGs</b> para guardar un GeoTIFF que conserva sus clases y paleta. Ambos diálogos proponen <b>Grupos Hidrológicos HYSOGs.tif</b>.'),
    ('Cargar GeoTIFF de referencia', 'En <b>Complementos → HidroCAUMAX</b>, <b>Cargar HYSOGs250m original…</b> admite el ráster de ORNL DAAC y <b>Cargar textura LUCAS…</b> el de textura USDA superficial (0 a 20 cm, 500 m) del <link href="https://esdac.jrc.ec.europa.eu/content/topsoil-physical-properties-europe-based-lucas-topsoil-data" color="#006F9B"><u>Centro Europeo de Datos de Suelos</u></link>. Usa <b>Descarga oficial</b> para abrir la fuente y <b>Seleccionar GeoTIFF…</b> para incorporar el archivo que hayas obtenido.'),
  ]),
@@ -402,6 +405,8 @@ CHAPTERS = [
    ('Guardar en modo automático', r'Pulsa <b>Guardar</b> en la barra GEA o el botón de guardado del análisis IC-5.2. Ambos proponen guardar un archivo <b>.hidrocuenca</b> en <b>C:\HidroCAUMAX\IC-5.2 Aplicaciones</b>. Espera a que termine la delimitación antes de guardar.'),
    ('Guardar en modo manual', 'El proyecto conserva el periodo, el escenario climático, el punto opcional, los valores de referencia y los que has escrito. También guarda los ajustes del aguacero y las ediciones de Pd y Ccc por periodo. Puedes guardar un cálculo incompleto y terminarlo más tarde.'),
    ('Guardar consulta SNCZI', 'Guarda en <b>ConsultaMapasMaximos</b> o elige otra carpeta. En SNCZI e IC-5.2 se conserva la última divisoria calculada. Si usaste un MDT de 100 m, guardar el proyecto no inicia un cálculo a 5 m.'),
+   ('Añadir un hidrograma al proyecto', 'En <b>Hidrograma ModClark</b>, abre el archivo de la cuenca, configura el episodio y pulsa <b>Guardar</b>. Elige el mismo nombre para actualizarlo. Usa otro nombre para comparar dos simulaciones. Cada archivo conserva un episodio, que puede incluir ambos modelos.'),
+   ('Guardar imágenes de satélite', 'En <b>Satélite</b>, pulsa <b>Guardar satélite</b> para crear un <b>.hidrosatelite</b> independiente. Si aplicas el P₀ supervisado, guarda también la cuenca para recuperar ese umbral.'),
    ('Antes de guardar', 'Verifica coordenadas, resolución, caudales, geometría y estado de los recortes. Si el guardado muestra algún aviso, lee qué resultados ha podido conservar.'),
  ]),
  ('Abrir proyecto: identificación automática', [
@@ -409,6 +414,7 @@ CHAPTERS = [
    ('Elige el archivo', 'Selecciona el archivo <b>.hidrocuenca</b> de la consulta SNCZI o de la aplicación IC-5.2, automática o manual. El programa identifica su contenido y recupera las capas, los estilos y el encuadre guardados.'),
    ('Cómo recuperar un cálculo manual', 'Selecciona la aplicación en <b>Abrir</b> de la barra superior. HidroCAUMAX reconoce el contenido, abre el formulario manual y recalcula con los datos guardados. Si elegiste un punto, vuelve a dibujar el círculo de 500 m. Pulsa <b>IC-5.2 Análisis Cuenca</b> para retomar el aguacero. Las consultas cartográficas auxiliares se actualizan al entrar en sus pestañas.'),
    ('Consultas SNCZI y aplicaciones con cuenca', 'Con el punto y el periodo recuperados, el <b>Método racional</b> calcula primero las variables intermedias y después el caudal. <b>Máximos</b> consulta el caudal del periodo seleccionado. Si el cálculo falla, revisa las capas. En una consulta vacía, elige el punto en el mapa.'),
+   ('Qué abre cada ventana', 'En <b>Análisis Cuenca</b> recuperas las pestañas de la cuenca y el aguacero sintético. En <b>Hidrograma ModClark</b> recuperas los datos de cuenca necesarios para simular y el episodio guardado (pág. 76). En <b>Satélite → Abrir proyecto</b>, elige un <b>.hidrocuenca</b> para usar su divisoria o un <b>.hidrosatelite</b> para recuperar las imágenes.'),
    ('Si cancelas o el archivo no es válido', 'La limpieza ya se ha realizado. Las capas retiradas no vuelven al mapa al cancelar el selector o al rechazar un archivo dañado. Puedes repetir <b>Abrir</b> y elegir otro archivo. Si la limpieza falla, el selector no se abre.'),
    ('Compatibilidad', 'Los archivos <b>.json</b> y <b>.caumax.json</b> antiguos siguen siendo legibles. Si solo contenían rutas, algunos resultados pueden requerir sus archivos originales. Para conservar una copia portable, comprueba los datos recuperados y vuelve a guardar como <b>.hidrocuenca</b>.'),
  ]),
@@ -675,7 +681,7 @@ GUIDES = {
     ],
     'Recortes de P₀ y Pd-T': [
         ('Elegir el umbral de una cuenca de 45,5 km²',
-         'Abre <b>Umbral Po</b> con MDT de <b>25 m</b>. La captura histórica muestra tres fuentes. En la versión actual elige <b>HidroCAUMAX CLC</b>.',
+         'Abre <b>Umbral Po</b> con MDT de <b>25 m</b>. La captura histórica muestra tres fuentes. Para este ejemplo, elige <b>HidroCAUMAX CLC</b> y <b>HYSOGs</b> en <b>Aplicar</b>.',
          [('po-09-fuentes', 'Las medias son 22,85 mm a 100 m, 18,27 mm a 500 m y <b>17,30 mm</b> para el P₀ interno de 25 m. La mediana es 14 mm y el rango, de 8 a 31 mm.'),
           ('po-02-clases', 'Cada fila agrupa celdas que comparten suelo, uso y, cuando procede, pendiente y laboreo. La media pondera la superficie de cada clase.'),
           ('po-03-interpretacion', 'Lee la interpretación para identificar el grupo dominante y el área sensible a la pendiente.')],
@@ -839,10 +845,10 @@ story = [
     Spacer(1, 12),
     para('Ejercicios con la aplicación', 'h2'),
     para('Calcula el caudal de una cuenca de 3 km². Distribuye una lluvia de 30 minutos en seis bloques y compara la escorrentía para tres condiciones de humedad.'),
-    para('Compara el P₀ antes y después de un incendio con Satélite. Consulta el anejo SIOSE a CLC. Guarda el pluviograma en Excel y comprueba cómo cambia el hidrograma con la humedad antecedente en Clark y ModClark.'),
+    para('Compara IGME-Permeabilidad con HYSOGs y revisa cómo cambia el P₀ tras un incendio. Guarda un episodio de Clark o ModClark con lluvia manual y recupera el aguacero sintético de la misma cuenca.'),
     Spacer(1, 6),
     para('JM Diez-Hernández', 'h2'),
-    para(f'Revisión {REVISION} · {REVIEW_DATE}', 'index'),
+    para(f'Edición {PUBLIC_VERSION} · Revisión {REVISION} · {REVIEW_DATE}', 'index'),
     Spacer(1, 15),
     para('<link href="#contents" color="#006F9B"><u>Abrir el índice</u></link>', 'index'),
     PageBreak(),
@@ -894,10 +900,13 @@ for num, (name, entries, *tables) in enumerate(CHAPTERS, 1):
         story.append(para('Accesos rápidos a las novedades', 'h2'))
         for target, label in [
             ('Resolución MDT y hojas nativas de 2 m', 'Obtener una malla de 100 m a partir del MDT25'),
+            ('Umbral P₀ y grupos hidrológicos', 'Elegir IGME-Permeabilidad o HYSOGs en Aplicar'),
+            ('Satélite en la cuenca', 'Abrir una cuenca o recuperar imágenes desde Satélite'),
             ('Incendios y P₀ supervisado', 'Revisar un incendio y guardar la consulta en .hidrosatelite'),
             ('Comparar y aplicar el P₀ tras un incendio', 'Comparar los dos umbrales y exportar los GeoTIFF'),
             ('Configurar Clark y ModClark', 'Elegir la humedad antecedente en Clark y ModClark'),
             ('Introducir el pluviograma', 'Guardar la lluvia sintética o manual en un XLS de dos columnas'),
+            ('Guardar, exportar y comparar', 'Guardar la lluvia manual y el aguacero sintético en el mismo proyecto'),
             ('Anejo · SIOSE a CLC · zonas artificiales', 'Buscar una equivalencia SIOSE a CLC para los grupos A, B, C y D'),
         ]:
             page = TITLE_NAMES.index(target) + 1
@@ -975,6 +984,24 @@ def page_links(document, page):
     return links
 
 
+def manual_source_hashes():
+    """Use the same inputs to generate the manual and detect stale previews in CI."""
+    def hashes(paths):
+        entries = {}
+        for path in paths:
+            raw = path.read_bytes()
+            if path.suffix != '.png':
+                raw = raw.replace(b'\r\n', b'\n')
+            entries[path.relative_to(ROOT).as_posix()] = hashlib.sha256(raw).hexdigest()
+        return entries
+
+    return {
+        'sources_sha256': hashes([Path(__file__).resolve(), RAMP_SOURCE, *sorted(FIGURES.glob('*.png'))]),
+        'chapter_sources_sha256': hashes([*sorted(FIGURES.parent.glob('manual_*.py')),
+                                          FIGURES.parent / 'siose_rows.py', FIGURES / 'siose.json']),
+    }
+
+
 def build_manual():
     pdf_name = 'Manual_HidroCAUMAX_v1.0.pdf'
     with TemporaryDirectory(dir=OUT) as folder:
@@ -1004,19 +1031,8 @@ def build_manual():
             'titles': TITLE_NAMES,
             'links': links,
             'pdf_sha256': hashlib.sha256(pdf.read_bytes()).hexdigest(),
-            'sources_sha256': {
-                path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
-                for path in (Path(__file__).resolve(), RAMP_SOURCE)
-            },
+            **manual_source_hashes(),
         }
-        # El flujo de regeneración compara sources_sha256 con sus entradas históricas.
-        manifest['chapter_sources_sha256'] = {
-            path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
-            for path in [*sorted(FIGURES.parent.glob('manual_*.py')), FIGURES.parent / 'siose_rows.py',
-                         FIGURES / 'siose.json']
-        }
-        for path in sorted(FIGURES.glob('*.png')):
-            manifest['sources_sha256'][path.relative_to(ROOT).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
         index_file = staging / 'pages.json'
         index_file.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
                               encoding='utf-8', newline='\n')

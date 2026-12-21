@@ -133,6 +133,30 @@ class DialogTests(unittest.TestCase):
         self.assertEqual(d.refresh.icon().pixmap(32, 32).toImage(),
                          QIcon(str(assets / 'refresh_basin_b.svg')).pixmap(32, 32).toImage())
 
+    def test_product_labels_keep_base_resolution_when_output_pixel_changes(self):
+        d = self.d
+        scopes = (
+            {'s2_rgb': 10, 's2_ndvi': 10, 's2_ndmi': 20, 's2_nbr': 20, 's2_bsi': 20, 's1_ssm': 1000},
+            {'gibs_lst_day': 1000, 'gibs_lst_night': 1000, 'gibs_cloud_fraction': 2000,
+             'gibs_cloud_top': 2000, 'gibs_precipitation': 2000, 'gibs_snow': 500, 'h40b': 1000,
+             'aemet_ppi': 400, 'aemet_rn1': 400, 'aemet_rnn': 400},
+        )
+        for scope, products in enumerate(scopes):
+            d.source.setCurrentIndex(scope)
+            self.assertEqual(d.product.count(), len(products))
+            for key, metres in products.items():
+                with self.subTest(product=key):
+                    index = d.product.findData(key)
+                    self.assertGreaterEqual(index, 0)
+                    d.product.setCurrentIndex(index)
+                    expected = f"{ui._PRODUCTS[key][1]['label']} · {metres}×{metres}m"
+                    self.assertEqual(d.product.currentText(), expected)
+                    self.assertEqual(d.resolution.currentData(), metres)
+                    d.resolution.setCurrentIndex(1)
+                    self.assertEqual(d.resolution.currentData(), 2 * metres)
+                    self.assertEqual(d.product.currentText(), expected)
+                    self.assertEqual(d.product.currentData(), key)
+
     def test_single_default_day_has_only_scenario_a_and_refresh_icon(self):
         d = self.d
         self.assertEqual(self.initial, (QDate.currentDate(), QDate.currentDate(), True, 10, False, False))

@@ -3,21 +3,36 @@
 These are portable archives created, unpacked, copied and used for hydrology
 through the actual dialogs. The fixture supplies a synchronous task manager.
 """
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from qgis.PyQt.QtWidgets import QFileDialog, QMainWindow, QMessageBox
 from qgis.core import QgsApplication
 
 from caumax_consulta.clark_dialog import ClarkDialog
-from caumax_consulta.project_files import is_portable
+from caumax_consulta.clark_context import capture_saved
+from caumax_consulta.clark_project import project_has_episode
+from caumax_consulta.project_files import MANIFEST, is_portable
 from caumax_consulta.session_store import load_session
 import test_crop_edit_dialog as fixtures
 
 
 class ClarkProjectTests(unittest.TestCase):
+    @staticmethod
+    def _contents(archive,name):
+        data=archive.read(name)
+        if name!=MANIFEST:
+            return data
+        manifest=json.loads(data)
+        for path,record in manifest['files'].items():
+            if path.startswith('episodio/'):
+                del record['mtime_ns']
+        return manifest
+
     @classmethod
     def setUpClass(cls):
         cls.app=QgsApplication.instance() or QgsApplication([],False)
@@ -45,6 +60,23 @@ class ClarkProjectTests(unittest.TestCase):
         dialog=ClarkDialog(fx.case.iface,lambda:sources)
         self.addCleanup(dialog.close)
         self.addCleanup(dialog.dispose)
+
+        # Clark uses the same queue for saving, loading and running the event.
+        def enqueue(task):
+            fx.case.manager.tasks.append(task)
+            return True
+
+        fx.case.manager.addTask=enqueue
+
+        def finish_job():
+            job=dialog._task
+            self.assertIsNotNone(job,dialog.status.text())
+            self.assertIs(fx.case.manager.tasks[-1],job)
+            success=job.run()
+            job.finished(success)
+            self.assertTrue(success,job.error)
+            self.assertIsNone(dialog._task)
+
         self.assertTrue(dialog.save_project_button.isEnabled())
         self.assertEqual(dialog.po_threshold.value(),17.)
         self.assertFalse(dialog.save_project_button.icon().isNull())
@@ -64,8 +96,10 @@ class ClarkProjectTests(unittest.TestCase):
             self.assertFalse(critical.called,critical.call_args)
             self.assertFalse(fx.warnings.called,fx.warnings.call_args)
             select.assert_called_once()
-            self.assertIs(select.call_args.args[0],d)
+            self.assertIs(select.call_args.args[0],dialog)
+            finish_job()
         self.assertTrue(is_portable(output))
+        self.assertTrue(project_has_episode(output))
         before=output.read_bytes()
         original=dialog._context
         d.dispose()
@@ -76,6 +110,7 @@ class ClarkProjectTests(unittest.TestCase):
         self.assertIsNone(dialog._context)
         with patch.object(QFileDialog,'getOpenFileName',return_value=(str(output),'')):
             dialog.open_project_button.click()
+            finish_job()
         self.assertFalse(fx.warnings.called,fx.warnings.call_args)
         self.assertTrue(dialog.save_project_button.isEnabled(),dialog.status.text())
         self.assertEqual(dialog.po_threshold.value(),17.)
@@ -84,20 +119,34 @@ class ClarkProjectTests(unittest.TestCase):
         self.assertEqual(original.po_mean,restored.po_mean)
         self.assertEqual(original.tc,restored.tc)
         self.assertEqual(original.area,restored.area)
+        # The episode reads its embedded grid directly. The native analysis
+        # extracts the three source rasters when opening this same project.
+        self.assertIsNone(dialog._result)
+        self.assertIsNotNone(dialog._stored_grid())
+        native=capture_saved(load_session(output))
+        self.assertEqual(native.fingerprint,restored.fingerprint)
+        self.assertEqual(native.po_mean,restored.po_mean)
         for name in ('directions','dem_path','po_path'):
-            raster=Path(getattr(restored,name))
+            raster=Path(getattr(native,name))
             self.assertTrue(raster.is_file(),name)
             self.assertTrue(raster.is_relative_to(root),raster)
         with patch.object(QFileDialog,'getSaveFileName',return_value=(str(duplicate),'')):
             dialog.save_project_button.click()
+            finish_job()
         self.assertTrue(duplicate.is_file(),dialog.status.text())
-        self.assertEqual(duplicate.read_bytes(),before)
+        # Repacking renews ZIP timestamps and the episode's inventory timestamps.
+        with ZipFile(output) as original_file, ZipFile(duplicate) as copy:
+            self.assertCountEqual(original_file.namelist(),copy.namelist())
+            for name in original_file.namelist():
+                self.assertEqual(self._contents(original_file,name),self._contents(copy,name),name)
         self.assertEqual(output.read_bytes(),before)
         self.assertEqual(load_session(duplicate).query.source_kind,
                          'caumax_raster' if snczi else 'rational')
-        with patch.object(QFileDialog,'getSaveFileName',return_value=(str(output),'')):
+        with patch.object(QFileDialog,'getSaveFileName',return_value=(str(output),'')), \
+                patch.object(QMessageBox,'question',return_value=QMessageBox.No) as confirm:
             dialog.save_project_button.click()
-        self.assertIn('nombre nuevo',dialog.status.text())
+            confirm.assert_called_once()
+            self.assertIsNone(dialog._task)
         self.assertEqual(output.read_bytes(),before)
         self.assertTrue(dialog.modclark.isChecked())
         dialog.tc.setValue(1.)
@@ -105,15 +154,8 @@ class ClarkProjectTests(unittest.TestCase):
         dialog.end_time.setCurrentIndex(5)
         dialog.rain_table.paste_text('45')
         dialog.suggest_end()
-        def enqueue(task):
-            fx.case.manager.tasks.append(task)
-            return True
-
-        fx.case.manager.addTask=enqueue
         dialog.run.click()
-        job=dialog._task
-        self.assertIsNotNone(job,dialog.status.text())
-        job.finished(job.run())
+        finish_job()
         self.assertIsNotNone(dialog._result,dialog.status.text())
         self.assertEqual(set(dialog._result['methods']),{'clark','modclark_ki'})
         self.assertTrue(all(max(series['q'])>0. for series in dialog._result['methods'].values()))

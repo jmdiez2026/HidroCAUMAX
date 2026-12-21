@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - 'scripts/build_manual.py'
+      - 'scripts/manual_*.py'
+      - 'scripts/siose_rows.py'
+      - 'scripts/manual_assets/siose.json'
       - 'scripts/manual_assets/*.png'
       - 'src/caumax_consulta/po_style.py'
   workflow_dispatch:
@@ -33,19 +36,14 @@ jobs:
           FORCE_RENDER: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           python - <<'PY'
-          import hashlib, json, os, subprocess, sys
-          from pathlib import Path
-          manifest_path = Path('src/caumax_consulta/docs/manual/pages.json')
+          import json, os, sys
+          sys.path.insert(0, 'scripts')
+          from build_manual import OUT, build_manual, manual_source_hashes
+          manifest_path = OUT / 'pages.json'
           manifest = json.loads(manifest_path.read_text(encoding='utf-8')) if manifest_path.exists() else {}
-          sources = {
-              name: hashlib.sha256(Path(name).read_bytes().replace(b'\r\n', b'\n')).hexdigest()
-              for name in ('scripts/build_manual.py', 'src/caumax_consulta/po_style.py')
-          }
-          # Match build_manual.py, keeping binary screenshots byte-for-byte.
-          for image in Path('scripts/manual_assets').glob('*.png'):
-              sources[image.as_posix()] = hashlib.sha256(image.read_bytes()).hexdigest()
-          if os.environ['FORCE_RENDER'] == 'true' or manifest.get('sources_sha256') != sources:
-              subprocess.run([sys.executable, 'scripts/build_manual.py'], check=True)
+          changed = any(manifest.get(key) != value for key, value in manual_source_hashes().items())
+          if os.environ['FORCE_RENDER'] == 'true' or changed:
+              build_manual()
           PY
       - name: Verificar el manual regenerado
         run: |
@@ -56,10 +54,11 @@ jobs:
           import pypdfium2
           from PIL import Image
           sys.path.insert(0, 'scripts')
-          from build_manual import page_links
+          from build_manual import manual_source_hashes, page_links
           d = Path('src/caumax_consulta/docs/manual')
           pdf = d / 'Manual_HidroCAUMAX_v1.0.pdf'
           manifest = json.loads((d / 'pages.json').read_text(encoding='utf-8'))
+          assert all(manifest.get(key) == value for key, value in manual_source_hashes().items())
           assert hashlib.sha256(pdf.read_bytes()).hexdigest() == manifest['pdf_sha256']
           document = pypdfium2.PdfDocument(str(pdf))
           assert len(document) == len(manifest['titles'])
