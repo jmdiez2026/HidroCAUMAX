@@ -248,12 +248,6 @@ class BasinDialog(QDialog):
         self._surface_valid = True
         self._surface_preferences = {}
         self._surface_flow_preferences = {}
-        self._save_surface_task = None
-        self._save_surface_generation = 0
-        self._save_surface_queue = []
-        self._save_surface_results = {}
-        self._save_surface_callback = None
-        self._save_surface_controller = None
         self._grid_visibility_by_resolution = {}
         self._disposed = False
         self._task = None
@@ -899,7 +893,7 @@ class BasinDialog(QDialog):
         self.save_project_button.setEnabled(False)
         self.save_project_button.setMinimumWidth(0)
         self.save_project_button.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        self.save_project_button.setToolTip('Calcula y guarda todas las resoluciones disponibles de la consulta; la primera preparación puede tardar.')
+        self.save_project_button.setToolTip('Guarda la consulta con la última resolución del MDT aplicada a la divisoria.')
         self.save_project_button.clicked.connect(self._choose_save_project)
         self.open_project_button = QPushButton(
             'Abrir' if self._responsive_rational else 'Abrir Consulta', reports)
@@ -1162,25 +1156,32 @@ class BasinDialog(QDialog):
                 origin = None
         except RuntimeError:
             origin = None
-        anchor = origin or self._qgis_window or self
+        from .native_dialog_resize import _visible_frame
+        anchor = self._qgis_window or origin or self
         available = _available_screen_geometry(anchor)
-        source_frame = origin.frameGeometry() if origin is not None else None
+        source_frame = _visible_frame(origin) if origin is not None else None
         source_top = origin.mapToGlobal(QPoint(0, 0)).y() if origin is not None else None
-        fallback = self._qgis_window.frameGeometry() if self._qgis_window is not None else None
-        frame = self.frameGeometry()
+        fallback = _visible_frame(self._qgis_window) if self._qgis_window is not None else None
+        if source_frame is not None and fallback is not None:
+            # Keep QGIS' right edge even if the user moved the calculation.
+            source_frame.moveRight(fallback.right())
+            screen = QApplication.screenAt(QPoint(fallback.right(), source_top))
+            if screen is not None:
+                available = screen.availableGeometry()
+        frame = _visible_frame(self)
         border_width = max(0, frame.width() - self.width())
         border_height = max(0, frame.height() - self.height())
         target = _initial_basin_frame(available, source_frame=source_frame,
             source_client_top=source_top, fallback_frame=fallback,
             minimum_width=self.minimumWidth() + border_width,
-            minimum_frame_height=self.minimumHeight() + border_height)
+            minimum_frame_height=(1 if origin is not None else self.minimumHeight()) + border_height)
         # A small source window or work area can be below the usual minimum.
         # Preserve its requested exterior bounds; internal areas can scroll.
         width = max(1, target.width() - border_width)
         height = max(1, target.height() - border_height)
         self.setMinimumSize(min(self.minimumWidth(), width), min(self.minimumHeight(), height))
         self.resize(width, height)
-        actual = self.frameGeometry()
+        actual = _visible_frame(self)
         destination = QPoint(target.right() - actual.width() + 1, target.top())
         self.move(self.pos() + destination - actual.topLeft())
         self._initial_placement_done = True
@@ -4159,7 +4160,6 @@ class BasinDialog(QDialog):
         self._cancel_clip_edit()
         self._close_outlet_selection()
         self._outlet_offer_pending = False
-        self._cancel_save_surfaces()
         self._saving_project = False
         self._cancel_surface()
         self._drainage_timer.stop()
@@ -5198,203 +5198,34 @@ class BasinDialog(QDialog):
         return state
 
     def save_project(self, destination):
+        """Save the applied delineation, independently of other cached or available DEMs."""
         from .portable_project import save_basin
         self._internal_po_highlight.clear()
-        if self._resolution_discovering:
-            raise ValueError('Espera a que termine la consulta de las resoluciones disponibles.')
-        state = self._state_for_output()
-        self._cache_variant_state()
-        controller = self._resolution_controller
-        if controller is None:
-            saved = save_basin(self, destination, self.analysis, self.query, state)
+        if self._resolution_discovering or self._resolution_pending or self._saving_project:
+            raise ValueError('Espera a que termine la operación en curso antes de guardar.')
+        if self._delineation_cleared:
+            raise ValueError('Delimita la cuenca antes de guardar el proyecto.')
+        controller, key = self._resolution_controller, self._active_resolution_key
+        self._saving_project = True
+        try:
+            state = self._state_for_output()
+            if self._disposed or controller is not self._resolution_controller or key != self._active_resolution_key:
+                raise ValueError('La cuenca ha cambiado durante el guardado. Vuelve a guardar.')
+            resolution_state = None
+            if controller is not None:
+                if key != controller.active_key or key not in controller.variants:
+                    raise ValueError('La resolución seleccionada aún no tiene una divisoria calculada.')
+                # Use the same fresh snapshot (including charts, edits and clips) for
+                # the session and its only variant. Never traverse the other grids.
+                variant = dict(analysis=self.analysis, query=self.query, smoothing_state=state)
+                resolution_state = dict(active_key=key, options=controller.options, variants={key: variant})
+            saved = save_basin(self, destination, self.analysis, self.query, state,
+                               resolution_state=resolution_state)
             if Path(destination).suffix.lower() == '.json':
                 self._preserve_working_crops()
             return saved
-        missing = [o['key'] for o in controller.options if o.get('available') and o['key'] not in controller.variants]
-        if missing:
-            raise ValueError('Aún faltan resoluciones por calcular. Pulsa Guardar proyecto para preparar el conjunto completo.')
-        resolution_state = self._resolution_bundle()
-        # Output-only graph captures must accompany the identical active
-        # variant; retain strict validation of all other saved state.
-        active_state = resolution_state['variants'][self._active_resolution_key]['smoothing_state']
-        for name in ('chart_snapshots', 'course_flow_profile'):
-            if name in state:
-                active_state[name] = deepcopy(state[name])
-            else:
-                active_state.pop(name, None)
-        saved = save_basin(self, destination, self.analysis, self.query, state, resolution_state=resolution_state)
-        # Portable projects embed copies. Only a legacy JSON points at live crops.
-        if Path(destination).suffix.lower() == '.json':
-            self._preserve_working_crops()
-        return saved
-
-    def _new_resolution_state(self, key, analysis):
-        """Presentation settings for an unvisited variant, before its calculation."""
-        from .boundary_smoothing import smooth_boundary, suggested_degree
-        original = QgsGeometry()
-        original.fromWkb(bytes(analysis.geometry_wkb))
-        degree = max(1, round(suggested_degree(original,analysis.cell_width,analysis.cell_height,
-                                  QgsPointXY(analysis.outlet_x,analysis.outlet_y))))
-        geometries = {}
-        if self.original_check.isChecked():
-            geometries['original'] = original
-        if self.smooth_check.isChecked():
-            geometries['suavizada'] = smooth_boundary(original,degree,analysis.cell_width,
-                analysis.cell_height,QgsPointXY(analysis.outlet_x,analysis.outlet_y))
-        stats = {}
-        for kind,geometry in geometries.items():
-            indices = shape_metrics(geometry.area(),geometry.length())
-            stats[kind] = dict(area_km2=geometry.area()/1e6,perimeter_km=geometry.length()/1000,
-                kc=indices.compactness,ic=indices.circularity,
-                delta_area_pct=100*(geometry.area()/analysis.area_m2-1),
-                delta_perimeter_pct=100*(geometry.length()/analysis.perimeter_m-1))
-        return dict(original_checked=self.original_check.isChecked(),smooth_checked=self.smooth_check.isChecked(),
-            contour_transparency=self.contour_transparency.value(),degree=degree,base_geometry_wkb=bytes(analysis.geometry_wkb),
-            geometry_wkb={kind:bytes(geometry.asWkb()) for kind,geometry in geometries.items()},stats=stats,
-            course_visibility={'main':True,'central':False},cell_grid_visible=key in ('500','100','25'),
-            hypsometric_dimensionless=self.hypsometry_widget.is_dimensionless(),
-            hypsometric_selected_index=None,
-            hypsometric_opacity=self.hypsometry_widget.opacity_slider.value(),
-            pd_clip_period=self.basin_hydrology_widget.selected_pd_period(),
-            resolution_metadata=self._resolution_metadata(key))
-
-    def _cancel_save_surfaces(self):
-        self._save_surface_generation += 1
-        task,self._save_surface_task = self._save_surface_task,None
-        if task is not None:
-            task.cancel()
-        self._save_surface_queue = []
-        self._save_surface_results = {}
-        self._save_surface_callback = None
-        self._save_surface_controller = None
-
-    def _prepare_resolution_states(self, callback):
-        """Complete unvisited variants in workers; publish only a complete batch."""
-        self._cancel_save_surfaces()
-        controller = self._resolution_controller
-        self._save_surface_controller = controller
-        self._save_surface_callback = callback
-        try:
-            from .basin_hydrology import source_paths
-            from .flow_quantiles import _source_paths
-            flow_preferences = {key:value for key,value in (self.quantiles_widget.snapshot() or {}).items()
-                                if key in ('input_period','input_flow','extrapolate')}
-            hydrology = self.basin_hydrology_widget.snapshot() or {}
-            hydro_preferences = dict(input_period=hydrology.get('input_period',100.),
-                input_precipitation=hydrology.get('input_precipitation',0.),
-                extrapolate=hydrology.get('extrapolate',True),
-                po_source=hydrology.get('po_source', 'none'))
-            for option in controller.options:
-                if not option.get('available'):
-                    continue
-                key = option['key']
-                variant = controller.variants[key]
-                if variant.get('smoothing_state'):
-                    continue
-                analysis,query = variant['analysis'],variant['query']
-                state = self._new_resolution_state(key,analysis)
-                self._save_surface_queue.append(dict(key=key,analysis=analysis,query=query,state=state,
-                    sources=dict(source_paths(query),external_path=self.basin_hydrology_widget.external_po_path,po_selection=hydro_preferences['po_source']),
-                    flow_sources=[] if is_rational_query(query) else _source_paths(query),
-                    flow_preferences=dict(flow_preferences),hydro_preferences=dict(hydro_preferences)))
-            self._next_save_surface()
-        except Exception as error:
-            self._finish_save_surfaces(str(error))
-
-    def _next_save_surface(self):
-        if self._disposed:
-            return
-        if not self._save_surface_queue:
-            self._finish_save_surfaces()
-            return
-        from .surface_recalculation import SurfaceTask
-        item = self._save_surface_queue.pop(0)
-        query,state = item['query'],item['state']
-        flow_query = SimpleNamespace(x=query.x,y=query.y,period=query.period,
-            flow=query.flow,crs_wkt=query.crs.toWkt(),
-            source_kind=getattr(query,'source_kind','caumax_raster'))
-        surface = state['geometry_wkb'].get('suavizada') if state['smooth_checked'] else None
-        task = SurfaceTask(self._save_surface_generation,item['analysis'],query,surface,state['degree'],
-            item['sources'],flow_query,item['flow_sources'],self._save_surface_finished)
-        task.save_item = item
-        task.update.connect(self._save_surface_status)
-        self._save_surface_task = task
-        self._set_resolution_status_text('Preparando resultados completos del MDT de '+item['key']+' m…')
-        self.resolution_progress.setValue(0)
-        self.resolution_progress.show()
-        QgsApplication.taskManager().addTask(task)
-
-    def _save_surface_status(self, generation, text, percent):
-        if self._disposed or generation != self._save_surface_generation or self._save_surface_task is None:
-            return
-        key = self._save_surface_task.save_item['key']
-        self._set_resolution_status_text(f'MDT de {str(key).replace(".", ",")} m: {text} {percent:.0f} %')
-        self.resolution_progress.setValue(round(percent))
-
-    def _save_surface_finished(self, task, success):
-        if (self._disposed or task is not self._save_surface_task
-                or task.generation != self._save_surface_generation):
-            return
-        self._save_surface_task = None
-        if not success:
-            self._finish_save_surfaces(task.error or 'Preparación del proyecto cancelada; no se ha guardado.')
-            return
-        try:
-            from .basin_hydrology import basin_fingerprint
-            from .basin_hydrology_widget import METHOD, _normalise
-            item,result = task.save_item,task.result
-            analysis,state = result['analysis'],item['state']
-            if result.get('quantiles') is not None:
-                state['flow_quantiles'] = dict(result['quantiles'],**item['flow_preferences'])
-            state['basin_hydrology'] = _normalise(dict(version=1,
-                basin_fingerprint=basin_fingerprint(analysis),basin_area_m2=analysis.area_m2,
-                p0_result=result['p0'],po_miteco_result=result.get('po_miteco'),
-                rainfall_results=result['rainfall'],method=METHOD,
-                **item['hydro_preferences']))
-            self._save_surface_results[item['key']] = dict(analysis=analysis,
-                query=item['query'],smoothing_state=state)
-            self._next_save_surface()
-        except Exception as error:
-            self._finish_save_surfaces(str(error))
-
-    def _finish_save_surfaces(self, error=None):
-        controller = self._save_surface_controller
-        prepared,callback = self._save_surface_results,self._save_surface_callback
-        self._cancel_save_surfaces()
-        if self._disposed:
-            return
-        if controller is not self._resolution_controller:
-            error = error or 'El proyecto ha cambiado durante su preparación; no se ha guardado.'
-        if not error:
-            for key,variant in prepared.items():
-                controller.variants[key].update(variant)
-        if callback is not None:
-            callback(error)
-
-    def _resolution_bundle(self):
-        controller = self._resolution_controller
-        from .map_capture import capture_basin_map
-        variants = {}
-        for option in controller.options:
-            if not option.get('available'):
-                continue
-            key = option['key']
-            item = controller.variants[key]
-            analysis,query = item['analysis'],item['query']
-            state = deepcopy(item.get('smoothing_state') or {})
-            for name in ('drainage_state','base_drainage_state'):
-                if state.get(name) is not None:
-                    state[name]['flow_encoding'] = 'caumax'
-            if not state:
-                raise ValueError('Faltan los resultados completos del MDT de '+key+
-                                 ' m. Pulsa Guardar proyecto para preparar todas las resoluciones.')
-            state['resolution_metadata'] = self._resolution_metadata(key)
-            if (not state.get('map_png')
-                    or (key != self._active_resolution_key and Path(query.dem_path).is_file())):
-                state.update(capture_basin_map(self.iface,analysis,query,state))
-            item['smoothing_state'] = state
-            variants[key] = dict(analysis=analysis,query=query,smoothing_state=state)
-        return dict(active_key=self._active_resolution_key,options=controller.options,variants=variants)
+        finally:
+            self._saving_project = False
 
     def load_project(self, source):
         """No permitir restaurar un JSON de otro método en la ventana actual."""
@@ -5440,7 +5271,6 @@ class BasinDialog(QDialog):
         self._project_panel_cache = {}
         self._preserve_working_crops()
         self._clear_interpretations()
-        self._cancel_save_surfaces()
         self._saving_project = False
         self._cancel_drainage()
         self._cancel_basin_hydrology()
@@ -5669,56 +5499,10 @@ class BasinDialog(QDialog):
                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
                     if answer != QMessageBox.Yes:
                         return
-                controller = self._resolution_controller
-                if controller is not None:
-                    self._cache_variant_state()
-                    self._saving_project = True
-                    self.original_check.setEnabled(False)
-                    self.smooth_check.setEnabled(False)
-                    self.smoothing_degree.setEnabled(False)
-                    self._set_export_enabled(False)
-                    self.basin_hydrology_widget.setEnabled(False)
-                    self._refresh_drainage_controls()
-                    self.save_project_button.setEnabled(False)
-                    self.report_button.setEnabled(False)
-                    self.resolution_refresh_button.setEnabled(False)
-                    self._resolution_options(controller.options)
-                    def complete(error=None):
-                        if self._disposed:
-                            return
-                        try:
-                            if error:
-                                raise ValueError(error)
-                            self._finish_save_consultation(effective)
-                            self._set_resolution_status_text('Proyecto guardado con todas las resoluciones disponibles.')
-                        except Exception as error:
-                            if not self._disposed:
-                                QMessageBox.critical(self,'Guardar proyecto',str(error))
-                        finally:
-                            if not self._disposed:
-                                self._saving_project=False
-                                self.original_check.setEnabled(True)
-                                self.smooth_check.setEnabled(True)
-                                self.smoothing_degree.setEnabled(self.smooth_check.isChecked())
-                                self.basin_hydrology_widget.setEnabled(True)
-                                self._refresh_drainage_controls()
-                                self.save_project_button.setEnabled(True)
-                                self.report_button.setEnabled(True)
-                                self.resolution_refresh_button.setEnabled(True)
-                                self._resolution_options(controller.options)
-                                self.resolution_progress.hide()
-                                self._refresh_basin_hydrology_controls()
-                    def ready(variants):
-                        if self._disposed:
-                            return
-                        if controller.last_errors:
-                            complete('No se ha guardado un conjunto incompleto. '+
-                                     '; '.join(controller.last_errors.values()))
-                        else:
-                            self._prepare_resolution_states(complete)
-                    controller.ensure_all(ready)
-                else:
-                    self._finish_save_consultation(effective)
+                self._finish_save_consultation(effective)
+                if not self._disposed and self._active_resolution_key:
+                    self._set_resolution_status_text(
+                        f'Proyecto guardado con la divisoria del MDT de {self._active_resolution_key} m.')
             except Exception as error:
                 if not self._disposed:
                     QMessageBox.critical(self, 'Guardar proyecto', str(error))
@@ -5798,7 +5582,6 @@ class BasinDialog(QDialog):
         from .delineation_cleanup import unregister_dialog
         unregister_dialog(self)
         self._close_outlet_selection()
-        self._cancel_save_surfaces()
         self._placement_timer.stop()
         self._row_timer.stop()
         self._stop_analysis_scroll_restore()

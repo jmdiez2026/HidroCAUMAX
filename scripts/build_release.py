@@ -336,6 +336,13 @@ def build(source: Path, output: Path, tag: str | None = None,
         sha256=sha256(package), bytes=package.stat().st_size,
         index_url=index_url, download_url=plugin.findtext('download_url'),
         source_files={name:sha256(path) for name,path in sorted(files.items())})
+    # The update feed and filenames always use the monotonically increasing
+    # package version. Release notes may use a separate public edition.
+    public_version = metadata.get('public_version', version)
+    if not VERSION_RE.fullmatch(public_version):
+        raise ValueError('Public version must be a plain major.minor.patch.')
+    if public_version != version:
+        manifest['public_version'] = public_version
     checksum_names = [filename, 'plugins.xml']
     if installer is not None:
         manifest['windows_installer'] = _attach_installer(
@@ -347,13 +354,13 @@ def build(source: Path, output: Path, tag: str | None = None,
     channel = 'experimental' if manifest['experimental'] else 'estable'
     changelog = source/'CHANGELOG.md'
     changes = changelog.read_text(encoding='utf-8') if changelog.is_file() else ''
-    # Keep the full history in the ZIP and only the current entry on GitHub.
-    header = re.search(r'(?m)^# HidroCAUMAX ' + re.escape(version) + r'(?=[ \t]|$)', changes)
+    # Show only this edition's entry on GitHub.
+    header = re.search(r'(?m)^# HidroCAUMAX ' + re.escape(public_version) + r'(?=[ \t]|$)', changes)
     changes = changes[header.start():].partition('\n# HidroCAUMAX ')[0] if header else ''
     # Keep room for installation and integrity information in the release body.
     if len(changes.encode('utf-8')) > 100000:
         changes = f'Historial completo en [CHANGELOG.md](https://github.com/{repository}/blob/{tag}/src/{PLUGIN_ID}/CHANGELOG.md).'
-    public_version = tag if tag == 'v1.0' else version
+    public_version = tag if tag == 'v1.0' else public_version
     dependency = 'Instala y activa CAUMAX 3.0 por separado en el mismo perfil de QGIS.'
     notes = (f'HidroCAUMAX {public_version} para QGIS 3.34–3.99.\n\n'
         f'Canal {channel}. {dependency}\n\n'

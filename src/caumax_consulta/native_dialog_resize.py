@@ -1,6 +1,6 @@
 """Preserve native rational geometry; keep the other CAUMAX forms adjustable."""
 
-from weakref import WeakSet
+from weakref import WeakKeyDictionary, WeakSet
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer
@@ -42,6 +42,54 @@ def _is_rational_dialog(widget):
 def _available_geometry(dialog):
     screen = dialog.screen() or QApplication.primaryScreen()
     return screen.availableGeometry() if screen is not None else QRect()
+
+
+def _visible_frame(window):
+    """Return screen coordinates in Qt units, excluding Windows' transparent resize border."""
+    frame = window.frameGeometry()
+    if QApplication.platformName() != 'windows' or not window.isVisible():
+        return frame
+    import ctypes
+    from ctypes import wintypes
+    try:
+        handle = wintypes.HWND(int(window.winId()))
+        client, visible = wintypes.POINT(), wintypes.RECT()
+        # Some Qt builds already exclude invisible resize borders. Anchor to
+        # the client origin instead of subtracting the borders a second time.
+        if (ctypes.windll.user32.ClientToScreen(handle, ctypes.byref(client))
+                and ctypes.windll.dwmapi.DwmGetWindowAttribute(
+                    handle, 9, ctypes.byref(visible), ctypes.sizeof(visible)) == 0):
+            scale = window.devicePixelRatioF()
+            offset = QPoint(round((visible.left - client.x) / scale),
+                            round((visible.top - client.y) / scale))
+            size = QSize(round((visible.right - visible.left) / scale),
+                         round((visible.bottom - visible.top) / scale))
+            if size.isValid() and not size.isEmpty():
+                return QRect(window.mapToGlobal(QPoint()) + offset, size)
+    except (AttributeError, OSError):
+        pass
+    return frame
+
+
+def _place_consultation(dialog, iface):
+    """Align the visible title bar with the top of the canvas and right edge of QGIS."""
+    window, canvas = iface.mainWindow(), iface.mapCanvas()
+    if not window.isVisible() or not canvas.isVisible():
+        return
+    corner = QPoint(_visible_frame(window).right(), canvas.mapToGlobal(QPoint()).y())
+    screen = QApplication.screenAt(corner) or window.screen() or QApplication.primaryScreen()
+    work = screen.availableGeometry()
+    frame = _visible_frame(dialog)
+    top = max(work.top(), corner.y())
+    # Short screens use the rational form's existing scroll area. If the
+    # layout cannot shrink enough, move up only as far as necessary.
+    height = work.bottom() + 1 - top - (frame.height() - dialog.height())
+    if height < dialog.height():
+        dialog.resize(dialog.width(), max(1, dialog.minimumHeight(), height))
+        frame = _visible_frame(dialog)
+    target = QPoint(max(work.left(), min(work.right(), corner.x()) + 1 - frame.width()),
+                    max(work.top(), min(top, work.bottom() + 1 - frame.height())))
+    dialog.move(dialog.pos() + target - frame.topLeft())
 
 
 class _NativeVariablesScroll(QScrollArea):
@@ -354,14 +402,54 @@ def make_native_dialog_resizable(dialog):
 class NativeDialogResize(QObject):
     """Apply the same presentation to the four forms opened by CAUMAX itself."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, iface=None):
         super().__init__(parent)
+        self._iface = iface
         self._running = False
         self._windows = WeakSet()
+        self._opening = WeakKeyDictionary()
+
+    def _align(self, dialog):
+        if (not self._running or sip.isdeleted(dialog) or dialog not in self._opening
+                or not dialog.isVisible() or dialog.isMinimized() or dialog.isMaximized()):
+            return
+        timer, previous = self._opening[dialog]
+        if previous is not None and dialog.pos() != previous:
+            self._opening.pop(dialog, None)  # The user has moved this window.
+            return
+        try:
+            _place_consultation(dialog, self._iface)
+            self._opening[dialog] = (timer, dialog.pos())
+        except (AttributeError, RuntimeError):
+            self._opening.pop(dialog, None)
+
+    def _finished(self):
+        dialog = self.sender()
+        self._windows.discard(dialog)
+        self._opening.pop(dialog, None)
+        dialog.finished.disconnect(self._finished)
 
     def _prepare(self, dialog):
+        first = dialog not in self._windows
         self._windows.add(dialog)
         make_native_dialog_resizable(dialog)
+        if first and self._iface is not None and any(
+                cls.__name__ in ('RationalMethodDialog', 'MaxFlowDialog')
+                for cls in type(dialog).__mro__):
+            # The two bridges insert their footer rows after the native Show.
+            # Respect subsequent moves, map picking and minimize/restore cycles.
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            def settle():
+                if self._opening.get(dialog, (None,))[0] is timer:
+                    self._opening.pop(dialog)
+                timer.deleteLater()
+            timer.timeout.connect(settle)
+            # The rational and SNCZI bridges poll every 400 and 250 ms.
+            timer.start(700)
+            self._opening[dialog] = (timer, None)
+            QTimer.singleShot(0, lambda: self._align(dialog))
+            dialog.finished.connect(self._finished)
 
     def start(self):
         if self._running:
@@ -385,6 +473,10 @@ class NativeDialogResize(QObject):
         for dialog in self._windows:
             if sip.isdeleted(dialog):
                 continue
+            try:
+                dialog.finished.disconnect(self._finished)
+            except TypeError:
+                pass
             responsive = getattr(dialog, '_hidrocaumax_rational_layout', None)
             if responsive is not None:
                 responsive.dispose()
@@ -399,8 +491,11 @@ class NativeDialogResize(QObject):
                     button.setMinimumHeight(minimum)
                     button.setProperty(_COMPACT_HEIGHT, None)
         self._windows.clear()
+        self._opening.clear()
 
     def eventFilter(self, watched, event):
+        if self._opening and event.type() == QEvent.Resize and watched in self._opening:
+            QTimer.singleShot(0, lambda: self._align(watched))
         if event.type() == QEvent.Show:
             if _is_native_dialog(watched):
                 self._prepare(watched)

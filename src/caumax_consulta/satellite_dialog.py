@@ -205,7 +205,8 @@ class SatelliteDialog(QDialog):
         self.cloud.setRange(0, 100)
         self.cloud.setValue(40)
         self.cloud.setSuffix(' %')
-        self.cloud.setToolTip('Nubosidad máxima de toda la tesela Sentinel-2.')
+        self.cloud.setToolTip('Filtra por el porcentaje de nubes en la tesela completa de Sentinel-2. '
+                              'La nubosidad sobre la cuenca puede ser distinta.')
         self.cloud_label = QLabel('Nubes máx.')
         for col, widget in enumerate((QLabel('Desde (A)'), self.first, QLabel('Hasta (B)'), self.last,
                                       self.cloud_label, self.cloud)):
@@ -221,7 +222,8 @@ class SatelliteDialog(QDialog):
         self.radius.setEnabled(True)
         self.mask = QCheckBox('Excluir nubes y sombras')
         self.mask.setChecked(True)
-        self.mask.setToolTip('Máscara de clasificación de escena de Sentinel-2 (SCL).')
+        self.mask.setToolTip('Descarta los píxeles de nubes, cirros y sombras de nube según Sentinel-2. '
+                             'La clasificación de incendios usa siempre su propia máscara.')
         options = QHBoxLayout()
         options.setSpacing(7)
         options.addWidget(self.near)
@@ -231,6 +233,14 @@ class SatelliteDialog(QDialog):
         g.addLayout(options, 1, 0, 1, 6)
         g.setColumnStretch(1, 1)
         g.setColumnStretch(3, 1)
+        # Size only the search fields, using the current QGIS theme and font.
+        g.setContentsMargins(10, 7, 10, 7)
+        g.setVerticalSpacing(4)
+        for field in (self.first, self.last, self.cloud, self.radius):
+            field.ensurePolished()
+            height = max(field.minimumHeight(), field.sizeHint().height())
+            field.setStyleSheet('min-height: 0px;')
+            field.setFixedHeight(max(field.fontMetrics().height() + 4, int(height * .9 + .5)))
 
         self.pair_box, g = _box()
         form.addWidget(self.pair_box)
@@ -286,11 +296,11 @@ class SatelliteDialog(QDialog):
         controls.addWidget(self.save)
         controls.addWidget(self.save_satellite)
         controls.addWidget(self.open_satellite)
+        controls.addWidget(self.burn_review)
         controls.addWidget(self.expand_view)
         controls.addStretch()
         form.addLayout(controls)
         details = QHBoxLayout()
-        details.addWidget(self.burn_review)
         details.addWidget(self.progress, 1)
         details.addWidget(self.cancel)
         details.addStretch()

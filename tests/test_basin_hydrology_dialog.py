@@ -398,7 +398,7 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         self.assertEqual(dialog.analysis_tabs.tabText(dialog.analysis_tabs.currentIndex()), 'Morfometría')
         self.seed_results()
         self.assertEqual(widget.selected_po_source(), 'none')
-        self.assertEqual(len(widget.po_source_checks), 4)
+        self.assertEqual(set(widget.po_source_checks), {'adr100', 'miteco500', 'internal', 'siose', 'external'})
         self.assertFalse(any(c.isChecked() for c in widget.po_source_checks.values()))
         self.assertTrue(all(c.isEnabled() for c in widget.po_source_checks.values()))
         self.assertEqual(dialog.rational_p0_input(), (basin_fingerprint(dialog.analysis), 'none', None))
@@ -683,4 +683,3 @@ class BasinHydrologyDialogTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-

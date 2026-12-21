@@ -2307,6 +2307,17 @@ def _resolution_header(state):
     return active, copied, variants
 
 
+def active_resolution_state(state):
+    """Select the applied result without mutating the live cache or an older project."""
+    if state is None:
+        return None
+    active = state['active_key']
+    options = [item for item in state['options'] if item['key'] == active]
+    if len(options) != 1 or not options[0]['available'] or active not in state['variants']:
+        _fail('resolución activa', 'no tiene una divisoria calculada disponible')
+    return dict(active_key=active, options=options, variants={active: state['variants'][active]})
+
+
 def _resolution_document(state):
     active, options, variants = _resolution_header(state)
     packed = {}

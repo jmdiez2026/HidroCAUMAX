@@ -4,13 +4,14 @@ import base64
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import tempfile
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from .basin_archive import MAX_INPUT_BYTES
 from .clark_episode_archive import write_episode
-from .project_files import FORMAT, MANIFEST, _manifest, _MAX_MANIFEST
+from .project_files import (FORMAT, MANIFEST, _manifest, _MAX_MANIFEST,
+                            _companions, _map_references, _PREFIX)
 
 _STANDALONE = {'format': 'hidrocaumax-clark', 'version': 1}
 _LEGACY_BASIN = 'proyecto/cuenca.hidrocuenca'
@@ -70,6 +71,57 @@ def _native_source(source):
                      map={}, settings={}, panels={}, tab=-1)
 
 
+def _referenced_members(project):
+    """Include sidecars of every embedded input, without accessing local paths."""
+    used = set()
+
+    def remember(raw, **kwargs):
+        if raw.startswith(_PREFIX):
+            name = raw[len(_PREFIX):].partition('|')[0]
+            if name not in project['files']:
+                raise ValueError('Falta el archivo de una de las capas guardadas.')
+            used.add(name)
+        return raw
+
+    _map_references(project, remember)
+    adf_dirs = set()
+    for name in tuple(used):
+        path = PurePosixPath(name)
+        if path.suffix.lower() == '.adf':
+            # Arc/Info grids comprise all .adf members in their own directory.
+            adf_dirs.add(path.parent)
+        else:
+            used.update(str(item) for item in _companions(path))
+    for name in project['files']:
+        if name.lower().endswith('.adf') and PurePosixPath(name).parent in adf_dirs:
+            used.add(name)
+    return used
+
+
+def _keep_active_resolution(project, context):
+    """A previous portable basin can contain several historical MDT runs."""
+    state = project['session'].get('resolution_state')
+    if not state:
+        return
+    from .project_map import keep_active_map
+    from .project_panels import _identity
+    from .session_store import active_resolution_state
+    panels = project['panels'].get('variants', {})
+    current = active_resolution_state(state)
+    if len(state['variants']) > 1 or len(panels) > 1:
+        before = _referenced_members(project)
+        keep_active_map(project['map'], project['session'], context.analysis, context.fingerprint)
+        if panels:
+            active = _identity(context.analysis)
+            project['panels']['variants'] = {active: panels[active]} if active in panels else {}
+        project['session']['resolution_state'] = current
+        # A discarded DEM can be a required native input or a map layer too.
+        for name in before - _referenced_members(project):
+            project['files'].pop(name, None)
+    else:
+        project['session']['resolution_state'] = current
+
+
 def _copy_verified(original, archive, name, record, cancelled):
     digest = hashlib.sha256()
     size = 0
@@ -108,6 +160,7 @@ def save_project(destination, source, source_stamp, target_stamp, context, grid,
             with _native_source(source) as (original, project), ZipFile(
                     handle, 'w', compression=ZIP_DEFLATED, compresslevel=1) as archive:
                 check_basin(project, context)
+                _keep_active_resolution(project, context)
                 files = {k:v for k,v in project['files'].items() if not k.startswith('episodio/')}
                 project['files'] = files
                 for index, (name, record) in enumerate(files.items()):

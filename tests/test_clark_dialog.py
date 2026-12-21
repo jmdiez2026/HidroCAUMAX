@@ -1,7 +1,7 @@
 import unittest,time
 from types import SimpleNamespace
 from qgis.core import QgsApplication
-from qgis.PyQt.QtWidgets import QMainWindow,QDialog,QTableView,QApplication
+from qgis.PyQt.QtWidgets import QMainWindow,QDialog,QTableView,QApplication,QAbstractButton,QLabel
 from qgis.PyQt.QtCore import QTimer
 from qgis.PyQt.QtTest import QTest
 from caumax_consulta.clark_dialog import ClarkDialog
@@ -207,7 +207,6 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertIn('ModClark (distribuido) · Escorrentía = 27,29 mm · Qp = 134,19 m³/s',text)
 
     def test_project_controls_in_top_bar(self):
-        from qgis.PyQt.QtWidgets import QLabel,QAbstractButton
         dialog,_=self._dialog_with_storm()
         bar=dialog.layout().itemAt(0).layout()
         actions=[bar.itemAt(i).widget() for i in range(bar.count()) if isinstance(bar.itemAt(i).widget(),QAbstractButton)]
@@ -215,7 +214,7 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertEqual([b.text() for b in actions],['Actualizar','Abrir','Guardar','Cerrar'])
         self.assertTrue(all(not b.icon().isNull() for b in actions))
         self.assertFalse(any('No incluye caudal base' in label.text() for label in dialog.findChildren(QLabel)))
-        self.assertIsNot(dialog.save_project_button,dialog.save)
+        self.assertNotIn('Exportar ZIP',[b.text() for b in dialog.findChildren(QAbstractButton)])
         dialog.close_button.click()
         self.assertFalse(dialog.isVisible())
 
@@ -223,9 +222,9 @@ class ClarkDialogTests(unittest.TestCase):
         from unittest.mock import patch
         dialog,_=self._dialog_with_storm()
         self.assertEqual(dialog.run.height(),round(round(dialog.run.sizeHint().height()*.95)*.90))
-        self.assertEqual(dialog.run.height(),dialog.save.height())
+        self.assertEqual(dialog.run.height(),dialog.event_summary.minimumHeight())
         self.assertEqual(dialog.auto_recalculate.text(),'Recálculo automático')
-        self.assertGreater(dialog.auto_recalculate.x(),dialog.save.x())
+        self.assertGreater(dialog.auto_recalculate.x(),dialog.run.geometry().right())
         self.assertTrue(dialog.auto_recalculate.isChecked())
         dialog.c.stepUp()
         self.assertFalse(dialog._recalc_timer.isActive())
@@ -270,7 +269,8 @@ class ClarkDialogTests(unittest.TestCase):
         dialog,fixture=self._dialog_with_storm()
         self.assertFalse(hasattr(dialog,'source_summary'));self.assertTrue(dialog.modclark.isChecked())
         self.assertFalse(hasattr(dialog,'clark_d8'))
-        self.assertEqual([dialog.model_box.layout().itemAtPosition(0,col).widget().text() for col in (0,1)],['Clark (discreto)','ModClark (distribuido)'])
+        methods=dialog.model_box.layout().itemAtPosition(0,0).layout()
+        self.assertEqual([methods.itemAt(i).widget().text() for i in (0,1)],['Clark (discreto)','ModClark (distribuido)'])
         self.assertTrue(dialog.po_threshold.isVisible())
         self.assertGreaterEqual(dialog.po_threshold.minimumWidth(),100)
         self.assertEqual(dialog.model_box.title(),'Configuración del modelo')
@@ -297,8 +297,9 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertEqual(dialog.dt.text(),'1 min')
         self.assertEqual(dialog._step_seconds(),60.)
         self.assertEqual(dialog.iso.value(),2)
-        self.assertEqual(dialog.model_box.layout().itemAtPosition(6,0).widget().text(),'Intervalo de cómputo (Δt)')
-        self.assertEqual(dialog.model_box.layout().itemAtPosition(6,2).widget().text(),'Número de isocronas')
+        labels={w.buddy():w.text() for w in dialog.model_box.findChildren(QLabel) if w.buddy()}
+        self.assertEqual(labels[dialog.dt],'Intervalo de cómputo (Δt)')
+        self.assertEqual(labels[dialog.iso],'Nº de isocronas')
         self.assertEqual((dialog._simulation_end()-dialog._instant()).total_seconds(),8040)
         rain=dialog.storm_data()
         dialog.recession.stepUp()
@@ -309,7 +310,6 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertFalse(dialog.recession.isEnabled())
         dialog.recession_mode.setCurrentIndex(0)
         dialog.recession.stepDown()
-        from qgis.PyQt.QtWidgets import QLabel
         storage=next(label for label in dialog.model_box.findChildren(QLabel) if label.buddy() is dialog.r)
         self.assertEqual(storage.text(),'Parámetro de Almacenamiento K = C · Tc')
         self.assertIn('parámetro de almacenamiento',dialog.r.toolTip())
@@ -384,10 +384,10 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertAlmostEqual(dialog._result['methods']['modclark_ki']['po_mean_mm'],25.)
         self.assertTrue(dialog.export.isEnabled())
         self.assertEqual(dialog.run.text(),'Calcular')
-        self.assertEqual(dialog.save.text(),'Exportar ZIP')
+        self.assertEqual(dialog.save_project_button.text(),'Guardar')
         self.assertFalse(hasattr(dialog,'cancel'))
-        self.assertTrue(dialog.save.isEnabled())
-        self.assertEqual(dialog.run.height(),dialog.save.height())
+        self.assertTrue(dialog.save_project_button.isEnabled())
+        self.assertNotIn('Exportar ZIP',[b.text() for b in dialog.findChildren(QAbstractButton)])
         dialog.tabs.setCurrentWidget(dialog.area_page);self.app.processEvents()
         self.assertTrue(dialog.map_button.isEnabled())
         self.assertTrue(dialog.map_button.isVisible())
@@ -407,7 +407,7 @@ class ClarkDialogTests(unittest.TestCase):
         summary=dialog.event_summary
         self.assertTrue(summary.isVisible())
         self.assertGreater(summary.x(),dialog.run.geometry().right())
-        self.assertLess(summary.geometry().right(),dialog.save.x())
+        self.assertLess(summary.geometry().right(),dialog.auto_recalculate.x())
         self.assertTrue(summary.geometry().contains(summary.x(),dialog.run.geometry().center().y()))
         self.assertTrue(dialog.status.isHidden())
         lines=summary.text().replace('\u00a0',' ').splitlines()
@@ -882,7 +882,7 @@ class ClarkDialogTests(unittest.TestCase):
             self.assertIs(writer.call_args.args[1],dialog._result)
             self.assertIn(str(destination),dialog.status.text())
             self.assertTrue(dialog.export.isEnabled())
-            self.assertTrue(dialog.save.isEnabled())
+            self.assertTrue(dialog.save_project_button.isEnabled())
 
     def test_save_calculation_creates_named_zip_in_default_results_folder(self):
         from unittest.mock import patch
@@ -969,7 +969,6 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertFalse(dialog.auto_recalculate.isChecked())
 
     def test_compact_interval_and_time_controls_and_preview_header(self):
-        from qgis.PyQt.QtWidgets import QLabel
         dialog,_=self._dialog_with_storm()
         dialog.storm_mode.setCurrentIndex(1)
         dialog.rain_table.paste_text('12\n6\n3')
@@ -1042,10 +1041,11 @@ class ClarkDialogTests(unittest.TestCase):
             method='modclark_ki'
             q=view._result['methods'][method]['q'].copy()
             base=view._grid.po_ii.copy()
-            for i,button in enumerate((view.save,view.save_project_button)):
-                target=Path(folder)/('exportado.zip' if not i else 'proyecto.hidrocuenca')
+            for filename,save in (('proyecto.hidrocuenca',view.save_project_button.click),
+                                  ('exportado.zip',view.save_calculation)):
+                target=Path(folder)/filename
                 with patch.object(QFileDialog,'getSaveFileName',return_value=(str(target),'')):
-                    button.click()
+                    save()
                     wait(view)
                 self.assertTrue(target.exists(),view.status.text())
                 restored=open_zip(target)
@@ -1053,7 +1053,7 @@ class ClarkDialogTests(unittest.TestCase):
                 np.testing.assert_array_equal(restored._result['methods'][method]['q'],q)
                 np.testing.assert_array_equal(restored._grid.po,view._grid.po)
                 self.assertIn('Superficie aportante',restored.runoff_area.text())
-                self.assertTrue(restored.save.isEnabled())
+                self.assertTrue(restored.save_project_button.isEnabled())
                 self.assertTrue(restored.export.isEnabled())
                 restored.moisture.setCurrentIndex(1)
                 restored.calculate()

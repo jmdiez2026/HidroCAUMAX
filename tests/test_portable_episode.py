@@ -28,14 +28,15 @@ class PortableEpisodeTests(unittest.TestCase):
         change.start()
         self.addCleanup(change.stop)
 
-    def test_promote_json_with_both_grids_and_no_live_project(self):
+    def test_promote_multigrid_json_keeps_only_active_grid_without_live_project(self):
         self.fixture.save_multiresolution('25')
         saved = sessions.session_store.load_session(self.fixture.path)
         with patch.object(projects, 'capture_map', side_effect=AssertionError):
             projects.save_saved_basin(saved, self.project)
         bundle = projects.unpack_project(self.project)
         self.assertEqual(bundle.saved.resolution_state['active_key'], '25')
-        self.assertEqual(set(bundle.saved.resolution_state['variants']), {'500', '25'})
+        self.assertEqual(set(bundle.saved.resolution_state['variants']), {'25'})
+        self.assertEqual(set(saved.resolution_state['variants']), {'500', '25'})
         self.assertEqual(bundle.settings, {})
         self.assertEqual(bundle.panels, {})
         self.assertEqual(bundle.map_data['layers'], [])

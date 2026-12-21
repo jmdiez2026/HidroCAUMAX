@@ -111,6 +111,10 @@ def base_variant_key(variants, active, fallback=None):
             raise ValueError('Falta la resolución del MDT nativo del método racional.')
         key = _key(min(abs(float(transform[1])), abs(float(transform[5]))))
         if key not in variants:
+            # New single-grid projects keep the native reference in rational_context
+            # and the calculator settings, without a second delineation.
+            if len(variants) == 1:
+                return active
             raise ValueError('El proyecto no contiene el MDT nativo del método racional.')
         return key
     if getattr(query, 'source_kind', '') == 'free_basin' and '25' in variants:

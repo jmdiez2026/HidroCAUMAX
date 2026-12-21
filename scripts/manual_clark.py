@@ -198,11 +198,9 @@ def pages():
             _table([142, 340], [
                 ('Control', 'Contenido y uso'),
                 ('Guardar', 'Un único .hidrocuenca conserva la consulta, las fechas, el pluviograma, '
-                 'los modelos, la humedad, el P₀ original y ajustado y los resultados. También admite borradores.'),
+                 'los métodos marcados, los parámetros, la humedad, el P₀ original y ajustado y los resultados. También admite borradores.'),
                 ('Abrir', 'Elige el .hidrocuenca en Clark y ModClark. Se recuperan la malla, los datos editables '
                  'y los hidrogramas sin recalcular. También puedes abrir cuencas anteriores y ZIP de episodios editables.'),
-                ('Exportar ZIP', 'El botón inferior permite obtener por separado tablas CSV y capas SIG. '
-                 'Esta exportación es opcional.'),
                 ('Guardar pluviograma y Abrir pluviograma', 'Utilizan un XLS de una hoja con «Fecha y hora» '
                  'y «Precipitación (mm)». La fila inicial deja la lluvia en blanco. Los intervalos secos conservan el cero.'),
                 ('Exportar XLS en Hidrogramas', 'Pide carpeta y nombre para un libro de Excel 97–2003 '
@@ -220,7 +218,7 @@ def pages():
             'Cada gráfico está vinculado a su tabla. Si editas los datos, el gráfico se actualiza. '
             'Para obtener nuevos caudales con otro aguacero, vuelve a calcular en HidroCAUMAX.',
             _heading('Compara dos simulaciones'),
-            'Usa «Exportar ZIP» en cada cálculo y extrae los dos «hidrogramas.csv» en carpetas '
-            'distintas. En «Comparar hidrogramas» carga los archivos 1 y 2 y elige el modelo. '
+            'Si conservas dos archivos «hidrogramas.csv» de cálculos anteriores, abre «Comparar hidrogramas». '
+            'Pulsa «Cargar hidrograma 1» y «Cargar hidrograma 2» y elige el método de cada serie. '
             'Las curvas se alinean por horas desde el inicio de cada episodio, sin interpolar.'),
     ]

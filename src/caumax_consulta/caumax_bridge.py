@@ -655,6 +655,7 @@ class _Binding:
     original_dialog_size: object = None
     resized_dialog_size: object = None
     compact_state: object = None
+    opening_pending: bool = True
 
 
 class CaumaxBridge(QObject):
@@ -778,6 +779,8 @@ class CaumaxBridge(QObject):
             connect(widget.textChanged, lambda *_args, key=key: self._sync(key))
         for radio in dialog.buttonsAndLayers:
             connect(radio.toggled, lambda *_args, key=key: self._sync(key))
+        # A manual click can enter a nested dialog before clicked is delivered.
+        connect(dialog.btnCalculate.pressed, lambda: setattr(binding, 'opening_pending', False))
         connect(dialog.btnCalculate.clicked, lambda *_args, key=key: self._begin_query(key))
         try:
             original = dialog.createReport
@@ -799,6 +802,36 @@ class CaumaxBridge(QObject):
         # filled its coordinates before this bridge attached to the window.
         self._begin_query(key)
         QTimer.singleShot(0, lambda key=key: self._finish_attachment_layout(key))
+        # A project opener restores its point and period synchronously after
+        # scan(). Give it precedence over any defaults in the native form.
+        QTimer.singleShot(0, lambda: self._calculate_on_open(binding))
+
+    def calculate_restored_flow(self, dialog):
+        """Consult the official Q(T) raster once, after restoring X/Y and T."""
+        binding = self._bindings.get(id(dialog))
+        return binding is not None and self._calculate_on_open(binding)
+
+    def _calculate_on_open(self, binding):
+        dialog = binding.dialog
+        if (not self._running or self._bindings.get(id(dialog)) is not binding
+                or not binding.opening_pending):
+            return False
+        try:
+            if not dialog.isVisible() or not dialog.btnCalculate.isEnabled():
+                return False
+            if dialog.btnReport.isEnabled():
+                return True  # CAUMAX has already calculated the current point.
+            if not all(math.isfinite(float(field.text())) for field in (dialog.txtX, dialog.txtY)):
+                return False
+            selected = [button for button in dialog.buttonsAndLayers if button.isChecked()]
+            if len(selected) != 1 or _number(selected[0].text()) not in (2, 5, 10, 25, 100, 500):
+                return False
+            # A native lookup may open a modal message box and reenter Qt.
+            binding.opening_pending = False
+            dialog.btnCalculate.click()
+            return dialog.btnReport.isEnabled()
+        except (AttributeError, RuntimeError, TypeError, ValueError, OverflowError):
+            return False
 
     def _finish_attachment_layout(self, key):
         binding = self._bindings.get(key)

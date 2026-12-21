@@ -99,10 +99,6 @@ class _MinimizedBar(QFrame):
         restore = self._button('Restore', self.style().standardIcon(QStyle.SP_TitleBarNormalButton),
                                'Restaurar', row)
         restore.clicked.connect(self._restore)
-        if target.windowFlags() & Qt.WindowMaximizeButtonHint:
-            maximize = self._button('Maximize', self.style().standardIcon(QStyle.SP_TitleBarMaxButton),
-                                    'Maximizar', row)
-            maximize.clicked.connect(target.showMaximized)
         close = self._button('Close', self.style().standardIcon(QStyle.SP_TitleBarCloseButton),
                              'Cerrar', row)
         close.clicked.connect(target.close)

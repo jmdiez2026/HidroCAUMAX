@@ -1,4 +1,4 @@
-"""Clark must save the native basin only when all available variants are ready."""
+"""Clark saves the last applied grid without computing unvisited options."""
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,7 +8,6 @@ from unittest.mock import Mock
 
 from qgis.core import QgsApplication
 from qgis.PyQt.QtCore import QTimer
-from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QCheckBox, QDialog, QPushButton, QWidget
 
 from caumax_consulta.basin_hydrology import basin_fingerprint
@@ -24,20 +23,6 @@ class _Resolutions:
         self.options = [dict(key='100', available=True), dict(key='25', available=True),
                         dict(key='5', available=False)]
         self.last_errors = {}
-
-    def ensure_all(self, callback):
-        self._ensure_ready = callback
-        self.busy = True
-        return True
-
-    def complete(self):
-        call = self._ensure_ready
-        self.cancel()
-        call({'100': {}, '25': {}})
-
-    def cancel(self):
-        self.busy = False
-        self._ensure_ready = None
 
 
 class LiveBasinTests(unittest.TestCase):
@@ -96,47 +81,21 @@ class LiveBasinTests(unittest.TestCase):
         self.assertEqual(self.errors, [None])
         self.dialog.save_project.assert_called_once_with(self.path)
 
-    def test_missing_variants_and_surface_preparation_both_finish_before_saving(self):
+    def test_save_uses_active_resolution_even_when_another_is_unavailable(self):
         d = self.dialog
-        self.start()
-        d._cache_variant_state.assert_called_once()
-        self.assertTrue(d._saving_project)
-        self.assertFalse(d.save_project_button.isEnabled())
-        d._resolution_controller.complete()
-        d.save_project.assert_not_called()
-        self.assertEqual(self.errors, [])
-        d._save_surface_callback(None)
+        d._resolution_controller.last_errors['25'] = 'Sin MDT25'
+        d._resolution_controller.ensure_all = Mock(side_effect=AssertionError('unexpected MDT work'))
+        d._prepare_resolution_states = Mock(side_effect=AssertionError('unexpected surface work'))
+        cancel = self.start()
+        cancel()
+        d._resolution_controller.ensure_all.assert_not_called()
+        d._prepare_resolution_states.assert_not_called()
+        d.save_project.assert_called_once_with(self.path)
         self.assertEqual(self.errors, [None])
         self.assertTrue(d.save_project_button.isEnabled())
         self.assertEqual(self.path.read_bytes(), b'basin')
-        d._save_surface_callback('late')
-        d.save_project.assert_called_once_with(self.path)
-        self.assertEqual(self.errors, [None])
 
-    def test_cancel_during_surfaces_ignores_late_completion(self):
-        d = self.dialog
-        cancel = self.start()
-        d._resolution_controller.complete()
-        stale = d._save_surface_callback
-        cancel()
-        self.assertIsNone(d._save_surface_callback)
-        stale(None)
-        self.assertEqual(len(self.errors), 1)
-        self.assertIn('cancel', self.errors[0])
-        self.assertFalse(d._saving_project)
-        d.save_project.assert_not_called()
-
-    def test_silent_controller_cancellation_unblocks_the_dialog(self):
-        d = self.dialog
-        self.start()
-        d._resolution_controller.cancel()
-        QTest.qWait(400)
-        self.assertEqual(len(self.errors), 1)
-        self.assertIn('cancel', self.errors[0])
-        self.assertFalse(d._saving_project)
-        d.save_project.assert_not_called()
-
-    def test_refuse_mismatched_fingerprint_busy_tasks_and_incomplete_variants(self):
+    def test_refuse_mismatched_fingerprint_and_busy_tasks(self):
         d = self.dialog
         prepare_live_basin(d, self.path, replace(self.context, fingerprint='old'), self.errors.append)
         d._internal_po_controller.busy = True
@@ -145,27 +104,19 @@ class LiveBasinTests(unittest.TestCase):
         d._resolution_controller.busy = True
         self.start()
         self.assertTrue(d._resolution_controller.busy)
-        d._resolution_controller.busy = False
-        self.start()
-        d._resolution_controller.last_errors['25'] = 'Sin MDT25'
-        d._resolution_controller.complete()
-        self.assertEqual(len(self.errors), 4)
+        self.assertEqual(len(self.errors), 3)
         self.assertTrue(all(self.errors))
-        self.assertIn('MDT25', self.errors[-1])
         self.assertFalse(d._saving_project)
         d.save_project.assert_not_called()
 
     def test_changed_po_or_resolution_does_not_get_paired_with_old_results(self):
         d = self.dialog
+        original = d.analysis
+        d.analysis = SimpleNamespace(**{**vars(original), 'cell_width': 25.})
         self.start()
-        d._resolution_controller.complete()
-        d.analysis.cell_width = 25.
-        d._save_surface_callback(None)
-        d.analysis.cell_width = 100.
-        self.start()
-        d._resolution_controller.complete()
+        d.analysis = original
         d.rational_p0_input = lambda: (self.context.fingerprint, 'internal', 34.12)
-        d._save_surface_callback(None)
+        self.start()
         self.assertEqual(len(self.errors), 2)
         self.assertTrue(all(self.errors))
         d.save_project.assert_not_called()
@@ -174,8 +125,6 @@ class LiveBasinTests(unittest.TestCase):
         d = self.dialog
         d.save_project.side_effect = OSError('Sin espacio')
         self.start()
-        d._resolution_controller.complete()
-        d._save_surface_callback(None)
         self.assertEqual(self.errors, ['Sin espacio'])
         self.assertFalse(d._saving_project)
         self.assertTrue(d.save_project_button.isEnabled())

@@ -92,6 +92,44 @@ def _canvas(obj):
     return getter() if callable(getter) else None
 
 
+def _active_grid(props, analysis):
+    resolution = props.get('hidrocaumax/dem_resolution')
+    if not isinstance(resolution, (list, tuple)) or len(resolution) != 2:
+        return True
+    return all(math.isclose(abs(value), size, rel_tol=1e-6) for value, size in
+               zip(resolution, (analysis.cell_width, analysis.cell_height)))
+
+
+def keep_active_map(data, session, analysis, fingerprint):
+    """Prune previous runs from the serialized tree, without changing the open map."""
+    from types import SimpleNamespace
+    from .boundary_layers import boundary_key
+    query = session['query']
+    crs = QgsCoordinateReferenceSystem.fromWkt(query['crs_wkt'])
+    key = boundary_key(analysis, SimpleNamespace(crs=crs, x=query['x'], y=query['y']))
+    layers, used = [], set()
+    for layer in data['layers']:
+        props = layer['properties']
+        if not _active_grid(props, analysis):
+            continue
+        if any(props.get(_PREFIX + field) not in (None, '', key)
+               for field in ('boundary_owner', 'boundary_query')):
+            continue
+        if props.get(_PREFIX + 'hydrology_basin_fingerprint') not in (None, '', fingerprint):
+            continue
+        layers.append(layer)
+        group = layer['group']
+        while group is not None and group not in used:
+            used.add(group)
+            group = data['groups'][group]['group']
+    groups = [data['groups'][i] for i in sorted(used)]
+    indexes = {old: new for new, old in enumerate(sorted(used))}
+    for record in groups + layers:
+        if record['group'] is not None:
+            record['group'] = indexes[record['group']]
+    data.update(layers=layers, groups=groups)
+
+
 def _scope(dialog):
     """Match controller ids and basin signatures, never a layer name alone."""
     owners, ids = {}, {}
@@ -111,8 +149,10 @@ def _scope(dialog):
             owners[_PREFIX + role + '_owner'] = {controller.owner_key}
     boundary = getattr(dialog, '_boundary_layers', None)
     if getattr(boundary, '_result_keys', None):
-        owners[_PREFIX + 'boundary_owner'] = boundary._result_keys
-        owners[_PREFIX + 'satellite_boundary'] = boundary._result_keys
+        key = getattr(boundary, 'key', None)
+        current = {key} if key else boundary._result_keys
+        owners[_PREFIX + 'boundary_owner'] = current
+        owners[_PREFIX + 'satellite_boundary'] = current
     for attr, role, key in (
             ('_clc2000_controller', 'clc2000_basin_clip', '_layers'),
             ('_agroclimate_controller', 'agroclimate_basin_clip', '_layer_ids'),
@@ -138,6 +178,8 @@ def _scope(dialog):
             points.append(xy)
 
     def matches(layer, props):
+        if not manual and analysis is not None and not _active_grid(props, analysis):
+            return False
         if manual and not props.keys() & ids.keys():
             return False
         xy = props.get(_PREFIX + 'selected_point_x'), props.get(_PREFIX + 'selected_point_y')

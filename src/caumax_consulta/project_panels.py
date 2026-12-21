@@ -366,14 +366,11 @@ def capture_panels(dialog):
     pending = _pending_clc_po(dialog)
     if pending:
         raise ValueError(pending)
-    variants = deepcopy(getattr(dialog, '_project_panel_cache', {}))
+    # Cached tables (including unfinished CLC downloads) belong to other grids.
+    # Preserve them for switching in memory, but do not package or wait for them.
+    variants = {}
     if getattr(dialog, 'analysis', None) is not None:
         variants[_identity(dialog.analysis)] = _capture(dialog)
-    for key, tables in variants.items():
-        if tables.get('_pending_clc_po'):
-            grid = key.rsplit('@', 1)[-1]
-            raise ValueError(f'Vuelve a la resolución {grid} m y espera a que se actualice el Po interno '
-                             'de CLC2000 antes de guardar el proyecto.')
     return {'variants': variants}
 
 

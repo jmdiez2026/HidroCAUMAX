@@ -69,10 +69,16 @@ class DialogTests(unittest.TestCase):
 
     def test_requested_action_icons(self):
         d=self.d
-        visible_actions=[d.save,d.save_satellite,d.open_satellite,d.burn_review,d.open_review]
+        visible_actions=[d.save,d.save_satellite,d.open_satellite,d.burn_review]
         self.assertEqual(d.save_satellite.text(), 'Guardar satélite')
-        self.assertEqual(d.open_satellite.text(), 'Abrir satélite')
-        self.assertEqual(d.open_review.text(), 'Abrir Reclasificación de Imágenes')
+        self.assertEqual(d.open_satellite.text(), 'Abrir')
+        self.assertEqual(d.burn_review.text(), 'Clasificar imágenes')
+        d.burn_review.show()
+        d.expand_view.show()
+        self.app.processEvents()
+        self.assertLess(d.open_satellite.geometry().right(), d.burn_review.x())
+        self.assertLess(d.burn_review.geometry().right(), d.expand_view.x())
+        self.assertEqual(d.burn_review.y(), d.open_satellite.y())
         self.assertTrue(d.open_satellite.isEnabled())
         self.assertFalse(d.save_satellite.isEnabled())
         self.assertTrue(all(not b.icon().isNull() for b in visible_actions))
@@ -287,7 +293,7 @@ class DialogTests(unittest.TestCase):
             d.save_satellite.click()
             job = self.complete()
             self.assertFalse(job.error, job.error)
-        archive = target.with_suffix('.hidrosat')
+        archive = target.with_suffix('.hidrosatelite')
         self.assertTrue(archive.is_file(), d.status.text())
         d._output.rename(Path(self.temp.name) / 'sin_originales')
         self.project.removeMapLayer(self.layer.id())

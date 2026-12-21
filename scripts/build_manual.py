@@ -32,8 +32,8 @@ MANUAL_BARS = {
     'Las cinco pestañas de IC-5.2 Análisis Cuenca': 'analisis-manual.png',
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
-REVISION = '1.0.277'
-REVIEW_DATE = '20/12/2026'
+REVISION = '1.0.5'
+REVIEW_DATE = '21/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
     (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/arialbd.ttf')),
@@ -81,7 +81,7 @@ CHAPTERS = [
    ('Sistema de coordenadas del trabajo', 'Al ejecutar un comando de <b>CAUMAX</b> o <b>HidroCAUMAX</b>, el proyecto y el lienzo principal se ajustan a <b>EPSG:25830 (ETRS89 / UTM zona 30N)</b> si usan otro sistema. QGIS conserva la zona visible y dibuja cada capa a partir de su CRS original.'),
    ('Analizar una consulta de caudales máximos', 'Carga la cartografía de CAUMAX. Abre <b>Consulta de capas de caudales máximos</b>, elige un período y sitúa el punto mediante sus coordenadas o sobre el mapa. Pulsa <b>Consultar</b> y abre <b>SNZI-Análisis Cuenca</b>. Allí puedes revisar el cierre, delinear y obtener los productos de cuenca.'),
    ('Analizar una aplicación IC-5.2', 'Abre <b>Método Racional</b>, elige el periodo y pulsa <b>Seleccionar en mapa</b>. Al elegir un cierre válido se calculan las variables intermedias, se aplica el coeficiente corrector de P₀ recomendado para la región y se calcula el caudal. Después abre <b>IC-5.2 Análisis Cuenca</b>.'),
-   ('Trabajar con las ventanas y el mapa', '<b>IC-5.2</b> y <b>SNCZI</b> se superponen al diálogo CAUMAX de origen: misma anchura exterior, borde derecho alineado, título nativo visible y pie por encima de la barra de tareas. Sin diálogo de origen se usa el lado derecho de QGIS o la pantalla actual. <b>Método Racional</b> abre al tamaño original, ajustado al área útil si falta pantalla, y permite arrastrar sus <b>cuatro esquinas</b>. Conserva la cuadrícula; solo <b>Variables intermedias</b> permite desplazamiento cuando falta espacio. Resultado y botones permanecen accesibles. Las ventanas respetan los ajustes manuales de tamaño. Las gráficas Pd-T del análisis permanecen juntas.'),
+   ('Trabajar con las ventanas y el mapa', 'Las consultas de Máximos y Método racional se abren a la derecha de QGIS, a la altura del borde superior del mapa. La ventana de <b>Análisis Cuenca</b> se sitúa justo debajo del título de la consulta. Puedes moverla y cambiar su tamaño. Si minimizas una ventana, usa la chincheta para fijar su barra y haz doble clic en el título para restaurarla.'),
    ('Entregar o retomar un trabajo', 'Guarda el proyecto de análisis para conservar el estado y los resultados. Exporta las capas, los libros de Excel, el vídeo D8 o el informe que necesites. Usa <b>Abrir</b> de la barra para recuperar una sesión de CAUMAX desde su archivo.'),
  ]),
  ('Instalación y barra de herramientas', [
@@ -399,16 +399,16 @@ CHAPTERS = [
  ('Guardar cierres, divisorias y aplicaciones', [
    ('Guardar punto y Guardar Cierre', 'En el Método Racional, pulsa <b>Guardar punto</b> para exportar el punto de estudio con sus coordenadas y sistema de referencia a un GeoPackage. En el análisis de cuenca, <b>Guardar Cierre</b> exporta el cierre a Shapefile.'),
    ('Guardar Divisoria', 'Exporta la divisoria del cálculo a SHP o GeoPackage. El nombre SHP propuesto es <b>IC-5.2 Método Racional Divisoria.shp</b> en todos los diálogos. En la barra GEA, la carpeta sugerida es <b>C:\\HidroCAUMAX\\Capas_Generadas</b>. Conserva juntos los archivos auxiliares del SHP y el estilo QML cuando se genere.'),
-   ('Guardar en modo automático', r'Pulsa <b>Guardar</b> en la barra GEA o el botón de guardado del análisis IC-5.2. Ambos proponen guardar un archivo <b>.hidrocuenca</b> en <b>C:\HidroCAUMAX\IC-5.2 Aplicaciones</b>. El nombre identifica el cierre. Espera a que termine el cálculo antes de cambiar de punto o periodo.'),
+   ('Guardar en modo automático', r'Pulsa <b>Guardar</b> en la barra GEA o el botón de guardado del análisis IC-5.2. Ambos proponen guardar un archivo <b>.hidrocuenca</b> en <b>C:\HidroCAUMAX\IC-5.2 Aplicaciones</b>. Espera a que termine la delimitación antes de guardar.'),
    ('Guardar en modo manual', 'El proyecto conserva el periodo, el escenario climático, el punto opcional, los valores de referencia y los que has escrito. También guarda los ajustes del aguacero y las ediciones de Pd y Ccc por periodo. Puedes guardar un cálculo incompleto y terminarlo más tarde.'),
-   ('Guardar consulta SNCZI', 'Usa el botón de guardado de la consulta de caudales máximos. Se propone la carpeta <b>ConsultaMapasMaximos</b>. La barra principal permite abrir tanto proyectos SNCZI como aplicaciones del Método Racional.'),
+   ('Guardar consulta SNCZI', 'Guarda en <b>ConsultaMapasMaximos</b> o elige otra carpeta. En SNCZI e IC-5.2 se conserva la última divisoria calculada. Si usaste un MDT de 100 m, guardar el proyecto no inicia un cálculo a 5 m.'),
    ('Antes de guardar', 'Verifica coordenadas, resolución, caudales, geometría y estado de los recortes. Si el guardado muestra algún aviso, lee qué resultados ha podido conservar.'),
  ]),
  ('Abrir proyecto: identificación automática', [
    ('Primero se limpia el mapa', 'Guarda el trabajo que quieras recuperar. En cuanto pulses <b>Abrir</b>, HidroCAUMAX ejecutará <b>Limpiar capas</b>. Retirará sus resultados y referencias de QGIS antes de mostrar el selector. Se conservan las capas oficiales de CAUMAX, las capas ajenas y los archivos en disco.'),
    ('Elige el archivo', 'Selecciona el archivo <b>.hidrocuenca</b> de la consulta SNCZI o de la aplicación IC-5.2, automática o manual. El programa identifica su contenido y recupera las capas, los estilos y el encuadre guardados.'),
    ('Cómo recuperar un cálculo manual', 'Selecciona la aplicación en <b>Abrir</b> de la barra superior. HidroCAUMAX reconoce el contenido, abre el formulario manual y recalcula con los datos guardados. Si elegiste un punto, vuelve a dibujar el círculo de 500 m. Pulsa <b>IC-5.2 Análisis Cuenca</b> para retomar el aguacero. Las consultas cartográficas auxiliares se actualizan al entrar en sus pestañas.'),
-   ('Consultas SNCZI y aplicaciones con cuenca', 'Se abren el formulario y el análisis guardado. Revisa las capas de cálculo y la cuenca mínima recuperadas. Si quieres un cálculo nativo o un informe actualizado con nuevos datos, ejecuta de nuevo el cálculo.'),
+   ('Consultas SNCZI y aplicaciones con cuenca', 'Con el punto y el periodo recuperados, el <b>Método racional</b> calcula primero las variables intermedias y después el caudal. <b>Máximos</b> consulta el caudal del periodo seleccionado. Si el cálculo falla, revisa las capas. En una consulta vacía, elige el punto en el mapa.'),
    ('Si cancelas o el archivo no es válido', 'La limpieza ya se ha realizado. Las capas retiradas no vuelven al mapa al cancelar el selector o al rechazar un archivo dañado. Puedes repetir <b>Abrir</b> y elegir otro archivo. Si la limpieza falla, el selector no se abre.'),
    ('Compatibilidad', 'Los archivos <b>.json</b> y <b>.caumax.json</b> antiguos siguen siendo legibles. Si solo contenían rutas, algunos resultados pueden requerir sus archivos originales. Para conservar una copia portable, comprueba los datos recuperados y vuelve a guardar como <b>.hidrocuenca</b>.'),
  ]),
@@ -894,7 +894,7 @@ for num, (name, entries, *tables) in enumerate(CHAPTERS, 1):
         story.append(para('Accesos rápidos a las novedades', 'h2'))
         for target, label in [
             ('Resolución MDT y hojas nativas de 2 m', 'Obtener una malla de 100 m a partir del MDT25'),
-            ('Incendios y P₀ supervisado', 'Revisar la clasificación de incendio y guardar el ZIP'),
+            ('Incendios y P₀ supervisado', 'Revisar un incendio y guardar la consulta en .hidrosatelite'),
             ('Comparar y aplicar el P₀ tras un incendio', 'Comparar los dos umbrales y exportar los GeoTIFF'),
             ('Configurar Clark y ModClark', 'Elegir la humedad antecedente en Clark y ModClark'),
             ('Introducir el pluviograma', 'Guardar la lluvia sintética o manual en un XLS de dos columnas'),

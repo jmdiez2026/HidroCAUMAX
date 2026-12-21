@@ -1305,6 +1305,25 @@ class RationalLayersBridge(QObject):
         # the queued height fit; fitting in the same turn keeps empty space.
         self._compact_native_layout(binding)
         QTimer.singleShot(0, lambda: self._fit_native_height(binding))
+        # A new form may already have a point. Opened projects have their own
+        # synchronous path once X/Y, return period and layer settings are restored.
+        if all(value.strip() for value in self._fields(dialog)):
+            generation = binding.generation
+            QTimer.singleShot(0, lambda: self._calculate_on_open(binding, generation))
+
+    def _calculate_on_open(self, binding, generation):
+        dialog = binding.dialog
+        if (not self._running or self._bindings.get(id(dialog)) is not binding
+                or binding.generation != generation or binding.picked_point_request
+                or binding.basin_ready or binding.recalculation_timer.isActive()
+                or not dialog.isVisible() or dialog.property(MANUAL_PROPERTY)
+                or dialog.property('HidroCAUMAX/restored_project_kind')):
+            return
+        try:
+            self._study_point(binding)
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            return
+        self.calculate_restored_flow(dialog)
 
     @staticmethod
     def _group_save_button(binding):
@@ -1444,6 +1463,43 @@ class RationalLayersBridge(QObject):
             self._automatic_error(binding, 'Ha cambiado la consulta. Vuelve a pulsar Guardar APLICACIÓN.')
             return
         display.save_project_button.click()
+
+    def calculate_restored_flow(self, dialog):
+        """Run the two native stages in order for a prefilled automatic form."""
+        binding = self._bindings.get(id(dialog))
+        button = getattr(dialog, 'btnCalculateParameters', None)
+        flow = getattr(dialog, 'btnCalculate', None)
+        if (binding is None or binding.calculating or binding.automatic_running
+                or button is None or not button.isEnabled() or flow is None
+                or dialog.property(MANUAL_PROPERTY)
+                or (self._selected_period(dialog) is None and not dialog.chkOrdinaryMaxFlood.isChecked())):
+            return False
+        fields = self._fields(dialog)
+        corrector = getattr(dialog, 'txtP0Corrector', None)
+        value = corrector.text().strip() if corrector is not None else ''
+        edited = [(field, field.text()) for name in _PERIOD_INDEPENDENT_EDITS
+                  for field in [getattr(dialog, name, None)] if getattr(field, 'hasBeenEdited', False)]
+        binding.automatic_running = True
+        try:
+            button.click()
+            if (self._bindings.get(id(dialog)) is not binding or binding.calculating
+                    or fields != self._fields(dialog) or not binding.parameters_validated
+                    or not binding.basin_ready or not flow.isEnabled()):
+                return False
+            for field, text in edited:
+                field.setText(text)
+                field.hasBeenEdited = True
+            if value:
+                corrector.setText(value)
+            elif not self._set_regional_corrector(binding):
+                return False
+            flow.click()
+            return binding.flow_result is not None
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError) as error:
+            self._automatic_error(binding, str(error))
+            return False
+        finally:
+            binding.automatic_running = False
 
     def restore_manual_application(self, dialog, data):
         binding = self._bindings.get(id(dialog))

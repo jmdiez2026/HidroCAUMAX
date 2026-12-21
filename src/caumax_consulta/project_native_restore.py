@@ -1,8 +1,7 @@
 """Abrir una sesión JSON validada en su diálogo nativo CAUMAX correspondiente.
 
-No cambia archivos CAUMAX ni simula un BasinCalculator: el diálogo original
-presenta los campos guardados sin recálculo; el BasinDialog recupera el análisis
-completo desde el JSON. Las acciones originales modales se abren mediante
+La consulta recupera el punto y calcula el caudal en CAUMAX.
+El BasinDialog recupera el análisis guardado. Las acciones modales se abren mediante
 QAction.trigger y se restauran en el siguiente ciclo de eventos Qt.
 """
 
@@ -365,6 +364,21 @@ def _show_restored_basin(plugin, native, saved, kind):
     registered = False
     try:
         _restore_native_snapshot(native, saved, kind)
+        message = 'Consulta recuperada. La ventana de cuenca contiene los resultados.'
+        # Use the original controls after restoring X/Y, T and MCO but before
+        # linking the panel, so a failed run cannot erase the saved analysis.
+        try:
+            bridge = plugin._rational_layers if kind == 'rational' else plugin._bridge
+            ready = bridge.calculate_restored_flow(native)
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+            ready = False
+        if ready:
+            message += ' Caudal actualizado en CAUMAX.'
+            native.btnReport.setToolTip('')
+            if kind == 'rational':
+                native.btnCalculate.setToolTip('')
+        else:
+            message += ' Revisa el punto, el periodo y las capas antes de repetir el cálculo del caudal.'
         results._native_query = saved.query
         if kind == 'snczi' and hasattr(results, 'set_new_selection_handler'):
             bridge = plugin._bridge
@@ -388,10 +402,8 @@ def _show_restored_basin(plugin, native, saved, kind):
         # Never fabricate an original CAUMAX calculation from a saved JSON.
         try:
             from qgis.core import Qgis
-            native.bar.pushMessage('HidroCAUMAX',
-                'Consulta recuperada. La ventana de cuenca contiene los resultados. '
-                'Puedes volver a calcular las variables para iniciar un cálculo nativo.',
-                level=Qgis.Info, duration=12)
+            native.bar.pushMessage('HidroCAUMAX', message,
+                level=Qgis.Info if ready else Qgis.Warning, duration=12)
         except (AttributeError, RuntimeError, TypeError):
             pass
         history = getattr(plugin, '_query_history', None)
@@ -412,7 +424,7 @@ def _show_restored_basin(plugin, native, saved, kind):
 
 
 def open_native_session(plugin, saved, *, project=None):
-    """Route a validated project to the official modal dialog without recomputing.
+    """Route a validated project to the official modal dialog.
 
     The native CAUMAX QAction triggers QDialog.exec() synchronously. QTimer
     runs while that nested modal Qt loop is active, attaches the recovered

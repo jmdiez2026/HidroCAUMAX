@@ -201,6 +201,23 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.bridge.on_basin_requested = Mock()
         return stages
 
+    def test_prefilled_dialog_computes_once_even_after_rescan(self):
+        stages = self.native_automatic_calculation()
+        with patch('caumax_consulta.recommended_p0.apply_recommended_mean',
+                   side_effect=lambda dialog, point: dialog.txtP0Corrector.setText('0.8')):
+            self.attach()
+            QTest.qWait(20)
+            self.bridge.scan()
+            QTest.qWait(20)
+        self.assertEqual(stages, [('parameters', '342324.8', '4709533.9'), ('flow', '0.8')])
+
+    def test_dialog_without_a_point_waits_for_selection(self):
+        self.dialog.txtX.clear()
+        stages = self.native_automatic_calculation()
+        self.attach()
+        QTest.qWait(20)
+        self.assertEqual(stages, [])
+
     def test_map_pick_calculates_parameters_regional_p0_and_flow_once(self):
         stages = self.native_automatic_calculation(complete_on_release=True)
         binding = self.attach()

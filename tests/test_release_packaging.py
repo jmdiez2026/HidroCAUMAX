@@ -440,6 +440,21 @@ class ReleasePackagingTests(unittest.TestCase):
         with self.assertRaises(SyntaxError):
             self.build()
 
+    def test_public_edition_changes_notes_but_not_qgis_version(self):
+        (self.source/'metadata.txt').write_text(METADATA + 'public_version=1.0.5\n', encoding='utf-8')
+        (self.source/'CHANGELOG.md').write_text(
+            '# HidroCAUMAX 1.0.5 · actual\n# HidroCAUMAX 1.0.4 · anterior\n', encoding='utf-8')
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp)
+            manifest = builder.build(self.source, output)
+            self.assertEqual(manifest['public_version'], '1.0.5')
+            self.assertEqual(manifest['version'], '1.2.2')
+            self.assertEqual(manifest['tag'], 'v1.2.2')
+            notes = (output/'release_notes.md').read_text(encoding='utf-8')
+            self.assertIn('HidroCAUMAX 1.0.5 · actual', notes)
+            self.assertNotIn('anterior', notes)
+            self.assertEqual(ET.parse(output/'plugins.xml').findtext('pyqgis_plugin/version'), '1.2.2')
+
     def test_release_notes_never_include_all_legacy_history(self):
         old = '# HidroCAUMAX 1.2.1 · anterior\n' + 'x'*130000
         for current in ('', '# HidroCAUMAX 1.2.2 · nueva\n', '# HidroCAUMAX 1.2.2 · nueva\n' + 'ñ'*130000):

@@ -50,7 +50,7 @@ def pages():
     """Each title and its content occupy one page of the illustrated handbook."""
     return [
         ('Satélite en la cuenca', [
-            p('Abre <b>Satélite</b> en la barra. '
+            p('Pulsa <b>Satélite</b> para abrir <b>Imágenes satélite de la cuenca</b>. '
               'Consulta una imagen o compara dos sobre la misma divisoria.'),
             h('1. Delimita el área que quieres estudiar'),
             p('Comprueba la capa seleccionada en <b>Divisoria</b>. Si falta, el programa intenta delimitar la cuenca '
@@ -68,11 +68,12 @@ def pages():
             p('Con Sentinel-2, <b>Nubes máx.</b> filtra teselas completas. Una tesela con poca nubosidad puede tener '
               'nubes justo sobre el cierre. Activa <b>Excluir nubes y sombras</b> y comprueba la cobertura en la cuenca.'),
             h('3. Guarda la consulta y vuelve a abrirla sin conexión'),
-            Image(str(Path(__file__).parent / 'manual_assets' / 'satelite-archivos.png'), width=478, height=478*36/825),
-            p('Después de descargar, pulsa <b>Guardar satélite</b> y elige nombre y carpeta. El archivo <b>.hidrosat</b> '
-              'incluye los GeoTIFF, la divisoria, los ajustes de búsqueda, las estadísticas, la vista y la revisión de incendio, si la hay.'),
-            p('Pulsa <b>Abrir satélite</b> y selecciona el archivo. Incluso con un proyecto vacío puedes abrirlo desde '
-              '<b>Complementos → HidroCAUMAX → Abrir satélite</b>. Recuperar la consulta no aplica cambios al P₀ de la cuenca.'),
+            Image(str(Path(__file__).parent / 'manual_assets' / 'satelite-archivos.png'), width=441, height=441*30/579, hAlign='LEFT'),
+            p('Pulsa <b>Guardar satélite</b> en el visor o en la clasificación. El archivo <b>.hidrosatelite</b> reúne el producto, '
+              'las fechas y escenas elegidas, los GeoTIFF, la divisoria, los ajustes, la vista y las estadísticas. '
+              'Si has revisado las clases, guarda de nuevo para incluir las correcciones y el perímetro.'),
+            p('Usa <b>Abrir</b> para continuar sin descargar de nuevo. También admite consultas <b>.hidrosat</b> '
+              'y revisiones antiguas en ZIP o <b>revision.json</b>. Cierra la ventana con la X.'),
             p('Guarda la consulta antes de descargar otras fechas con <b>Cargar en QGIS</b>. El programa retira los grupos '
               'anteriores del mismo producto y limpia las descargas que ya no están en uso.'),
         ]),
@@ -104,13 +105,13 @@ def pages():
               'selecciona la misma divisoria y el producto <b>NBR · Áreas quemadas</b> de Sentinel-2.'),
             h('1. Compara dos fechas'),
             p('Elige una toma anterior y otra posterior al incendio. Excluye nubes y sombras y revisa la cobertura común. '
-              'Pulsa <b>Descargar y comparar</b> y después <b>Clasificar / supervisar incendio</b>.'),
+              'Pulsa <b>Descargar y comparar</b> y después <b>Clasificar imágenes</b>.'),
             p('<b>dNBR = NBR anterior − NBR posterior.</b> Al bajar de 0,62 a 0,18, el dNBR es +0,44. '
               'Una cosecha o el cambio estacional también pueden explicar un descenso. La propuesta combina NBR, NDVI, '
               'NDMI y MIRBI. Cada clase expresa indicios espectrales, sin asignar un porcentaje de probabilidad.'),
             h('2. Revisa las clases sobre el fondo en color natural'),
-            p('La vista <b>Automática</b> es de solo lectura. Cambia a <b>Supervisada</b> para editar. Alterna los escenarios A y B, '
-              'ajusta <b>Transparencia</b> y pulsa <b>Mostrar perímetro en QGIS</b> para revisar los límites.'),
+            p('En <b>Automática</b> comprueba el mapa, el recuento por clase y el P₀ inicial y posincendio. '
+              'Para corregir la propuesta, pasa a <b>Supervisada</b>. Alterna A y B y ajusta la transparencia.'),
             Image(str(Path(__file__).parent / 'manual_assets' / 'supervision.png'), width=482, height=482*67/1110),
             table((122, 360),
                   ('Modo', 'Operación'),
@@ -122,21 +123,24 @@ def pages():
             h('3. Confirma la revisión y guárdala'),
             p('<b>Aplicar Re-clasificación</b> ejecuta la operación, confirma todos los píxeles pendientes y recalcula la alternativa de P₀. '
               'Comprueba el cambio antes de aplicarlo a la cuenca.'),
-            p('Abajo a la derecha, <b>Guardar nueva revisión</b> permite elegir el nombre y la carpeta de un ZIP con los rásteres, '
-              'el estado y el historial. En Satélite, <b>Abrir Reclasificación de Imágenes</b> recupera ese ZIP o el archivo <b>revision.json</b>. '
-              '<b>Revertir todo</b> descarta las correcciones actuales tras pedir confirmación.'),
+            p('Espera a que termine el cálculo y pulsa <b>Guardar satélite</b>. Elige el mismo archivo y confirma '
+              'el reemplazo para actualizarlo con los dos rásteres de P₀. Con <b>Abrir</b> recuperarás la revisión. '
+              '<b>Revertir todo</b> descarta las correcciones tras pedir confirmación.'),
         ]),
         ('Comparar y aplicar el P₀ tras un incendio', [
             p('Solo las clases <b>Probable</b> y <b>Altamente probable</b> cambian el uso a zona quemada. El perfil 33400 asigna '
               '15, 8, 6 y 4 mm a los grupos A, B, C y D. Las clases No detectado y Poco probable, las exclusiones y las zonas sin datos conservan el uso inicial.'),
-            h('Compara el umbral inicial y el supervisado'),
-            p('Una vez confirmada la revisión, pulsa <b>Generar capa P₀ supervisado</b>. Desliza la <b>Cortina</b>, cambia a '
-              '<b>Lado a lado</b> o consulta <b>Diferencia</b>. Ajusta la tolerancia para distinguir descenso, estabilidad y aumento.'),
+            h('Si faltan los dos valores de P₀'),
+            p('Abre el análisis de la misma divisoria con MDT, CLC2000 y grupos hidrológicos o pulsa '
+              '<b>Vincular cuenca…</b> y elige su <b>.hidrocuenca</b>. La vinculación permite consultar los umbrales '
+              'sin cambiar el mapa. Espera a que termine el recorte de CLC.'),
+            p('Tras confirmar la revisión, pulsa <b>Generar capa P₀ supervisado</b>. Compara las capas con '
+              '<b>Cortina</b>, <b>Lado a lado</b> o <b>Diferencia</b>.'),
             Image(str(Path(__file__).parent / 'manual_assets' / 'po-incendio.png'), width=478, height=478*558/940),
             p('<b>Ejemplo de cuatro celdas.</b> La media baja de 31,00 a 18,50 mm. La diferencia B − A es −12,50 mm. '
               'La cobertura común de ambos rásteres es del 100 %, aunque las imágenes permiten clasificar solo el 75 % de la superficie.'),
             h('Guarda los dos mapas y activa el escenario'),
-            p('Guarda el P₀ inicial y el supervisado como dos GeoTIFF con nombres distintos. <b>Exportar CSV</b> conserva las estadísticas. '
+            p('Para aplicar la propuesta, abre el análisis de la cuenca. '
               'Cuando <b>Aplicar P₀ supervisado</b> se ilumine en verde claro, púlsalo y confirma el cambio en la cuenca.'),
             p('Comprueba la nueva media en <b>Umbral Po</b> y la capa <b>Umbral Po interno // Reclasificado · Recorte cuenca</b> '
               'en el grupo <b>HidroCAUMAX · Umbral Po</b>. El color expresa P₀ en mm. Guarda el proyecto para conservar el escenario. '
@@ -144,15 +148,20 @@ def pages():
         ]),
         ('Umbral P₀ y grupos hidrológicos', [
             p('En <b>Umbral Po</b> de Análisis Cuenca, elige el ráster que vas a aplicar y comprueba la superficie con datos. '
-              'El umbral P₀ se expresa en milímetros de precipitación.'),
+              'El P₀ se expresa en mm.'),
             table((158, 324),
                   ('Fuente de P₀', 'Qué conviene comprobar'),
                   ('MITECO · 500 m<br/>AdrlBallesteros · 100 m', 'Son rásteres de referencia. El tamaño de celda del MDT aparece junto al de la fuente y puede ser diferente.'),
                   ('HidroCAUMAX CLC', 'El cálculo combina los usos CLC2000, el grupo hidrológico y la pendiente. Revisa el subtipo y el laboreo en Ajustar uso.'),
                   ('HidroCAUMAX SIOSE-AR', 'El cálculo utiliza superficies de las cubiertas y sus equivalencias CLC–SNCZI. Revisa las asignaciones provisionales en el anejo.')),
+            h('Cómo usar tu propio ráster de P₀'),
+            p('En IC-5.2 o SNCZI, marca <b>Capa externa (tif • EPSG25830)</b> y elige un GeoTIFF de una banda en mm, '
+              'con el norte arriba y sin rotación. Se aplica la rampa predeterminada. La media pondera la superficie '
+              'válida dentro de la cuenca, incluye los ceros y excluye negativos y NoData. Si cancelas o el archivo '
+              'es incompatible, se mantiene la selección anterior.'),
             h('Qué cambia al elegir el grupo de suelo'),
             p('En <b>Capa de Grupos Hidrológicos</b> marca una o ambas fuentes y selecciona el criterio en <b>Aplicar</b>. '
-              'En una consulta nueva aparecen las dos marcadas con IGME como criterio inicial. Comprueba siempre la selección al abrir un proyecto anterior.'),
+              'En consultas nuevas se marcan ambas y se aplica IGME.'),
             p('<b>IGME-Permeabilidad</b> utiliza el mapa geológico de permeabilidad a escala 1:200.000. '
               'La indicación de 50 × 50 m en la interfaz no garantiza ese detalle en el terreno. Contrasta el grupo inferido del sustrato con el suelo local.'),
             table((106, 178, 198),
@@ -163,7 +172,7 @@ def pages():
                   ('D', 'Muy baja', 'Muy lenta')),
             p('<b>HYSOGs</b> clasifica el suelo en una malla de unos 250 m. El programa trata los grupos duales '
               'como D bajo la hipótesis de suelo sin drenaje artificial.'),
-            p('Por ejemplo, busca el <b>viñedo 22100</b> en el anejo. Con suelo B, el umbral pasa de 34 mm por debajo '
+            p('Para <b>viñedo 22100</b> y suelo B, el umbral pasa de 34 mm por debajo '
               'del 3 % de pendiente a 28 mm a partir del 3 %. Con suelo C, esos valores son 19 y 15 mm.'),
             p('Con ambas fuentes, <b>Po mayor</b>, <b>Po menor</b> y <b>Po media</b> combinan únicamente los dos promedios '
               'de cuenca para el Método Racional. El ráster y la tabla conservan el criterio activo.'),
@@ -203,7 +212,11 @@ def pages():
             h('Antes de abrir un proyecto'),
             p('Guarda los cambios pendientes. <b>Abrir</b> limpia las capas de HidroCAUMAX antes de pedir el archivo, '
               'incluso si cancelas el selector. Los archivos se conservan. Elige un proyecto <b>.hidrocuenca</b> o un <b>JSON</b> compatible. '
-              'Al abrirlo comprueba el cierre, la superficie, el MDT, la fuente de P₀ y el grupo de suelo.'),
+              'Cada archivo nuevo conserva solo la última resolución de la divisoria. Para comparar dos mallas, guarda cada una con un nombre distinto.'),
+            h('Cómo recuperar una ventana minimizada en Windows'),
+            p('Al minimizar <b>Método racional</b>, la consulta de máximos o su <b>Análisis Cuenca</b>, '
+              'la barra aparece sobre la otra ventana o a un lado si falta espacio. Arrástrala por el título. '
+              'Pulsa la chincheta para fijarla y vuelve a pulsarla para moverla. Haz doble clic en el título para restaurar la ventana.'),
             h('Vista 3D y datos del episodio'),
             p('En las vistas nuevas, <b>Inicio</b> restablece la escala vertical real (1×). Si abres un HTML antiguo, '
               'genera la vista de nuevo. Al comparar datos de satélite comprueba las fechas propias de cada sensor.'),

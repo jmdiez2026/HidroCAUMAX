@@ -12,7 +12,7 @@ from . import project_calculation_settings as settings_api
 from .project_files import read_archive, write_archive
 from .project_map import capture_map, restore_map, validate_map
 from .project_panels import capture_panels, restore_panels, validate_panels
-from .session_store import save_session, _decode, _no_duplicates
+from .session_store import active_resolution_state, save_session, _decode, _no_duplicates
 from .storage_layout import results_directory
 
 
@@ -55,7 +55,8 @@ def _save(dialog, destination, session, staging):
 
 
 def save_basin(dialog, destination, analysis, query, state, resolution_state=None):
-    """Use exactly the existing consultation schema and round-trip validation."""
+    """Retain the applied grid only, with the original round-trip validation."""
+    resolution_state = active_resolution_state(resolution_state)
     if Path(destination).suffix.lower() == '.json':
         return save_session(destination, analysis, query, state, resolution_state)
     with tempfile.TemporaryDirectory(prefix='hc-basin-') as staging:
@@ -69,7 +70,7 @@ def save_saved_basin(saved, destination):
     """Promote a validated JSON consultation to a portable project without using live QGIS data."""
     with tempfile.TemporaryDirectory(prefix='hc-basin-') as staging:
         filename = save_session(Path(staging) / 'session.json', saved.analysis, saved.query,
-                                saved.smoothing_state, saved.resolution_state)
+                                saved.smoothing_state, active_resolution_state(saved.resolution_state))
         session = json.loads(filename.read_text(encoding='utf-8'))
         _identify_legacy_po(session)
         empty_map = dict(version=1, crs='', rotation=0., extent=None, layers=[], groups=[])
