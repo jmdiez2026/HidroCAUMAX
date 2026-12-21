@@ -51,7 +51,11 @@ def _save(dialog, destination, session, staging):
                    map=capture_map(QgsProject.instance(), staging, dialog),
                    tab=tabs.currentIndex() if tabs is not None else -1)
     validate_panels(payload['panels'])
-    return write_archive(destination, payload, episode_dir=_retained_episode(dialog, session))
+    episode = _retained_episode(dialog, session)
+    saved = write_archive(destination, payload, episode_dir=episode)
+    if episode is not None:
+        dialog._clark_project_path = str(Path(destination).absolute())
+    return saved
 
 
 def save_basin(dialog, destination, analysis, query, state, resolution_state=None):
@@ -228,6 +232,8 @@ class PortableProject:
         if tabs is not None and 0 <= self.tab < tabs.count():
             tabs.setCurrentIndex(self.tab)
         episode = self.folder / 'episodio'
+        dialog._portable_project_path = self.source_path
+        dialog._clark_episode_cache = None
         dialog._clark_episode_dir = episode if (episode / 'estado.json').is_file() else None
         dialog._clark_project_path = self.source_path if dialog._clark_episode_dir else None
 

@@ -1,5 +1,8 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- **Clark y ModClark** conservan la lluvia manual y los hidrogramas al volver a guardar el proyecto desde **Análisis Cuenca**. **Aguacero Bloques** mantiene la lluvia sintética. Volver a pulsar **Hidrograma ModClark** conserva el borrador abierto.
+- **Método racional** vuelve a calcular las variables intermedias y el caudal cuando cambia la resolución del MDT o la capa de P₀ y los datos están disponibles.
+- En **Satélite**, los calendarios de ambas fechas muestran el mes y el año en la cabecera.
 - **Acerca de HidroCAUMAX** incluye un segundo párrafo en negrita sobre el cálculo del umbral de escorrentía, la clasificación de incendios con imágenes de satélite y los hidrogramas de Clark y ModClark. La ventana ajusta su altura al texto.
 - **Satélite** se abre sin Análisis Cuenca. Elige **Indicar con ratón (500x500m)** para marcar el cierre en el mapa o **Abrir proyecto** para usar la divisoria de un `.hidrocuenca` o recuperar las imágenes de un `.hidrosatelite` o `.hidrosat`.
 - En **Hidrogramas**, el botón **Exportar XLS** ocupa el 90 % de su altura anterior.

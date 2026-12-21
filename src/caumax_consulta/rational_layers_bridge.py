@@ -129,6 +129,7 @@ class _Binding:
     automatic_p0_text: str | None = None
     recalculation_timer: object = None
     recalculate_parameters: bool = False
+    basin_parameters_pending: bool = False
     coordinates_edited: bool = False
     automatic_running: bool = False
     body_scroll: object = None
@@ -485,12 +486,22 @@ class RationalLayersBridge(QObject):
             return
         binding.automatic_running = True
         try:
-            if binding.recalculate_parameters and not self._recalculate_native_parameters(binding):
+            if binding.basin_parameters_pending:
+                # The grid or P₀ can change again during the debounce interval.
+                display = self._linked_basin(binding)
+                if (display is None or not self._basin_input_matches(binding, display)
+                        or getattr(display, '_resolution_pending', False)
+                        or getattr(display, '_surface_pending', False)
+                        or binding.morphology_blocked or binding.p0_blocked or binding.precipitation_blocked):
+                    return
+            if ((binding.recalculate_parameters or binding.basin_parameters_pending)
+                    and not self._recalculate_native_parameters(binding)):
                 return
             owner = binding.basin_display_ref
             if owner is not None:
                 self._apply_linked_p0(binding, owner, refresh=True, schedule=False)
                 self._apply_linked_precipitation(binding, owner, automatic=True, schedule=False)
+                self._refresh_climate_rain(binding, strict=False)
             else:
                 self._refresh_unlinked_consulted_rainfall(binding)
             if binding.intermediate_edits is not None and binding.intermediate_edits.active:
@@ -515,18 +526,23 @@ class RationalLayersBridge(QObject):
             self._context(binding)
         except ValueError:
             return False
-        # A period change updates its rainfall and regional multiplier. Keep
-        # manual edits that belong to this same basin and apply to any period.
+        # CAUMAX writes its original 500 m inputs during the click. Replay the
+        # current terrain and any edits through its native dependency slots.
         same_basin = binding.basin_ready
         edits = []
         if same_basin:
-            for name in _PERIOD_INDEPENDENT_EDITS:
+            names = _PERIOD_INDEPENDENT_EDITS
+            if binding.basin_parameters_pending and not binding.recalculate_parameters:
+                names += ('txtRainfall',)
+            for name in names:
                 widget = getattr(dialog, name, None)
                 if getattr(widget, 'hasBeenEdited', False):
                     edits.append((widget, widget.text()))
         parameters.click()
-        if not binding.basin_ready:
+        if not binding.basin_ready or self._bindings.get(id(dialog)) is not binding:
             return False
+        # Even an unchanged series must be applied again after the native reset.
+        binding.precipitation_signature = None
         for widget, value in edits:
             widget.setText(value)
             if not getattr(widget, 'hasBeenEdited', False):
@@ -771,6 +787,7 @@ class RationalLayersBridge(QObject):
                 button.setEnabled(False)
             binding.flow_result = binding.flow_signature = None
             valid = (result.flow is not None and not binding.recalculate_parameters
+                     and not binding.basin_parameters_pending
                      and binding.morphology_blocked is None and binding.precipitation_blocked is None
                      and binding.p0_blocked is None)
             dialog.txtResultFlow.setText(f'{result.flow:.2f}' if valid else '')
@@ -796,9 +813,11 @@ class RationalLayersBridge(QObject):
             sections.set_interpolated_result(None)
         self._notify_query_changed(binding)
 
-    def _invalidate_basin(self, binding, message):
+    def _invalidate_basin(self, binding, message, *, keep_climate=False):
         self._set_consulted_rainfall(binding, None)
-        self._reset_climate(binding)
+        if not keep_climate:
+            self._reset_climate(binding)
+        binding.basin_parameters_pending = False
         binding.basin_ready = binding.parameters_validated = False
         self._unblock_p0(binding)
         binding.basin_stamp = binding.source_signature = None
@@ -817,8 +836,12 @@ class RationalLayersBridge(QObject):
             binding.d8_button.setEnabled(False)
             binding.d8_button.setToolTip(message)
 
-    def _hydrology_changed(self, binding, *, period=False):
+    def _hydrology_changed(self, binding, *, period=False, basin_parameters=False):
         if not binding.calculating and not binding.automatic_running:
+            # Keep the request while waiting for P₀ or Pd. Unlike a period
+            # change, it must not prevent the pending rainfall from arriving.
+            if basin_parameters and not binding.dialog.property(MANUAL_PROPERTY):
+                binding.basin_parameters_pending = True
             if period:
                 self._select_external_pd(binding)
                 self._set_consulted_rainfall(binding, None)
@@ -925,7 +948,8 @@ class RationalLayersBridge(QObject):
         binding.recalculation_timer.stop()
         binding.recalculate_parameters = False
         if stage == 'parameters':
-            self._invalidate_basin(binding, 'Calculando las variables intermedias de la cuenca…')
+            self._invalidate_basin(binding, 'Calculando las variables intermedias de la cuenca…',
+                                   keep_climate=binding.automatic_running and binding.basin_parameters_pending)
             try:
                 binding.parameter_start = (binding.generation, self._fields(dialog), self._source_signature(dialog))
             except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
@@ -956,7 +980,7 @@ class RationalLayersBridge(QObject):
                     self._accept_parameters(binding, observed=True)
                     if not binding.automatic_running:
                         # Explicit native parameter calculation starts from
-                        # its own fields. A period-only automatic refresh keeps
+                        # its own fields. An automatic refresh keeps
                         # the edited values and their restore ownership.
                         self._clear_linked_morphology(binding)
                         self._clear_linked_torrentiality(binding)
@@ -1040,8 +1064,7 @@ class RationalLayersBridge(QObject):
         owner = binding.basin_display_ref
         if owner is not None and binding.basin_ready:
             refresh = stage == 'parameters' and not binding.automatic_running
-            QTimer.singleShot(0, lambda: self._apply_linked_p0(binding, owner, refresh=refresh))
-            self._queue_linked_morphology(binding)
+            self._queue_linked_morphology(binding, refresh=refresh)
             self._queue_linked_torrentiality(binding)
             self._queue_linked_precipitation(binding)
 
@@ -1410,6 +1433,7 @@ class RationalLayersBridge(QObject):
             return
         binding.recalculation_timer.stop()
         binding.recalculate_parameters = False
+        binding.basin_parameters_pending = False
         binding.picked_point_request = None
         # Manual studies are independent of the DEM and flow-direction layers.
         mode.activate()
@@ -1973,7 +1997,7 @@ class RationalLayersBridge(QObject):
             binding.error.hide()
         return True
 
-    def _queue_linked_morphology(self, binding):
+    def _queue_linked_morphology(self, binding, *, refresh=False):
         owner_ref = binding.basin_display_ref
         if owner_ref is None or binding.morphology_sync_queued:
             return
@@ -1985,11 +2009,17 @@ class RationalLayersBridge(QObject):
             # Read the current owner rather than dropping its initial update.
             current_owner = binding.basin_display_ref
             if current_owner is not None:
-                self._apply_linked_morphology(binding, current_owner)
+                after_click = refresh and current_owner is owner_ref
+                self._apply_linked_morphology(binding, current_owner, refresh=after_click)
+                # The hydrology signal may have arrived while the surface
+                # was still pending. Read the committed selection again.
+                self._apply_linked_p0(binding, current_owner, refresh=after_click)
+                if binding.basin_parameters_pending and not binding.recalculation_timer.isActive():
+                    self._schedule_recalculation(binding)
 
         QTimer.singleShot(0, apply)
 
-    def _apply_linked_morphology(self, binding, owner_ref):
+    def _apply_linked_morphology(self, binding, owner_ref, *, refresh=False):
         """Copy the committed terrain A and Tc(L) together on every grid change.
 
         Native field signals remain active so rainfall reduction, intensity
@@ -2061,18 +2091,16 @@ class RationalLayersBridge(QObject):
         binding.morphology_basis = basis
         binding.morphology_signature = signature
         edits = binding.intermediate_edits
-        changed = False
         binding.automatic_running = True
         try:
             if edits is not None:
-                changed = edits.accept_terrain()
+                edits.accept_terrain()
             for state, value in states:
                 widget = state['field']
                 if not self._same_morphology_value(widget.text(), value):
                     # Shortest round-trip representation retains analysis
                     # precision; the decimal overlay controls visible digits.
                     widget.setText(repr(value))
-                    changed = True
                 self._mark_morphology_input(binding, state)
         finally:
             binding.automatic_running = False
@@ -2080,8 +2108,9 @@ class RationalLayersBridge(QObject):
             binding.decimal_presentation.sync()
         if edits is not None and not edits.active and edits.result is not None:
             edits.sync(force=True)
-        if changed or blocked:
-            self._hydrology_changed(binding)
+        # A manual parameter click also replays these inputs. It already ran
+        # the first stage, so only the flow needs to follow in that case.
+        self._hydrology_changed(binding, basin_parameters=not refresh)
 
     def _queue_linked_torrentiality(self, binding, owner_ref=None):
         current = binding.basin_display_ref
@@ -2271,6 +2300,8 @@ class RationalLayersBridge(QObject):
                     message = binding.precipitation_blocked
                 elif binding.p0_blocked is not None:
                     message = binding.p0_blocked
+                elif binding.basin_parameters_pending:
+                    message = 'Esperando a que CAUMAX actualice las variables intermedias.'
                 elif getattr(getattr(display, '_torrentiality_controller', None), 'storm_pending', False):
                     message = 'Esperando al factor de torrencialidad de la cuenca activa.'
                 elif not binding.basin_ready or not self._basin_input_matches(binding, display):
@@ -2459,7 +2490,8 @@ class RationalLayersBridge(QObject):
         """Use the native period, independently of the analysis query spinner."""
         if (not self._running or self._bindings.get(id(binding.dialog)) is not binding
                 or owner_ref is not binding.basin_display_ref or binding.calculating
-                or (not automatic and (binding.automatic_running or binding.recalculate_parameters))):
+                or (not automatic and (binding.automatic_running
+                    or (binding.recalculate_parameters and not binding.basin_parameters_pending)))):
             return False
         display = self._linked_basin(binding)
         reader = getattr(display, 'rational_precipitation_input', None)
@@ -2788,14 +2820,19 @@ class RationalLayersBridge(QObject):
         basis = self._display_basis(binding)
         if binding.p0_basis is not None and binding.p0_basis != basis:
             self._clear_linked_p0(binding)
+        previous = binding.applied_basin_p0
         if text is None:
             if source in ('external', 'adr100', 'miteco500', 'internal', 'siose'):
                 self._block_p0(binding)
-            else:
+            elif previous != current or binding.p0_blocked is not None:
+                was_selected = binding.p0_blocked is not None or (previous is not None and previous[1] != 'none')
+                binding.applied_basin_p0 = current
                 self._clear_linked_p0(binding, restore_values=True)
+                if schedule and was_selected and not refresh:
+                    self._hydrology_changed(binding, basin_parameters=True)
             return
         recovered = self._unblock_p0(binding)
-        if not refresh and current == binding.applied_basin_p0 and not recovered:
+        if not refresh and current == previous and not recovered:
             return
         binding.applied_basin_p0 = current
         state = self._remember_morphology_input(binding, 'txtP0')
@@ -2811,8 +2848,10 @@ class RationalLayersBridge(QObject):
             binding.automatic_running = running
         if binding.decimal_presentation is not None:
             binding.decimal_presentation.sync()
-        if schedule and (changed or recovered or binding.flow_result is None):
-            self._hydrology_changed(binding)
+        # Switching layers counts even when both means round to the same P₀.
+        selected = not refresh and (recovered or current != previous)
+        if schedule and (selected or changed or recovered or binding.flow_result is None):
+            self._hydrology_changed(binding, basin_parameters=selected)
 
     def register_basin_display(self, native_dialog, dialog):
         """Let a live detailed preview own the drawing, not the native overlay."""
@@ -2820,6 +2859,7 @@ class RationalLayersBridge(QObject):
         if binding is None:
             return
         owner_ref = weakref.ref(dialog)
+        binding.basin_parameters_pending = False
         binding.basin_display_ref = owner_ref
         binding.rainfall_sync_key = None
         binding.basin_display_query = getattr(dialog, '_native_query', getattr(dialog, 'query', None))
@@ -2846,7 +2886,6 @@ class RationalLayersBridge(QObject):
             if callable(getattr(dialog, 'rational_p0_input', None)):
                 sync_p0 = lambda: self._apply_linked_p0(binding, owner_ref)
                 dialog.basin_hydrology_widget.changed.connect(sync_p0, Qt.QueuedConnection)
-                QTimer.singleShot(0, sync_p0)
             if callable(getattr(dialog, 'rational_precipitation_input', None)):
                 table = getattr(dialog.basin_hydrology_widget, 'rainfall_table', None)
                 if hasattr(table, 'edits_requested'):
@@ -2870,6 +2909,10 @@ class RationalLayersBridge(QObject):
                 or binding.basin_display_ref is not owner_ref):
             return
         binding.pending_save = None
+        if binding.basin_parameters_pending:
+            binding.basin_parameters_pending = False
+            if not binding.recalculate_parameters:
+                binding.recalculation_timer.stop()
         # Closing the analysis keeps its transferred values in CAUMAX; retain
         # their red labels/precision presentation until a native reset, a new
         # terrain transition, or unloading the integration.

@@ -12,6 +12,7 @@ from zipfile import ZipFile
 import numpy as np
 from osgeo import gdal
 from qgis.core import QgsApplication
+from qgis.PyQt.QtCore import QDate
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QFileDialog, QMainWindow, QMessageBox
 
@@ -115,6 +116,27 @@ class ClarkUnifiedTests(unittest.TestCase):
         error.assert_not_called()
         choose.assert_called_once()
         self.assertIn('*.hidrocuenca', str(choose.call_args))
+
+    def test_manual_table_before_first_calculation(self):
+        d = self.open(self.source)
+        d.storm_mode.setCurrentIndex(d.storm_mode.findData('manual'))
+        d.start.setDate(QDate(2023, 1, 1))
+        d.start_time.setCurrentIndex(23 * 60 + 55)
+        d.end.setDate(QDate(2023, 1, 2))
+        d.end_time.setCurrentIndex(10)
+        d.count.setEditText('3')
+        d._choose_interval(d.count, activated=True)
+        d.rain_table.setCurrentCell(1, 1)
+        d.rain_table.paste_text('1,234567\n0\n35,75')
+        target = self.out / 'Lluvia sin calcular.hidrocuenca'
+        self.save(d, target)
+        restored = self.open(target)
+        self.assertIsNone(restored._result)
+        self.assertEqual(restored.storm_mode.currentData(), 'manual')
+        self.assertEqual(restored._instant(), datetime(2023, 1, 1, 23, 55))
+        self.assertEqual(restored._instant(True), datetime(2023, 1, 2, 0, 10))
+        self.assertEqual(restored.rain_table.manual_values(), ['1,234567', '0', '35,75'])
+        self.assertEqual(restored.storm_data()[:2], ((300., 600., 900.), (1.234567, 0., 35.75)))
 
     def test_native_basin_and_event_share_one_file_after_repeated_saves(self):
         d = self.event()

@@ -7,9 +7,9 @@ from unittest.mock import patch
 
 import numpy as np
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QDate, QPointF, Qt
+from qgis.PyQt.QtCore import QDate, QPoint, QPointF, Qt
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QMainWindow, QPushButton
+from qgis.PyQt.QtWidgets import QMainWindow, QPushButton, QToolButton, QWidget
 from qgis.core import QgsApplication, QgsFeature, QgsGeometry, QgsPointXY, QgsProject, QgsVectorLayer
 from qgis.gui import QgsMapCanvas
 
@@ -78,6 +78,9 @@ class DialogTests(unittest.TestCase):
         d.expand_view.show()
         self.app.processEvents()
         self.assertLess(d.open_satellite.geometry().bottom(), d.settings.y())
+        self.assertEqual(d.save.y(), d.save_satellite.y())
+        self.assertLess(d.save.geometry().right(), d.save_satellite.x())
+        self.assertLess(d.save_satellite.geometry().right(), d.burn_review.x())
         self.assertLess(d.burn_review.geometry().right(), d.expand_view.x())
         self.assertEqual(d.burn_review.y(), d.save_satellite.y())
         self.assertTrue(d.open_satellite.isEnabled())
@@ -241,6 +244,33 @@ class DialogTests(unittest.TestCase):
         self.assertTrue(d._search_timer.isActive())
         d.dispose()
         self.assertFalse(d._search_timer.isActive())
+
+    def test_both_date_popups_keep_month_and_year_navigation(self):
+        for editor in (self.d.first, self.d.last):
+            with self.subTest(editor=editor):
+                original = QDate(2023, 1, 15)
+                editor.setDate(original)
+                QTest.mouseClick(editor, Qt.LeftButton,
+                                 pos=QPoint(editor.width() - 7, editor.height() // 2))
+                self.app.processEvents()
+                calendar = editor.calendarWidget()
+                try:
+                    self.assertTrue(calendar.isVisible() and calendar.isNavigationBarVisible())
+                    bar = calendar.findChild(QWidget, 'qt_calendar_navigationbar')
+                    self.assertGreaterEqual(bar.minimumHeight(), bar.fontMetrics().height())
+                    month = bar.findChild(QToolButton, 'qt_calendar_monthbutton')
+                    year = bar.findChild(QToolButton, 'qt_calendar_yearbutton')
+                    for button in (month, year):
+                        self.assertTrue(button.isVisible())
+                        self.assertGreaterEqual(button.height(), button.fontMetrics().height())
+                    self.assertEqual((month.text().lower(), year.text()), ('enero', '2023'))
+                    bar.findChild(QToolButton, 'qt_calendar_prevmonth').click()
+                    self.assertEqual((month.text().lower(), year.text()), ('diciembre', '2022'))
+                    bar.findChild(QToolButton, 'qt_calendar_nextmonth').click()
+                    self.assertEqual((month.text().lower(), year.text()), ('enero', '2023'))
+                finally:
+                    QTest.keyClick(calendar, Qt.Key_Escape)
+                self.assertEqual(editor.date(), original)
 
     def test_calendar_independent_windows_and_centred_dates(self):
         d = self.d

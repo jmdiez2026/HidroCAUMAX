@@ -344,6 +344,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
 
         stages = self.native_automatic_calculation()
         native = self.dialog
+        cycle = [('parameters', native.txtX.text(), native.txtY.text()), ('flow', '1.45')]
         for name, value in dict(txtArea='14.040', txtConcentrationTime='3.300', txtIntensityFactor='4.45',
                                 txtUniformity='1.24', txtRainfallCorrection='0.92',
                                 txtCorrectedRainfall='81.01', txtP0CorrectorReturnPeriod='1.44').items():
@@ -390,7 +391,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         })
         QTest.qWait(70)
         self.assertEqual(native.txtP0.text(), '18.22')
-        self.assertEqual(stages, [('flow', '1.45')])
+        self.assertEqual(stages, cycle)
         hydrology.set_po_source('adr100')
         QTest.qWait(70)
         self.assertIn('23,50 mm', hydrology.p0_label.text())
@@ -399,28 +400,28 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertTrue(native.txtP0.hasBeenEdited)
         self.assertEqual(native.txtP0.palette().color(QPalette.Text).name(), '#000000')
         self.assertIn('font-weight: normal;', native.txtP0.styleSheet())
-        self.assertEqual(stages, [('flow', '1.45')] * 2)
+        self.assertEqual(stages, cycle * 2)
         self.assertEqual(detail.update_rational_query.call_args.args[0].flow, 27.)
 
         hydrology.precipitation_spin.setValue(110)
         QTest.qWait(70)
-        self.assertEqual(len(stages), 2)
+        self.assertEqual(stages, cycle * 2)
         hydrology.set_result('p0', dict(result, mean_mm=28.21))
         QTest.qWait(70)
         self.assertEqual(native.txtP0.text(), '28.21')
-        self.assertEqual(len(stages), 3)
+        self.assertEqual(stages, cycle * 3)
 
         hydrology.set_result('po500', None)
         hydrology.set_po_source('miteco500')
         QTest.qWait(70)
         self.assertFalse(native.btnCalculate.isEnabled())
         self.assertIsNone(binding.flow_result)
-        self.assertEqual(len(stages), 3)
+        self.assertEqual(stages, cycle * 3)
         hydrology.set_po_source('adr100')
         QTest.qWait(70)
         self.assertTrue(native.btnCalculate.isEnabled())
         self.assertEqual(native.txtP0.text(), '28.21')
-        self.assertEqual(len(stages), 4)
+        self.assertEqual(stages, cycle * 4)
 
         # The internal mean is also basic P₀. Await it instead of using the
         # previously selected grid, and keep the native regional correction.
@@ -432,13 +433,13 @@ class RationalLayersBridgeTests(unittest.TestCase):
         QTest.qWait(70)
         self.assertTrue(native.btnCalculate.isEnabled())
         self.assertEqual(native.txtP0.text(), '13.58')
-        self.assertEqual(stages, [('flow', '1.45')] * 5)
+        self.assertEqual(stages, cycle * 5)
 
         native.txtX.setText('342400.1')
         hydrology.set_result('po_internal', dict(result, mean_mm=99.99))
         QTest.qWait(70)
         self.assertEqual(native.txtP0.text(), '13.58')
-        self.assertEqual(len(stages), 5)
+        self.assertEqual(stages, cycle * 5)
         detail.close()
 
     def test_rational_new_selection_uses_native_picker_without_resetting_current_layers(self):

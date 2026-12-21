@@ -255,6 +255,17 @@ def _manifest(archive):
     return data
 
 
+def _extract_verified(archive, folder, name, record):
+    """Extract one entry from a validated project inventory into private storage."""
+    target = folder / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with archive.open(name) as src, target.open('xb') as dst:
+        size, digest = _transfer(src, dst, record['size'])
+    if size != record['size'] or digest != record['sha256']:
+        raise ValueError('La copia del proyecto no coincide con el original de ' + target.name)
+    os.utime(target, ns=(record['mtime_ns'], record['mtime_ns']))
+
+
 def read_archive(path, folder):
     """Extract verified entries only into the caller's new, private directory."""
     try:
@@ -273,13 +284,7 @@ def read_archive(path, folder):
                 return str(folder / name) + sep + options
             result = _map_references(data, relocate)
             for name, rec in data['files'].items():
-                target = folder / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(name) as src, target.open('xb') as dst:
-                    size, digest = _transfer(src, dst, rec['size'])
-                if size != rec['size'] or digest != rec['sha256']:
-                    raise ValueError('La copia del proyecto no coincide con el original de ' + target.name)
-                os.utime(target, ns=(rec['mtime_ns'], rec['mtime_ns']))
+                _extract_verified(archive, folder, name, rec)
             return result
     except (BadZipFile, AttributeError, TypeError, RecursionError, KeyError, OverflowError) as error:
         raise ValueError('Archivo de proyecto incompleto o dañado.') from error

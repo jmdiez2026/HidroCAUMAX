@@ -252,8 +252,20 @@ class SatelliteDialog(QDialog):
         for field in (self.first, self.last, self.cloud, self.radius):
             field.ensurePolished()
             height = max(field.minimumHeight(), field.sizeHint().height())
-            field.setStyleSheet('min-height: 0px;')
+            # Keep the compact field height out of the popup's child widgets.
+            field.setStyleSheet('QDateEdit {min-height: 0px;}' if isinstance(field, QDateEdit)
+                                else 'QSpinBox {min-height: 0px;}')
             field.setFixedHeight(max(field.fontMetrics().height() + 4, int(height * .9 + .5)))
+        for editor in (self.first, self.last):
+            calendar = editor.calendarWidget()
+            calendar.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
+            calendar.setNavigationBarVisible(True)
+            calendar.ensurePolished()
+            # Reserve space for Qt's native month and year controls even when
+            # the QGIS theme gives the navigation bar a zero minimum height.
+            bar = calendar.findChild(QWidget, 'qt_calendar_navigationbar')
+            if bar is not None:
+                bar.setMinimumHeight(max(bar.sizeHint().height(), bar.fontMetrics().height() + 8))
 
         self.pair_box, g = _box()
         form.addWidget(self.pair_box)

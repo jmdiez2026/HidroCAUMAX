@@ -140,6 +140,9 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         if wait:
             self.flush(70)
 
+    def native_cycle(self, corrector='0.70'):
+        return [('parameters', self.native.txtX.text(), self.native.txtY.text()), ('flow', corrector)]
+
     def texts(self):
         return self.native.txtArea.text(), self.native.txtConcentrationTime.text()
 
@@ -150,7 +153,97 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.assertEqual(rational_style_base(self.native.label_2.styleSheet()), 'color: #173D52;')
         self.assertIsNone(self.native.txtArea.property(PROPERTY))
 
-    def test_fine_terrain_transfers_full_precision_both_fields_and_calculates_only_flow_once(self):
+    def test_committed_grid_reads_p0_even_when_last_change_was_during_transition(self):
+        self.detail.p0_result = ('old', 'internal', None)
+        self.detail.basin_hydrology_widget.changed.emit()
+        self.flush(70)
+        self.assertFalse(self.native.btnCalculate.isEnabled())
+        self.detail._resolution_pending = True
+        self.detail.p0_result = None
+        self.detail.basin_hydrology_widget.changed.emit()
+        self.flush(70)
+        self.assertEqual(self.stages, [])
+        self.detail._resolution_pending = False
+        self.detail.p0_result = ('new', 'internal', 26.28)
+        self.activate(25, 48.74, 4.76)
+        self.assertEqual(self.native.txtP0.text(), '26.28')
+        self.assertFalse(self.binding.error.isVisible())
+        self.assertEqual(self.stages, self.native_cycle())
+
+    def test_explicit_parameter_click_on_refined_basin_does_not_repeat_itself(self):
+        self.detail.p0_result = ('new', 'adr100', 24.15)
+        self.activate(25, 16., 3.9)
+        self.stages.clear()
+        self.native.btnCalculateParameters.click()
+        self.flush(100)
+        self.assertEqual(self.stages, self.native_cycle())
+        self.assertEqual(self.native.txtP0.text(), '24.15')
+
+    def test_later_grid_replaces_pending_request_and_manual_mode_never_clicks(self):
+        from caumax_consulta.rational_manual_dialog import MANUAL_PROPERTY
+
+        self.activate(25, 16., 3.9, wait=False)
+        self.flush()
+        self.detail._resolution_pending = True
+        self.flush(70)
+        self.assertEqual(self.stages, [])
+        self.detail._resolution_pending = False
+        self.activate(5, 17., 4.2)
+        self.assertEqual(self.stages, self.native_cycle())
+        self.assertEqual(self.texts(), ('17.0', '4.2'))
+        self.native.setProperty(MANUAL_PROPERTY, True)
+        self.detail.p0_result = ('new', 'internal', 23.)
+        self.activate(25, 16., 3.9)
+        self.native.setProperty(MANUAL_PROPERTY, False)
+        self.assertEqual(self.stages, self.native_cycle())
+
+    def test_combined_changes_wait_for_latest_p0_then_restore_inputs_after_native_reset(self):
+        native = self.native
+        observed = []
+
+        def reset_inputs():
+            for name, value in (('txtArea', '14.040'), ('txtConcentrationTime', '3.300'),
+                                ('txtI1Id', '9.00'), ('txtP0', '12.00')):
+                field = getattr(native, name)
+                field.setText(value)
+                field.hasBeenEdited = False
+
+        native.btnCalculateParameters.clicked.connect(reset_inputs)
+        native.btnCalculate.clicked.connect(
+            lambda: observed.append((*self.texts(), native.txtI1Id.text(), native.txtP0.text())))
+        self.detail.p0_result = ('new', 'internal', None)
+        self.detail.torrentiality_result = ('new', 'i1id.tif', 11.1)
+        self.activate(25, 48.74213, 4.76123)
+        self.assertEqual(self.stages, [])
+        self.assertFalse(native.btnCalculate.isEnabled())
+        self.detail.p0_result = ('new', 'internal', 26.278)
+        for _ in range(3):
+            self.detail.basin_hydrology_widget.changed.emit()
+            self.bridge.set_active_basin_resolution(native, '25')
+        self.flush(70)
+        self.assertEqual(observed, [('48.74213', '4.76123', '11.1', '26.28')])
+        self.detail.basin_hydrology_widget.changed.emit()
+        self.bridge.scan()
+        self.flush(70)
+        self.assertEqual(self.stages, self.native_cycle())
+
+    def test_p0_source_change_with_equal_mean_and_return_to_native_are_not_lost(self):
+        for step, source in enumerate(('miteco500', 'adr100', 'none', 'adr100'), 1):
+            self.detail.p0_result = ('same', source, None if source == 'none' else 12.)
+            self.detail.basin_hydrology_widget.changed.emit()
+            self.flush(70)
+            self.assertEqual(self.stages, self.native_cycle() * step)
+        self.detail.p0_result = ('same', 'internal', None)
+        self.detail.basin_hydrology_widget.changed.emit()
+        self.flush(70)
+        self.assertFalse(self.native.btnCalculate.isEnabled())
+        self.detail.p0_result = ('same', 'none', None)
+        self.detail.basin_hydrology_widget.changed.emit()
+        self.flush(70)
+        self.assertTrue(self.native.btnCalculate.isEnabled())
+        self.assertEqual(self.stages, self.native_cycle() * 5)
+
+    def test_fine_terrain_transfers_full_precision_both_fields_and_runs_both_stages_once(self):
         area, tc = 15.931234567890123, 3.704567890123456
         calculator = self.native.basinCalc
         others = (self.native.comboReturnPeriod.currentText(), self.native.txtP0.text(),
@@ -167,14 +260,14 @@ class RationalMorphologyAutoTests(unittest.TestCase):
             self.assertEqual(field.palette().color(QPalette.Text).name(), '#000000')
             self.assertEqual(getattr(self.native, label).palette().color(QPalette.WindowText).name(), '#000000')
             self.assertTrue(field.hasBeenEdited)
-        self.assertEqual(self.stages, [('flow', '0.70')])
-        self.assertIs(self.native.basinCalc, calculator)
+        self.assertEqual(self.stages, self.native_cycle())
+        self.assertIsNot(self.native.basinCalc, calculator)
         self.assertEqual((self.native.comboReturnPeriod.currentText(), self.native.txtP0.text(),
                           self.native.txtP0Corrector.text(), self.native.txtRainfall.text()), others)
         self.bridge.scan()
         self.bridge.set_active_basin_resolution(self.native, '25')
         self.flush(70)
-        self.assertEqual(self.stages, [('flow', '0.70')])
+        self.assertEqual(self.stages, self.native_cycle())
 
     def test_repeated_preview_preserves_manual_tc_10_85_until_actual_terrain_changes(self):
         self.activate(25, 15.93, 3.70)
@@ -186,24 +279,24 @@ class RationalMorphologyAutoTests(unittest.TestCase):
             self.bridge.set_active_basin_resolution(self.native, '25')
         self.flush(70)
         self.assertEqual(self.native.txtConcentrationTime.text(), '2.850')
-        self.assertEqual(len(self.stages), 2)
+        self.assertEqual(self.stages, self.native_cycle() + [('flow', '0.70')])
         self.activate(5, 16.012345, 3.912345, geometry_tag=1)
         self.assertEqual(float(self.native.txtConcentrationTime.text()), 3.912345)
-        self.assertEqual(len(self.stages), 3)
+        self.assertEqual(self.stages, self.native_cycle() + [('flow', '0.70')] + self.native_cycle())
 
     def test_every_grid_change_including_500_uses_both_current_metrics(self):
         self.activate(25, 15.9312, 3.7045)
         self.activate(5, 16.0444, 3.8123)
         self.activate(500, 40., 9.)
         self.assertEqual(self.texts(), ('40.0', '9.0'))
-        self.assertEqual(len(self.stages), 3)
+        self.assertEqual(self.stages, self.native_cycle() * 3)
         self.assertTrue(self.native.txtArea.hasBeenEdited)
         self.assertTrue(self.native.txtConcentrationTime.hasBeenEdited)
         self.assertEqual(self.native.txtArea.property(PROPERTY), 2)
         self.assertEqual(self.native.txtConcentrationTime.property(PROPERTY), 2)
         self.activate(500, 40., 9.)
         self.assertEqual(self.texts(), ('40.0', '9.0'))
-        self.assertEqual(len(self.stages), 3)
+        self.assertEqual(self.stages, self.native_cycle() * 3)
 
     def test_explicit_central_tc_lasts_until_next_resolution(self):
         self.activate(25, 15.93, 3.70)
@@ -244,7 +337,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.detail = replacement
         self.flush(70)
         self.assertEqual(tuple(map(float, self.texts())), (16.4321, 3.8765))
-        self.assertEqual(self.stages, [('flow', '0.70')])
+        self.assertEqual(self.stages, self.native_cycle())
 
     def test_out_of_range_fine_basin_removes_old_flow_until_valid_terrain_is_restored(self):
         self.activate(25, 15.93, 3.70)
@@ -259,12 +352,12 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.assertIn('50 km²', self.binding.error.text())
         self.native.txtP0Corrector.setText('0.80')
         self.flush(70)
-        self.assertEqual(len(self.stages), 1)
+        self.assertEqual(self.stages, self.native_cycle())
         self.activate(500, 14., 3.)
         self.assertEqual(self.texts(), ('14.0', '3.0'))
         self.assertTrue(self.native.btnCalculate.isEnabled())
         self.assertFalse(self.binding.error.isVisible())
-        self.assertEqual(self.stages, [('flow', '0.70'), ('flow', '0.80')])
+        self.assertEqual(self.stages, self.native_cycle() + self.native_cycle('0.80'))
 
     def test_invalid_committed_tc_blocks_previous_flow_until_valid_terrain_recovers(self):
         self.activate(25, 15.93, 3.70)
@@ -281,7 +374,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
                 self.assertTrue(self.binding.error.isVisible())
                 self.native.txtP0Corrector.setText('0.80')
                 self.flush(70)
-                self.assertEqual(len(self.stages), 1)
+                self.assertEqual(self.stages, self.native_cycle())
         # A different blocking cause must retain the original enabled state.
         self.activate(5, 51., 4.)
         self.assertIn('50 km²', self.binding.error.text())
@@ -289,7 +382,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.assertEqual(self.texts(), ('40.0', '4.123456789'))
         self.assertTrue(self.native.btnCalculate.isEnabled())
         self.assertFalse(self.binding.error.isVisible())
-        self.assertEqual(len(self.stages), 2)
+        self.assertEqual(self.stages, self.native_cycle() + self.native_cycle('0.80'))
 
     def test_initial_invalid_coarse_tc_blocks_without_replacing_native_inputs(self):
         self.activate(500, 18.5, None)
@@ -356,7 +449,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.assertEqual(float(self.native.txtConcentrationTime.text()), coarse.values['tc_h'])
         self.assertEqual(float(self.native.txtArea.text()), coarse.values['area_km2'])
         self.assertTrue(self.native.btnCalculate.isEnabled())
-        self.assertEqual(len(self.stages), 3)
+        self.assertEqual(self.stages, self.native_cycle() * 3)
 
     def test_original_caumax_callbacks_update_dependent_inputs_before_one_flow_calculation(self):
         source = os.environ.get('HIDROCAUMAX_CAUMAX_SOURCE', '')
@@ -386,7 +479,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
             lambda: observed.append({name: getattr(native, name).text() for name in fields}))
         with redirect_stdout(StringIO()):
             self.activate(25, 1.23456789012345, .612345678901234)
-        self.assertEqual(self.stages, [('flow', '0.70')])
+        self.assertEqual(self.stages, self.native_cycle())
         self.assertEqual(len(observed), 1)
         for name in fields:
             with self.subTest(field=name):
@@ -412,15 +505,15 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.assertIsNone(self.native.txtArea.property(PROPERTY))
         self.assertIsNone(self.native.findChild(QLineEdit, 'hidrocaumax_decimal_txtArea'))
 
-    def test_unchanged_values_and_closed_pending_owner_do_not_start_a_calculation(self):
+    def test_same_metrics_on_new_grid_recalculate_once_and_ignore_closed_owner(self):
         self.activate(25, 14.04, 3.3)
         self.assertEqual(self.texts(), ('14.040', '3.300'))
-        self.assertEqual(self.stages, [])
+        self.assertEqual(self.stages, self.native_cycle())
         self.activate(5, 16.43, 3.87, wait=False)
         self.detail.close()
         self.flush(70)
         self.assertEqual(self.texts(), ('14.040', '3.300'))
-        self.assertEqual(self.stages, [])
+        self.assertEqual(self.stages, self.native_cycle())
 
     def test_torrentiality_applies_i1id_and_batches_with_morphology_without_writing_uniformity(self):
         uniformity = self.native.txtUniformity.text()
@@ -431,7 +524,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.flush(70)
         self.assertEqual(float(self.native.txtI1Id.text()), mean)
         self.assertEqual(self.native.txtUniformity.text(), uniformity)
-        self.assertEqual(self.stages, [('flow', '0.70')])
+        self.assertEqual(self.stages, self.native_cycle())
         self.assertEqual(self.native.label_14.palette().color(QPalette.WindowText).name(), '#000000')
         self.assertFalse(self.native.label_14.font().bold())
         editor = self.native.txtI1Id.findChild(QLineEdit, 'hidrocaumax_decimal_txtI1Id')
@@ -439,7 +532,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.assertFalse(editor.font().bold())
         self.detail.torrentiality_changed.emit()
         self.flush(70)
-        self.assertEqual(len(self.stages), 1)
+        self.assertEqual(self.stages, self.native_cycle())
 
     def test_native_i1id_callback_returns_intensity_to_derived_and_restores_owned_manual_mode(self):
         source = os.environ.get('HIDROCAUMAX_CAUMAX_SOURCE', '')
@@ -475,7 +568,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.assertNotEqual(first_factor, '7.50')
         self.activate(25, 15.93, 3.70)
         self.assertNotEqual(native.txtIntensityFactor.text(), first_factor)
-        self.assertEqual(len(self.stages), 2)
+        self.assertEqual(self.stages, [('flow', '0.70')] + self.native_cycle())
         self.detail.torrentiality_result = ('fine-basin', 'missing-i1id.tif', None)
         self.detail.torrentiality_changed.emit()
         self.flush(70)
@@ -484,7 +577,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.assertEqual(native.txtIntensityFactor.text(), '7.50')
         self.assertTrue(native.txtIntensityFactor.hasBeenEdited)
         self.assertTrue(native.txtIntensityFactor.isEnabled())
-        self.assertEqual(len(self.stages), 3)
+        self.assertEqual(self.stages, [('flow', '0.70')] + self.native_cycle() + [('flow', '0.70')])
 
     def test_p0_caption_and_edited_value_stay_black_also_at_500(self):
         font = self.native.label_19.font()
@@ -499,14 +592,14 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.assertTrue(self.native.txtP0.hasBeenEdited)
         self.assertFalse(self.native.label_19.font().bold())
         self.assertFalse(self.native.txtP0.font().bold())
-        self.assertEqual(len(self.stages), 1)
+        self.assertEqual(self.stages, self.native_cycle())
         self.detail.p0_result = ('native-basin', 'p0-edited.tif', 12.)
         self.detail.basin_hydrology_widget.changed.emit()
         self.flush(70)
         self.assertEqual(float(self.native.txtP0.text()), 12.)
         self.assertFalse(self.native.txtP0.hasBeenEdited)
         self.assertNotIn('color: red;', self.native.label_19.styleSheet())
-        self.assertEqual(len(self.stages), 2)
+        self.assertEqual(self.stages, self.native_cycle() * 2)
 
     def test_equal_native_values_do_not_acquire_automatic_red_markers(self):
         self.activate(25, 14.04, 3.3)
@@ -517,7 +610,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
                             ('txtI1Id', 'label_14')):
             self.assertFalse(getattr(self.native, name).hasBeenEdited)
             self.assertNotIn('color: red;', getattr(self.native, label).styleSheet())
-        self.assertEqual(self.stages, [])
+        self.assertEqual(self.stages, self.native_cycle())
         self.activate(5, 15.93, 3.70)
         self.activate(25, 14.04, 3.3)
         self.assertFalse(self.native.txtArea.hasBeenEdited)
@@ -608,7 +701,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.detail.p0_result = ('native-basin', 'p0.tif', 24.19)
         self.detail.basin_hydrology_widget.changed.emit()
         self.flush(70)
-        self.assertEqual(self.stages, [('flow', '0.70')])
+        self.assertEqual(self.stages, self.native_cycle())
         self.assertEqual(field.text(), '24.38')
         self.assertEqual(field.palette().color(QPalette.Text).name(), '#000000')
         self.assertEqual(label.palette().color(QPalette.WindowText).name(), '#000000')

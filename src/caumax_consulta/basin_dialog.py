@@ -2023,6 +2023,20 @@ class BasinDialog(QDialog):
                     erosivity_editing or
                     (self._basin_hydrology_controller and self._basin_hydrology_controller.busy))
 
+    def _resume_pending_po_reference(self):
+        """Resume a cancelled P₀ request when no SurfaceTask will replace it."""
+        if (self._resolution_loading or self._surface_pending or not self._surface_valid
+                or self._delineation_cleared or self.analysis is None):
+            return
+        widget = self.basin_hydrology_widget
+        source = widget.selected_po_source()
+        if source not in ('miteco500', 'adr100', 'external'):
+            return
+        state = widget.snapshot()
+        # A completed record without coverage is a result, not a pending request.
+        if state and state.get(self._po_result_key(self._po_kind(source))) is None:
+            self._auto_hydrology_timer.start(0)
+
     def _calculate_auto_basin_hydrology(self):
         """Calculate only the explicitly applied reference and independent Pd."""
         if (self._disposed or self.analysis is None or self._surface_pending
@@ -3879,6 +3893,7 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         request, self._mdt2_request = self._mdt2_request, None
+        was_pending = self._resolution_pending
         self._resolution_pending = False
         self._resolution_discovering = False
         self._set_resolution_status_text(str(text))
@@ -3893,6 +3908,8 @@ class BasinDialog(QDialog):
         self.save_project_button.setEnabled(self.analysis is not None)
         self._set_export_enabled(self._smoothing_ready)
         self._refresh_basin_hydrology_controls()
+        if was_pending:
+            self._resume_pending_po_reference()
         if request is not None:
             reason = str(text) + '\nSe conserva la cuenca y el MDT anteriores.'
             if (request == 'automatic' and controller is not None
@@ -4264,6 +4281,7 @@ class BasinDialog(QDialog):
                 self._set_resolution_status_text('Se mantiene el MDT activo; descarga anterior cancelada.')
             if getattr(controller, 'is_portable_variant', lambda k: False)(key):
                 self._refresh_basin_hydrology_controls()
+                self._resume_pending_po_reference()
             else:
                 self._queue_smoothing()
             return
@@ -4373,6 +4391,7 @@ class BasinDialog(QDialog):
         else:
             from .project_panels import restore_cached_panels
             restore_cached_panels(self)
+            self._resume_pending_po_reference()
         if references:
             self.basin_hydrology_widget.restore_po_references(references)
         self._resume_outlet_selection()
@@ -5266,6 +5285,8 @@ class BasinDialog(QDialog):
         return saved
 
     def _restore_session(self, saved):
+        self._portable_project_path = None
+        self._clark_episode_cache = None
         self._clark_project_path = None
         self._clark_episode_dir = None
         self._project_panel_cache = {}
@@ -5533,6 +5554,7 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         self._disposed = True
+        self._clark_episode_cache = None
         self._view3d.stop()
         if self._climate_panel is not None:
             self._climate_panel.dispose()

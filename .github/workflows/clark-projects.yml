@@ -40,6 +40,7 @@ jobs:
           app.initQgis()
           names = ['test_clark_unified', 'test_portable_episode', 'test_clark_live_project',
                    'test_clark_episode_archive', 'test_clark_episode_controls',
+                   'test_clark_manual_project', 'test_modclark_toolbar',
                    'test_clark_dialog.ClarkDialogTests.test_compact_interval_and_time_controls_and_preview_header',
                    'test_clark_dialog.ClarkDialogTests.test_upper_save_promotes_json_to_a_complete_editable_project',
                    'test_clark_dialog.ClarkDialogTests.test_project_and_optional_zip_reopen_and_recalculate_without_source',

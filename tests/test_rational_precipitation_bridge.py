@@ -30,6 +30,8 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         self.binding, self.detail = self.fixture.binding, self.fixture.detail
         self.original = dict(zip(PERIODS, (40., 50., 60., 70., 88.05, 110.)))
         self.native.basinCalc.rain = self.original
+        self.native.btnCalculateParameters.clicked.connect(
+            lambda: setattr(self.native.basinCalc, 'rain', self.original))
         self.values = dict(self.original)
         self.source = 'rain-v1'
         self.fingerprint = 'basin-500'
@@ -119,9 +121,9 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         with redirect_stdout(StringIO()):
             self.fixture.activate(25, 15.93, 3.70)
         self.assertEqual(float(field.text()), 112.4)
-        self.assertEqual(len(self.fixture.stages), 2)
+        self.assertEqual(self.fixture.stages, [('flow', '0.70')] + self.fixture.native_cycle())
         self.update()
-        self.assertEqual(len(self.fixture.stages), 2)
+        self.assertEqual(self.fixture.stages, [('flow', '0.70')] + self.fixture.native_cycle())
         self.assertIs(self.native.basinCalc.rain, self.original)
 
     def test_querying_other_period_does_not_transfer_its_rainfall_or_recalculate_q(self):
@@ -273,6 +275,25 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         self.fixture.flush(70)
         self.assertEqual(len(observed), 1)
 
+    def test_grid_and_p0_wait_for_pd_and_restore_same_series_after_parameters(self):
+        self.ready = False
+        self.detail.p0_result = ('basin-25', 'adr100', 24.15)
+        self.fixture.activate(25, 16., 3.9)
+        self.assertEqual(self.fixture.stages, [])
+        self.assertFalse(self.native.btnCalculate.isEnabled())
+        self.ready = True
+        self.fingerprint = 'basin-25'
+        self.values[100] = 106.123456
+        self.native.btnCalculateParameters.clicked.connect(
+            lambda: self.native.txtRainfall.setText('88.05'))
+        observed = []
+        self.native.btnCalculate.clicked.connect(lambda: observed.append(
+            (self.native.txtRainfall.text(), self.native.txtP0.text())))
+        self.update()
+        self.update()
+        self.assertEqual(self.fixture.stages, self.fixture.native_cycle())
+        self.assertEqual(observed, [('106.123456', '24.15')])
+
     def test_missing_quantile_blocks_old_q_and_never_partially_replaces_reference(self):
         self.change_native_period_quietly('12.5')
         self.native.txtRainfall.clear()
@@ -409,6 +430,11 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         self.assertEqual(self.fixture.stages, [('flow', '0.70')])
         self.assertEqual(self.binding.flow_result['climate_change']['factor'], 1.2)
         self.assertIs(dialog.basinCalc.rain, self.original)
+        self.detail.p0_result = (data['fingerprint'], 'adr100', 22.)
+        self.update()
+        self.assertEqual(self.fixture.stages, [('flow', '0.70')] + self.fixture.native_cycle())
+        self.assertEqual(self.binding.flow_result['climate_change']['factor'], 1.2)
+        self.assertEqual(dialog.txtClimateChangeCcc.text(), '20,00')
         with self.assertRaises(ValueError):
             self.bridge._apply_climate_selection(self.binding, self.detail,
                 dict(data, fingerprint='a'*64))

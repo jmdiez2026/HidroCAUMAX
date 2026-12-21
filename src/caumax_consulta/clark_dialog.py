@@ -695,6 +695,7 @@ class ClarkDialog(QDialog):
 
     def _open_episode(self,path,expected=None):
         from .clark_episode_archive import read_episode
+        from .clark_live_project import same_basin
         from .clark_episode_controls import validate_controls
         def work(task):
             stamp=self._file_stamp(path)
@@ -708,9 +709,7 @@ class ClarkDialog(QDialog):
             if grid is not None and not hasattr(grid,'po_ii'):
                 grid.po_ii=grid.po.copy()
                 grid.po_ii[grid.mask]/=factor
-            if expected is not None and (expected.fingerprint!=context.fingerprint
-                    or expected.po_mean!=context.po_mean or expected.po_label!=context.po_label
-                    or expected.analysis.cell_width!=context.analysis.cell_width):
+            if expected is not None and not same_basin(expected,context):
                 raise ValueError('El episodio guardado corresponde a otra cuenca o a otro P₀.')
             return _EpisodeSource(str(path),context,grid,stamp,result,state)
 
@@ -742,7 +741,9 @@ class ClarkDialog(QDialog):
     def save_basin_project(self,*_):
         """One destination, including the native project and the editable episode."""
         if self._disposed or self._task is not None or self._context is None:return
+        from qgis.PyQt.QtCore import QTemporaryDir
         from .clark_project import save_project,file_stamp
+        from .clark_live_project import episode_owners,link_saved_episode
         from .clark_episode_controls import capture_controls,validate_controls
         from .storage_layout import results_directory
         source=self._dialogs[self.basin.currentIndex()]
@@ -777,6 +778,7 @@ class ClarkDialog(QDialog):
             state['grid_factor']=state['po_factor']
             validate_controls(state,context,result)
             live=not stored and hasattr(source,'save_project')
+            owners=episode_owners(self._dialogs,source,destination,context)
             promote=isinstance(source,_SavedSource) and original is None
             temporary=None
             if live or promote:
@@ -798,9 +800,13 @@ class ClarkDialog(QDialog):
                         episode_grid=_episode_grid(context,saved_grid,state['grid_factor'],task)
                     except (ValueError,RuntimeError,OSError):
                         if task.isCanceled() or state['modclark']:raise
+                cache=QTemporaryDir() if owners else None
+                if cache is not None and not cache.isValid():
+                    raise OSError(cache.errorString())
                 stamp=save_project(destination,original,original_stamp,target_stamp,context,episode_grid,
-                                   result,state,task.isCanceled,task.setProgress)
-                return stamp,episode_grid
+                                   result,state,task.isCanceled,task.setProgress,
+                                   episode_cache=cache.path() if cache is not None else None)
+                return stamp,episode_grid,cache
             finally:
                 if temporary is not None:temporary.cleanup()
 
@@ -811,7 +817,8 @@ class ClarkDialog(QDialog):
             if error or out is None:
                 self.status.setText('No se guardó el proyecto. '+str(error or 'Operación cancelada.'))
                 return
-            stamp,episode_grid=out
+            stamp,episode_grid,cache=out
+            link_saved_episode(owners,destination,cache)
             if stored:
                 saved=_EpisodeSource(str(destination),context,episode_grid,stamp,result,state)
                 index=self.basin.currentIndex()

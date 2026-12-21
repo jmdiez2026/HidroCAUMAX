@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from .basin_archive import MAX_INPUT_BYTES
 from .clark_episode_archive import write_episode
-from .project_files import (FORMAT, MANIFEST, _manifest, _MAX_MANIFEST,
+from .project_files import (FORMAT, MANIFEST, _manifest, _MAX_MANIFEST, _EPISODE_FILES, _extract_verified,
                             _companions, _map_references, _PREFIX)
 
 _STANDALONE = {'format': 'hidrocaumax-clark', 'version': 1}
@@ -139,7 +139,7 @@ def _copy_verified(original, archive, name, record, cancelled):
 
 
 def save_project(destination, source, source_stamp, target_stamp, context, grid, result, state,
-                 cancelled=lambda: False, progress=lambda value: None):
+                 cancelled=lambda: False, progress=lambda value: None, *, episode_cache=None):
     """Copy the original inventory once, replace any prior run and commit atomically."""
     destination = Path(destination)
     temporary = None
@@ -175,7 +175,13 @@ def save_project(destination, source, source_stamp, target_stamp, context, grid,
             handle.flush()
             os.fsync(handle.fileno())
         with ZipFile(temporary) as check:
-            _manifest(check)
+            inventory = _manifest(check)['files']
+            if episode_cache is not None:
+                # The open analysis must retain this exact run on its next save,
+                # even if the user later moves or replaces the project file.
+                for name in _EPISODE_FILES.intersection(inventory):
+                    _check(cancelled)
+                    _extract_verified(check, Path(episode_cache), name, inventory[name])
         _check(cancelled)
         unchanged()
         os.replace(temporary, destination)

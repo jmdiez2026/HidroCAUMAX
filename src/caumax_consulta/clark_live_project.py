@@ -16,6 +16,41 @@ def _available(dialog):
     return not ((isinstance(dialog, QObject) and sip.isdeleted(dialog)) or dialog._disposed)
 
 
+def same_basin(a, b):
+    """Compare live and portable inputs without relying on extracted raster paths."""
+    return (a.fingerprint == b.fingerprint and a.po_mean == b.po_mean and a.po_label == b.po_label
+            and all(getattr(a.analysis, key) == getattr(b.analysis, key)
+                    for key in ('cell_width', 'cell_height', 'outlet_x', 'outlet_y')))
+
+
+def episode_owners(dialogs, source, destination, context):
+    """Only update the source basin or an open view of the same destination."""
+    owners = []
+    for dialog in dialogs:
+        if not hasattr(dialog, 'save_project') or not _available(dialog):
+            continue
+        path = getattr(dialog, '_clark_project_path', None) or getattr(dialog, '_portable_project_path', None)
+        if dialog is not source:
+            if not path or Path(path).absolute() != destination.absolute():
+                continue
+            try:
+                if not same_basin(capture(dialog), context):
+                    continue
+            except (ValueError, RuntimeError, KeyError, AttributeError):
+                continue
+        owners.append((dialog, dialog.analysis))
+    return owners
+
+
+def link_saved_episode(owners, destination, cache):
+    """Commit only after the project write succeeds, leaving synthetic blocks untouched."""
+    for dialog, analysis in owners:
+        if _available(dialog) and dialog.analysis is analysis:
+            dialog._clark_episode_cache = cache
+            dialog._clark_episode_dir = Path(cache.path()) / 'episodio'
+            dialog._clark_project_path = str(destination.absolute())
+
+
 def _identity(context):
     # The basin fingerprint covers geometry and CRS, not the selected resolution or P₀.
     a = context.analysis
@@ -50,7 +85,12 @@ def prepare_live_basin(dialog, destination, context, callback):
         _check_inputs(dialog, _identity(context))
         if not dialog.save_project_button.isEnabled():
             raise ValueError('Espera a que se habilite Guardar en Análisis Cuenca.')
-        dialog.save_project(destination)
+        # A staging file must never become the path used to reopen Clark.
+        original = getattr(dialog, '_clark_project_path', None)
+        try:
+            dialog.save_project(destination)
+        finally:
+            dialog._clark_project_path = original
     except Exception as exc:
         error = str(exc) or _CANCELLED
     callback(error)

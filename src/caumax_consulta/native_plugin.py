@@ -507,8 +507,14 @@ class NativeCaumaxPlugin(QObject):
                 lambda: list(self._dialogs.values()) + list(self._saved_dialogs))
             self._clark_dialog.setWindowIcon(self.clark_action.icon())
             self._clark_dialog.finished.connect(self._release_clark)
-        else:
-            self._clark_dialog.refresh_context()
+        elif self._clark_dialog._result is None:
+            # Refreshing reselects the basin's synthetic storm. Leave drafts
+            # (including incomplete or temporarily hidden rows) to Actualizar.
+            dialog = self._clark_dialog
+            manual = (dialog.storm_mode.currentData() == 'manual'
+                      and (dialog.rain_table.hidden_rain() or any(dialog.rain_table.manual_values())))
+            if not manual:
+                dialog.refresh_context()
         self._clark_dialog.showNormal()
         self._clark_dialog.raise_()
         self._clark_dialog.activateWindow()

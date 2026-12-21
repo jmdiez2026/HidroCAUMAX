@@ -4,7 +4,7 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 [Manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.285**. -->
+<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.286**. -->
 
 ## Novedades de la versión 1.0.5
 
@@ -27,6 +27,8 @@ En **Ajustar uso**, revisa la campaña del cultivo declarado y el origen de la p
 
 ## Resolución del MDT y comparación de P₀ tras un incendio
 
+En **Método racional**, al cambiar la resolución del MDT o la capa de **Umbral Po**, se ejecuta **Calcular variables intermedias** y se actualiza el caudal. Si cambias ambos a la vez, se hace un solo cálculo cuando estén disponibles los datos de la cuenca activa. El modo manual conserva su funcionamiento.
+
 **Análisis Cuenca** ofrece la malla de **100m×100m** entre 500 y 25 m cuando hay cobertura verificada del MDT25 y motor hidrológico disponible. Cada celda de 100 m representa la elevación media de un bloque de 4 × 4 celdas del [MDT25 del CNIG](https://centrodedescargas.cnig.es/CentroDescargas/mdt25-segunda-cobertura). La procedencia se conserva en los metadatos. Cambiar la resolución vuelve a calcular el drenaje y puede modificar la divisoria, la superficie y los valores medios de la cuenca.
 
 En **Satélite**, termina la supervisión y utiliza **Generar capa P₀ supervisado** para comparar la cuenca antes y después de la reclasificación. El visor utiliza los dos rásteres del grupo hidrológico activo sobre la misma malla. La selección de un máximo, mínimo o promedio entre métodos solo afecta a la media que se aplica al cálculo hidrológico.
@@ -41,6 +43,8 @@ Al guardar el proyecto tras aplicar el P₀ supervisado, se conservan el períme
 En **Umbral Po**, pulsa **Recortar** para mostrar la capa seleccionada con la divisoria activa. **Editar** se habilita cuando la copia recortada está disponible. Si falta espacio, los controles de transparencia y fondo de satélite pasan debajo de los botones.
 
 ## Guardar y abrir una consulta de Satélite
+
+El archivo **.hidrosatelite** se guarda por separado del **.hidrocuenca**. Si aplicas el P₀ supervisado y quieres conservarlo en el análisis hidrológico, guarda también la cuenca.
 
 Después de descargar las imágenes, pulsa **Guardar satélite**. El archivo **.hidrosatelite** reúne la consulta, los GeoTIFF y la reclasificación. Espera a que aparezcan los dos umbrales de P₀ para incluir sus rásteres. Usa **Abrir** para retomar la consulta, también si se guardó en **.hidrosat**.
 
@@ -61,6 +65,7 @@ Al cambiar de fuente, la pestaña **Umbral Po** conserva en rojo y negrita las �
 
 - **Hidrograma ModClark** permite calcular Clark y ModClark, ajustar el P₀ según la humedad antecedente y exportar el pluviograma, la escorrentía y los hidrogramas a un libro XLS de tres hojas. El XLS requiere openpyxl en QGIS y Excel o LibreOffice para la conversión.
 - En **Clark y ModClark**, el botón superior **Guardar** reúne la cuenca y el episodio en un único `.hidrocuenca`. **Abrir** recupera los parámetros, la humedad antecedente, el P₀ original y el aplicado, el pluviograma, las fechas, los datos espaciales y los resultados sin repetir el cálculo. También se pueden guardar borradores y abrir los ZIP de episodios anteriores.
+- El **pluviograma manual** de Clark y ModClark conserva fechas, intervalos y cantidades. Al abrir el proyecto en **Análisis Cuenca**, la pestaña **Aguacero Bloques** mantiene su pluviograma sintético. Si vuelves a guardar la misma cuenca con el mismo MDT y P₀ de partida, el proyecto conserva también el episodio de Clark.
 - El recálculo automático viene activado para las consultas nuevas después del primer cálculo. Al abrir un episodio se respeta la preferencia guardada.
 - El gráfico separa la precipitación, la escorrentía y el caudal en tres escalas con el mismo eje temporal. ModClark indica la parte de la cuenca que genera escorrentía.
 - En **Pluviograma de cálculo**, pulsa **Guardar pluviograma** (nube con disquete) para guardar la lluvia sintética o manual en un XLS de dos columnas. **Abrir pluviograma** (nube con carpeta) recupera los intervalos en modo manual. La lectura del XLS requiere `xlrd` en el Python de QGIS.
@@ -94,7 +99,7 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-<!-- La versión v1.0.285 se distribuye -->
+<!-- La versión v1.0.286 se distribuye -->
 El complemento se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
@@ -102,12 +107,12 @@ El complemento se distribuye en el canal **estable** (`experimental=False`). El 
 Si ya usas HidroCAUMAX, pulsa **Actualizar** en su barra de herramientas de QGIS. El complemento oficial CAUMAX se instala y administra por separado.
 
 <!--
-Descargas de la versión **v1.0.285**:
+Descargas de la versión **v1.0.286**:
 -->
 **Descargas para la versión 1.0.5**
 
-- [Instalador de Windows con desinstalador](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.285/HidroCAUMAX_v1_0_285_Setup.exe).
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.285/HidroCAUMAX_v1_0_285.zip).
+- [Instalador de Windows con desinstalador](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.286/HidroCAUMAX_v1_0_286_Setup.exe).
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.286/HidroCAUMAX_v1_0_286.zip).
 
 **Instalación y desinstalación en Windows**
 
@@ -193,7 +198,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.285
+python scripts/build_release.py --output dist --tag v1.0.286
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -201,8 +206,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_285.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.285 --reuse-zip dist/HidroCAUMAX_v1_0_285.zip --installer dist/HidroCAUMAX_v1_0_285_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_286.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.286 --reuse-zip dist/HidroCAUMAX_v1_0_286.zip --installer dist/HidroCAUMAX_v1_0_286_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

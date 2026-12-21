@@ -1152,6 +1152,10 @@ class RationalBasinDialogTests(unittest.TestCase):
 
     def test_pending_native_flow_keeps_terrain_and_rainfall_functional(self):
         dialog = self.dialog
+        # A 25 m study starts without a reference layer. Select the fixture
+        # raster explicitly so the surface worker can compute its mean.
+        self.sources['po_sources'] = {'adr100': self.sources['p0']}
+        dialog.basin_hydrology_widget.set_po_source('adr100')
         self.assertIn('método racional', dialog.resolution_help.text())
         self.assertNotIn('Cierre automático', dialog.context.text())
         self.assertTrue(dialog.context.isHidden())
@@ -1172,6 +1176,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertIsNone(dialog.quantiles_widget.snapshot())
         hydrology = dialog.basin_hydrology_widget.snapshot()
         self.assertEqual(hydrology['p0_result']['status'], 'ok')
+        self.assertEqual(dialog.rational_p0_input()[1:], ('adr100', hydrology['p0_result']['mean_mm']))
         self.assertEqual(len(hydrology['rainfall_results']), 6)
         self.assertAlmostEqual(hydrology['basin_area_m2'], dialog.analysis.area_m2)
         self.assertNotIn('flow_quantiles', dialog.get_smoothing_state())
