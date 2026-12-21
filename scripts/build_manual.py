@@ -33,7 +33,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.290'
+REVISION = '1.0.291'
 REVIEW_DATE = '21/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -153,7 +153,7 @@ CHAPTERS = [
    ('De la lluvia al caudal punta', 'La intensidad diaria Id-T se obtiene al dividir la precipitación diaria corregida entre 24. La intensidad para Tc es <b>I = Id-T × Fa</b>. La precipitación del aguacero de duración Tc es <b>P(Tc) = I × Tc</b>. Esta última celda es informativa.'),
    ('Comprobación de unidades', 'Usa A en km², I en mm/h y Tc en horas. El programa calcula <b>Q = C × I × A × Kt / 3,6</b> en m³/s con los cuatro factores redondeados a dos decimales.'),
    ('1. Exporta los ajustes desde HidroMET', 'En la fila <b>Pd-T</b>, abre el enlace <link href="https://hidromet-esp.streamlit.app" color="#006F9B"><u>HidroMET</u></link>. Selecciona la estación y su serie de <b>precipitaciones máximas diarias anuales</b>. En <b>Funciones de distribución</b>, pulsa <b>Exportar para HidroCAUMAX</b> y guarda el archivo <b>.hidromet</b>.'),
-   ('2. Elige la lluvia en el Método Racional', 'Pulsa el botón <b>HidroMET</b> junto al enlace y abre el archivo. Revisa la estación y los años. Compara los ajustes por <b>L-momentos</b> de Gumbel, SQRT-ET máx y Log-Pearson III. Elige un ajuste o la media, el mínimo o el máximo de los tres cuantiles. También puedes marcar <b>Volver a CEDEX</b>. Pulsa <b>Aplicar</b> (pág. 15).'),
+   ('2. Elige la lluvia en el Método Racional', 'Abre el archivo con el botón <b>HidroMET</b> del icono azul, a la derecha del enlace. Revisa la estación y los años. Compara los ajustes por <b>L-momentos</b> de Gumbel, SQRT-ET máx y Log-Pearson III. Elige un ajuste o la media, el mínimo o el máximo de los tres cuantiles. También puedes marcar <b>Volver a CEDEX</b>. Pulsa <b>Aplicar</b> (pág. 15).'),
  ], [
    ('A y FRA', 'El área determina el factor reductor por área. Revisa las unidades antes de modificarlo.'),
    ('Longitud, cotas y Tc', 'La longitud en metros y las dos cotas permiten estimar Tc. Si escribes Tc directamente, prevalece tu valor.'),

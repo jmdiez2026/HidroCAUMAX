@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from qgis.PyQt.QtCore import QTimer
-from qgis.PyQt.QtGui import QIntValidator
+from qgis.PyQt.QtGui import QIcon, QIntValidator
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QApplication, QFileDialog, QMessageBox
 
@@ -13,6 +13,7 @@ from caumax_consulta.hidromet_controller import install_hidromet
 from caumax_consulta.hidromet_rainfall import load_package, quantiles
 from caumax_consulta.rational_basin import capture_effective_inputs
 from caumax_consulta.rational_frequency import PERIODS
+from caumax_consulta.rational_precipitation_link import LOGO_PATH
 from caumax_consulta.rational_storm_inputs import read_native_storm_inputs
 import test_rational_intermediate_edits as fixtures
 
@@ -46,6 +47,14 @@ class HidrometFormTests(unittest.TestCase):
             self.b.hidromet.button.click()
         self.fx.app.setActiveWindow(self.d)  # Simulate closing a modal on the offscreen platform.
         self.fx.app.processEvents()
+
+    def test_import_button_uses_the_official_hidromet_logo(self):
+        button = self.b.hidromet.button
+        self.assertEqual(button.text(), 'HidroMET')
+        self.assertFalse(button.icon().isNull())
+        size = button.iconSize()
+        self.assertEqual(button.icon().pixmap(size).toImage(),
+                         QIcon(str(LOGO_PATH)).pixmap(size).toImage())
 
     def test_six_choices_formulas_and_cedex(self):
         self.assertTrue(self.b.hidromet.button.isVisible())

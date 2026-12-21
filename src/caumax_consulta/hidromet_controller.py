@@ -4,12 +4,13 @@ from html import escape
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QLocale, QObject, Qt
-from qgis.PyQt.QtGui import QDoubleValidator, QIntValidator
-from qgis.PyQt.QtWidgets import QDialog, QFileDialog, QLabel, QMessageBox, QPushButton, QStyle
+from qgis.PyQt.QtGui import QDoubleValidator, QIcon, QIntValidator
+from qgis.PyQt.QtWidgets import QDialog, QFileDialog, QLabel, QMessageBox, QPushButton
 
 from .hidromet_dialog import HidrometDialog
 from .hidromet_rainfall import load_package, selected_pd
 from .rational_manual import period_number
+from .rational_precipitation_link import LOGO_PATH
 
 estimate = selected_pd
 
@@ -67,7 +68,7 @@ def restore_hidromet(native, state):
 
 
 def make_hidromet_button(parent):
-    button = QPushButton(parent.style().standardIcon(QStyle.SP_DialogOpenButton), 'HidroMET', parent)
+    button = QPushButton(QIcon(str(LOGO_PATH)), 'HidroMET', parent)
     button.setAccessibleName('Importar desde HidroMET')
     button.setAutoDefault(False)
     button.setCursor(Qt.PointingHandCursor)
