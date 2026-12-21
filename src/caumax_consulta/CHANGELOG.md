@@ -1,5 +1,11 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Funciones de distribución** de [HidroMET](https://hidromet-esp.streamlit.app), pulsa **Exportar para HidroCAUMAX**. En **Método racional**, junto al enlace a la serie histórica, pulsa el botón de HidroMET y abre el archivo `.hidromet`. Compara Gumbel, SQRT-ET máx y Log-Pearson III para tu periodo de retorno. Elige un ajuste, el máximo, la media o el mínimo.
+- **CEDEX** sigue siendo la fuente inicial. Puedes editar Pd-T con cualquiera de las fuentes, borrar la sustitución para recuperar el valor de cálculo o volver a CEDEX desde el selector. El proyecto conserva los ajustes de la estación sin depender del fichero original.
+- **SIOSE-AR** informa del avance de la descarga de recintos y reduce las consultas al servicio al recuperar la cobertura de la cuenca.
+- **Satélite** y **Umbral P₀** de Método racional y Caudales máximos comparten el editor de polígonos. Cierra con doble clic o Intro y elige una clase de color o un valor en mm. Esc cancela el trazo. En el ráster de P₀ se incluyen las celdas válidas cuyo centro queda dentro. El historial viaja con la copia editada en el proyecto `.hidrocuenca`.
+- En **Supervisada → Por polígono**, dibuja a mano alzada o por puntos. Con **Seguir borde**, haz clic dentro de un polígono, sal y vuelve a entrar. El contorno se cierra entre los cruces. Revisa la figura antes de aplicar la clase.
+- El **Historial de polígonos** relaciona cada fila con un contorno numerado. Puedes localizarlo, modificar su clase, revertirlo o recuperarlo. **Guardar satélite** conserva el historial en el `.hidrosatelite`.
 - En **Satélite**, las 16 opciones de Forestal y Meteorología muestran el tamaño de píxel al final del nombre, por ejemplo **Sentinel-2 · Color natural · 10×10m**. El selector **Píxel** permite elegir la malla de salida. El detalle real depende del sensor y del producto.
 - Al recuperar un **.hidrosatelite** con revisión, puedes cerrar y volver a abrir **Reclasificación** sin perder el perímetro guardado mientras se calcula el P₀.
 - El **Manual de usuario** incluye la elección de IGME o HYSOGs, la supervisión de incendios y cómo conservar juntos el pluviograma manual de Hidrograma y los bloques sintéticos de Análisis Cuenca.
