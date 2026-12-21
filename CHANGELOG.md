@@ -1,5 +1,6 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Reclasificación**, **Guardar satélite** conserva la consulta y las correcciones aunque QGIS sustituya la capa de la divisoria. Al volver a abrir el archivo `.hidrosatelite` se recupera la revisión guardada.
 - **Guardar** conserva la última divisoria calculada y sus resultados. Se evita preparar las demás resoluciones del MDT. Los proyectos anteriores siguen siendo legibles.
 - **Método racional** y **Máximos** se abren a la derecha del mapa. Con punto y periodo válidos, el primero calcula variables intermedias y caudal, y el segundo consulta el caudal. Análisis de cuenca deja visible el título de la consulta.
 - **Clasificar imágenes** muestra la propuesta automática y compara el P₀ inicial con el posincendio. Si faltan los umbrales, **Vincular cuenca…** permite leer el proyecto de la misma divisoria sin modificar el mapa.

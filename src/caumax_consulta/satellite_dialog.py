@@ -640,29 +640,48 @@ class SatelliteDialog(QDialog):
         if selected:
             self.folder.setText(selected)
 
-    def _save_satellite(self, *_):
-        if self._task is not None or not self._query_result or self._disposed:
+    def _save_satellite(self, *_, review=None):
+        # A separate review window can be active while the main form is disabled.
+        # Only the query and its own archive task determine whether it can be saved.
+        if self._disposed:
+            return
+        parent = review if review is not None else self
+        result = self._query_result
+        if self._task is not None:
+            QMessageBox.information(parent, 'Guardar satélite',
+                                    'Espera a que termine la operación de Satélite en curso.')
+            return
+        if result is None or (review is not None and review is not self._burn_review):
+            QMessageBox.warning(parent, 'Guardar satélite',
+                                'No hay una consulta de Satélite activa para esta revisión.')
             return
         from .satellite_session import capture
         suggested = Path(self.folder.text()) / ('Satelite_' + self.product.currentData() +
                     '_' + self.first.date().toString('yyyyMMdd') + '.hidrosatelite')
         if getattr(self, '_satellite_path', None):
             suggested = self._satellite_path.with_suffix('.hidrosatelite')
-        path, _ = QFileDialog.getSaveFileName(self, 'Guardar satélite', str(suggested),
+        path, _ = QFileDialog.getSaveFileName(parent, 'Guardar satélite', str(suggested),
                                                'Satélite y reclasificación (*.hidrosatelite)',
                                                options=QFileDialog.DontConfirmOverwrite)
-        if not path or self._disposed or self._query_result is None:
+        if not path or self._disposed or (review is not None and sip.isdeleted(review)):
             return
         target = Path(path if path.lower().endswith(('.hidrosatelite', '.hidrosat')) else path + '.hidrosatelite')
-        if target.exists() and QMessageBox.question(self, 'Guardar satélite',
+        if target.exists() and QMessageBox.question(parent, 'Guardar satélite',
                 f'¿Reemplazar «{target.name}»?', QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        # Native file and overwrite dialogs run a nested event loop.
+        if (self._disposed or self._task is not None or result is not self._query_result
+                or (review is not None and (sip.isdeleted(review) or review is not self._burn_review))):
+            if not self._disposed:
+                QMessageBox.warning(self, 'Guardar satélite',
+                                    'La consulta cambió al elegir el archivo. No se ha sobrescrito.')
             return
         try:
             state = capture(self)
         except (ValueError, RuntimeError, OSError) as exc:
-            QMessageBox.warning(self, 'Guardar satélite', str(exc))
+            QMessageBox.warning(parent, 'Guardar satélite', str(exc))
             return
-        self._start('archive_save', (target, self._query_result, state))
+        self._start('archive_save', (target, result, state))
         return self._task
 
     def _open_satellite(self, *_):
@@ -960,6 +979,7 @@ class SatelliteDialog(QDialog):
     def _show_burn_review(self, review):
         from .satellite_review_state import _matches
         if self._query_result is not None and _matches(self._query_result, review):
+            self._search_timer.stop()
             review.bind_satellite(self)
             if self._satellite_path:
                 review.setWindowTitle('HidroCAUMAX · Reclasificación · ' + self._satellite_path.name)
@@ -1095,6 +1115,23 @@ class SatelliteDialog(QDialog):
             self._cleared()
 
     def _cleared(self, *_):
+        # QGIS can replace the source layer as the basin is recalculated. Keep
+        # the completed image pair and its original outline with the active review.
+        if (not self._disposed and self._query_result is not None and self._area is not None
+                and getattr(self._burn_review, '_satellite_owner', None) is self):
+            from .satellite_session import frozen_layer
+            self._search_timer.stop()
+            name = self.boundary.currentText()
+            self._archive_area = self._area
+            try:
+                self._archive_layer = frozen_layer(self._area)
+            except (ValueError, RuntimeError) as error:
+                self.status.setText(str(error))
+                return
+            with QSignalBlocker(self.boundary):
+                self.boundary.clear()
+                self.boundary.addItem(name, ARCHIVED)
+            return
         self._detach_task()
         self._remove_band(self._rubber)
         self._rubber = None

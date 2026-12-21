@@ -271,6 +271,96 @@ class DialogTests(unittest.TestCase):
         self.assertEqual(raster_lines(delta, QgsPointXY(400050,4500050)), ['B - A NDVI = 0,4'])
         self.assertTrue(d.save_satellite.isEnabled())
 
+    def _open_fire_review(self):
+        d = self.d
+        d.product.setCurrentIndex(d.product.findData('s2_nbr'))
+        d.buffer.setValue(.1)
+        d._search_timer.stop()
+        d._show_dates([[{'date': '2023-05-02'}, {'date': '2023-05-06'}]])
+
+        def fetch(key, scene, grid, *_):
+            value = .7 if scene['date'] == '2023-05-02' else .1
+            return np.full((grid['height'], grid['width']), value, np.float32)
+
+        def fire(scene, grid, *_):
+            return {k: fetch(k, scene, grid) for k in ui.satellite_sentinel.FIRE_KEYS}
+
+        with patch.object(ui.satellite_sentinel, 'fetch', side_effect=fetch), \
+                patch.object(ui.satellite_sentinel, 'fetch_fire', side_effect=fire):
+            d.save.click()
+            task = self.complete()
+            self.assertFalse(task.error, task.error)
+        d.burn_review.click()
+        self.assertIsNotNone(d._burn_review, d.status.text())
+        return d._burn_review
+
+    def _save_from_review(self, name):
+        d = self.d
+        target = Path(self.temp.name) / (name + '.hidrosatelite')
+        with patch.object(ui.QMessageBox, 'warning') as warning, \
+                patch.object(ui.QFileDialog, 'getSaveFileName', return_value=(str(target), '')):
+            d._burn_review.review_buttons[2].click()
+            warning.assert_not_called()
+        self.assertEqual(d._task.mode, 'archive_save')
+        job = self.complete()
+        self.assertFalse(job.error, job.error)
+        self.assertTrue(target.is_file(), d.status.text())
+        self.assertFalse(d._burn_review.has_unsaved_changes())
+        return target
+
+    def _reopen_fire(self, path):
+        with patch.object(ui.QFileDialog, 'getOpenFileName', return_value=(str(path), '')):
+            self.d._burn_review.review_buttons[1].click()
+            job = self.complete()
+        self.assertEqual(job.mode, 'archive_open')
+        self.assertFalse(job.error, job.error)
+
+    def test_save_reopened_review_independent_of_main_button(self):
+        d = self.d
+        view = self._open_fire_review()
+        view.review.confirm_pending()
+        first = self._save_from_review('first')
+        self._reopen_fire(first)
+        view = d._burn_review
+        self.assertIsNotNone(view, d.status.text())
+        view.review.assign(view.review.status != 0, 3)
+        expected = view.review.reviewed.copy()
+        d.save_satellite.setEnabled(False)
+        second = self._save_from_review('second')
+        self._reopen_fire(second)
+        np.testing.assert_array_equal(d._burn_review.review.reviewed, expected)
+        self.assertTrue(np.any(d._burn_review.review.status != 0))
+
+    def test_save_open_review_after_source_layer_replaced(self):
+        d = self.d
+        view = self._open_fire_review()
+        view.review.confirm_pending()
+        area = d._area
+        self.project.removeMapLayer(self.layer.id())
+        self._save_from_review('frozen')
+        self.assertEqual(d._read_area(), area)
+
+    def test_save_review_rechecks_ownership_before_overwriting(self):
+        d = self.d
+        view = self._open_fire_review()
+        view.review.confirm_pending()
+        path = self._save_from_review('keep')
+        original = path.read_bytes()
+        view.review.assign(view.review.status != 0, 3)
+
+        def replace_query(*_):
+            d._query_result = dict(d._query_result)
+            return ui.QMessageBox.Yes
+
+        with patch.object(ui.QFileDialog, 'getSaveFileName', return_value=(str(path), '')), \
+                patch.object(ui.QMessageBox, 'question', side_effect=replace_query), \
+                patch.object(ui.QMessageBox, 'warning') as warning:
+            view.review_buttons[2].click()
+            warning.assert_called_once()
+        self.assertIsNone(d._task)
+        self.assertTrue(view.has_unsaved_changes())
+        self.assertEqual(path.read_bytes(), original)
+
     def test_save_and_open_portable_query_without_original_files_or_layer(self):
         d = self.d
         d.product.setCurrentIndex(d.product.findData('s2_ndvi'))

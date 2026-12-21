@@ -707,11 +707,7 @@ class BurnReviewDialog(QDialog):
     def _save(self):
         owner = getattr(self, '_satellite_owner', None)
         if owner is not None:
-            if owner._burn_review is self and owner.save_satellite.isEnabled():
-                return owner._save_satellite()
-            else:
-                QMessageBox.warning(self, 'Guardar satélite', 'La consulta ha cambiado o está ocupada.')
-            return
+            return owner._save_satellite(review=self)
         default = self._review_dir / ('Revision_incendio_' + '_'.join(self.dates) + '.zip')
         selected, _ = QFileDialog.getSaveFileName(
             self, 'Guardar nueva revisión', str(default), 'Revisión de incendio (*.zip)')
