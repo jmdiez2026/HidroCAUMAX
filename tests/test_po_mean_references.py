@@ -107,6 +107,36 @@ class PoMeanTests(unittest.TestCase):
         w.set_analysis(None)
         self.assertEqual(w.po_references(), {})
 
+    def test_apply_default_changes_only_for_a_new_study(self):
+        w = self.w
+        w.set_po_source('siose')
+        panel = w.po_soil_widget
+        panel.apply.setCurrentIndex(panel.apply.findData('hysogs'))
+        saved = w.snapshot()
+        self.assertEqual(saved['po_soil']['active'], 'hysogs')
+        w.set_analysis(None, pending_po_source='siose')
+        w.set_analysis(basin(grid=100))
+        self.assertEqual(w.po_soil_choice(), saved['po_soil'])
+        w.set_analysis(basin(origin=346000))
+        w.set_po_source('internal')
+        self.assertEqual(panel.apply.currentText(), 'IGME-Permeabilidad')
+        self.assertTrue(all(c.isChecked() for c in panel.checks.values()))
+        w.set_analysis(basin(), state=saved)
+        self.assertEqual(panel.apply.currentText(), 'HYSOGs')
+        self.assertEqual(w.po_soil_choice(), saved['po_soil'])
+
+    def test_missing_choice_preserves_legacy_results_only(self):
+        w = self.w
+        w.set_po_source('internal')
+        state = w.snapshot()
+        del state['po_soil']
+        w.restore(state)
+        self.assertEqual(w.po_soil_widget.apply.currentText(), 'IGME-Permeabilidad')
+        self.assertTrue(all(c.isChecked() for c in w.po_soil_widget.checks.values()))
+        w.restore(dict(state, po_internal_result=record(24.5)))
+        self.assertEqual(w.po_soil_choice(), dict(active='hysogs', checked=['hysogs']))
+        self.assertEqual(w.snapshot()['po_internal_result']['mean_mm'], 24.5)
+
     def test_soil_values_and_aggregate(self):
         panel = self.w.po_soil_widget
         info = dict(soil_method='igme', soil_comparison={'hysogs': dict(mean_mm=23.44, valid_fraction=.8)})

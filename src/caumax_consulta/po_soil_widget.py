@@ -160,10 +160,12 @@ class PoSoilWidget(QWidget):
         if not checked:
             with QSignalBlocker(self.checks[method]): self.checks[method].setChecked(True)
             return
-        active=self.choice['active'] if self.choice['active'] in checked else next(iter(checked))
-        choice=normalise_choice(dict(checked=list(checked),active=active))
-        if self.choice.get('aggregate') and len(checked)==len(METHODS):
-            choice['aggregate']=self.choice['aggregate']
+        # The Aplicar selector reappears when the second source is checked.
+        # Start it on IGME, leaving subsequent manual choices to _apply.
+        if len(checked)==len(METHODS):
+            choice=normalise_choice(NEW_SOIL_CHOICE)
+        else:
+            choice=normalise_choice(dict(checked=list(checked),active=next(iter(checked))))
         self.changed.emit(choice)
 
     def _apply(self,_):

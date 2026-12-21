@@ -1,5 +1,6 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Umbral Po**, el desplegable **Aplicar** selecciona **IGME-Permeabilidad** por defecto al iniciar una cuenca o reactivar la comparación. **HYSOGs** sigue disponible y se respeta la selección guardada en cada proyecto.
 - **Clark y ModClark** conservan la lluvia manual y los hidrogramas al volver a guardar el proyecto desde **Análisis Cuenca**. **Aguacero Bloques** mantiene la lluvia sintética. Volver a pulsar **Hidrograma ModClark** conserva el borrador abierto.
 - **Método racional** vuelve a calcular las variables intermedias y el caudal cuando cambia la resolución del MDT o la capa de P₀ y los datos están disponibles.
 - En **Satélite**, los calendarios de ambas fechas muestran el mes y el año en la cabecera.

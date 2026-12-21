@@ -2121,11 +2121,16 @@ class BasinHydrologyWidget(QWidget):
             self.soil_analysis_changed.emit(analysis)
             return
         else:
+            # Keep the choice during a pending recalculation of the same study.
+            # A new basin has its own default for Aplicar.
+            from .po_soil_widget import NEW_SOIL_CHOICE
+            choice = (self.po_soil_choice() if self._state is None and state is _NOT_GIVEN
+                      else NEW_SOIL_CHOICE)
             restored = _normalise(dict(version=1,basin_fingerprint=fingerprint,basin_area_m2=area,
                 p0_result=None,rainfall_results={},input_period=100.,
                 input_precipitation=100.,extrapolate=True,method=METHOD,
                 po_source=('miteco500' if all(v is not None and math.isclose(abs(v),500.) for v in grid)
-                           else 'none'), po_soil=self.po_soil_choice()))
+                           else 'none'), po_soil=choice))
         self._analysis = analysis
         self._apply(self._with_query_defaults(restored))
         self.soil_analysis_changed.emit(analysis)
@@ -2158,6 +2163,13 @@ class BasinHydrologyWidget(QWidget):
         self.precipitation_spin.setValue(_PENDING_PRECIPITATION if precipitation is None else precipitation)
 
     def _apply(self,state):
+        # Leave historical HYSOGs results intact. Without a saved choice or
+        # calculated raster, initialise the same selector as for a new basin.
+        if (self._internal_enabled and state.get('po_soil') is None
+                and not state.get('po_internal_result') and not state.get('po_siose_result')):
+            from .po_soil import normalise_choice
+            from .po_soil_widget import NEW_SOIL_CHOICE
+            state = dict(state, po_soil=normalise_choice(NEW_SOIL_CHOICE))
         if self._pending_form_rainfall:
             edits = dict(self._pending_form_rainfall)
             self._pending_form_rainfall.clear()

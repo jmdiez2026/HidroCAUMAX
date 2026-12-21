@@ -448,6 +448,38 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertEqual(selected,result)
                 self.assertEqual(decision_status(web[0],selected[web],notes[web]),'supervisada')
 
+    def test_po_soil_apply_defaults_to_igme_in_both_modes(self):
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind), \
+                    patch.object(dialog._internal_po_controller, 'schedule'):
+                self._show(dialog)
+                self._select_tab(dialog, 3)
+                hydrology = dialog.basin_hydrology_widget
+                hydrology.set_po_source('internal')
+                soil = hydrology.po_soil_widget
+                self.assertTrue(soil.checks['igme'].isChecked())
+                self.assertTrue(soil.checks['hysogs'].isChecked())
+                self.assertTrue(soil.apply.isVisible())
+                self.assertTrue(soil.apply.isEnabled())
+                self.assertEqual(soil.apply.currentText(), 'IGME-Permeabilidad')
+                self.assertEqual(hydrology.po_soil_choice()['active'], 'igme')
+
+                soil.apply.setCurrentIndex(soil.apply.findData('hysogs'))
+                hydrology._refresh()
+                self.assertEqual(soil.apply.currentText(), 'HYSOGs')
+                self.assertEqual(hydrology.po_soil_choice()['active'], 'hysogs')
+
+                soil.checks['igme'].click()
+                self.assertFalse(soil.apply.isVisible())
+                self.assertEqual(hydrology.po_soil_choice(), dict(checked=['hysogs'], active='hysogs'))
+                soil.checks['igme'].click()
+                self.assertTrue(soil.apply.isVisible())
+                self.assertTrue(soil.checks['igme'].isChecked())
+                self.assertTrue(soil.checks['hysogs'].isChecked())
+                self.assertEqual(soil.apply.currentText(), 'IGME-Permeabilidad')
+                self.assertEqual(hydrology.po_soil_choice()['active'], 'igme')
+                dialog.hide()
+
     def test_po_busy_style_in_both_modes(self):
         from caumax_consulta.po_soil_widget import BUSY_STYLE, NEW_SOIL_CHOICE
         for dialog in self.dialogs:
