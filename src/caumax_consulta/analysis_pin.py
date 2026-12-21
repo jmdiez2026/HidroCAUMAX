@@ -71,6 +71,9 @@ class AnalysisPinButton(QToolButton):
         self.toggled.connect(self._remember)
         if native:
             dialog.installEventFilter(self)
+            if source is not None and kind in ('rational', 'snczi'):
+                from .minimized_dialogs import MinimizedPair
+                self._pair = MinimizedPair(self, dialog, source, kind)
         # Bound slots are disconnected with this button. They also work after
         # loading a saved project, which replaces the query-specific signals.
         if source is not None:

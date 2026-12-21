@@ -414,7 +414,9 @@ def _basin_hydrology_report_html(analysis, state):
     estimates = describe_precipitation_estimates(snapshot) if rainfall else {}
     notes, rows = [], []
     selected_po = snapshot.get('po_source')
-    if selected_po in ('adr100', 'miteco500', 'internal', 'none'):
+    if selected_po == 'external':
+        po_entries = [('P₀ bruto · Capa externa · seleccionado', snapshot.get('p0_result'))]
+    elif selected_po in ('adr100', 'miteco500', 'internal', 'none'):
         po_entries = [
             ('P₀ bruto · AdrLBallesteros 100 m' + (' · seleccionado' if selected_po == 'adr100' else ''),
              snapshot.get('p0_result')),

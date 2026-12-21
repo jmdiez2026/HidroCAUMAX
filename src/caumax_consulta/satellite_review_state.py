@@ -41,13 +41,16 @@ def _capture(view, opened):
         pixels = np.frombuffer(buf, np.uint8).reshape(image.height(), image.width(), 4)
         data.update(rgba=pixels.transpose(2, 0, 1).copy(), factor=item.scale(),
                     offset=[item.pos().x(), item.pos().y()])
+    panel = getattr(view, 'po_panel', None)
+    if panel is not None and panel.result is not None and np.array_equal(panel.last_classes, view.review.reviewed):
+        data['po'] = dict(panel.result)
     return data
 
 
 def remember_review(dialog, view):
     """Keep the saved edits on close, never edits the user opted to discard."""
     result = getattr(dialog, '_burn_result', None)
-    if _matches(result, view) and not view.has_unsaved_changes() and view.review.history:
+    if _matches(result, view) and not view.has_unsaved_changes():
         dialog._saved_review_state = _capture(view, False)
 
 
@@ -56,6 +59,8 @@ def snapshot_review(dialog):
     result = getattr(dialog, '_burn_result', None)
     if _matches(result, view):
         return _capture(view, True)
+    if view is not None and not sip.isdeleted(view):
+        raise ValueError('La revisión abierta pertenece a otra consulta. Cierra esa revisión antes de guardar.')
     if result:
         return getattr(dialog, '_saved_review_state', None)
     return None
@@ -152,6 +157,8 @@ def reopen_review(dialog):
             view.background_status.setText(f'{slot} · {day}')
         else:
             view.background_status.setText(f'{slot} · {day} · pulsa para cargar el fondo')
+        if hasattr(view, 'po_panel'):
+            view.po_panel.restore_snapshot(state, dialog._area)
         dialog._show_burn_review(view)
         editor.resetTransform()
         zoom = float(state['zoom'])
@@ -164,3 +171,19 @@ def reopen_review(dialog):
             view.po_panel.dispose()
         view.deleteLater()
         raise
+
+
+def archive_saved(dialog, result, state):
+    # A worker may finish after further edits. Only acknowledge its own snapshot.
+    if state is None or dialog._query_result is not result:
+        return
+    dialog._saved_review_state = dict(state, opened=False)
+    view = dialog._burn_review
+    if (_matches(result, view) and view.review.history == state['history']
+            and view.provenance == state['provenance']
+            and np.array_equal(view.review.reviewed, state['reviewed'])
+            and np.array_equal(view.review.status, state['status'])):
+        view._saved_history = len(view.review.history)
+        view._context_dirty = False
+        view.setWindowTitle('HidroCAUMAX · Reclasificación · ' + dialog._satellite_path.name)
+        view.review_buttons[2].setToolTip('Guardado en ' + str(dialog._satellite_path))

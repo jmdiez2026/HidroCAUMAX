@@ -152,6 +152,8 @@ def _pack(bundle, result, state, cancelled, progress):
         view.setsize(image.bytesPerLine()*image.height())
         emphasis[key] = np.frombuffer(view, dtype=np.uint8).reshape(image.height(), -1)[:, :image.width()].copy()
     _check(cancelled)
+    from .satellite_episode import prepare
+    state = prepare(state, result, bundle, cancelled)
     data = dict(state=state, boundary=result['boundary'], emphasis=emphasis, values=result.get('zone_values', {}))
     _dump(bundle, _DOCUMENT, dict(schema=1, data=_encode(data, bundle)))
     _check(cancelled)
@@ -160,7 +162,7 @@ def _pack(bundle, result, state, cancelled, progress):
 def save_archive(destination, result, state, cancelled=lambda:False, progress=lambda x:None):
     """Complete an archive beside its destination before replacing an earlier save."""
     destination = Path(destination).absolute()
-    _require(destination.suffix.lower() == '.hidrosat')
+    _require(destination.suffix.lower() in ('.hidrosat', '.hidrosatelite'))
     _check(cancelled)
     with TemporaryDirectory(dir=destination.parent, prefix='.hidrosat-') as tmp:
         package = Path(tmp)/'consulta.zip'
@@ -212,6 +214,12 @@ def _read(bundle, target, cancelled, progress):
     _require(set(names) <= pending)
     pending.difference_update(names)
     data = _decode(document['data'], bundle, pending)
+    from . import satellite_episode
+    review = data['state'].get('review')
+    if review and review.get('po') is not None:
+        _require(set(satellite_episode.NAMES) <= pending)
+        names.extend(satellite_episode.NAMES)
+        pending.difference_update(satellite_episode.NAMES)
     _require(not pending and isinstance(data['state'], dict) and isinstance(data['boundary'], str))
     # Only generated names, no extractall or caller-controlled directory traversal.
     for i, name in enumerate([_QUERY] + names):
@@ -261,6 +269,7 @@ def _read(bundle, target, cancelled, progress):
     result = dict(rows=rows, product=product, grid=grid, stats=stats, boundary=data['boundary'],
                   previews=previews, emphasis=emphasis, zone_values=values, fire=fire,
                   fire_classification=classification)
+    satellite_episode.validate(data['state'], result, target)
     return result, data['state']
 
 
@@ -280,5 +289,9 @@ def load_archive(source, output_parent, cancelled=lambda:False, progress=lambda 
         _check(cancelled)
         result['folder'] = parent / ('Satélite_' + uuid4().hex)
         staging.rename(result['folder'])
+    review = state.get('review')
+    if review and review.get('po') is not None:
+        from .satellite_episode import restored_pair
+        review['po']['rasters'] = restored_pair(result['folder'])
     progress(100)
     return result, state

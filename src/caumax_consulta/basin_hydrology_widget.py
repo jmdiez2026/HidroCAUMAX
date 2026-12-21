@@ -233,7 +233,7 @@ def _normalise(state):
         raise ValueError('La opción de extrapolación no es válida.')
     precipitation = state['input_precipitation']
     po_source = state.get('po_source', 'miteco500')
-    if po_source not in _PO_SOURCES and po_source not in ('siose', 'none'):
+    if po_source not in _PO_SOURCES and po_source not in ('siose', 'external', 'none'):
         raise ValueError('La fuente de Po seleccionada no es válida.')
     p0_result = state['p0_result']
     po_miteco = state.get('po_miteco_result')
@@ -838,6 +838,7 @@ class BasinHydrologyWidget(QWidget):
         self._po_source_group.setExclusive(False)
         self.po_source_checks = {}
         for source, caption in (
+                ('external', 'Capa externa (tif • EPSG25830)'),
                 ('adr100', 'AdrlBallesteros 100x100m · MDT ?x?m'),
                 ('miteco500', 'MITECO 500x500m · MDT ?x?m'),
                 ('internal', 'HidroCAUMAX CLC 25x25m · MDT ?x?')):
@@ -873,6 +874,14 @@ class BasinHydrologyWidget(QWidget):
         self.coverage_label = QLabel('Cobertura: no calculada.',self)
         self.coverage_label.hide()
         self.p0_label.setWordWrap(True)
+        self._external_task = None
+        self.external_po_path = ''
+        self.external_label = QLabel(self.p0_group)
+        self.external_statistics_label = QLabel(self.p0_group)
+        self.external_coverage_label = QLabel(self.p0_group)
+        for label in (self.external_label, self.external_statistics_label, self.external_coverage_label):
+            label.setWordWrap(True)
+        self.external_coverage_label.hide()
         self.coverage_label.setWordWrap(True)
         # All sources share one visible action bar.
         # Each source retains its independent controls, signals and state.
@@ -1152,8 +1161,8 @@ class BasinHydrologyWidget(QWidget):
         for signal, action in ((self.po_clip_requested, 'clip'),
                                (self.po_export_requested, 'export'),
                                (self.po_edit_requested, 'edit')):
-            signal.connect(lambda value=action: self.po_action_requested.emit('adr100', value))
-        self.po_ramp_requested.connect(lambda ramp: self.po_source_ramp_requested.emit('adr100', ramp))
+            signal.connect(lambda value=action: self.po_action_requested.emit(self._po_grid_source(), value))
+        self.po_ramp_requested.connect(lambda ramp: self.po_source_ramp_requested.emit(self._po_grid_source(), ramp))
         for source in ('miteco500', 'internal'):
             kind = _PO_SOURCES[source]
             for action in ('clip', 'export'):
@@ -1166,12 +1175,12 @@ class BasinHydrologyWidget(QWidget):
                 lambda ramp, s=source: self.po_source_ramp_requested.emit(s, ramp))
         sources = {kind: source for source, kind in _PO_SOURCES.items()}
         self.buffer_changed.connect(
-            lambda kind, visible: self.po_source_buffer_changed.emit(sources[kind], visible)
+            lambda kind, visible: self.po_source_buffer_changed.emit(self._po_grid_source() if kind == 'po' else sources[kind], visible)
             if kind in sources else None)
         self.clip_scale_requested.connect(
-            lambda kind: self.po_source_scale_requested.emit(sources[kind]) if kind in sources else None)
+            lambda kind: self.po_source_scale_requested.emit(self._po_grid_source() if kind == 'po' else sources[kind]) if kind in sources else None)
         self.clip_auto_scale_requested.connect(
-            lambda kind: self.po_source_auto_scale_requested.emit(sources[kind]) if kind in sources else None)
+            lambda kind: self.po_source_auto_scale_requested.emit(self._po_grid_source() if kind == 'po' else sources[kind]) if kind in sources else None)
 
     def _build_torrentiality(self):
         self.k_group = QWidget(self.rainfall_group)
@@ -1697,7 +1706,7 @@ class BasinHydrologyWidget(QWidget):
         """
         base=QFont(self.font())
         base.setBold(False)
-        for label in (self.p0_statistics_label, self.po_miteco_statistics_label,
+        for label in (self.p0_statistics_label, self.po_miteco_statistics_label, self.external_statistics_label,
                       self.po_internal_statistics_label, self.forward_label,
                       *([self.po_siose_statistics_label] if self._internal_enabled else [])):
             width=max(1,label.width()-2)
@@ -1870,6 +1879,8 @@ class BasinHydrologyWidget(QWidget):
                             self.po_internal_statistics_label, self.po_internal_coverage_label))
             sources.append((self.po_source_checks['siose'], self.po_siose_label,
                             self.po_siose_statistics_label, self.po_siose_coverage_label))
+        sources.append((self.po_source_checks['external'], self.external_label,
+                        self.external_statistics_label, self.external_coverage_label))
         # Reserve the same width for either checked (bold) title.
         for check,*_ in sources:
             font=QFont(self.font())
@@ -1914,6 +1925,8 @@ class BasinHydrologyWidget(QWidget):
         # Keep all requested controls on one line at ordinary dialogue widths.
         # Compact only this action row, not the table or the source titles.
         active = self.selected_po_source()
+        if active == 'external':
+            active = 'adr100'
         key = (width, active, self.font().toString())
         if self._po_toolbar_fit_key == key:
             return
@@ -2059,6 +2072,9 @@ class BasinHydrologyWidget(QWidget):
     def set_analysis(self,analysis,state=_NOT_GIVEN, *, pending_po_source=None):
         # A recalculation clears obsolete results without changing the visible
         # source selection. A genuinely new or cleared basin has no selected P₀ source.
+        if self._external_task is not None and (analysis is not self._analysis or state is not _NOT_GIVEN):
+            self._external_task.cancel()
+            self._external_task = None
         self._pending_po_source = pending_po_source if analysis is None else None
         if analysis is None:
             if pending_po_source is None:
@@ -2341,7 +2357,7 @@ class BasinHydrologyWidget(QWidget):
         for source, (mean, grid, area, fraction, method) in self._po_references.items():
             if source == selected:
                 continue
-            prefix = {'adr100': 'p0', 'miteco500': 'po_miteco', 'internal': 'po_internal',
+            prefix = {'external': 'external', 'adr100': 'p0', 'miteco500': 'po_miteco', 'internal': 'po_internal',
                       'siose': 'po_siose'}[source]
             label = getattr(self, prefix+'_label')
             stats = getattr(self, prefix+'_statistics_label')
@@ -2357,16 +2373,59 @@ class BasinHydrologyWidget(QWidget):
             label.setToolTip(hint)
             stats.setToolTip(hint)
 
+    def _po_grid_source(self):
+        return 'external' if self.selected_po_source() == 'external' else 'adr100'
+
+    def _choose_external_po(self):
+        from qgis.PyQt import sip
+        from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
+        from qgis.core import QgsApplication, QgsTask
+        from .external_po import read_external
+
+        check = self.po_source_checks['external']
+        with QSignalBlocker(check):
+            check.setChecked(False)
+        analysis = self._analysis
+        previous = self.selected_po_source()
+        path, _ = QFileDialog.getOpenFileName(
+            self, 'Abrir capa externa de P₀ · EPSG:25830', self.external_po_path,
+            'GeoTIFF (*.tif *.tiff *.TIF *.TIFF)')
+        if not path or analysis is not self._analysis or previous != self.selected_po_source():
+            return
+
+        def worker(task):
+            return read_external(analysis, path, task.isCanceled, task.setProgress)
+
+        def finished(error, result=None):
+            if sip.isdeleted(self) or self._external_task is not job:
+                return
+            self._external_task = None
+            check.setEnabled(self._state is not None)
+            if job.isCanceled() or analysis is not self._analysis or previous != self.selected_po_source():
+                return
+            if error or not result:
+                QMessageBox.warning(self, 'Capa externa de P₀', str(error or 'Error al leer el ráster.'))
+                return
+            self.set_po_source('external', user=True, external_result=result)
+
+        job = QgsTask.fromFunction('Calcular P₀ de la capa externa', worker, on_finished=finished)
+        self._external_task = job
+        check.setEnabled(False)
+        QgsApplication.taskManager().addTask(job)
+
     def _po_source_toggled(self, source, checked):
         if self._updating or self._state is None:
+            return
+        if checked and source == 'external':
+            self._choose_external_po()
             return
         if checked:
             self.set_po_source(source, user=True)
         elif self.selected_po_source()==source:
             self.set_po_source('none', user=True)
 
-    def set_po_source(self, source, *, user=False):
-        if source not in _PO_SOURCES and source not in ('siose', 'none'):
+    def set_po_source(self, source, *, user=False, external_result=None):
+        if source not in _PO_SOURCES and source not in ('siose', 'external', 'none'):
             raise ValueError('La fuente de Po seleccionada no es válida.')
         if self._updating or self._state is None:
             return
@@ -2377,13 +2436,16 @@ class BasinHydrologyWidget(QWidget):
             return
         if self._state['po_source'] == source:
             return
+        if self._external_task is not None:
+            self._external_task.cancel()
+            self._external_task = None
         if source in ('internal','siose') and self._internal_enabled:
             self.group_comparison.set_method(self.po_soil_choice()['active'])
         if user:
             previous=self._state['po_source']
             updated=self.snapshot()
             retired=[]
-            slots={'adr100':('p0_result',None),'miteco500':('po_miteco_result',None),
+            slots={'external':('p0_result',None),'adr100':('p0_result',None),'miteco500':('po_miteco_result',None),
                    'internal':('po_internal_result','po_internal_info'),'siose':('po_siose_result','po_siose_info')}
             if previous in slots:
                 self._remember_po_mean(previous, updated.get(slots[previous][0]))
@@ -2394,17 +2456,21 @@ class BasinHydrologyWidget(QWidget):
                 if old not in slots: continue
                 record_key,info_key=slots[old]
                 record=updated.pop(record_key,None)
-                if old in ('adr100','miteco500'):
+                if old in ('external','adr100','miteco500'):
                     updated[record_key]=None
                 info=updated.pop(info_key,{}) if info_key else {}
                 if old=='internal' and info:
                     updated[info_key]={k:info[k] for k in ('overrides','buffer_metres','burn_scenario') if k in info}
                 if old==previous or record:
                     retired.append((old,dict(record=record or {},info=info or {})))
+            if source == 'external':
+                updated['p0_result'] = external_result
             updated['po_source']=source
             self._apply(_normalise(updated))
             for old,payload in retired:
                 self.po_source_retired.emit(old,payload)
+        elif 'external' in (source, self._state['po_source']):
+            self._apply(_normalise(dict(self.snapshot(), po_source=source, p0_result=external_result)))
         else:
             self._changed('po_source', source)
         self.po_source_changed.emit(source)
@@ -2604,6 +2670,14 @@ class BasinHydrologyWidget(QWidget):
         state = self._state or {}
         p0 = state.get('p0_result')
         selected_source = self.selected_po_source()
+        external = p0 if selected_source == 'external' else None
+        if external and external.get('source_path'):
+            self.external_po_path = external['source_path']
+        check = self.po_source_checks['external']
+        check.setEnabled(self._state is not None and self._external_task is None)
+        check.setToolTip((external or {}).get('source_path') or 'Seleccione un GeoTIFF de P₀ en mm · EPSG:25830')
+        self._refresh_po_statistics(external, self.external_label, self.external_statistics_label,
+                                    self.external_coverage_label)
         self._refresh_po_statistics(p0 if selected_source=='adr100' else None, self.p0_label, self.p0_statistics_label, self.coverage_label)
         self._refresh_po_statistics(state.get('po_miteco_result') if selected_source=='miteco500' else None, self.po_miteco_label,
                                     self.po_miteco_statistics_label, self.po_miteco_coverage_label)
@@ -2659,7 +2733,8 @@ class BasinHydrologyWidget(QWidget):
             for source, check in self.po_source_checks.items():
                 with QSignalBlocker(check):
                     check.setChecked(source == selected)
-                self._po_action_bars[source].setVisible(source == selected)
+            for source, bar in self._po_action_bars.items():
+                bar.setVisible(source == ('adr100' if selected == 'external' else selected))
         finally:
             self._po_source_group.setExclusive(False)
         self.po_edit_header.setVisible(selected in self.po_source_checks)

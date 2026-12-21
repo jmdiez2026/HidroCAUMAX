@@ -5,6 +5,7 @@ import math
 from .basin_hydrology import basin_fingerprint
 
 SOURCES={'miteco500':('MITECO 500 m','po_miteco_result'),
+         'external':('Capa externa','p0_result'),
          'adr100':('AdrlBallesteros 100 m','p0_result'),
          'internal':('HidroCAUMAX CLC','po_internal_result'),
          'siose':('HidroCAUMAX SIOSE-AR','po_siose_result')}

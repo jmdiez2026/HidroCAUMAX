@@ -532,15 +532,11 @@ class ClarkDialog(QDialog):
         layout.addWidget(self.input_splitter,1)
         row=QHBoxLayout();self.run=QPushButton('Calcular')
         self.run.setStyleSheet('QPushButton {background:#13745f;color:white;font-weight:bold;padding:5px 12px;border-radius:4px;} QPushButton:disabled {background:#a9b5b4;}')
-        self.save=QPushButton('Exportar ZIP');self.save.setEnabled(False)
-        self.save.setToolTip('Exportación opcional del cálculo, tablas y capas. Para guardar el proyecto completo, usa Guardar arriba.')
-        self.save.setStyleSheet('QPushButton {background:#286b9b;color:white;font-weight:bold;padding:5px 12px;border-radius:4px;} QPushButton:disabled {background:#d5dfe6;color:#78858c;}')
         self.run.setIcon(QIcon(str(Path(__file__).parent/'assets'/'calcular_q_vs_t_modelo2.svg')))
-        self.save.setIcon(self.style().standardIcon(QStyle.SP_DialogSaveButton))
         self.run.ensurePolished()
         previous_height=round(self.run.sizeHint().height()*.95)
         button_height=max(1,round(previous_height*.90))
-        self.run.setFixedHeight(button_height);self.save.setFixedHeight(button_height)
+        self.run.setFixedHeight(button_height)
         self.export=QPushButton('Exportar XLS');self.export.setEnabled(False)
         self.export.setToolTip('Guardar Pluviograma, Escorrentía e Hidrogramas con sus gráficos vinculados en un libro de Excel 97-2003.')
         self.export.setStyleSheet('QPushButton {background:#218c45;color:white;font-weight:bold;padding:5px 10px;border:1px solid #176c34;border-radius:3px;} QPushButton:disabled {background:#d5ded8;color:#78857c;}')
@@ -567,7 +563,7 @@ class ClarkDialog(QDialog):
         self.event_summary.setSizePolicy(policy)
         self.event_summary.hide()
         row.addWidget(self.run);row.addWidget(self.event_summary,1)
-        row.addWidget(self.save);row.addWidget(self.auto_recalculate)
+        row.addWidget(self.auto_recalculate)
         results_layout.addLayout(row)
         self.progress=QProgressBar();self.progress.setRange(0,100);self.progress.hide();results_layout.addWidget(self.progress)
         self.status=_MessageLabel('Seleccione una consulta de cuenca.');self.status.setWordWrap(True);results_layout.addWidget(self.status)
@@ -637,10 +633,10 @@ class ClarkDialog(QDialog):
         self.map_button.setIcon(QIcon(str(Path(__file__).parent/'assets'/'wms_map.svg')))
         self.travel_button.setIcon(QIcon(str(Path(__file__).parent/'assets'/'flujo_d8.svg')))
         self.rain_clear.setIcon(self.style().standardIcon(QStyle.SP_TrashIcon))
-        for button in (self.open_project_button,self.run,self.save,self.export,self.map_button,
+        for button in (self.open_project_button,self.run,self.export,self.map_button,
                        self.travel_button,self.rain_clear,self.close_button):
             button.setIconSize(QSize(16,16))
-        self.run.clicked.connect(self.calculate);self.save.clicked.connect(self.save_calculation)
+        self.run.clicked.connect(self.calculate)
         self.export.clicked.connect(self.export_results)
         self.map_button.clicked.connect(self.load_isochrones)
         self.basin.currentIndexChanged.connect(self._select_basin)
@@ -1169,7 +1165,7 @@ class ClarkDialog(QDialog):
             self._set_balance_warnings([])
         self._result=None;self._grid=None;self._folder=None;self._travel_cache_dir=None;self._iso_cache_dir=None
         self.travel_button.setEnabled(False)
-        self.export.setEnabled(False);self.save.setEnabled(False);self._update_spatial_buttons()
+        self.export.setEnabled(False);self._update_spatial_buttons()
         self.travel_note.hide()
         self.runoff_area.clear()
         self.plot.set_result(None);self.time_area_plot.set_result(None)
@@ -1212,7 +1208,7 @@ class ClarkDialog(QDialog):
 
     def _set_busy(self,task,label):
         self._task=task
-        self.inputs.setEnabled(False);self.basin.setEnabled(False);self.run.setEnabled(False);self.save.setEnabled(False);self.open_project_button.setEnabled(False)
+        self.inputs.setEnabled(False);self.basin.setEnabled(False);self.run.setEnabled(False);self.open_project_button.setEnabled(False)
         self.travel_button.setEnabled(False)
         self.export.setEnabled(False);self.map_button.setEnabled(False)
         self.save_project_button.setEnabled(False);self.refresh_button.setEnabled(False)
@@ -1230,7 +1226,6 @@ class ClarkDialog(QDialog):
         self.run.setEnabled(self._context is not None and self._context.po_mean is not None)
         self.progress.hide()
         self.save_project_button.setEnabled(self._context is not None);self.refresh_button.setEnabled(True)
-        self.save.setEnabled(self._result is not None and self._task is None)
         self.export.setEnabled(self._result is not None)
         self._update_spatial_buttons()
 

@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.281 · Satélite, P₀ externo y ventanas de consulta (21/12/2026)
+
+- En Satélite, **Clasificar imágenes** muestra la propuesta automática y compara el P₀ inicial con el posincendio. La vinculación comprueba la divisoria aunque haya cambiado el identificador de la capa. **Vincular cuenca…** permite leer los datos de un proyecto compatible sin cambiar el mapa.
+- **Guardar satélite** reúne la consulta y la revisión en un archivo `.hidrosatelite`. Si ha terminado el cálculo, incluye ambos GeoTIFF de P₀. **Abrir** también recupera consultas `.hidrosat` y revisiones anteriores. Los umbrales archivados siguen visibles durante la reconexión.
+- **Umbral Po** admite un GeoTIFF externo de una banda en EPSG:25830, con rampa predeterminada y media ponderada por superficie válida.
+- En Windows, al minimizar una consulta de Máximos, Método racional o su análisis de cuenca, puedes mover la barra, fijarla con la chincheta y restaurarla con doble clic.
+- En Clark y ModClark, el botón superior **Guardar** conserva el episodio en el proyecto `.hidrocuenca`. Se retira el botón inferior **Exportar ZIP**.
+
 # HidroCAUMAX 1.0.277 · Cuenca y episodio en un solo proyecto (20/12/2026)
 
 - En Clark y ModClark, **Guardar** y **Abrir** permiten retomar un episodio completo desde un único archivo `.hidrocuenca`. Se conservan la malla, los umbrales de partida y ajustados por humedad, el pluviograma, las fechas y las series calculadas. Las cuencas anteriores y los ZIP editables siguen siendo compatibles.

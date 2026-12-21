@@ -442,11 +442,27 @@ class NativeCaumaxPlugin(QObject):
         if launcher is not None:
             launcher.cancel()
 
-    def _satellite_basin(self, boundary_key):
+    def _satellite_basin(self, boundary_key, area=None):
+        """A restored satellite file may have a different QGIS layer ID."""
+        from qgis.PyQt import sip
+        from .satellite_basin_link import matches_area
+        exact, same_polygon = [], []
         for dialog in [*self._dialogs.values(), *self._saved_dialogs]:
+            if ((isinstance(dialog, QObject) and sip.isdeleted(dialog)) or dialog._disposed
+                    or getattr(dialog, '_delineation_cleared', False)):
+                continue
             boundaries = getattr(dialog, '_boundary_layers', None)
-            if boundaries and boundaries.key == boundary_key and not dialog._disposed:
-                return dialog
+            same_key = getattr(boundaries, 'key', None) == boundary_key
+            analysis = getattr(dialog, 'analysis', None)
+            if area is not None and analysis is not None:
+                if not matches_area(area, analysis, getattr(dialog, '_base_geometry_wkb', None)):
+                    continue
+                same_polygon.append(dialog)
+            if same_key:
+                exact.append(dialog)
+        candidates = exact or same_polygon
+        if len(candidates) == 1:
+            return candidates[0]
 
     def _satellite_cover(self, boundary_key):
         dialog = self._satellite_basin(boundary_key)
@@ -457,7 +473,7 @@ class NativeCaumaxPlugin(QObject):
         if self._satellite is None:
             self._satellite = SatelliteDialog(self.iface, preferred_id=preferred_id,
                                               cover_source=self._satellite_cover,
-                                              basin_source=self._satellite_basin)
+                                              area_source=self._satellite_basin)
             self._satellite.setWindowIcon(self.satellite_action.icon())
             self._satellite.finished.connect(self._release_satellite)
         elif not getattr(self._satellite, '_archive_area', None) or preferred_id:
@@ -845,9 +861,8 @@ class NativeCaumaxPlugin(QObject):
         if previous is not None:
             try:
                 if self._key(getattr(previous, '_native_query', previous.query)) == self._key(query):
-                    previous.show()
-                    previous.raise_()
-                    previous.activateWindow()
+                    from .minimized_dialogs import restore_dialog
+                    restore_dialog(previous)
                     return
             except RuntimeError:
                 self._dialogs.pop(native_dialog, None)

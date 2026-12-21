@@ -2733,7 +2733,7 @@ class RationalLayersBridge(QObject):
         if binding.p0_basis is not None and binding.p0_basis != basis:
             self._clear_linked_p0(binding)
         if text is None:
-            if source in ('adr100', 'miteco500', 'internal', 'siose'):
+            if source in ('external', 'adr100', 'miteco500', 'internal', 'siose'):
                 self._block_p0(binding)
             else:
                 self._clear_linked_p0(binding, restore_values=True)

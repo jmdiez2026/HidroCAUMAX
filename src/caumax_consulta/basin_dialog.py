@@ -2039,7 +2039,7 @@ class BasinDialog(QDialog):
         source=widget.selected_po_source()
         if source=='miteco500' and state.get('po_miteco_result') is None:
             self._calculate_basin_hydrology('po500')
-        elif source=='adr100' and state.get('p0_result') is None:
+        elif source in ('adr100','external') and state.get('p0_result') is None:
             self._calculate_basin_hydrology('p0')
         elif len(state.get('rainfall_results') or {})!=6:
             self._calculate_basin_hydrology('rainfall')
@@ -2065,7 +2065,10 @@ class BasinDialog(QDialog):
             # CAUMAX's configured source paths are resolved on the GUI thread.
             sources=source_paths(self.query)
             if kind=='p0':
-                sources=dict(sources,p0=sources.get('po_sources',{}).get('adr100',''))
+                widget = self.basin_hydrology_widget
+                path = (widget.external_po_path if widget.selected_po_source() == 'external'
+                        else sources.get('po_sources', {}).get('adr100', ''))
+                sources = dict(sources, p0=path)
             self._basin_hydrology_controller.calculate(kind, self.analysis, sources)
             self._refresh_basin_hydrology_controls()
         except Exception as error:
@@ -2228,13 +2231,19 @@ class BasinDialog(QDialog):
 
     @staticmethod
     def _po_kind(source):
-        return {'miteco500': 'po500', 'internal': 'po_internal', 'siose': 'po_siose', 'adr100': 'po'}[source]
+        return {'miteco500': 'po500', 'internal': 'po_internal', 'siose': 'po_siose', 'adr100': 'po', 'external': 'po'}[source]
 
     @staticmethod
     def _po_result_key(kind):
         return {'po': 'p0_result', 'po500': 'po_miteco_result', 'po_internal': 'po_internal_result', 'po_siose': 'po_siose_result'}[kind]
 
     def _po_source_changed(self, source):
+        if source == 'external':
+            from .po_style import RAMP_DEFAULTS
+            self._clip_styles['po'] = {'key': RAMP_DEFAULTS['po'], 'fixed_range': None}
+            self.basin_hydrology_widget.set_clip_scale('po', None)
+            self._po_auto_preview.enter()
+            self._po_auto_preview.force()
         if self._po_mdt_pending and source != self._po_mdt_pending[0]:
             self._po_mdt_pending = None
         self._map_data = {}
@@ -2409,7 +2418,7 @@ class BasinDialog(QDialog):
 
         if not self._can_start_official_crop(kind):
             return
-        if kind == 'po_internal':
+        if kind == 'po_internal' or (kind == 'po' and self.basin_hydrology_widget.selected_po_source() == 'external'):
             self._start_official_crop(kind, source=self._crop_record(kind).get('source_path'))
             return
         source_id = 'miteco500' if kind == 'po500' else 'adr100'
@@ -2521,7 +2530,7 @@ class BasinDialog(QDialog):
                          or period != self.basin_hydrology_widget.selected_pd_period()))):
             discard_crop_output(task.result)
             return
-        label = {'po': 'P₀ AdrLBallesteros', 'po500': 'P₀ MITECO', 'po_internal': 'P₀ interno'}.get(kind, f'Pd-T CEDEX T={period} años')
+        label = {'po': ('P₀ externo' if self.basin_hydrology_widget.selected_po_source() == 'external' else 'P₀ AdrLBallesteros'), 'po500': 'P₀ MITECO', 'po_internal': 'P₀ interno'}.get(kind, f'Pd-T CEDEX T={period} años')
         if not success:
             discard_crop_output(task.result)
             if request is not None:
@@ -2864,6 +2873,9 @@ class BasinDialog(QDialog):
 
     def _apply_clip_style(self, layer, kind, display_range=None):
         from .po_style import apply_raster_style
+        if kind == 'po' and self.basin_hydrology_widget.selected_po_source() == 'external':
+            name = Path(self._crop_record(kind).get('source_path', '')).stem
+            layer.setName(f'HidroCAUMAX · P₀ externo · {name} · Recorte cuenca')
         if self._supervised_po_clip(kind):
             from .po_layer_group import place
             # This palette describes the supervised raster only. Leave the user's
@@ -3104,7 +3116,7 @@ class BasinDialog(QDialog):
         source = str(record.get('source_path') or '').split('|', 1)[0]
         fingerprint = basin_fingerprint(self.analysis)
         analysis = self.analysis
-        label = {'po': 'P₀ AdrLBallesteros', 'po500': 'P₀ MITECO', 'po_internal': 'P₀ interno'}.get(kind, f'Pd-T · T={period} años')
+        label = {'po': ('P₀ externo' if self.basin_hydrology_widget.selected_po_source() == 'external' else 'P₀ AdrLBallesteros'), 'po500': 'P₀ MITECO', 'po_internal': 'P₀ interno'}.get(kind, f'Pd-T · T={period} años')
         try:
             if (path is None or not source or getattr(self,prefix+'_clip_fingerprint') != fingerprint
                     or getattr(self,prefix+'_clip_source') != source
@@ -3346,7 +3358,7 @@ class BasinDialog(QDialog):
         from .basin_hydrology import basin_fingerprint
         if fingerprint == basin_fingerprint(self.analysis):
             selected=self.basin_hydrology_widget.selected_po_source()
-            if (kind=='p0' and selected!='adr100' or kind=='po500' and selected!='miteco500'):
+            if (kind=='p0' and selected not in ('adr100','external') or kind=='po500' and selected!='miteco500'):
                 self._refresh_basin_hydrology_controls()
                 self._auto_hydrology_timer.start(0)
                 return
@@ -4288,6 +4300,7 @@ class BasinDialog(QDialog):
         if not self._outlet_apply_pending:
             self._close_outlet_selection()
         previous_hydrology = self.basin_hydrology_widget.snapshot() or {}
+        external_path = self.basin_hydrology_widget.external_po_path
         # The P₀ selector may move a single study between MDT500 and MDT25.
         # Carry only the numerical references, never the old rasters or statistics.
         target, self._po_comparison_target = self._po_comparison_target, None
@@ -4316,12 +4329,18 @@ class BasinDialog(QDialog):
         self.resolution_refresh_button.setEnabled(True)
         self._display_analysis()
         if state:
+            cached = state.get('basin_hydrology') or {}
+            if (previous_hydrology.get('po_source') == 'external' and cached.get('po_source') == 'external'
+                    and (cached.get('p0_result') or {}).get('source_path') != external_path):
+                state = dict(state, basin_hydrology=dict(cached, p0_result=None))
             self._apply_smoothing_snapshot(state)
             if 'po_source' in previous_hydrology:
                 self.basin_hydrology_widget.set_po_source(previous_hydrology['po_source'])
         else:
             self._basin_hydrology_loading = self._quantiles_loading = True
             hydrology = self.basin_hydrology_widget.snapshot()
+            if previous_hydrology.get('po_source') == 'external':
+                hydrology['p0_result'] = None
             hydrology.update({k:previous_hydrology[k] for k in
                 ('input_period', 'input_precipitation', 'extrapolate', 'po_source', 'po_soil') if k in previous_hydrology})
             self.basin_hydrology_widget.set_analysis(self.analysis, state=hydrology)
@@ -4560,7 +4579,7 @@ class BasinDialog(QDialog):
             flow=self.query.flow, crs_wkt=self.query.crs.toWkt(),
             source_kind=getattr(self.query,'source_kind','caumax_raster'))
         task = SurfaceTask(self._surface_generation, self.analysis, self.query,
-            surface, self.smoothing_degree.value(), dict(source_paths(self.query),
+            surface, self.smoothing_degree.value(), dict(source_paths(self.query), external_path=self.basin_hydrology_widget.external_po_path,
                 po_selection=self._surface_preferences.get('po_source','none')),
             flow_query, [] if is_rational_query(self.query) else _source_paths(self.query), self._surface_finished,
             drainage_source=deepcopy(self._base_drainage_state or self._drainage_state))
@@ -4626,7 +4645,7 @@ class BasinDialog(QDialog):
         issues = []
         thresholds = []
         if task.result.get('p0') is not None:
-            thresholds.append(('P₀ AdrLBallesteros',task.result['p0']))
+            thresholds.append(('P₀ externo' if self._surface_preferences.get('po_source') == 'external' else 'P₀ AdrLBallesteros',task.result['p0']))
         if task.result.get('po_miteco') is not None:
             thresholds.append(('P₀ MITECO', task.result['po_miteco']))
         for label, result in thresholds + [
@@ -4818,7 +4837,7 @@ class BasinDialog(QDialog):
                     self._pd_clip_period = period
                     self.basin_hydrology_widget.set_pd_clip_export_available(True, period)
             except (ValueError, RuntimeError, OSError) as error:
-                issues.append({'po': 'P₀ AdrLBallesteros', 'po500': 'P₀ MITECO', 'po_internal': 'P₀ interno', 'pd': 'Pd-T CEDEX'}[kind] +
+                issues.append({'po': ('P₀ externo' if self.basin_hydrology_widget.selected_po_source() == 'external' else 'P₀ AdrLBallesteros'), 'po500': 'P₀ MITECO', 'po_internal': 'P₀ interno', 'pd': 'Pd-T CEDEX'}[kind] +
                               ': ' + str(error))
         if issues:
             try:
@@ -5275,7 +5294,7 @@ class BasinDialog(QDialog):
                 analysis,query = variant['analysis'],variant['query']
                 state = self._new_resolution_state(key,analysis)
                 self._save_surface_queue.append(dict(key=key,analysis=analysis,query=query,state=state,
-                    sources=dict(source_paths(query),po_selection=hydro_preferences['po_source']),
+                    sources=dict(source_paths(query),external_path=self.basin_hydrology_widget.external_po_path,po_selection=hydro_preferences['po_source']),
                     flow_sources=[] if is_rational_query(query) else _source_paths(query),
                     flow_preferences=dict(flow_preferences),hydro_preferences=dict(hydro_preferences)))
             self._next_save_surface()

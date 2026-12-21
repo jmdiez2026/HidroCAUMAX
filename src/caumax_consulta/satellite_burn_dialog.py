@@ -231,7 +231,15 @@ class BurnReviewDialog(QDialog):
         self._markers = []
         self._saved_history = 0
         root = QVBoxLayout(self)
-        root.addWidget(QLabel('Antes / después: ' + ' / '.join(dates)))
+        from .burn_po import BURN_CLASSES
+        classes = self.review.automatic
+        valid = int(np.count_nonzero(classes >= 0))
+        proposed = int(np.count_nonzero(np.isin(classes, BURN_CLASSES)))
+        summary = QLabel('Antes / después: ' + ' / '.join(dates) +
+                         f'   ·   Clasificación automática: {valid:,} píxeles válidos · '
+                         f'{proposed:,} con indicios de incendio (incluido el margen).'.replace(',', '.'))
+        summary.setWordWrap(True)
+        root.addWidget(summary)
         info = QLabel('1. Automática: compara Sentinel-2 antes/después (NBR, NDVI, NDMI, MIRBI; excluye nubes, agua y sombras). '
                       'Los cuatro niveles básicos son evidencia inicial, no porcentajes calibrados. SWIR (infrarrojo de onda corta): resolución nativa 20 m.\n'
                       '2. En Supervisada puedes reasignar clases, confirmar polígonos y revertir cambios. '
@@ -670,6 +678,10 @@ class BurnReviewDialog(QDialog):
         return path
 
     def _open(self):
+        owner = getattr(self, '_satellite_owner', None)
+        if owner is not None:
+            owner._open_satellite()
+            return
         path = self.choose_review(self, self._review_dir)
         if not path:
             return
@@ -685,7 +697,21 @@ class BurnReviewDialog(QDialog):
         except (ValueError, OSError, RuntimeError) as error:
             QMessageBox.warning(self, 'No se pudo abrir la revisión', str(error))
 
+    def bind_satellite(self, owner):
+        self._satellite_owner = owner
+        self.review_buttons[1].setText('Abrir')
+        button = self.review_buttons[2]
+        button.setText('Guardar satélite')
+        button.setToolTip('Guarda imágenes, consulta y revisión en el mismo archivo .hidrosatelite.')
+
     def _save(self):
+        owner = getattr(self, '_satellite_owner', None)
+        if owner is not None:
+            if owner._burn_review is self and owner.save_satellite.isEnabled():
+                return owner._save_satellite()
+            else:
+                QMessageBox.warning(self, 'Guardar satélite', 'La consulta ha cambiado o está ocupada.')
+            return
         default = self._review_dir / ('Revision_incendio_' + '_'.join(self.dates) + '.zip')
         selected, _ = QFileDialog.getSaveFileName(
             self, 'Guardar nueva revisión', str(default), 'Revisión de incendio (*.zip)')
@@ -712,7 +738,18 @@ class BurnReviewDialog(QDialog):
         return self._context_dirty or len(self.review.history) != self._saved_history
 
     def reject(self):
-        if self.has_unsaved_changes() and QMessageBox.question(
+        if getattr(self, '_satellite_owner', None) is not None and self.has_unsaved_changes():
+            answer = QMessageBox.question(self, 'Cerrar revisión',
+                '¿Guardar la reclasificación junto con las imágenes antes de cerrar?',
+                QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
+            if answer == QMessageBox.Save:
+                job = self._save()
+                if job is not None:
+                    job.close_editor = True
+                return
+            if answer != QMessageBox.Discard:
+                return
+        elif self.has_unsaved_changes() and QMessageBox.question(
                 self, 'Cerrar revisión', '¿Cerrar sin guardar los cambios?') != QMessageBox.Yes:
             return
         self._cancel_tasks()

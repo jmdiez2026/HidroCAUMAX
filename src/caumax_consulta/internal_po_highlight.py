@@ -133,7 +133,7 @@ class InternalPoHighlight(QObject):
             (self.canvas.rotationChanged, self._refresh),
         ]
         for source, panel in getattr(self.widget, 'po_reference_panels', {}).items():
-            kind = 'po' if source == 'adr100' else 'po500'
+            kind = 'po' if source in ('adr100','external') else 'po500'
             self._tables[kind] = panel.table
             self._connections.extend([
                 (panel.table.highlight_requested, lambda row, key=kind: self.toggle(row, key)),

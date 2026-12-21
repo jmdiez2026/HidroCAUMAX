@@ -652,7 +652,7 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         layer.setCustomProperty('HidroCAUMAX/po_mask_cell_metres', effective)
         metadata = layer.metadata()
         metadata.setAbstract(
-            f'P₀ de la malla original: {500 if kind == "po500" else 100} m. '
+            f'P₀ de la malla original: {QgsRasterLayer(str(path), "", "gdal").rasterUnitsPerPixelX():g} m. '
             f'Máscara cartográfica: {effective:g} m (MDT: {view_mdt_metres:g} m). '
             'Vecino más próximo; la vista no interviene en la media ni en la exportación.')
         layer.setMetadata(metadata)

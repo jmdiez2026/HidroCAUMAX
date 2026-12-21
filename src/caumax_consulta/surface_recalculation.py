@@ -84,11 +84,13 @@ class SurfaceTask(QgsTask):
             # their original joint-calculation API.
             if 'po_selection' in self.sources:
                 selected=self.sources['po_selection']
-                if selected in ('adr100','miteco500'):
-                    result=basin_raster_mean(analysis,self.sources.get('po_sources',{}).get(selected,''),
+                if selected in ('adr100','miteco500','external'):
+                    path = (self.sources.get('external_path', '') if selected == 'external'
+                            else self.sources.get('po_sources', {}).get(selected, ''))
+                    result=basin_raster_mean(analysis,path,
                         statistics=True,cancelled=self.isCanceled,
                         progress=lambda p:self.publish('Recalculando P₀ seleccionado…',30+p*.1))
-                    po_results={'p0':result if selected=='adr100' else None,
+                    po_results={'p0':result if selected in ('adr100','external') else None,
                                 'po_miteco':result if selected=='miteco500' else None}
                     p0=po_results['p0']
             elif 'po_sources' in self.sources:

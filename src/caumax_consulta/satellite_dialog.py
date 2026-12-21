@@ -101,11 +101,12 @@ def _combo():
 
 
 class SatelliteDialog(QDialog):
-    def __init__(self, iface, *, preferred_id=None, cover_source=None, basin_source=None):
+    def __init__(self, iface, *, preferred_id=None, cover_source=None, basin_source=None, area_source=None):
         super().__init__(iface.mainWindow())
         self.iface = iface
         self._cover_source = cover_source
         self._basin_source = basin_source
+        self._area_source = area_source
         self.project = QgsProject.instance()
         self._task = self._area = self._rubber = self._output = self._grid = None
         self._map_outline = None
@@ -118,6 +119,7 @@ class SatelliteDialog(QDialog):
         self._search_timer.timeout.connect(self._search)
         self._disposed = False
         self._burn_review = None
+        self._satellite_path = None
         self.setWindowTitle('HidroCAUMAX · Satélite')
         self.setWindowFlag(Qt.WindowMinimizeButtonHint, True)
         self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
@@ -137,7 +139,7 @@ class SatelliteDialog(QDialog):
         form = QVBoxLayout(body)
         form.setSpacing(7)
         header = QHBoxLayout()
-        label = QLabel('Imágenes de la cuenca')
+        label = QLabel('Imágenes satélite de la cuenca')
         label.setObjectName('satTitle')
         header.addWidget(label)
         header.addStretch()
@@ -262,14 +264,11 @@ class SatelliteDialog(QDialog):
         self.save = _button('Descargar y comparar', self._download, 'satSave', 'download')
         self.save_satellite = _button('Guardar satélite', self._save_satellite)
         self.save_satellite.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'guardar_consulta_modelo3.svg')))
-        self.save_satellite.setToolTip('Guardar las imágenes, la configuración, los resultados y la vista en un archivo .hidrosat.')
+        self.save_satellite.setToolTip('Guardar imágenes, fechas, resultados y reclasificación en un único .hidrosatelite.')
         self.save_satellite.setEnabled(False)
-        self.open_satellite = _button('Abrir satélite', self._open_satellite, icon='folder')
-        self.open_satellite.setToolTip('Recuperar una consulta .hidrosat sin descargar de nuevo las imágenes.')
-        self.open_review = _button('Abrir Reclasificación de Imágenes', self._open_burn_review)
-        self.open_review.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'satellite_actions' / 'satellite_review.svg')))
-        self.open_review.setToolTip('Abrir una reclasificación de incendio guardada en ZIP o revision.json.')
-        self.burn_review = _button('Clasificar / supervisar incendio', self._review_burn, icon='fire')
+        self.open_satellite = _button('Abrir', self._open_satellite, icon='folder')
+        self.open_satellite.setToolTip('Recuperar un archivo .hidrosatelite, .hidrosat o una revisión anterior.')
+        self.burn_review = _button('Clasificar imágenes', self._review_burn, icon='fire')
         self.burn_review.hide()
         self.expand_view = QCheckBox('Ampliar visor')
         self.expand_view.setToolTip('Ocultar los controles de búsqueda para dar más espacio al mapa.')
@@ -282,15 +281,13 @@ class SatelliteDialog(QDialog):
         self.progress.setVisible(False)
         self.cancel.hide()
         controls.setSpacing(5)
-        for action in (self.save, self.save_satellite, self.open_satellite, self.open_review):
+        for action in (self.save, self.save_satellite, self.open_satellite):
             action.setIconSize(QSize(16, 16))
         controls.addWidget(self.save)
         controls.addWidget(self.save_satellite)
         controls.addWidget(self.open_satellite)
-        controls.addWidget(self.open_review)
         controls.addWidget(self.expand_view)
         controls.addStretch()
-        controls.addWidget(_button('Cerrar', self.reject))
         form.addLayout(controls)
         details = QHBoxLayout()
         details.addWidget(self.burn_review)
@@ -383,6 +380,8 @@ class SatelliteDialog(QDialog):
 
     def refresh_boundaries(self, *clicked, preferred_id=None):
         if self._disposed or (self._task is not None and self._task.mode != 'search'):
+            return
+        if getattr(self._burn_review, '_satellite_owner', None) is self:
             return
         selected_id = preferred_id or self.boundary.currentData()
         getter = getattr(self.iface, 'activeLayer', None)
@@ -487,6 +486,7 @@ class SatelliteDialog(QDialog):
         self._zones, self._values, self._emphasis = {}, {}, {}
         self.zone.clear()
         self._output = None
+        self._satellite_path = None
         self._query_result = self._saved_review_state = None
         self.save_satellite.setEnabled(False)
         self.burn_review.hide()
@@ -635,17 +635,25 @@ class SatelliteDialog(QDialog):
             return
         from .satellite_session import capture
         suggested = Path(self.folder.text()) / ('Satelite_' + self.product.currentData() +
-                    '_' + self.first.date().toString('yyyyMMdd') + '.hidrosat')
+                    '_' + self.first.date().toString('yyyyMMdd') + '.hidrosatelite')
+        if getattr(self, '_satellite_path', None):
+            suggested = self._satellite_path.with_suffix('.hidrosatelite')
         path, _ = QFileDialog.getSaveFileName(self, 'Guardar satélite', str(suggested),
-                                               'Consulta de Satélite (*.hidrosat)',
+                                               'Satélite y reclasificación (*.hidrosatelite)',
                                                options=QFileDialog.DontConfirmOverwrite)
         if not path or self._disposed or self._query_result is None:
             return
-        target = Path(path if path.lower().endswith('.hidrosat') else path + '.hidrosat')
+        target = Path(path if path.lower().endswith(('.hidrosatelite', '.hidrosat')) else path + '.hidrosatelite')
         if target.exists() and QMessageBox.question(self, 'Guardar satélite',
                 f'¿Reemplazar «{target.name}»?', QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
             return
-        self._start('archive_save', (target, self._query_result, capture(self)))
+        try:
+            state = capture(self)
+        except (ValueError, RuntimeError, OSError) as exc:
+            QMessageBox.warning(self, 'Guardar satélite', str(exc))
+            return
+        self._start('archive_save', (target, self._query_result, state))
+        return self._task
 
     def _open_satellite(self, *_):
         if self._disposed or (self._task is not None and self._task.mode != 'search'):
@@ -653,7 +661,7 @@ class SatelliteDialog(QDialog):
         pending = self._search_timer.isActive()
         self._search_timer.stop()
         path, _ = QFileDialog.getOpenFileName(self, 'Abrir satélite', self.folder.text(),
-                                               'Consulta de Satélite (*.hidrosat)')
+                                               'Satélite (*.hidrosatelite *.hidrosat);;Revisión anterior (*.zip revision.json)')
         if not path or self._disposed:
             if pending and not self._disposed:
                 self._search_timer.start()
@@ -661,7 +669,19 @@ class SatelliteDialog(QDialog):
         if self._burn_review is not None and not sip.isdeleted(self._burn_review):
             self._burn_review.reject()
             if self._burn_review is not None:
+                if self._task is not None and getattr(self._task, 'close_editor', False):
+                    self._task.open_after_save = path
+                elif pending and self._task is None:
+                    self._search_timer.start()
                 return
+        self._open_selected(path, pending)
+
+    def _open_selected(self, path, pending=False):
+        if Path(path).suffix.lower() in ('.zip', '.json'):
+            self._open_burn_review(path)
+            if pending:
+                self._search_timer.start()
+            return
         self._search_timer.stop()
         self._detach_task()
         parent = Path(self.folder.text().strip()).expanduser()
@@ -721,15 +741,19 @@ class SatelliteDialog(QDialog):
             QDesktopServices.openUrl(QUrl(satellite_ssm.BROWSER_URL))
 
     def _busy(self, busy, *, searching=False):
+        view = self._burn_review
+        editing = view is not None and not sip.isdeleted(view) and getattr(view, '_satellite_owner', None) is self
+        if editing:
+            for button in view.review_buttons[1:]:
+                button.setEnabled(not busy)
         for card in (self.settings, self.search_box):
-            card.setEnabled(not busy or searching)
-        self.pair_box.setEnabled(not busy)
-        self.save.setEnabled(not busy and bool(self._dates[0]) and self._grid is not None and
+            card.setEnabled(not editing and (not busy or searching))
+        self.pair_box.setEnabled(not editing and not busy)
+        self.save.setEnabled(not editing and not busy and bool(self._dates[0]) and self._grid is not None and
                              (not self.pair.isChecked() or (bool(self._dates[1]) and
                               self.date_a.currentData() != self.date_b.currentData())))
         self.open_satellite.setEnabled(not busy or searching)
         self.save_satellite.setEnabled(not busy and self._query_result is not None)
-        self.open_review.setEnabled(not busy or searching)
         self.cancel.setVisible(busy)
         self.cancel.setEnabled(busy)
         self.progress.setVisible(busy)
@@ -771,15 +795,30 @@ class SatelliteDialog(QDialog):
             if task.mode == 'search':
                 message += ' Pulsa Actualizar divisoria para reintentar.'
             self.status.setText(message)
+            if task.mode == 'archive_save' and self._burn_review is not None:
+                self._burn_review.setWindowTitle('Reclasificación · No se pudo guardar · ' + message)
             return
         try:
             if task.mode == 'archive_save':
-                self.status.setText('Consulta de satélite guardada en ' + str(task.result))
+                from .satellite_review_state import archive_saved
+                self._satellite_path = Path(task.result)
+                archive_saved(self, task.params[1], task.params[2].get('review'))
+                self.status.setText('Satélite guardado en ' + str(task.result))
+                view = self._burn_review
+                if view is not None and getattr(task, 'close_editor', False) and not view.has_unsaved_changes():
+                    view.reject()
+                    if self._burn_review is None and getattr(task, 'open_after_save', None):
+                        self._open_selected(task.open_after_save)
                 return
             if task.mode == 'archive_open':
                 from .satellite_session import restore
                 result, state = task.result
                 restore(self, result, state, _PRODUCTS, _SOURCES)
+                self._satellite_path = Path(task.params[0])
+                if self._burn_review is not None:
+                    self._burn_review.setWindowTitle('HidroCAUMAX · Reclasificación · ' + self._satellite_path.name)
+                if state.get('review'):
+                    self.status.setText('Reclasificación recuperada · ' + self._satellite_path.name)
                 return
             if self._area != self._read_area():
                 self._area_changed()
@@ -885,7 +924,15 @@ class SatelliteDialog(QDialog):
 
 
     def _burn_basin_provider(self, key):
-        return (lambda: self._basin_source(key) if self._basin_source else None)
+        # Freeze the unbuffered outline used for this pair of dates. Never
+        # switch a review to a different basin if the selector changes later.
+        area = self._area if self._area and self._area.boundary == key else None
+        def resolve():
+            if self._area_source is not None:
+                return self._area_source(key, area)
+            return self._basin_source(key) if self._basin_source else None
+        resolve.area = area
+        return resolve
 
     def _restore_burn_review(self):
         review = self._burn_review
@@ -901,20 +948,37 @@ class SatelliteDialog(QDialog):
         return True
 
     def _show_burn_review(self, review):
+        from .satellite_review_state import _matches
+        if self._query_result is not None and _matches(self._query_result, review):
+            review.bind_satellite(self)
+            if self._satellite_path:
+                review.setWindowTitle('HidroCAUMAX · Reclasificación · ' + self._satellite_path.name)
         self._burn_review = review
+        if getattr(review, '_satellite_owner', None) is self:
+            self._busy(False)
+        if hasattr(review, 'po_panel'):
+            # Retain the matching pair before the panel releases its temporary GeoTIFFs.
+            review.finished.disconnect(review.po_panel.dispose)
         def closed(*_):
             if self._burn_review is review:
                 from .satellite_review_state import remember_review
                 remember_review(self, review)
                 self._burn_review = None
+                if not self._disposed and self._task is None:
+                    self._busy(False)
             review.deleteLater()
         review.finished.connect(closed)
+        if hasattr(review, 'po_panel'):
+            review.finished.connect(review.po_panel.dispose)
         self._restore_burn_review()
 
-    def _open_burn_review(self, *_):
+    def _open_burn_review(self, path=None):
         if self._restore_burn_review():
             return
-        path = BurnReviewDialog.choose_review(self, self.folder.text())
+        if not path:
+            path = BurnReviewDialog.choose_review(self, self.folder.text())
+        if path and Path(path).name.lower() == 'revision.json':
+            path = Path(path).parent
         if path:
             try:
                 try:

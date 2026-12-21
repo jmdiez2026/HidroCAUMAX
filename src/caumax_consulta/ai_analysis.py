@@ -186,10 +186,10 @@ def build_context(analysis, query, smoothing_state=None):
         po_source, 'p0_result')
     context['p0_initial_without_beta'] = (None if po_source == 'none' else
                                                 _statistics(hydrology.get(selected_po_key)))
-    if po_source in ('adr100', 'miteco500', 'internal'):
+    if po_source in ('external', 'adr100', 'miteco500', 'internal'):
         context['p0_selected_source'] = po_source
         context['p0_sources_without_beta'] = {
-            'adr100': _statistics(hydrology.get('p0_result')),
+            ('external' if po_source == 'external' else 'adr100'): _statistics(hydrology.get('p0_result')),
             'miteco500': _statistics(hydrology.get('po_miteco_result')),
         }
         if po_source == 'internal' or hydrology.get('po_internal_result') is not None:
@@ -245,7 +245,7 @@ def _table_context(context):
             if key in adjustment}
     p0 = context.get('p0_initial_without_beta')
     summary['p0_initial_mm'] = p0.get('mean_mm') if p0 else None
-    if context.get('p0_selected_source') in ('adr100', 'miteco500', 'internal'):
+    if context.get('p0_selected_source') in ('external', 'adr100', 'miteco500', 'internal'):
         summary['p0_selected_source'] = context['p0_selected_source']
         summary['p0_source_means_mm'] = {
             key: record.get('mean_mm') if record else None
