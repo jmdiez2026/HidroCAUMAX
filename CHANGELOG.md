@@ -1,9 +1,11 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- **Satélite** se abre sin Análisis Cuenca. Elige **Indicar con ratón (500x500m)** para marcar el cierre en el mapa o **Abrir proyecto** para usar la divisoria de un `.hidrocuenca` o recuperar las imágenes de un `.hidrosatelite` o `.hidrosat`.
+- En **Hidrogramas**, el botón **Exportar XLS** ocupa el 90 % de su altura anterior.
 - En **Reclasificación**, **Guardar satélite** conserva la consulta y las correcciones aunque QGIS sustituya la capa de la divisoria. Al volver a abrir el archivo `.hidrosatelite` se recupera la revisión guardada.
 - **Guardar** conserva la última divisoria calculada y sus resultados. Se evita preparar las demás resoluciones del MDT. Los proyectos anteriores siguen siendo legibles.
 - **Método racional** y **Máximos** se abren a la derecha del mapa. Con punto y periodo válidos, el primero calcula variables intermedias y caudal, y el segundo consulta el caudal. Análisis de cuenca deja visible el título de la consulta.
-- **Clasificar imágenes** muestra la propuesta automática y compara el P₀ inicial con el posincendio. Si faltan los umbrales, **Vincular cuenca…** permite leer el proyecto de la misma divisoria sin modificar el mapa.
+- Al abrir **Reclasificación**, se muestra la clasificación automática o la revisión guardada y se comparan el P₀ inicial y el posincendio. Si solo tienes la divisoria y las imágenes, el cálculo usa MDT25 del IGN, CLC2000 y HYSOGs, y requiere conexión. La primera descarga nacional de CLC2000 puede alcanzar 250 MB. **Vincular cuenca…** permite usar los datos de tu proyecto en modo de lectura. Solo la confirmación en una cuenca abierta modifica el P₀ aplicado.
 - **Guardar satélite** reúne las imágenes, las fechas, la configuración, las correcciones y el perímetro en un archivo `.hidrosatelite`. Espera a que termine el cálculo para incluir ambos rásteres de P₀. **Abrir** también recupera consultas y revisiones anteriores.
 - En **Umbral Po**, puedes seleccionar un GeoTIFF externo de una banda en EPSG:25830. La rampa se aplica al abrirlo y la media se pondera por la superficie válida.
 - En Windows, la consulta y el análisis minimizados se pueden mover, fijar con la chincheta, restaurar y cerrar.

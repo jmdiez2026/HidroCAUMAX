@@ -172,7 +172,7 @@ class NativeCaumaxPlugin(QObject):
         self._command_crs.bind(self.clark_action.triggered, self._show_clark)
         self.iface.addPluginToMenu(self.MENU, self.clark_action)
         self.satellite_action = QAction('Satélite…', self.iface.mainWindow())
-        self._command_crs.bind(self.satellite_action.triggered, self._open_satellite)
+        self._command_crs.bind(self.satellite_action.triggered, self._show_satellite)
         self.iface.addPluginToMenu(self.MENU, self.satellite_action)
         self.open_satellite_action = QAction('Abrir satélite…', self.iface.mainWindow())
         self._command_crs.bind(self.open_satellite_action.triggered, self._open_satellite_file)
@@ -281,7 +281,7 @@ class NativeCaumaxPlugin(QObject):
                 (self.action, 'HidroCAUMAX v.1.0',
                  'Actualizar y cargar las capas CAUMAX y las referencias HidroCAUMAX'),
                 (self.clark_action, 'Hidrograma ModClark', 'Calcular hidrogramas de avenida con P₀, isocronas y pluviograma de la cuenca activa'),
-                (self.satellite_action, 'Satélite', 'Usar la divisoria actual o delimitarla a 500 × 500 m para comparar dos fechas'),
+                (self.satellite_action, 'Satélite', 'Abrir Satélite para consultar imágenes o recuperar un archivo guardado'),
                 (self.open_action, 'Abrir',
                  'Limpiar las capas de HidroCAUMAX y elegir un JSON o un paquete .hidrocuenca. '
                  'Si cancelas, el mapa queda limpio y los archivos se conservan.'),
@@ -418,21 +418,11 @@ class NativeCaumaxPlugin(QObject):
         dialog.activateWindow()
 
     def _open_satellite_file(self, *_):
-        self._cancel_satellite_boundary()
-        if self._satellite is None:
-            self._show_satellite()
-        else:
-            self._satellite.showNormal()
-            self._satellite.raise_()
+        self._show_satellite()
         self._satellite._open_satellite()
 
-    def _open_satellite(self, *args):
+    def _pick_satellite_boundary(self):
         from .satellite_boundary import SatelliteBoundary
-        if self._satellite is not None and (
-                getattr(self._satellite, '_archive_area', None) is not None or
-                (self._satellite._task is not None and self._satellite._task.mode != 'search')):
-            self._show_satellite()
-            return
         if self._satellite_boundary is None:
             self._satellite_boundary = SatelliteBoundary(self)
         self._satellite_boundary.start()
@@ -473,12 +463,17 @@ class NativeCaumaxPlugin(QObject):
         if self._satellite is None:
             self._satellite = SatelliteDialog(self.iface, preferred_id=preferred_id,
                                               cover_source=self._satellite_cover,
-                                              area_source=self._satellite_basin)
+                                              area_source=self._satellite_basin,
+                                              pick_boundary=self._pick_satellite_boundary,
+                                              cancel_boundary=self._cancel_satellite_boundary)
             self._satellite.setWindowIcon(self.satellite_action.icon())
             self._satellite.finished.connect(self._release_satellite)
-        elif not getattr(self._satellite, '_archive_area', None) or preferred_id:
+        elif preferred_id:
             self._satellite.refresh_boundaries(preferred_id=preferred_id)
-        self._satellite.showNormal()
+        if self._satellite.isMinimized():
+            self._satellite.showNormal()
+        else:
+            self._satellite.show()
         self._satellite.raise_()
         self._satellite.activateWindow()
 

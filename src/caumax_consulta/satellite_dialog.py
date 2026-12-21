@@ -1,6 +1,7 @@
 """Satellite images over the selected watershed. All network and file work runs in QgsTask."""
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QDate, QLocale, QSignalBlocker, Qt, QTimer, QUrl, QSize
@@ -26,6 +27,7 @@ from .storage_layout import results_directory
 _SOURCES = ((satellite_sentinel, satellite_ssm), (satellite_gibs, satellite_rainfall, satellite_radar))
 _PRODUCTS = {item['id']: (provider, item) for modules in _SOURCES
              for provider in modules for item in provider.PRODUCTS}
+_BASIN_PROJECT = '__hidrocaumax_basin_project__'
 
 
 def _day(iso):
@@ -101,12 +103,15 @@ def _combo():
 
 
 class SatelliteDialog(QDialog):
-    def __init__(self, iface, *, preferred_id=None, cover_source=None, basin_source=None, area_source=None):
+    def __init__(self, iface, *, preferred_id=None, cover_source=None, basin_source=None, area_source=None,
+                 pick_boundary=None, cancel_boundary=None):
         super().__init__(iface.mainWindow())
         self.iface = iface
         self._cover_source = cover_source
         self._basin_source = basin_source
         self._area_source = area_source
+        self._cancel_boundary = cancel_boundary
+        self._basin_project = self._basin_layer = None
         self.project = QgsProject.instance()
         self._task = self._area = self._rubber = self._output = self._grid = None
         self._map_outline = None
@@ -139,9 +144,17 @@ class SatelliteDialog(QDialog):
         form = QVBoxLayout(body)
         form.setSpacing(7)
         header = QHBoxLayout()
-        label = QLabel('Imágenes satélite de la cuenca')
+        label = QLabel('Satélite')
         label.setObjectName('satTitle')
         header.addWidget(label)
+        self.pick_boundary = _button('Indicar con ratón (500x500m)', pick_boundary or (lambda: None))
+        self.pick_boundary.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'seleccionar_mapa_mira.svg')))
+        self.pick_boundary.setToolTip('Indica el punto de cierre en el mapa para delimitar una cuenca.')
+        self.pick_boundary.setVisible(pick_boundary is not None)
+        header.addWidget(self.pick_boundary)
+        self.open_satellite = _button('Abrir proyecto', self._open_satellite, icon='folder')
+        self.open_satellite.setToolTip('Abrir una cuenca (.hidrocuenca), imágenes (.hidrosatelite o .hidrosat) o una revisión.')
+        header.addWidget(self.open_satellite)
         header.addStretch()
         self.show_area = QCheckBox('Ver buffer en el mapa')
         header.addWidget(self.show_area)
@@ -276,8 +289,6 @@ class SatelliteDialog(QDialog):
         self.save_satellite.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'guardar_consulta_modelo3.svg')))
         self.save_satellite.setToolTip('Guardar imágenes, fechas, resultados y reclasificación en un único .hidrosatelite.')
         self.save_satellite.setEnabled(False)
-        self.open_satellite = _button('Abrir', self._open_satellite, icon='folder')
-        self.open_satellite.setToolTip('Recuperar un archivo .hidrosatelite, .hidrosat o una revisión anterior.')
         self.burn_review = _button('Clasificar imágenes', self._review_burn, icon='fire')
         self.burn_review.hide()
         self.expand_view = QCheckBox('Ampliar visor')
@@ -295,7 +306,6 @@ class SatelliteDialog(QDialog):
             action.setIconSize(QSize(16, 16))
         controls.addWidget(self.save)
         controls.addWidget(self.save_satellite)
-        controls.addWidget(self.open_satellite)
         controls.addWidget(self.burn_review)
         controls.addWidget(self.expand_view)
         controls.addStretch()
@@ -395,13 +405,16 @@ class SatelliteDialog(QDialog):
             return
         selected_id = preferred_id or self.boundary.currentData()
         getter = getattr(self.iface, 'activeLayer', None)
-        layers = boundaries(self.project, getter() if callable(getter) else None)
+        layers = [layer for layer in boundaries(self.project, getter() if callable(getter) else None)
+                  if layer.featureCount() != 0]
         archived = self.boundary.findData(ARCHIVED)
         with QSignalBlocker(self.boundary):
             name = self.boundary.itemText(archived) if archived >= 0 else ''
             self.boundary.clear()
             if self._archive_area is not None and name:
                 self.boundary.addItem(name, ARCHIVED)
+            if self._basin_project is not None:
+                self.boundary.addItem(self._basin_layer.name(), _BASIN_PROJECT)
             for layer in layers:
                 self.boundary.addItem(layer.name(), layer.id())
             if not self.boundary.count():
@@ -430,6 +443,8 @@ class SatelliteDialog(QDialog):
             self.status.setText(message)
 
     def _read_area(self):
+        if self.boundary.currentData() == _BASIN_PROJECT:
+            return freeze_area(self._basin_layer, round(1000 * self.buffer.value()), self.project)
         if self.boundary.currentData() == ARCHIVED:
             distance = round(1000 * self.buffer.value())
             if distance == self._archive_area.buffer_m:
@@ -441,7 +456,7 @@ class SatelliteDialog(QDialog):
     def _update_grid(self, *_):
         self._grid = None
         if self._area is None:
-            self.area_info.setText('Pulsa Satélite para delimitar la cuenca o ↻ para actualizar las divisorias.')
+            self.area_info.setText('Pica un punto de cierre en el mapa o abre un proyecto de cuenca o de satélite.')
         else:
             area = self._area
             try:
@@ -687,10 +702,15 @@ class SatelliteDialog(QDialog):
     def _open_satellite(self, *_):
         if self._disposed or (self._task is not None and self._task.mode != 'search'):
             return
+        if self._cancel_boundary:
+            self._cancel_boundary()
         pending = self._search_timer.isActive()
         self._search_timer.stop()
-        path, _ = QFileDialog.getOpenFileName(self, 'Abrir satélite', self.folder.text(),
-                                               'Satélite (*.hidrosatelite *.hidrosat);;Revisión anterior (*.zip revision.json)')
+        path, _ = QFileDialog.getOpenFileName(
+            self, 'Abrir proyecto de Satélite o de cuenca', self.folder.text(),
+            'Proyectos HidroCAUMAX (*.hidrocuenca *.hidrosatelite *.hidrosatélite *.hidrosat);;'
+            'Cuenca (*.hidrocuenca);;Satélite (*.hidrosatelite *.hidrosatélite *.hidrosat);;'
+            'Revisión anterior (*.zip revision.json)')
         if not path or self._disposed:
             if pending and not self._disposed:
                 self._search_timer.start()
@@ -706,6 +726,9 @@ class SatelliteDialog(QDialog):
         self._open_selected(path, pending)
 
     def _open_selected(self, path, pending=False):
+        if Path(path).suffix.lower() == '.hidrocuenca':
+            self._open_basin_project(Path(path), pending)
+            return
         if Path(path).suffix.lower() in ('.zip', '.json'):
             self._open_burn_review(path)
             if pending:
@@ -717,6 +740,41 @@ class SatelliteDialog(QDialog):
         if not parent.is_absolute() or not parent.is_dir():
             parent = results_directory('Satélite')
         self._start('archive_open', (Path(path), parent))
+
+    def _open_basin_project(self, path, pending):
+        """Validate a private copy before replacing the current satellite query."""
+        from .basin_hydrology import basin_fingerprint
+        from .satellite_basin_link import read_basin_project
+        from .satellite_session import frozen_layer
+        QgsApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            project = read_basin_project(path)
+            analysis = project.analysis
+            layer = frozen_layer(SimpleNamespace(
+                basin_polygon=analysis.geometry_wkb, wkt=analysis.crs_wkt,
+                boundary=basin_fingerprint(analysis)))
+            layer.setName(f'{path.stem} · MDT {analysis.cell_width:g} m')
+            area = freeze_area(layer, round(1000 * self.buffer.value()), self.project)
+        except (ValueError, RuntimeError, OSError, TypeError, KeyError) as error:
+            self.status.setText('No se pudo abrir la cuenca. ' + str(error))
+            if pending:
+                self._search_timer.start()
+            return
+        finally:
+            QgsApplication.restoreOverrideCursor()
+        self._detach_task()
+        self._basin_project, self._basin_layer = project, layer
+        with QSignalBlocker(self.boundary):
+            old = self.boundary.findData(_BASIN_PROJECT)
+            if old >= 0:
+                self.boundary.removeItem(old)
+            if self.boundary.count() == 1 and self.boundary.currentData() is None:
+                self.boundary.clear()
+            self.boundary.insertItem(0, layer.name(), _BASIN_PROJECT)
+            self.boundary.setCurrentIndex(0)
+        self._area = area
+        self._update_grid()
+        self._draw_area()
 
     def _download(self, *_):
         if self._task is not None or not self.save.isEnabled():
@@ -782,6 +840,7 @@ class SatelliteDialog(QDialog):
                              (not self.pair.isChecked() or (bool(self._dates[1]) and
                               self.date_a.currentData() != self.date_b.currentData())))
         self.open_satellite.setEnabled(not busy or searching)
+        self.pick_boundary.setEnabled(not editing and (not busy or searching))
         self.save_satellite.setEnabled(not busy and self._query_result is not None)
         self.cancel.setVisible(busy)
         self.cancel.setEnabled(busy)
@@ -926,7 +985,12 @@ class SatelliteDialog(QDialog):
             except Exception as error:
                 parts.append('QGIS no pudo cargar las capas. ' + str(error))
         self._outcome = '  ·  '.join(parts)
-        cover = self._cover_source(self._area.boundary) if self._cover_source and saved_view is None else None
+        cover = None
+        if saved_view is None:
+            if self.boundary.currentData() == _BASIN_PROJECT:
+                cover = self._basin_project.clc
+            elif self._cover_source:
+                cover = self._cover_source(self._area.boundary)
         self.interpretation.load(result, self._area, self.mask.isChecked(), cover, archived=saved_view)
         if 'zones' in stats:
             self._zones = stats['zones']
@@ -957,10 +1021,17 @@ class SatelliteDialog(QDialog):
         # switch a review to a different basin if the selector changes later.
         area = self._area if self._area and self._area.boundary == key else None
         def resolve():
+            if getattr(resolve, 'project_basin', None) is not None:
+                return None
             if self._area_source is not None:
                 return self._area_source(key, area)
             return self._basin_source(key) if self._basin_source else None
         resolve.area = area
+        if self._basin_project is not None and area is not None:
+            from .satellite_basin_link import matches_area
+            if (self.boundary.currentData() == _BASIN_PROJECT or
+                    (self.boundary.currentData() == ARCHIVED and matches_area(area, self._basin_project.analysis))):
+                resolve.project_basin = self._basin_project
         return resolve
 
     def _restore_burn_review(self):
@@ -1115,6 +1186,8 @@ class SatelliteDialog(QDialog):
             self._cleared()
 
     def _cleared(self, *_):
+        if self.boundary.currentData() in (ARCHIVED, _BASIN_PROJECT):
+            return
         # QGIS can replace the source layer as the basin is recalculated. Keep
         # the completed image pair and its original outline with the active review.
         if (not self._disposed and self._query_result is not None and self._area is not None
@@ -1160,6 +1233,10 @@ class SatelliteDialog(QDialog):
         if self._disposed:
             return
         self._disposed = True
+        if self._cancel_boundary:
+            self._cancel_boundary()
+        self._cancel_boundary = None
+        self._basin_project = self._basin_layer = None
         review = self._burn_review
         if review is not None and not sip.isdeleted(review):
             recovery = review.shutdown()
@@ -1171,6 +1248,7 @@ class SatelliteDialog(QDialog):
         self._search_timer.stop()
         self._cover_source = None
         self._basin_source = None
+        self._area_source = None
         self.interpretation.clear()
         self._detach_task()
         self._remove_band(self._rubber)

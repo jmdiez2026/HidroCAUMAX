@@ -71,14 +71,15 @@ class DialogTests(unittest.TestCase):
         d=self.d
         visible_actions=[d.save,d.save_satellite,d.open_satellite,d.burn_review]
         self.assertEqual(d.save_satellite.text(), 'Guardar satélite')
-        self.assertEqual(d.open_satellite.text(), 'Abrir')
+        self.assertEqual(d.open_satellite.text(), 'Abrir proyecto')
+        self.assertEqual(d.pick_boundary.text(), 'Indicar con ratón (500x500m)')
         self.assertEqual(d.burn_review.text(), 'Clasificar imágenes')
         d.burn_review.show()
         d.expand_view.show()
         self.app.processEvents()
-        self.assertLess(d.open_satellite.geometry().right(), d.burn_review.x())
+        self.assertLess(d.open_satellite.geometry().bottom(), d.settings.y())
         self.assertLess(d.burn_review.geometry().right(), d.expand_view.x())
-        self.assertEqual(d.burn_review.y(), d.open_satellite.y())
+        self.assertEqual(d.burn_review.y(), d.save_satellite.y())
         self.assertTrue(d.open_satellite.isEnabled())
         self.assertFalse(d.save_satellite.isEnabled())
         self.assertTrue(all(not b.icon().isNull() for b in visible_actions))
@@ -86,6 +87,29 @@ class DialogTests(unittest.TestCase):
         for mode in ('swipe','diff'):
             self.assertFalse(compare._buttons[mode].icon().isNull())
             self.assertEqual(compare._buttons[mode].toolButtonStyle(),Qt.ToolButtonTextBesideIcon)
+
+    def test_open_basin_from_satellite_without_a_map_layer(self):
+        from caumax_consulta import portable_project
+        from test_session_store import SessionStoreTests
+        f = SessionStoreTests()
+        f.setUp()
+        self.addCleanup(f.tearDown)
+        path = f.folder / 'Proyecto.hidrocuenca'
+        d = self.d
+        self.project.removeMapLayer(self.layer.id())
+        with patch.object(portable_project.settings_api, 'capture_settings', return_value={}), \
+                patch.object(portable_project, 'results_directory', return_value=f.folder), \
+                patch.object(ui.QFileDialog, 'getOpenFileName', return_value=(str(path), '')):
+            portable_project.save_basin(SimpleNamespace(), path, f.analysis, f.query, f.state)
+            d.open_satellite.click()
+        self.assertIsNotNone(d._area, d.status.text())
+        self.assertAlmostEqual(d._area.basin_km2, f.analysis.area_m2 / 1e6)
+        self.assertTrue(d._search_timer.isActive())
+        d.buffer.setValue(.2)
+        d.refresh.click()
+        self.assertEqual(d._read_area().buffer_m, 200)
+        self.assertIs(d._burn_basin_provider(d._area.boundary).project_basin, d._basin_project)
+        self.assertTrue(d._basin_project.dem.is_file())
 
     def test_product_icons_use_selected_models(self):
         d = self.d
@@ -314,6 +338,66 @@ class DialogTests(unittest.TestCase):
             job = self.complete()
         self.assertEqual(job.mode, 'archive_open')
         self.assertFalse(job.error, job.error)
+
+    def test_perimeter_only_archive_calculates_and_keeps_automatic_po_without_open_basin(self):
+        from caumax_consulta import satellite_auto_po
+        from caumax_consulta.clc2000 import clipped_edition
+        from test_internal_po import InternalPoTests
+
+        view = self._open_fire_review()
+        original = view.review.automatic.copy()
+        # Save before the first calculation, as in a legacy perimeter-only archive.
+        view.po_panel.timer.stop()
+        first = self._save_from_review('perimeter')
+
+        # The 200 m square in setUp is entirely conifer forest, soil group C.
+        fixture = InternalPoTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.origin = (400000, 4500200)
+        fixture.configure(25, width=8, height=8)
+        forest = fixture.clc(('31200', fixture.land))
+        basin = SimpleNamespace(
+            analysis=fixture.analysis, dem=fixture.dem, sources={'hysogs': fixture.soil},
+            clc=clipped_edition(forest.features, fixture.analysis.geometry_wkb, fixture.wkt),
+            choice={'checked': ['hysogs'], 'active': 'hysogs'}, overrides={})
+
+        sources = SimpleNamespace(hysogs=fixture.soil, clc_path=None, cnig_archive=False)
+        with patch.object(satellite_auto_po, 'snapshot_sources', return_value=sources) as snapshot, \
+                patch.object(satellite_auto_po, 'prepare_basin', return_value=basin) as prepare:
+            self._reopen_fire(first)
+            panel = self.d._burn_review.po_panel
+            self.assertIsNone(panel.result)
+            self.assertIsNotNone(panel.archived.perimeter)
+            # Run the scheduled preparation and the real P₀ worker without sleeps.
+            for _ in range(2):
+                if panel.timer.isActive():
+                    panel.timer.start(0)
+                    self.app.processEvents()
+                self.assertIsNotNone(panel.task, panel.status.text())
+                self.assertIs(self.tasks[-1], panel.task)
+                job = self.complete()
+                self.assertIsNone(job.exception)
+            snapshot.assert_called_once()
+            prepare.assert_called_once()
+            self.assertEqual(prepare.call_args.args, (self.d._area, sources))
+            self.assertIsNotNone(panel.result, panel.status.text())
+            self.assertFalse(panel.apply_button.isEnabled())
+            saved = self._save_from_review('automatic-po')
+            self._reopen_fire(saved)
+
+        reopened = self.d._burn_review
+        self.assertEqual(reopened.view.currentData(), 'automatic')
+        np.testing.assert_array_equal(reopened.review.automatic, original)
+        np.testing.assert_array_equal(reopened.review.reviewed, original)
+        self.assertFalse(reopened.review.status.any())
+        self.assertFalse(reopened.review.history)
+        result = reopened.po_panel.result
+        self.assertAlmostEqual(result['baseline']['hysogs']['mean_mm'], 31.)
+        self.assertAlmostEqual(result['adjusted']['hysogs']['mean_mm'], 6.)
+        self.assertFalse(result['scenario']['approved'])
+        self.assertTrue(result['rasters'].initial.is_file())
+        self.assertTrue(result['rasters'].supervised.is_file())
 
     def test_save_reopened_review_independent_of_main_button(self):
         d = self.d

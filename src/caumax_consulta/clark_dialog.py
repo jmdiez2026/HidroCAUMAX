@@ -636,6 +636,8 @@ class ClarkDialog(QDialog):
         for button in (self.open_project_button,self.run,self.export,self.map_button,
                        self.travel_button,self.rain_clear,self.close_button):
             button.setIconSize(QSize(16,16))
+        self.export.ensurePolished()
+        self.export.setFixedHeight(round(self.export.sizeHint().height()*.90))
         self.run.clicked.connect(self.calculate)
         self.export.clicked.connect(self.export_results)
         self.map_button.clicked.connect(self.load_isochrones)

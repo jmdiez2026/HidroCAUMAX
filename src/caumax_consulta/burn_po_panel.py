@@ -14,8 +14,15 @@ from .satellite_burn_icons import set_review_icon
 from .po_soil import NAMES, applied_basin_mean, inputs
 
 
+_READY = 'Supervisión completa. Pulse «Aplicar P₀ supervisado» para activar el escenario.'
+
+
 class _PendingBasin(ValueError):
     """The source is still being prepared. Retry without starting a worker."""
+
+
+class _NoBasin(_PendingBasin):
+    """Only the satellite outline is available."""
 
 
 class BurnPoPanel(QGroupBox):
@@ -23,7 +30,10 @@ class BurnPoPanel(QGroupBox):
         super().__init__('P₀ posincendio · Norma 5.2-IC (33400)', review_dialog)
         self.review_dialog = review_dialog
         self.basin_source = basin_source
-        self.linked = None
+        self.linked = getattr(basin_source, 'project_basin', None)
+        self._preparing = False
+        self._prepare_error = ''
+        self._automatic = False
         self.area = getattr(basin_source, 'area', None)
         self.task = None
         self.comparison = None
@@ -73,6 +83,11 @@ class BurnPoPanel(QGroupBox):
         self.link_button.clicked.connect(self._link)
         self.link_button.hide()
         row.addWidget(self.link_button)
+        self.retry_button = QToolButton(self)
+        self.retry_button.setText('Reintentar P₀')
+        self.retry_button.clicked.connect(self._retry)
+        self.retry_button.hide()
+        row.addWidget(self.retry_button)
         row.addStretch()
         layout.addLayout(row)
         self.show_button.setEnabled(False)
@@ -91,6 +106,16 @@ class BurnPoPanel(QGroupBox):
         except (ValueError, RuntimeError, OSError, TypeError, KeyError) as error:
             QMessageBox.warning(self, 'Vincular cuenca', str(error))
             return
+        if self._preparing:
+            job, self.task = self.task, None
+            self._preparing = False
+            job.cancel()
+        self._automatic = False
+        self._retry()
+
+    def _retry(self):
+        self._prepare_error = ''
+        self.retry_button.hide()
         self.schedule()
 
     def context(self):
@@ -106,7 +131,7 @@ class BurnPoPanel(QGroupBox):
     def _live_context(self):
         d = self.basin_source() if self.basin_source else None
         if d is None or sip.isdeleted(d) or d._disposed or getattr(d, '_delineation_cleared', False):
-            raise _PendingBasin('Para calcular P₀ inicial y posincendio, abre el análisis de esta divisoria '
+            raise _NoBasin('Para calcular P₀ inicial y posincendio, abre el análisis de esta divisoria '
                                 'o vincula su archivo .hidrocuenca.' if self.area is not None else
                                 'Para calcular los dos P₀, abre el análisis de la cuenca correspondiente.')
         if d.analysis is None or d._resolution_pending or d._surface_pending or not d._surface_valid or d._saving_project:
@@ -138,7 +163,7 @@ class BurnPoPanel(QGroupBox):
                 self.status.setText(self.status.text() + '\n' + str(error))
         else:
             self.status.setText('Perímetro guardado. ' + str(error))
-        self.link_button.setVisible(self.area is not None and not isinstance(error, str))
+        self.link_button.setVisible(self.area is not None)
         if isinstance(error, _PendingBasin) and not self.disposed:
             self.timer.start(1500)
 
@@ -155,7 +180,7 @@ class BurnPoPanel(QGroupBox):
             self.archived = SimpleNamespace(analysis=SimpleNamespace(
                 geometry_wkb=area.basin_polygon, crs_wkt=area.wkt, area_m2=area.basin_km2*1e6))
             self.archived.perimeter = state['perimeter']
-            self.status.setText('Perímetro guardado. Para calcular P₀, abre la cuenca correspondiente.')
+            self.status.setText('Perímetro guardado. Preparando el P₀ inicial y posincendio…')
             self.show_button.setEnabled(state['perimeter']['burned_km2'] > 0)
         # A consultation may finish opening after the images. Keep the saved
         # comparison usable until a new computation actually succeeds.
@@ -172,6 +197,9 @@ class BurnPoPanel(QGroupBox):
                     self.timer.start(250)
                 return
             self.archived = None
+        if self._preparing:
+            # The worker prepares terrain and land cover independently of edits.
+            return
         if self.result is not None or self.task is not None:
             try:
                 if self._matches(self.context()[-1]):
@@ -192,12 +220,69 @@ class BurnPoPanel(QGroupBox):
         self.status.setText('Actualizando la propuesta de P₀…')
         self.timer.start(250)
 
+    def _prepare_inputs(self):
+        from . import satellite_auto_po
+        self.link_button.show()
+        if self._prepare_error:
+            self._context_error(_PendingBasin(self._prepare_error))
+            return
+        area, project = self.area, self.linked
+        try:
+            sources = satellite_auto_po.snapshot_sources()
+        except (OSError, ValueError, RuntimeError) as error:
+            self._failed_inputs(error)
+            return
+        self.status.setText('Preparando P₀ inicial y posincendio con ' +
+                            ('el MDT de la cuenca y CLC2000…' if project is not None else
+                             'MDT25 del IGN, CLC2000 y HYSOGs…'))
+
+        def work(task):
+            if project is not None:
+                return satellite_auto_po._land_cover(project.analysis, sources, task.isCanceled)
+            return satellite_auto_po.prepare_basin(area, sources, cancelled=task.isCanceled,
+                                                   progress=task.setProgress)
+
+        def done(error, result=None):
+            if self.disposed or sip.isdeleted(self) or self.task is not job:
+                return
+            self.task = None
+            self._preparing = False
+            if error or result is None:
+                self._failed_inputs(error or 'Operación cancelada.')
+                return
+            if project is not None:
+                project.clc = result
+            else:
+                self.linked = result
+                self._automatic = True
+            self.calculate()
+
+        job = QgsTask.fromFunction('HidroCAUMAX · Datos para P₀', work, on_finished=done)
+        self.task = job
+        self._preparing = True
+        if not QgsApplication.taskManager().addTask(job):
+            self.task = None
+            self._preparing = False
+            self._failed_inputs('QGIS no pudo iniciar la preparación.')
+
+    def _failed_inputs(self, error):
+        self._prepare_error = f'No se pudo preparar el P₀. {error}'
+        self.retry_button.show()
+        # Poll for a newly opened basin, but never repeat a failed download.
+        self._context_error(_PendingBasin(self._prepare_error))
+
     def calculate(self):
         if self.disposed or self.task is not None:
             return
         self.timer.stop()
         try:
             d, controller, analysis, clc, choice, overrides, dem, key = self.context()
+            if d is self.linked:
+                if getattr(d, 'po_error', ''):
+                    raise ValueError(d.po_error)
+                if clc is None:
+                    self._prepare_inputs()
+                    return
             # A linked file is read-only. Reconnect automatically if its
             # analysis later becomes available, without recomputing on each tick.
             if self.result is not None and self.key and self.key[0] == 'portable':
@@ -207,6 +292,13 @@ class BurnPoPanel(QGroupBox):
                 self.archived = SimpleNamespace(analysis=SimpleNamespace(**self.result['analysis']))
             soil = d.sources if d is self.linked else inputs(d, controller.project, choice)
             self.link_button.setVisible(d is self.linked)
+            self.retry_button.hide()
+        except _NoBasin as error:
+            if self.area is not None and self.result is None:
+                self._prepare_inputs()
+            else:
+                self._context_error(error)
+            return
         except (ValueError, RuntimeError, OSError) as error:
             self._context_error(error)
             return
@@ -214,6 +306,8 @@ class BurnPoPanel(QGroupBox):
         classes = review.reviewed.copy()
         grid = dict(self.review_dialog.grid)
         dates = list(self.review_dialog.dates)
+        if self.result is None:
+            self.status.setText('Calculando el P₀ inicial y posincendio…')
         # Keep all QGIS objects on the main thread. The worker receives only
         # the frozen analysis, CLC records, input files, and numpy classification.
         def work(task):
@@ -225,6 +319,7 @@ class BurnPoPanel(QGroupBox):
                 return
             self.task = None
             if error or not result:
+                self.retry_button.show()
                 self._context_error('No se pudo calcular la alternativa: ' + str(error or 'cancelada'))
                 return
             try:
@@ -237,6 +332,8 @@ class BurnPoPanel(QGroupBox):
             result['analysis'] = {name: getattr(analysis, name) for name in (
                 'geometry_wkb', 'crs_wkt', 'area_m2', 'cell_width', 'cell_height')}
             result['analysis']['geometry_wkb'] = bytes(analysis.geometry_wkb)
+            if d is self.linked and self._automatic:
+                result['automatic_mdt25'] = True
             self._clear_comparison()
             self.archived = None
             self.result = result
@@ -283,11 +380,15 @@ class BurnPoPanel(QGroupBox):
                      self._value(self._applied(result['baseline'])) + ' → ' +
                      self._value(self._applied(result['adjusted'])))
         lines.append(f'{pending:,} píxeles pendientes. «Aplicar Re-clasificación» confirmará los pendientes.'
-                     if pending else 'Supervisión completa. Pulse «Aplicar P₀ supervisado» para activar el escenario.')
+                     if pending else _READY)
         if self.archived is not None:
             lines[-1] = 'P₀ archivado. Para aplicarlo, abre la cuenca correspondiente y verifica la propuesta.'
         elif self.key and self.key[0] == 'portable':
-            lines[-1] = 'Cuenca vinculada en modo lectura. Abre el análisis para aplicar la propuesta.'
+            lines[-1] = 'Puedes guardar la propuesta en Satélite. Para aplicarla, abre el análisis de la cuenca.'
+        if result.get('automatic_mdt25'):
+            lines.append('Estimación automática con MDT25 del IGN, CLC2000 y HYSOGs.')
+        elif self.key and self.key[0] == 'portable' and self.archived is None:
+            lines.append(f"Cuenca vinculada en modo lectura · MDT de {result['analysis']['cell_width']:g} m.")
         if scenario['observed_pct'] < 100:
             lines.append('Cobertura parcial: la superficie no observada podría contener otras zonas quemadas.')
         self.status.setText('\n'.join(lines))
@@ -405,7 +506,8 @@ class BurnPoPanel(QGroupBox):
             if getattr(review, '_satellite_owner', None) is None:
                 review._saved_history = len(review.review.history)
                 review._context_dirty = False
-            self.status.setText(self.status.text() + '\nEscenario confirmado. P₀ interno se está recalculando.')
+            self.status.setText(self.status.text().replace(
+                _READY, 'Escenario confirmado. Consulta el P₀ actualizado en Análisis Cuenca.'))
             self.apply_button.setEnabled(False)
         except (ValueError, RuntimeError, OSError) as error:
             QMessageBox.warning(self, 'P₀ posincendio', str(error))

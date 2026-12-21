@@ -222,6 +222,7 @@ class ClarkDialogTests(unittest.TestCase):
         from unittest.mock import patch
         dialog,_=self._dialog_with_storm()
         self.assertEqual(dialog.run.height(),round(round(dialog.run.sizeHint().height()*.95)*.90))
+        self.assertEqual(dialog.export.height(),round(dialog.export.sizeHint().height()*.90))
         self.assertEqual(dialog.run.height(),dialog.event_summary.minimumHeight())
         self.assertEqual(dialog.auto_recalculate.text(),'Recálculo automático')
         self.assertGreater(dialog.auto_recalculate.x(),dialog.run.geometry().right())

@@ -20,7 +20,7 @@ class AutoPanelTests(unittest.TestCase):
     def setUp(self):
         d = self.basin = QDialog()
         self.addCleanup(d.deleteLater)
-        d.analysis = object()
+        d.analysis = SimpleNamespace(geometry_wkb=b'basin', crs_wkt='test', area_m2=400., cell_width=10., cell_height=10.)
         d.query = SimpleNamespace(dem_path=Path(__file__))
         d._disposed = d._resolution_pending = d._surface_pending = d._saving_project = False
         d._surface_valid = True
@@ -109,6 +109,20 @@ class AutoPanelTests(unittest.TestCase):
         self.jobs[1].finish(None, self.proposal)
         self.assertIsNone(p.result)
         self.assertFalse(p.timer.isActive())
+
+    def test_applied_scenario_does_not_leave_a_permanent_busy_message(self):
+        p = self.panel
+        self.dialog.review.confirm_pending()
+        self.dialog.output_folder = self.dialog.score = self.dialog.provenance = None
+        p.calculate()
+        self.jobs[0].finish(None, self.proposal)
+        with patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes), \
+                patch('caumax_consulta.satellite_burn_io.export_review', return_value='review'):
+            p.apply()
+        self.basin._internal_po_controller.apply_burn.assert_called_once()
+        self.assertIn('Escenario confirmado', p.status.text())
+        self.assertNotIn('recalculando', p.status.text())
+        self.assertNotIn('Pulse «Aplicar', p.status.text())
 
     def test_changed_basin_while_confirming_does_not_apply_old_scenario(self):
         p = self.panel
