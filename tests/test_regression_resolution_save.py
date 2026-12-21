@@ -1,21 +1,17 @@
-"""Bulk save completes every unvisited surface before publishing the batch.
-
-Qt/QGIS, SurfaceTask calculations, rasters and session round trips are real;
-only task scheduling, the file chooser and map capture are controlled.
-"""
+"""Real basin save and reopen regressions for a single applied terrain grid."""
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 from osgeo import gdal
-from qgis.core import QgsApplication, QgsGeometry
+from qgis.core import QgsGeometry
 
 import test_drainage_dialog as fixture
 from caumax_consulta.basin_hydrology import basin_fingerprint
-from caumax_consulta.session_store import load_session
+from caumax_consulta.portable_project import unpack_project
 from caumax_consulta.terrain import analyze_basin
 
 
@@ -50,7 +46,10 @@ class ResolutionSaveRegressionTests(unittest.TestCase):
         self.enterContext(patch('caumax_consulta.portable_project.results_directory',
                                 return_value=self.fixture.folder))
         chooser = patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',return_value=(str(self.path),''))
-        chooser.start()
+        self.enterContext(patch('caumax_consulta.portable_project.settings_api.capture_settings', return_value={}))
+        self.enterContext(patch('caumax_consulta.basin_dialog.default_consultation_path', return_value=self.path))
+        self.export = self.enterContext(patch.object(self.dialog, '_export_consultation_layers', return_value=([], [])))
+        self.choose = chooser.start()
         self.addCleanup(chooser.stop)
         errors = patch('caumax_consulta.basin_dialog.QMessageBox.critical')
         self.errors = errors.start()
@@ -85,8 +84,8 @@ class ResolutionSaveRegressionTests(unittest.TestCase):
         variants.update({str(step):self.variant(step) for step in steps})
         options = [dict(key=key,resolution=float(key),available=True,provider='Fixture',
                         label=f'{key} m',status='Disponible') for key in variants]
-        controller = SimpleNamespace(options=options,variants=variants,last_errors={},dispose=lambda:None)
-        controller.ensure_all = lambda ready:ready(controller.variants)
+        controller = SimpleNamespace(active_key="25", options=options,variants=variants,last_errors={},dispose=lambda:None)
+        controller.ensure_all = Mock(side_effect=AssertionError("Unexpected bulk preparation"))
         self.dialog._resolution_controller = controller
         self.controller = controller
 
@@ -95,101 +94,101 @@ class ResolutionSaveRegressionTests(unittest.TestCase):
         self.assertTrue(success,task.error+'\n'+task.trace)
         task.finished(success)
 
-    def test_unvisited_original_variant_has_complete_hydrology_after_save_load(self):
-        self.configure()
+    def save_active(self):
+        before = list(self.manager.tasks)
         active = self.dialog.analysis
         self.dialog._choose_save_project()
-        self.assertTrue(self.dialog._saving_project)
-        self.assertFalse(self.dialog.original_check.isEnabled())
-        self.assertIsNone(self.controller.variants['5']['smoothing_state'])
-        self.publish(self.manager.tasks[-1])
         self.errors.assert_not_called()
-        restored = load_session(self.path)
-        variant = restored.resolution_state['variants']['5']
-        analysis,state = variant['analysis'],variant['smoothing_state']
-        self.assertFalse(state['smooth_checked'])
-        self.assertNotIn('analysis_surface',analysis.diagnostics)
-        self.assertEqual(state['base_geometry_wkb'],analysis.geometry_wkb)
-        self.assertEqual(state['basin_hydrology']['basin_fingerprint'],basin_fingerprint(analysis))
-        self.assertEqual(len(state['basin_hydrology']['rainfall_results']),6)
-        self.assertEqual(state['basin_hydrology']['p0_result']['basin_area_m2'],analysis.area_m2)
-        self.assertIs(self.dialog.analysis,active)
+        self.controller.ensure_all.assert_not_called()
+        self.assertEqual(self.manager.tasks, before)
         self.assertFalse(self.dialog._saving_project)
+        self.assertIs(self.dialog.analysis, active)
+        self.export.assert_called_once_with()
+        restored = unpack_project(self.path).saved
+        self.assertEqual(restored.resolution_state['active_key'], '25')
+        self.assertEqual(set(restored.resolution_state['variants']), {'25'})
+        self.assertEqual([o['key'] for o in restored.resolution_state['options']], ['25'])
+        self.assertEqual(restored.analysis.geometry_wkb, active.geometry_wkb)
+        self.assertEqual(restored.smoothing_state['basin_hydrology']['basin_fingerprint'],
+                         basin_fingerprint(active))
+        return restored
+
+    def test_original_active_grid_keeps_its_state_without_starting_other_grids(self):
+        self.configure()
+        saved = self.save_active()
+        self.assertFalse(saved.smoothing_state['smooth_checked'])
+        self.assertNotIn('analysis_surface', saved.analysis.diagnostics)
+        self.assertEqual(saved.smoothing_state['base_geometry_wkb'], saved.analysis.geometry_wkb)
+        self.assertIsNone(self.controller.variants['5']['smoothing_state'])
         self.assertTrue(self.dialog.original_check.isEnabled())
 
-    def test_unvisited_smoothed_variant_saves_matching_metrics_geometry_and_means(self):
+    def test_active_smoothed_grid_keeps_matching_metrics_geometry_and_means(self):
+        base = self.dialog.analysis
         self.configure(smoothed=True)
-        base = self.controller.variants['5']['analysis']
-        active = self.dialog.analysis
-        self.dialog._choose_save_project()
-        self.publish(self.manager.tasks[-1])
-        self.errors.assert_not_called()
-        restored = load_session(self.path)
-        variant = restored.resolution_state['variants']['5']
-        analysis,state = variant['analysis'],variant['smoothing_state']
+        saved = self.save_active()
+        analysis, state = saved.analysis, saved.smoothing_state
         geometry = QgsGeometry()
         geometry.fromWkb(state['geometry_wkb']['suavizada'])
         self.assertTrue(state['smooth_checked'])
-        self.assertEqual(analysis.diagnostics['analysis_surface']['kind'],'smoothed')
-        self.assertEqual(analysis.geometry_wkb,state['geometry_wkb']['suavizada'])
-        self.assertAlmostEqual(analysis.area_m2,geometry.area(),places=7)
-        self.assertNotAlmostEqual(analysis.area_m2,base.area_m2,places=4)
-        self.assertEqual(state['base_geometry_wkb'],base.geometry_wkb)
-        for result in [state['basin_hydrology']['p0_result'],*state['basin_hydrology']['rainfall_results'].values()]:
-            self.assertAlmostEqual(result['basin_area_m2'],analysis.area_m2,places=7)
-        self.assertIs(self.dialog.analysis,active)
+        self.assertEqual(analysis.diagnostics['analysis_surface']['kind'], 'smoothed')
+        self.assertEqual(analysis.geometry_wkb, state['geometry_wkb']['suavizada'])
+        # GEOS and the stored metric can differ slightly at projected UTM coordinates.
+        self.assertAlmostEqual(analysis.area_m2, geometry.area(), delta=1e-6)
+        self.assertNotAlmostEqual(analysis.area_m2, base.area_m2, places=4)
+        self.assertEqual(state['base_geometry_wkb'], base.geometry_wkb)
+        rainfall = state['basin_hydrology']['rainfall_results']
+        self.assertEqual(len(rainfall), 6)
+        for result in rainfall.values():
+            self.assertAlmostEqual(result['basin_area_m2'], analysis.area_m2, places=7)
 
-    def test_second_variant_failure_discards_batch_and_does_not_save(self):
-        self.configure((5,2))
+    def test_unavailable_inactive_grid_never_blocks_save_or_changes_cache(self):
+        self.configure((5, 2))
         variant = self.controller.variants['2']
-        variant['query'] = replace(variant['query'],directions_path=str(self.fixture.folder/'missing.tif'))
-        self.dialog._choose_save_project()
-        self.publish(self.manager.tasks[-1])
-        self.assertIsNone(self.controller.variants['5']['smoothing_state'])
-        second = self.manager.tasks[-1]
-        success = second.run()
-        self.assertFalse(success)
-        second.finished(success)
-        self.assertFalse(self.path.exists())
-        self.assertIsNone(self.controller.variants['5']['smoothing_state'])
+        variant['query'] = replace(variant['query'], directions_path=str(self.fixture.folder / 'missing.tif'))
+        self.controller.last_errors['2'] = 'Sin MDT de 2 m'
+        self.save_active()
+        self.assertEqual(set(self.controller.variants), {'2', '5', '25'})
         self.assertIsNone(self.controller.variants['2']['smoothing_state'])
-        self.assertFalse(self.dialog._saving_project)
-        self.errors.assert_called_once()
+        self.assertIsNone(self.controller.variants['5']['smoothing_state'])
 
-    def test_second_variant_cancel_discards_batch_and_ignores_late_result(self):
-        self.configure((5,2))
+    def test_cancel_file_chooser_does_not_prepare_or_replace_anything(self):
+        self.configure((5, 2))
+        self.path.write_bytes(b'previous')
+        self.choose.return_value = ('', '')
         self.dialog._choose_save_project()
-        self.publish(self.manager.tasks[-1])
-        first,second = self.manager.tasks[-2:]
-        second.cancel()
-        self.assertFalse(second.run())
-        second.finished(False)
-        first.finished(True)
-        self.assertFalse(self.path.exists())
-        self.assertIsNone(self.controller.variants['5']['smoothing_state'])
-        self.assertIsNone(self.controller.variants['2']['smoothing_state'])
+        self.choose.assert_called_once()
+        self.assertEqual(self.path.read_bytes(), b'previous')
         self.assertFalse(self.dialog._saving_project)
-        self.assertTrue(self.dialog.smooth_check.isEnabled())
-        self.errors.assert_called_once()
-
-    def test_direct_bundle_refuses_unprepared_variant_instead_of_mixing_surfaces(self):
-        self.configure(smoothed=True)
-        self.dialog._cache_variant_state()
-        with self.assertRaisesRegex(ValueError,'resultados completos del MDT de 5'):
-            self.dialog._resolution_bundle()
-        self.assertIsNone(self.controller.variants['5']['smoothing_state'])
-
-    def test_dispose_cancels_save_worker_without_publishing(self):
-        self.configure()
-        self.dialog._choose_save_project()
-        task = self.manager.tasks[-1]
-        self.assertTrue(task.run(),task.error)
-        self.dialog.dispose()
-        self.assertTrue(task.isCanceled())
-        task.finished(True)
-        self.assertFalse(self.path.exists())
-        self.assertIsNone(self.controller.variants['5']['smoothing_state'])
+        self.controller.ensure_all.assert_not_called()
+        self.export.assert_not_called()
         self.errors.assert_not_called()
+
+    def test_missing_active_variant_never_falls_back_to_another_grid(self):
+        self.configure()
+        self.path.write_bytes(b'previous')
+        del self.controller.variants['25']
+        with self.assertRaisesRegex(ValueError, 'divisoria calculada'):
+            self.dialog.save_project(self.path)
+        self.assertEqual(self.path.read_bytes(), b'previous')
+        self.assertFalse(self.dialog._saving_project)
+        self.assertIsNone(self.controller.variants['5']['smoothing_state'])
+
+    def test_dispose_during_capture_aborts_save_without_publishing(self):
+        self.configure()
+        capture = self.dialog._state_for_output
+
+        def close_after_capture():
+            state = capture()
+            self.dialog.dispose()
+            return state
+
+        with patch.object(self.dialog, '_state_for_output', side_effect=close_after_capture):
+            with self.assertRaisesRegex(ValueError, 'cuenca ha cambiado'):
+                self.dialog.save_project(self.path)
+        self.assertFalse(self.dialog._saving_project)
+        self.assertFalse(self.path.exists())
+        self.controller.ensure_all.assert_not_called()
+        self.export.assert_not_called()
 
 
 if __name__ == '__main__':

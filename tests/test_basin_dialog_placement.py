@@ -11,6 +11,7 @@ from qgis.PyQt.QtWidgets import QDialog, QLineEdit, QMainWindow, QRadioButton
 
 import test_rational_basin_dialog as fixtures
 from caumax_consulta import analysis_pin
+from caumax_consulta.native_dialog_resize import _visible_frame
 from caumax_consulta.basin_dialog import (
     BasinDialog, _available_screen_geometry, _initial_basin_frame,
 )
@@ -119,7 +120,7 @@ class BasinDialogPlacementTests(unittest.TestCase):
         self.app.processEvents()
         self.assertTrue(dialog._initial_placement_done)
 
-    def test_both_accesses_overlay_their_own_CAUMAX_parent_without_changing_it(self):
+    def test_both_analyses_align_to_qgis_below_the_unchanged_source_caption(self):
         for kind in ('rational', 'snczi'):
             with self.subTest(kind=kind):
                 source = QDialog(self.host)
@@ -135,10 +136,10 @@ class BasinDialogPlacementTests(unittest.TestCase):
                 previous = (source.geometry(), source.minimumSize(), source.maximumSize())
                 dialog = self.make_dialog(kind, source)
                 self.show(dialog)
-                frame = dialog.frameGeometry()
+                frame = _visible_frame(dialog)
                 self.assertIs(dialog._placement_origin, source)
-                self.assertEqual(frame.width(), source.frameGeometry().width())
-                self.assertEqual(frame.right(), source.frameGeometry().right())
+                self.assertEqual(frame.width(), _visible_frame(source).width())
+                self.assertEqual(frame.right(), _visible_frame(self.host).right())
                 self.assertEqual(frame.top(), source.mapToGlobal(QPoint()).y())
                 self.assertEqual(frame.bottom(), _available_screen_geometry(source).bottom())
                 self.assertEqual((source.geometry(), source.minimumSize(), source.maximumSize()), previous)

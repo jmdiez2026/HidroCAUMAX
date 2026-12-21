@@ -296,7 +296,7 @@ class DrainageDialogTests(unittest.TestCase):
                          {'network': False, 'directions': True})
         self.assertEqual(dialog._drainage_state['threshold_area_m2'],updated['threshold_area_m2'])
 
-    def test_bulk_save_disables_threshold_edits_and_restores_them_after_completion(self):
+    def test_save_keeps_drainage_controls_available_without_preparing_other_grids(self):
         dialog=self.dialog
         callbacks=[]
         option=dict(key='25',resolution=25.,available=True,provider='Test',label='25 m',status='Available')
@@ -308,12 +308,7 @@ class DrainageDialogTests(unittest.TestCase):
                 patch.object(dialog,'save_project') as save, \
                 patch('caumax_consulta.basin_dialog.QMessageBox.critical') as error:
             dialog._choose_save_project()
-            self.assertTrue(dialog._saving_project)
-            self.assertFalse(dialog.drainage_threshold.isEnabled())
-            self.assertFalse(dialog.drainage_auto.isEnabled())
-            self.assertFalse(dialog.drainage_prepare_button.isEnabled())
-            self.assertFalse(dialog.save_project_button.isEnabled())
-            callbacks[0](controller.variants)
+            self.assertEqual(callbacks, [])
             save.assert_called_once_with(str(path));error.assert_not_called()
         self.assertFalse(dialog._saving_project)
         self.assertTrue(dialog.drainage_threshold.isEnabled())

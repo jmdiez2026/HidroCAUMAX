@@ -181,19 +181,16 @@ class ManualOutletDialogIntegrationTests(unittest.TestCase):
         dialog, controller = self.dialog, self.controller
         selector = self.open_selector()
         context = deepcopy(selector.context)
-        ready = []
-        with patch.object(controller, 'ensure_all', side_effect=lambda callback: ready.append(callback)), \
+        with patch.object(controller, 'ensure_all', side_effect=AssertionError) as prepare, \
                 patch.object(controller, 'select_outlet', wraps=controller.select_outlet) as select, \
-                patch.object(dialog, '_prepare_resolution_states', side_effect=lambda complete: complete()), \
                 patch.object(dialog, 'save_project') as save:
             dialog._choose_save_project()
             self.assertIsNone(dialog._outlet_selector)
             self.assertEqual(selector.rejections, 1)
-            self.assertTrue(dialog._saving_project)
+            prepare.assert_not_called()
             selector.point = (dialog.analysis.outlet_x, dialog.analysis.outlet_y)
             dialog._apply_outlet_selection(selector, controller, context)
             select.assert_not_called()
-            ready[0](controller.variants)
             self.assertFalse(dialog._saving_project)
             save.assert_called_once_with(str(self.helper.path))
         self.warning.reset_mock()  # Optional SHP warnings are not selector failures.

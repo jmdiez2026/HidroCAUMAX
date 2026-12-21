@@ -1360,19 +1360,24 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertIsNone(self.dialog.quantiles_widget.snapshot())
         self.assertNotIn('flow_quantiles', self.dialog.get_smoothing_state())
 
-    def test_save_prepares_unvisited_variant_without_discovering_flow_sources(self):
+    def test_save_uses_active_variant_without_discovering_flow_sources(self):
         controller = self.controller_with_fine_variant()
-        errors = []
-        self.dialog._prepare_resolution_states(errors.append)
-        self.assertIsNotNone(self.dialog._save_surface_task)
-        self.publish(self.manager.tasks[-1])
-        self.assertEqual(errors, [None])
-        state = controller.variants['5']['smoothing_state']
-        self.assertNotIn('flow_quantiles', state)
-        self.assertEqual(len(state['basin_hydrology']['rainfall_results']), 6)
+        controller.active_key = '25'
+        self.dialog._active_resolution_key = controller.active_key
+        initial_count = len(self.manager.tasks)
+        with patch('caumax_consulta.portable_project.save_basin') as saved, \
+                patch.object(flow_quantiles, '_source_paths', side_effect=AssertionError) as discover:
+            self.dialog.save_project(self.fixture.folder / 'active.hidrocuenca')
+        saved.assert_called_once()
+        state = saved.call_args.kwargs['resolution_state']
+        self.assertEqual(state['active_key'], '25')
+        self.assertEqual(set(state['variants']), {'25'})
+        self.assertIs(state['variants']['25']['analysis'], self.dialog.analysis)
+        self.assertIsNone(controller.variants['5']['smoothing_state'])
         self.assertIsNone(controller.variants['5']['query'].flow)
-        self.assertEqual(controller.variants['5']['query'].rational_context,
-                         self.fixture.query.rational_context)
+        # The active snapshot can refresh CLC clips, but must never delineate another grid.
+        self.assertFalse(any(isinstance(task, AnalysisTask) for task in self.manager.tasks[initial_count:]))
+        discover.assert_not_called()
 
     def test_restore_controller_uses_native_custom_resolution_and_area_after_manual_change(self):
         f = self.fixture
