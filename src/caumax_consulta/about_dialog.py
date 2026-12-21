@@ -88,12 +88,19 @@ class AboutDialog(QDialog):
         header.addWidget(self.name_label, 1)
         body.addLayout(header)
 
-        description = (
+        introduction = (
             'Herramientas complementarias para el plugin oficial CAUMAX v3.0 espaciales y temporales.\n'
             'Consulta de Mapas de Caudales Máximos en régimen Natural del SNCZI (Qci-n).\n'
             'Aplicación del Método Racional Modificado IC-5.2 (Qp-T).'
         )
-        self.description_label = _plain_label(description)
+        capabilities = (
+            'Determinación de rásteres de Umbral de escorrentía Po con base en CLC o SIOSE-AR, '
+            'junto con grupos hidrológicos HYSOGs o IGME-permeabilidad. '
+            'Descarga y comparación de imágenes satelitales: reclasificación automática y supervisada, '
+            'delimitación zonas incendiadas, ajuste del umbral de escorrentía. '
+            'Hidrograma de Clark y ModClark con base en umbral Po.'
+        )
+        self.description_label = _plain_label(introduction + '\n\n' + capabilities)
         font = self.description_label.font()
         font.setBold(True)
         self.description_label.setFont(font)
@@ -131,11 +138,15 @@ class AboutDialog(QDialog):
         layout.addLayout(footer)
 
         metrics = self.description_label.fontMetrics()
-        text_width = max(metrics.horizontalAdvance(line) for line in description.splitlines())
+        text_width = max(metrics.horizontalAdvance(line) for line in introduction.splitlines())
         margins = (layout.contentsMargins(), body.contentsMargins())
         width = max(540, text_width + sum(m.left() + m.right() for m in margins) + 4)
         screen = self.screen()
         if screen is not None:
             width = min(width, screen.availableGeometry().width() - 24)
-        logo_space = footer.sizeHint().height() - close.sizeHint().height()
-        self.resize(width, 225 + logo_space)
+        outer = layout.contentsMargins()
+        height = (body.totalHeightForWidth(width - outer.left() - outer.right())
+                  + outer.top() + outer.bottom() + layout.spacing() + footer.sizeHint().height())
+        if screen is not None:
+            height = min(height, screen.availableGeometry().height() - 48)
+        self.resize(width, height)

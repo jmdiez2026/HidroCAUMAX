@@ -1,5 +1,6 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- **Acerca de HidroCAUMAX** incluye un segundo párrafo en negrita sobre el cálculo del umbral de escorrentía, la clasificación de incendios con imágenes de satélite y los hidrogramas de Clark y ModClark. La ventana ajusta su altura al texto.
 - **Satélite** se abre sin Análisis Cuenca. Elige **Indicar con ratón (500x500m)** para marcar el cierre en el mapa o **Abrir proyecto** para usar la divisoria de un `.hidrocuenca` o recuperar las imágenes de un `.hidrosatelite` o `.hidrosat`.
 - En **Hidrogramas**, el botón **Exportar XLS** ocupa el 90 % de su altura anterior.
 - En **Reclasificación**, **Guardar satélite** conserva la consulta y las correcciones aunque QGIS sustituya la capa de la divisoria. Al volver a abrir el archivo `.hidrosatelite` se recupera la revisión guardada.
