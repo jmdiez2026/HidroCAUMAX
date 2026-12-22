@@ -1,5 +1,6 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Método racional** marca **Cuenca pequeña · MDT25** para calcular el caudal fuera de la red negra. La divisoria parte de la celda del clic. El proyecto conserva el MDT25 y las direcciones D8 sin cambiar el mínimo de área configurado en CAUMAX. Si el tiempo de concentración es de 15 minutos o menos, el programa avisa de que se necesita un cálculo por tramos.
 - En **Funciones de distribución** de [HidroMET](https://hidromet-esp.streamlit.app), pulsa **Exportar para HidroCAUMAX**. En **Método racional**, junto al enlace a la serie histórica, pulsa el botón **HidroMET** con el icono azul oficial y abre el archivo `.hidromet`. Compara Gumbel, SQRT-ET máx y Log-Pearson III para tu periodo de retorno. Elige un ajuste, el máximo, la media o el mínimo.
 - **CEDEX** sigue siendo la fuente inicial. Puedes editar Pd-T con cualquiera de las fuentes, borrar la sustitución para recuperar el valor de cálculo o volver a CEDEX desde el selector. El proyecto conserva los ajustes de la estación sin depender del fichero original.
 - **SIOSE-AR** informa del avance de la descarga de recintos y reduce las consultas al servicio al recuperar la cobertura de la cuenca.
