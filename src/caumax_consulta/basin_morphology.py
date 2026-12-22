@@ -1,0 +1,301 @@
+"""Basin dimensions, weighted terrain distributions and a thresholded D8 network.
+
+The calculation owns its raster handles. No Qt/QGIS objects cross the worker
+boundary. All distances and areas are measured in the active metric grid.
+"""
+from dataclasses import dataclass
+import math
+
+import numpy as np
+from osgeo import ogr
+
+from . import basin as b
+from .dem_provider import _reference
+from .drainage_threshold import recommended_threshold
+from .flow_animation_data import _band_data, _flow_tree
+from .grid import cell_at_point
+from .terrain import _dem_halo, _terrain_fields
+from .terrain_surface import surface_window
+
+
+@dataclass
+class Distribution:
+    name: str
+    unit: str
+    edges: np.ndarray
+    area: np.ndarray
+    valid_m2: float
+    mean: float
+    deviation: float
+    image: np.ndarray
+
+
+@dataclass
+class Morphology:
+    extent: tuple
+    outline: tuple
+    course: tuple
+    origin: tuple
+    far: tuple
+    high: tuple
+    outlet: tuple
+    sections: list
+    widest: int
+    dimensions: list
+    distributions: list
+    orders: list
+    threshold: float
+    connected: float
+    area: float
+    network: np.ndarray
+    note: str
+
+
+def _rings(geometry):
+    if ogr.GT_Flatten(geometry.GetGeometryType()) == ogr.wkbPolygon:
+        for i in range(geometry.GetGeometryCount()):
+            yield np.asarray(geometry.GetGeometryRef(i).GetPoints(), dtype=float)[:, :2]
+    elif ogr.GT_Flatten(geometry.GetGeometryType()) == ogr.wkbMultiPolygon:
+        for i in range(geometry.GetGeometryCount()):
+            yield from _rings(geometry.GetGeometryRef(i))
+    else:
+        raise ValueError('Se necesita una divisoria poligonal.')
+
+
+def _dimensions(rings, origin, cancelled):
+    """Longest ray from the lowest cell and continuous perpendicular sections.
+
+    Intersections alternate inside/outside, including islands and inner rings.
+    Retain the longest single interval. Sampling includes limit positions next
+    to vertices for modest contours and uses an even grid on large boundaries.
+    """
+    points = np.concatenate(rings)
+    vectors = points-origin
+    axis = vectors[np.argmax(np.einsum('ij,ij->i', vectors, vectors))]
+    length = float(np.linalg.norm(axis))
+    if not length > 0:
+        raise ValueError('La longitud de la cuenca es nula.')
+    along = axis/length
+    across = np.array([-along[1], along[0]])
+    rotation = np.column_stack((along, across))
+    rotated = [(ring-origin) @ rotation for ring in rings]
+    a = np.concatenate([r[:-1] for r in rotated])
+    z = np.concatenate([r[1:] for r in rotated])
+    left, right = np.minimum(a[:,0], z[:,0]), np.maximum(a[:,0], z[:,0])
+    step = (right.max()-left.min())/240
+    stations = np.linspace(left.min()+step/2, right.max()-step/2, 240)
+    if len(a) < 400:
+        eps = max(1e-8, length*1e-9)
+        stations = np.unique(np.concatenate((stations, a[:,0]-eps, a[:,0]+eps)))
+    sections = []
+    for position in stations:
+        b._check_cancel(cancelled)
+        take = (left <= position) & (right > position)
+        if not np.any(take):
+            continue
+        start, end = a[take], z[take]
+        cuts = np.sort(start[:,1] + (position-start[:,0]) *
+                       (end[:,1]-start[:,1])/(end[:,0]-start[:,0]))
+        if cuts.size % 2:
+            raise ValueError('No se puede medir una sección continua de la divisoria.')
+        widths = cuts[1::2]-cuts[::2]
+        i = int(np.argmax(widths))
+        base = origin+position*along
+        sections.append((float(position), float(widths[i]),
+                         tuple(base+cuts[2*i]*across), tuple(base+cuts[2*i+1]*across)))
+    if not sections:
+        raise ValueError('Faltan secciones perpendiculares válidas.')
+    index = max(range(len(sections)), key=lambda i:sections[i][1])
+    return tuple(origin+axis), length, sections, index
+
+
+def _distribution(name, unit, field, valid, weights, cell_area, stride):
+    values = field[valid]
+    if not values.size:
+        return None
+    low, high = float(values.min()), float(values.max())
+    edges = np.linspace(low,high,13) if high > low else np.array([low,low])
+    mass = weights[valid] if weights is not None else None
+    area = np.histogram(values, bins=edges, weights=mass)[0].astype(float)
+    if mass is None:
+        area *= cell_area
+    mean = float(np.average(values, weights=mass))
+    sigma = math.sqrt(float(np.average((values-mean)**2, weights=mass)))
+    # 0 is transparent. The map is a display sample, the table is full scale.
+    small = field[::stride,::stride]
+    image = np.zeros(small.shape, dtype=np.uint8)
+    show = valid[::stride,::stride]
+    image[show] = np.searchsorted(edges[1:-1],small[show],side='right')+1
+    return Distribution(name, unit, edges, area, float(area.sum()), mean, sigma, image)
+
+
+def _network(directions, valid, outlet, dx, dy, weights, threshold, stride, cancelled):
+    downstream, skips, distances, levels = _flow_tree(directions, valid, outlet, dx, dy, cancelled)
+    del skips, distances
+    cell = dx*dy
+    mass = ((downstream >= 0).astype(float)*cell if weights is None else
+            np.where(downstream >= 0,weights.ravel(),0.))
+    for level in reversed(levels):
+        b._check_cancel(cancelled)
+        np.add.at(mass,downstream[level],mass[level])
+    # Each parent has all its children at the next depth. Increment only
+    # when the largest order among its children occurs more than once.
+    order = (mass >= threshold-1.e-8).astype(np.uint8)
+    for level in reversed(levels):
+        b._check_cancel(cancelled)
+        kids = level[order[level] > 0]
+        if not kids.size:
+            continue
+        parents = downstream[kids]
+        np.maximum.at(order,parents,order[kids])
+        maximum = parents[order[parents] == order[kids]]
+        distinct, repeats = np.unique(maximum,return_counts=True)
+        order[distinct[repeats >= 2]] += 1
+    height,width = directions.shape
+    nodes = np.flatnonzero(order)
+    network = np.zeros(((height+stride-1)//stride,(width+stride-1)//stride),np.uint8)
+    np.maximum.at(network, ((nodes//width)//stride,(nodes%width)//stride),order[nodes])
+    nodes = nodes[nodes != outlet]
+    dst = downstream[nodes]
+    lengths = np.hypot((nodes%width-dst%width)*dx, (nodes//width-dst//width)*dy)
+    totals = np.bincount(order[nodes],weights=lengths,minlength=int(order[outlet])+1)
+    # A stream of a given order ends when it enters a higher order or the outlet.
+    ends = (order[dst] != order[nodes]) | (dst == outlet)
+    streams = np.bincount(order[nodes[ends]], minlength=len(totals))
+    rows = [(i,int(streams[i]),float(totals[i])) for i in range(1,len(totals))]
+    return rows, network, float(mass[outlet])
+
+
+def _grid(d8, dem, analysis, cancelled):
+    transform, crs = b._aligned(d8, dem, same_dimensions=False)
+    x0, dx, _, y0, _, sy = transform
+    if not crs.IsSame(_reference(analysis.crs_wkt,metric=True)):
+        raise ValueError('El CRS del MDT no coincide con la cuenca activa.')
+    x,y = analysis.outlet_x, analysis.outlet_y
+    cell = cell_at_point(x,y,x0,y0+d8.RasterYSize*sy,x0+d8.RasterXSize*dx,y0,
+                         d8.RasterXSize,d8.RasterYSize)
+    if not np.allclose((cell.x,cell.y,dx,-sy),(x,y,analysis.cell_width,analysis.cell_height),
+                       rtol=0.,atol=1.e-6):
+        raise ValueError('La malla del cierre ha cambiado.')
+    weights = None
+    if analysis.diagnostics.get('terrain_weighting') == 'exact_polygon_cell_overlap':
+        mask, window, _, _, weights, area, _ = surface_window(
+            dem, analysis.geometry_wkb,(x,y),cancelled,lambda _:None)
+    else:
+        mask, window, count, _ = b._visit_upstream(
+            d8.GetRasterBand(1),cell.row,cell.col,cancelled,lambda _:None)
+        area = count*dx*(-sy)
+    if not math.isclose(area, analysis.area_m2,rel_tol=1.e-6,abs_tol=1.e-5):
+        raise ValueError('El área D8 ha cambiado. Actualiza la divisoria antes de continuar.')
+    col,row,width,height = window
+    if any(col+width > ds.RasterXSize or row+height > ds.RasterYSize for ds in (d8,dem)):
+        raise ValueError('Falta cobertura del MDT o de las direcciones.')
+    from .dem_hydrology import _memory_feasibility
+    check = _memory_feasibility(width*height,width*height)
+    if width*height > 60000000 or not check['feasible']:
+        raise ValueError('La ventana de análisis supera la memoria disponible. Elige un MDT más grueso.')
+    return (mask!=0),window,weights,(cell.row-row)*width+cell.col-col,(x0+col*dx,y0+row*sy,dx,-sy)
+
+
+def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:False, progress=lambda p:None):
+    b._check_cancel(cancelled)
+    progress(2)
+    d8 = b._open_raster(d8_path,'direcciones D8')
+    dem = b._open_raster(dem_path,'elevaciones')
+    inside,window,weights,outlet,grid = _grid(d8,dem,analysis,cancelled)
+    x0,y0,dx,dy = grid
+    height,width = inside.shape
+    area = analysis.area_m2
+    cell_area = dx*dy
+    stride = max(1,math.ceil(max(width,height)/1000))
+    threshold = recommended_threshold(area,cell_area) if threshold is None else float(threshold)
+    if not math.isfinite(threshold) or threshold <= 0:
+        raise ValueError('El umbral de drenaje debe ser positivo.')
+    halo = _dem_halo(dem.GetRasterBand(1),window,dem.RasterXSize,dem.RasterYSize,cancelled)
+    z = halo[1:-1,1:-1]
+    valid = inside & np.isfinite(z)
+    if not valid.any():
+        raise ValueError('El MDT no contiene cotas válidas para esta divisoria.')
+    progress(12)
+    def extreme(value):
+        # Prefer the nearest valid minimum to the closure on a plateau.
+        rows,cols = np.nonzero(valid & (z==value))
+        x,y = x0+(cols+.5)*dx,y0-(rows+.5)*dy
+        i = np.argmin((x-analysis.outlet_x)**2+(y-analysis.outlet_y)**2)
+        return float(x[i]),float(y[i])
+    zmin,zmax = np.min(z[valid]),np.max(z[valid])
+    origin,high = extreme(zmin),extreme(zmax)
+    geometry = ogr.CreateGeometryFromWkb(bytes(analysis.geometry_wkb))
+    rings = tuple(_rings(geometry))
+    far,length,sections,widest = _dimensions(rings,np.asarray(origin),cancelled)
+    progress(28)
+    heights = _distribution('Altitud','m',z,valid,weights,cell_area,stride)
+    fields = [heights]
+    def include(name,unit,data,selection):
+        field = _distribution(name,unit,data,selection,weights,cell_area,stride)
+        if field is not None:
+            fields.append(field)
+    sums,slopes,complete,tri_ok,slope_ok = _terrain_fields(halo,inside,dx,dy,cancelled)
+    np.sqrt(sums,out=sums)
+    include('TRI de Riley','m',sums,tri_ok)
+    slopes *= 100
+    include('Pendiente D8','%',slopes,slope_ok)
+    del halo,z,valid,sums,slopes,complete,tri_ok,slope_ok
+    progress(51)
+    directions, valid = _band_data(d8.GetRasterBand(1),window)
+    d8 = dem = None
+    orders,network,connected = _network(directions,valid & inside,outlet,dx,dy,weights,
+                                       threshold,stride,cancelled)
+    progress(91)
+    widest_m = sections[widest][1]
+    relief = float(zmax-zmin)
+    length_net = sum(item[2] for item in orders)
+    total = sum(item[1] for item in orders)
+    ratio = length/widest_m if widest_m else None
+    elongation = 2*math.sqrt(area/math.pi)/length
+    main = analysis.values.get('main_length_km')
+    course = ()
+    if analysis.main_course_wkb:
+        line = ogr.CreateGeometryFromWkb(bytes(analysis.main_course_wkb))
+        if line and ogr.GT_Flatten(line.GetGeometryType()) == ogr.wkbLineString:
+            course = tuple((x,y) for x,y,*_ in line.GetPoints())
+    chord = math.dist(course[0],course[-1]) if len(course) > 1 else 0
+    values = analysis.values
+    dims = [
+        ('Superficie','km²',area/1e6,'Área de la divisoria activa'),
+        ('Perímetro','km',analysis.perimeter_m/1000,'Anillos exteriores e interiores'),
+        ('Longitud desde la cota mínima','m',length,'L · Criterio de HIDRO42173'),
+        ('Longitud desde el cierre','m',1000*values['basin_length_km'],'Distancia máxima a la divisoria desde la celda de salida'),
+        ('Anchura máxima estimada','m',widest_m,'W · Mayor sección continua muestreada perpendicular a L'),
+        ('Anchura media equivalente','m',area/length,'A / L'),
+        ('Relación longitud / anchura','',ratio,'L / W'),
+        ('Factor de forma de Horton','',area/length**2,'A / L² con L desde la cota mínima'),
+        ('Relación de elongación','',elongation,'Diámetro del círculo de igual área dividido por L'),
+        ('Compacidad de Gravelius','',values.get('kc'),'P / (2√(πA))'),
+        ('Circularidad','',values.get('ic'),'4πA / P²'),
+        ('Relieve total','m',relief,'Cota máxima menos mínima'),
+        ('Relación de relieve','m/km',1000*relief/length,'Desnivel total / L'),
+        ('Integral hipsométrica','',values.get('hypsometric'),'(Cota media − mínima) / relieve'),
+        ('Rugosidad de Melton','',values.get('melton'),'Desnivel / √A en unidades coherentes'),
+        ('Curso principal','km',main,'Trayectoria D8 más larga hasta el cierre'),
+        ('Sinuosidad del curso','',1000*main/chord if chord and main else None,'Recorrido / distancia recta entre sus extremos'),
+        ('Longitud de la red','km',length_net/1000,'Tramos entre centros D8 con aporte superior o igual al umbral'),
+        ('Densidad de drenaje','km/km²',1000*length_net/area,'Longitud de red / superficie'),
+        ('Frecuencia de cursos','n/km²',total*1e6/area,'Cursos por orden de Strahler / superficie'),
+        ('Área conectada al cierre','%',100*connected/area,'Puede disminuir al suavizar el contorno'),
+    ]
+    for field in fields:
+        dims.extend([(field.name+' · media',field.unit,field.mean,'Solo superficie válida'),
+                     (field.name+' · desviación típica',field.unit,field.deviation,'Población, ponderada por superficie')])
+    note = (f'El eje parte del centro de la celda de cota mínima ({zmin:.2f} m). '
+            f'La cota máxima es {zmax:.2f} m. El extremo del eje puede ser otro punto. '
+            f'Se midieron {len(sections)} cortes sin sumar huecos. ')
+    if ratio:
+        note += (f'La longitud equivale a {ratio:.2f} veces la anchura máxima estimada. '
+                 if ratio >= 1 else 'La anchura máxima estimada supera la longitud del eje. ')
+    if analysis.cell_count < 10 or heights.valid_m2 < .99*area or analysis.touches_boundary:
+        note += 'Comprueba el cierre, el borde y las cotas disponibles antes de interpretar el resultado.'
+    progress(100)
+    return Morphology((x0,y0-height*dy,x0+width*dx,y0),rings,course,origin,far,high,
+                      (analysis.outlet_x,analysis.outlet_y),sections,widest,dims,fields,orders,
+                      threshold,connected,area,network,note)

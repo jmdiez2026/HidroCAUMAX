@@ -146,6 +146,9 @@ def _resolution_report_html(analysis, query, state):
         'suavizado no recalcula ese caudal.' if rational else
         'El caudal consultado (' + _number(getattr(query, 'flow', None), 6)
         + ' m³/s) es el dato CAUMAX original; no se recalcula al descargar o seleccionar otro MDT.')
+    if getattr(query, 'source_kind', '') == 'free_basin':
+        detail = 'El cierre corresponde a la celda del punto elegido.'
+        flow_note = 'La red local se calcula con el MDT activo mediante D8.'
     if rational:
         context = getattr(query, 'rational_context', None) or {}
         transform = context.get('geotransform') or []
@@ -816,9 +819,27 @@ def build_report_html(analysis, query, smoothing_state=None):
         ('Direcciones de drenaje', Path(getattr(query, 'directions_path', '')).name or 'CAUMAX'),
         ('Modelo del terreno', Path(getattr(query, 'dem_path', '')).name or 'CAUMAX'),
     ]
-    if rational:
-        climate = (((getattr(query, 'rational_context', None) or {})
-                    .get('flow_result') or {}).get('climate_change'))
+    free = getattr(query, 'source_kind', '') == 'free_basin'
+    if free:
+        result = ((smoothing_state or {}).get('free_flow') or {}).get('result') or {}
+        info = [('Origen de la cuenca', 'Cierre libre sobre el MDT · D8')]
+        if result:
+            info.extend([('Último cálculo IC-5.2 · Qp', _number(result['flow'], 2) + ' m³/s'),
+                         ('Período del cálculo', f"{result['period']:g} años")])
+            for name, label in (('txtP0', 'P₀'), ('txtRainfall', 'Pd')):
+                value = result.get('inputs', {}).get(name)
+                if value is not None:
+                    info.append((label + ' del cálculo', _number(value, 2) + ' mm'))
+        official = (smoothing_state or {}).get('free_maximum')
+        if official:
+            for period, flow in zip(official['periods'], official['flows']):
+                info.append((f'SNCZI · celda del clic · T = {period} años',
+                             'Sin dato' if flow is None else _number(flow, 2) + ' m³/s'))
+        metadata[1:4] = info
+    if rational or free:
+        if rational:
+            result = (getattr(query, 'rational_context', None) or {}).get('flow_result') or {}
+        climate = result.get('climate_change')
         if climate:
             metadata.append(('Cambio climático CEDEX (Ccc)',
                              f"{climate['factor']:.6g} · {climate['rcp']} · "
@@ -882,7 +903,7 @@ def build_report_html(analysis, query, smoothing_state=None):
     resolution_html = _resolution_report_html(analysis, query, smoothing_state)
     outlet_snap_html = _outlet_snap_report_html(analysis)
     hypsometric_html = _hypsometric_report_html(analysis, smoothing_state)
-    quantiles_html = '' if rational else _flow_quantiles_report_html(smoothing_state)
+    quantiles_html = '' if rational or free else _flow_quantiles_report_html(smoothing_state)
     basin_hydrology_html = _basin_hydrology_report_html(analysis, smoothing_state)
     longitudinal_html = _longitudinal_coverage_report_html(smoothing_state, analysis)
     saved_clips_html = _saved_hydrology_clips_report_html(smoothing_state)
@@ -920,6 +941,15 @@ def build_report_html(analysis, query, smoothing_state=None):
     if rational:
         surface_description = surface_description.replace(
             'los caudales oficiales del punto', 'el resultado nativo del método racional')
+    if free:
+        title = 'INFORME DE CUENCA HIDROGRÁFICA · CIERRE LIBRE'
+        surface_description = surface_description.replace(
+            'las direcciones nativas, sin alterar el MDT ni los caudales oficiales del punto',
+            'las direcciones del MDT seleccionado')
+        source_summary = ('Divisoria calculada desde el punto elegido. Direcciones D8 del MDT activo'
+                          + (' mediante ' + engine if engine else '') + '.')
+        if result:
+            source_summary += ' El caudal corresponde al último cálculo del Método racional con este MDT.'
     return '''<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 body {font-size: 9pt; color: #1e2d38;}
 h1 {font-size: 19pt; color: #154e72; margin-bottom: 3pt;}
@@ -1129,7 +1159,8 @@ def ask_basin_pdf(parent, analysis, query, smoothing_state=None):
                              + str(error))
         return None
     destination, _ = QFileDialog.getSaveFileName(
-        parent, 'Informe completo de consulta de caudales SNZI', suggested, 'Archivos PDF (*.pdf)',
+        parent, ('Informe de cuenca hidrográfica' if getattr(query, 'source_kind', '') == 'free_basin'
+                 else 'Informe completo de consulta de caudales SNZI'), suggested, 'Archivos PDF (*.pdf)',
     )
     if not destination:
         return None

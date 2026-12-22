@@ -11,7 +11,7 @@ from qgis.PyQt.QtCore import QObject
 
 from .basin_hydrology import basin_fingerprint
 from .basin_hydrology_widget import estimate_precipitation_input
-from .flow_quantiles import is_rational_query
+from .flow_quantiles import is_free_basin_query, is_rational_query
 from .native_decimal import format_decimal
 
 
@@ -55,7 +55,8 @@ def _read_inputs(dialog):
             or getattr(dialog, '_resolution_pending', False)):
         return None, 'Esperando a que termine la actualización de la cuenca SNCZI activa.', None
 
-    quantiles = dialog.quantiles_widget.snapshot()
+    free = is_free_basin_query(dialog.query)
+    quantiles = dialog.basin_hydrology_widget.snapshot() if free else dialog.quantiles_widget.snapshot()
     period = _number(quantiles.get('input_period') if quantiles is not None else dialog.query.period)
     if period is not None and period <= 1:
         period = None
@@ -70,11 +71,23 @@ def _read_inputs(dialog):
     if inputs['area_km2'] is None or inputs['concentration_time_h'] is None:
         return inputs, 'Faltan A o Tc(L) válidos de la cuenca SNCZI activa.', basis
     if period is None:
+        if free:
+            return inputs, 'Elige el período de retorno en Lluvias Máximas.', basis
         return inputs, 'Falta un período de retorno válido en la consulta Q-T de SNCZI.', basis
 
     errors = []
     precipitation_identity = None
-    if _rainfall_pending(dialog):
+    station = getattr(dialog, '_saved_hidromet', None) if free else None
+    if station and station.get('choice') != 'cedex':
+        # Use the same uncorrected quantile as IC-5.2. The synthetic storm
+        # applies its own areal reduction and still uses this basin's A, Tc, K.
+        from .hidromet_rainfall import selected_pd
+        try:
+            inputs['precipitation_mm'] = selected_pd(station, period)
+            precipitation_identity = ('hidromet', station['choice'], inputs['precipitation_mm'])
+        except (KeyError, ValueError, TypeError, ArithmeticError):
+            errors.append('Revisa la lluvia de HidroMET para el período elegido.')
+    elif _rainfall_pending(dialog):
         errors.append('Esperando a Pd(T) de la cuenca activa en Lluvias Máximas.')
     else:
         state = dialog.basin_hydrology_widget.snapshot()
@@ -139,8 +152,14 @@ class SNCZIStormController(QObject):
         self._refreshing = True
         try:
             inputs, message, identity = _read_inputs(dialog)
+            if is_free_basin_query(dialog.query):
+                message = message.replace('cuenca SNCZI', 'cuenca')
             state = (inputs, message, identity)
             widget = dialog.storm_blocks_widget
+            if is_free_basin_query(dialog.query):
+                station = getattr(dialog, '_saved_hidromet', None)
+                origin = ('HidroMET' if station and station['choice'] != 'cedex' else 'Lluvias Máximas')
+                widget.source_label.setText('IDF genérica 5.2-IC (Fa) · Cuenca de cierre libre · Pd de ' + origin)
             # A separate lifecycle guard may have invalidated the widget since
             # the last identical publication. Always release that guard once
             # all three committed basin data sources are current again.

@@ -20,7 +20,7 @@ from qgis.core import (
 from qgis.gui import QgsMapCanvas, QgsMapToolPan
 
 from .metrics import shape_metrics
-from .watershed_export import make_layer, write_layer, _check_new_destination, suggested_filename
+from .watershed_export import basin_origin, make_layer, write_layer, _check_new_destination, suggested_filename
 
 
 BUTTON_STYLE = '''
@@ -138,8 +138,7 @@ def export_layer(analysis, query, geometry, kind, iterations=0):
     if _topology(geometry) != _topology(original):
         raise ValueError('La geometría mostrada tiene otra estructura de partes o huecos.')
     layer = make_layer(analysis, query)
-    origin = 'Método racional' if getattr(query, 'source_kind', 'caumax_raster') == 'rational' else 'CAUMAX'
-    layer.setName('Cuenca ' + origin + ' · ' + kind)
+    layer.setName('Cuenca ' + basin_origin(query) + ' · ' + kind)
     provider = layer.dataProvider()
     extras = [QgsField(name, QVariant.Double, '', 32, 10) for _, name in _EXTRA_METRICS]
     extras.extend([
@@ -230,6 +229,9 @@ def export_previewed(analysis, query, geometries, destination, degree,
 def _suggested_basin_destination(analysis, query):
     """Keep distinct filenames for automatic basin exports without a chooser."""
     from .improved_storage import generated_layers_directory
+    if getattr(query, 'source_kind', '') == 'free_basin':
+        return generated_layers_directory() / (
+            f'Divisoria_libre_X{query.x:.3f}_Y{query.y:.3f}_MDT{analysis.cell_width:g}.shp')
     if getattr(query, 'source_kind', 'caumax_raster') == 'rational':
         return generated_layers_directory() / suggested_filename(query)
     period = getattr(query, 'period', None)
@@ -254,7 +256,9 @@ def choose_export_destination(parent, analysis, query, geometries, degree):
         return []
     from .improved_storage import suggested_boundary_shapefile
     try:
-        suggested = str(suggested_boundary_shapefile())
+        suggested = str(_suggested_basin_destination(analysis, query)
+                        if getattr(query, 'source_kind', '') == 'free_basin'
+                        else suggested_boundary_shapefile())
     except (OSError, ValueError, TypeError) as error:
         QMessageBox.critical(parent, 'Guardar divisoria',
                              'No se pudo preparar Capas_Generadas: ' + str(error))

@@ -19,6 +19,7 @@ IGME_OWNER = 'HidroCAUMAX/igme_hydrogeology_basin_clip'
 TERRAIN_RASTER_OWNER = 'HidroCAUMAX/terrain_raster_product'
 
 OWNER_PROPERTIES = (
+    'HidroCAUMAX/free_basin',
     'HidroCAUMAX/course_owner',
     'HidroCAUMAX/boundary_owner',
     'HidroCAUMAX/satellite_boundary',

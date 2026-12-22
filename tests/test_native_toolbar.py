@@ -67,6 +67,38 @@ class ToolbarTests(unittest.TestCase):
         self.window.deleteLater()
         self.app.sendPostedEvents(None, QEvent.DeferredDelete)
 
+    def test_delineation_shortcuts_keep_official_menu_and_never_switch_basins(self):
+        plugin = self.plugin
+        root = self.iface.pluginMenu().actions()[0].menu()
+        dialog = QDialog(self.window)
+        dialog._disposed = dialog._delineation_cleared = dialog._resolution_pending = False
+        dialog._surface_valid, dialog._surface_pending = True, False
+        grid = SimpleNamespace(area_m2=766250., cell_width=25.)
+        plugin._dialogs['free_basin'] = dialog
+        try:
+            for shortcut, tool in [(plugin._rational_menu,'rational'),(plugin._max_flow_menu,'maximum')]:
+                dialog.analysis = grid
+                official = root.addMenu(shortcut.source_title)
+                action = official.addAction('Consulta original')
+                shortcut.refresh()
+                active, separator, original = shortcut.actions()
+                self.assertEqual(active.text(),'Usar cuenca delineada · 0,76625 km² · MDT 25 m')
+                self.assertTrue(separator.isSeparator())
+                self.assertIs(original,action)
+                self.assertEqual(official.actions(),[action])
+                with patch.object(plugin,'_open_free_tool') as launch:
+                    active.trigger()
+                    launch.assert_called_once_with(dialog,tool)
+                    dialog.analysis = SimpleNamespace(area_m2=52e6,cell_width=5.)
+                    active.trigger()
+                    self.assertEqual(launch.call_count,1)
+                shortcut.refresh()
+                self.assertEqual(shortcut.actions()[0].isEnabled(),tool=='maximum')
+        finally:
+            plugin._dialogs.pop('free_basin')
+        plugin._rational_menu.refresh()
+        self.assertEqual(len(plugin._rational_menu.actions()),1)
+
     def test_toolbar_includes_native_shortcuts_and_locality_is_last(self):
         p = self.plugin
         self.assertEqual(p._toolbar.objectName(), 'HidroCAUMAXToolbar')
@@ -78,7 +110,10 @@ class ToolbarTests(unittest.TestCase):
         self.assertNotIn(p.hydraulics_action, p._toolbar.actions())
         self.iface.addPluginToMenu.assert_any_call(p.MENU, p.hydraulics_action)
         self.assertNotIn(p.reference_action, p._toolbar.actions())
-        self.assertEqual(p._toolbar.actions(), expected[:1] + [p.max_flow_action, p.rational_menu_action] + expected[1:] + [p._locality_action])
+        self.assertEqual(p._toolbar.actions(), expected[:1] + [p.free_basin_action, p.max_flow_action, p.rational_menu_action] + expected[1:] + [p._locality_action])
+        self.assertEqual(p.free_basin_action.iconText(), 'Cuenca hidrográfica')
+        self.assertFalse(p.free_basin_action.icon().isNull())
+        self.iface.addPluginToMenu.assert_any_call(p.MENU, p.free_basin_action)
         for action, caption in (
                 (p.max_flow_action, 'Cuenca > 50 km²'),
                 (p.rational_menu_action, 'Cuenca ≤ 50 km²')):

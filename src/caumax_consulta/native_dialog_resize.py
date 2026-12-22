@@ -136,7 +136,8 @@ remain authoritative, including when a user resizes or closes this form.
             self._root_margins = (margins.left(), margins.top(), margins.right(), margins.bottom())
             self._root_spacing = root.spacing()
             root.setContentsMargins(6, 6, 6, 6)
-            root.setSpacing(min(3, max(0, root.spacing())))
+            # Keep the extra outlet controls inside the height of the native form.
+            root.setSpacing(min(2, max(0, root.spacing())))
         if isinstance(root, QBoxLayout) and group is not None and root.indexOf(group) >= 0:
             index = root.indexOf(group)
             item = root.itemAt(index)

@@ -95,6 +95,31 @@ class RationalBasinDialogTests(unittest.TestCase):
             dialog._display_analysis(); dialog._update_smoothing()
         return dialog
 
+    def test_advanced_morphology_uses_the_same_terrain_in_rational_and_snczi(self):
+        query = self.fixture.query
+        snapshot = raster_snapshot()
+        snapshot['point'] = dict(x=query.x, y=query.y, crs_wkt=query.crs.toWkt())
+        with patch('caumax_consulta.flow_quantiles.sample_quantiles', return_value=snapshot):
+            snczi = self.make_dialog(query=replace(
+                query, source_kind='caumax_raster', rational_context=None, period=100, flow=40.))
+        outputs = []
+        self.manager.addTask = lambda task: self.manager.tasks.append(task) or len(self.manager.tasks)
+        for dialog in (self.dialog, snczi):
+            dialog.show()
+            dialog.analysis_tabs.setCurrentIndex(0)
+            self.assertTrue(dialog.morphology_button.isEnabled())
+            dialog.morphology_button.click()
+            explorer = dialog._morphology_dialog
+            task = explorer.task
+            self.assertTrue(task.run(), task.error)
+            task.finished(True)
+            self.assertIs(explorer.analysis, dialog.analysis)
+            self.assertEqual(explorer.data.area, 49 * 25 ** 2)
+            self.assertEqual(explorer.data.connected, explorer.data.area)
+            outputs.append(explorer.data.dimensions)
+            explorer.close()
+        self.assertEqual(outputs[0], outputs[1])
+
     def publish(self, task):
         success = task.run()
         self.assertTrue(success, task.error + '\n' + task.trace)
@@ -849,7 +874,8 @@ class RationalBasinDialogTests(unittest.TestCase):
         body = dialog.body_scroll.widget()
         self.assertIs(dialog.morphology_group, dialog.table)
         self.assertIs(dialog.table.parentWidget(), body)
-        self.assertEqual(body.layout().indexOf(dialog.table), 0)
+        self.assertEqual(body.layout().indexOf(dialog.morphology_button), 0)
+        self.assertEqual(body.layout().indexOf(dialog.table), 1)
         self.assertLessEqual(body.layout().contentsMargins().top(), 2)
         self.assertLessEqual(body.layout().spacing(), 4)
         viewport = dialog.body_scroll.viewport()
@@ -859,6 +885,8 @@ class RationalBasinDialogTests(unittest.TestCase):
             'rainfall': {period: basin_raster_mean(dialog.analysis, path, statistics=True, profile=True)
                          for period, path in self.sources['rainfall'].items()},
         })
+        # A fresh basin deliberately has no active P₀ toolbar until a source is chosen.
+        hydrology.set_po_source('adr100')
         prefix = 'po' if hydrology.selected_po_source() == 'adr100' else 'po_miteco'
         crop_controls = (*(getattr(hydrology, prefix + '_' + suffix)
                            for suffix in ('clip_button', 'ramp_button', 'export_button', 'edit_button')),
@@ -1025,6 +1053,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         baseline_layers = set(self.project.mapLayers())
         dialog = self.dialog
         widget = dialog.basin_hydrology_widget
+        widget.set_po_source('adr100')
         original = Path(self.sources['p0'])
         expected_sha = hashlib.sha256(original.read_bytes()).hexdigest()
         cases = ((dialog.query, 'PoRecortes'),

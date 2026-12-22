@@ -183,9 +183,21 @@ def _open_url(url):
         raise ConnectionError('No se ha podido consultar el servicio oficial del MDT: ' + str(error)) from error
 
 
+def _request(url, cancelled):
+    """Retry temporary gateway errors without changing the requested terrain."""
+    for delay in (.5, 1., None):
+        _check(cancelled)
+        try:
+            return _open_url(url)
+        except DemServiceError as error:
+            if delay is None or error.status_code not in (502, 503, 504) or error.is_size_limit:
+                raise
+            time.sleep(delay)
+
+
 def _json(url, cancelled):
     _check(cancelled)
-    with _open_url(url) as response:
+    with _request(url, cancelled) as response:
         payload = response.read(8000001)
     _check(cancelled)
     if len(payload) > 8000000:
@@ -224,7 +236,7 @@ def _coverage_url(option, native_bounds):
 
 def _fetch_tiff(url, destination, cancelled, on_fraction=lambda n:None):
     _check(cancelled)
-    with _open_url(url) as response:
+    with _request(url, cancelled) as response:
         content_type = str(response.headers.get('Content-Type', '')).lower()
         if any(kind in content_type for kind in ('xml', 'json', 'html')):
             raise ValueError('El servicio oficial ha devuelto un error en lugar de un GeoTIFF.')
@@ -384,7 +396,8 @@ def _aligned_grid(bounds, step):
     return (left,bottom,right,top), cols, rows
 
 
-def _validate_output(path, reference, bounds, cols, rows, step, fingerprint, cancelled):
+def _validate_output(path, reference, bounds, cols, rows, step, fingerprint, cancelled, *,
+                     allow_partial=False):
     dataset = _open_raster(path)
     band = None
     try:
@@ -396,14 +409,20 @@ def _validate_output(path, reference, bounds, cols, rows, step, fingerprint, can
                 or dataset.GetMetadataItem('CAUMAX_DEM_KEY') != fingerprint):
             raise ValueError('El MDT descargado no conserva la extensión, CRS o resolución previstos.')
         band = dataset.GetRasterBand(1)
+        valid_count = 0
         for row in range(0,rows,256):
             _check(cancelled)
             array = band.ReadAsArray(0,row,cols,min(256,rows-row))
+            if allow_partial and array is not None:
+                valid_count += int(_valid_values(array, band.GetNoDataValue()).sum())
+                continue
             if array is None or not bool(_valid_values(array,band.GetNoDataValue()).all()):
                 raise ValueError('El MDT contiene NoData o zonas sin cobertura en la extensión solicitada; no se usa una cuenca potencialmente incompleta.')
             if (not band.GetMaskFlags() & gdal.GMF_ALL_VALID
                     and not bool((band.GetMaskBand().ReadAsArray(0,row,cols,min(256,rows-row)) != 0).all())):
                 raise ValueError('El MDT tiene celdas enmascaradas sin cobertura válida.')
+        if allow_partial and not valid_count:
+            raise ValueError('El MDT no contiene cotas válidas para la zona seleccionada.')
     finally:
         band = dataset = None
 
@@ -456,7 +475,8 @@ def _aggregate_project(path, grid, output, cols, rows, cancelled, progress):
         band = source = None
 
 
-def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, progress=lambda n:None):
+def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, progress=lambda n:None,
+                 *, allow_partial=False):
     """Download native tiles and install one validated aligned metric GeoTIFF.
 
     Reprojection/alignment uses nearest-neighbour at the advertised native
@@ -494,6 +514,12 @@ def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, p
         source = _reference(option.source_crs_wkt, metric=True)
         _official_url(option.url)
     key_data = {'collection':option.collection_id,'resolution_m':step,'bounds':aligned,'crs_wkt':target.ExportToWkt()}
+    if allow_partial:
+        # A coastal or border window can contain voids away from a complete
+        # catchment. Its caller must verify the upstream mask and its D8 halo.
+        if factor != 1:
+            raise ValueError('La malla agregada requiere cobertura completa.')
+        key_data['allow_partial'] = True
     if local is not None:
         key_data['project_mdt25'] = local[2]
     if factor > 1:
@@ -505,7 +531,8 @@ def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, p
     for existing in (destination,cache):
         if existing.is_file():
             try:
-                _validate_output(existing,target,aligned,cols,rows,step,fingerprint,cancelled)
+                _validate_output(existing,target,aligned,cols,rows,step,fingerprint,cancelled,
+                                 allow_partial=allow_partial)
             except ValueError:
                 continue
             if existing != destination:
@@ -547,7 +574,7 @@ def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, p
         output.SetMetadataItem('MDT_OUTPUT_RESOLUTION_M',str(step))
         if factor > 1:
             output.SetMetadataItem('MDT_AGGREGATION',key_data['aggregation'])
-        output.SetMetadataItem('MDT_VALID_PIXEL_FRACTION','1')
+        valid_cells = 0
         band = output.GetRasterBand(1)
         band.SetNoDataValue(NODATA)
         band.Fill(NODATA)
@@ -595,9 +622,13 @@ def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, p
                 if warped is None:
                     raise ValueError('No se puede alinear el MDT descargado.')
                 array = warped.ReadAsArray()
-                if array is None or not bool(_valid_values(array,NODATA).all()):
+                if array is None or (not allow_partial and not bool(_valid_values(array,NODATA).all())):
                     warped = None
                     raise ValueError('El MDT contiene NoData o zonas sin cobertura en la extensión solicitada.')
+                if allow_partial:
+                    valid = _valid_values(array, NODATA)
+                    array[~valid] = NODATA
+                    valid_cells += int(valid.sum())
                 if factor > 1:
                     array = _mean_4x4(array, width, height)
                 band.WriteArray(array,col,row)
@@ -607,6 +638,7 @@ def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, p
                 completed_tiles += 1
                 progress(95*completed_cells/total_cells)
             output.SetMetadataItem('MDT_DOWNLOAD_TILES',str(completed_tiles))
+            output.SetMetadataItem('MDT_VALID_PIXEL_FRACTION',str(valid_cells/total_cells) if allow_partial else '1')
             output.SetMetadataItem('MDT_TILE_SIZE_RETRIES',str(size_retries))
         finally:
             band = None
@@ -616,7 +648,8 @@ def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, p
             finally:
                 output = None
         _check(cancelled)
-        _validate_output(temporary,target,aligned,cols,rows,step,fingerprint,cancelled)
+        _validate_output(temporary,target,aligned,cols,rows,step,fingerprint,cancelled,
+                         allow_partial=allow_partial)
         _check(cancelled)
         os.replace(temporary,destination)
     # Cache failures never invalidate an already successful validated download.

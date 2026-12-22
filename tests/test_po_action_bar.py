@@ -31,6 +31,7 @@ class PoActionBarTests(unittest.TestCase):
                                   ('internal', 'po_internal', 'po_internal_result')):
             with self.subTest(source=source):
                 w.set_po_source(source)
+                w._fit_po_toolbar(535)
                 row = w._po_action_rows[source]
                 clip, buffer, metres, edit, ramp, export = [row.itemAt(i).widget() for i in range(6)]
                 self.assertFalse(w._po_action_bars[source].isHidden())
@@ -55,6 +56,24 @@ class PoActionBarTests(unittest.TestCase):
                 self.assertEqual(calls[-1], (source, 'edit'))
                 w._state[key] = None
         self.assertEqual(w.pd_edit_button.text(), 'Editar ráster')
+
+    def test_narrow_bar_wraps_edit_ramp_export_without_losing_buttons(self):
+        w = self.widget
+        for source in ('adr100', 'miteco500', 'internal', 'siose'):
+            w.set_po_source(source)
+            bar = w._po_action_bars[source]
+            row = w._po_action_rows[source]
+            w._fit_po_toolbar(1000)
+            controls = [row.itemAt(i).widget() for i in range(6)]
+            for _ in range(2):
+                w._fit_po_toolbar(328)
+                second = w._po_edit_rows[source]
+                self.assertEqual([second.itemAt(i).widget() for i in range(3)],controls[3:])
+                self.assertLessEqual(bar.minimumSizeHint().width(),328)
+                self.assertGreaterEqual(bar.height(),bar.minimumSizeHint().height())
+                w._fit_po_toolbar(1000)
+                self.assertEqual([row.itemAt(i).widget() for i in range(6)],controls)
+                self.assertNotIn(source,w._po_edit_rows)
 
     def test_compact_row_keeps_crop_at_left_and_moves_only_map_controls(self):
         w = self.widget

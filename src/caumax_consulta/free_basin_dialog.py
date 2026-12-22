@@ -1,11 +1,12 @@
 """Independent QGIS map picker for an arbitrary watershed outlet."""
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 import math
 
 from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor
-from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel,
+from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel,
                                  QLineEdit, QPushButton, QProgressBar, QVBoxLayout)
 from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem,
                        QgsCoordinateTransform, QgsDataSourceUri, QgsPointXY, QgsProject,
@@ -17,23 +18,36 @@ from .locality_search import LocalitySearch
 from .storage_layout import results_directory
 
 CRS = 'EPSG:25830'
-BASEMAPS = (('Google Relieve', 'p'), ('Google Road', 'm'),
+PENINSULA = (-90000, 3930000, 1090000, 4900000)
+BASEMAPS = (('Google Terrain', 'p'), ('Google Road', 'm'),
             ('Google Hybrid', 'y'), ('Google Satellite', 's'), ('Sin fondo', ''))
 
 
 class FreeBasinTask(QgsTask):
     progress_text = pyqtSignal(str, float)
 
-    def __init__(self, x, y, directory, callback):
-        super().__init__('HidroCAUMAX · Delineado Cuenca', QgsTask.CanCancel)
+    def __init__(self, x, y, directory, callback, *, standalone=False, reference=None):
+        super().__init__('HidroCAUMAX · Cuenca hidrográfica', QgsTask.CanCancel)
+        self.standalone = standalone
+        self.reference = reference
         self.x, self.y, self.directory, self.callback = x, y, directory, callback
         self.result = None
         self.error = ''
 
     def run(self):
         try:
-            self.result = build_free_basin(self.x, self.y, self.directory, self.isCanceled,
-                lambda text, value: (self.setProgress(value), self.progress_text.emit(text, value)))
+            def progress(text, value):
+                self.setProgress(value)
+                self.progress_text.emit(text, value)
+            if self.reference is not None:
+                from .free_basin_products import redelineate
+                self.result = redelineate(self.reference, self.x, self.y, self.directory,
+                                          self.isCanceled, progress)
+            elif self.standalone:
+                from .free_basin_products import delineate
+                self.result = delineate(self.x, self.y, self.directory, self.isCanceled, progress)
+            else:
+                self.result = build_free_basin(self.x, self.y, self.directory, self.isCanceled, progress)
             return not self.isCanceled()
         except InterruptedError:
             return False
@@ -53,13 +67,14 @@ class FreeBasinDialog(QDialog):
         super().__init__(parent or iface.mainWindow())
         self.iface, self.on_result = iface, on_result
         self.setObjectName('HidroCAUMAXDelineadoCuenca')
-        self.setWindowTitle('HidroCAUMAX · Delineado Cuenca')
+        self.setWindowTitle('HidroCAUMAX · Cuenca hidrográfica')
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.resize(960, 680)
         self._task = None
         self._disposed = False
         self._base = None
         self._references = []
+        self._reference = None
         self._marker = None
         self._picked = None
         layout = QVBoxLayout(self)
@@ -71,6 +86,9 @@ class FreeBasinDialog(QDialog):
         for label, style in BASEMAPS:
             self.background.addItem(label, style)
         row.addWidget(self.background)
+        peninsula = QPushButton('Península', self)
+        peninsula.clicked.connect(lambda: self._overview())
+        row.addWidget(peninsula)
         self.canvas = QgsMapCanvas(self)
         self.canvas.setCanvasColor(QColor('#f2f4f4'))
         self.canvas.setDestinationCrs(QgsCoordinateReferenceSystem(CRS))
@@ -104,10 +122,14 @@ class FreeBasinDialog(QDialog):
         coords.addStretch()
         layout.addLayout(coords)
         layout.addWidget(self.canvas, 1)
-        self.instruction = QLabel('Haz clic con el botón izquierdo en el punto exacto de cierre. '
-                                  'La rueda del ratón permite acercar o alejar.', self)
+        self.instruction = QLabel('Acércate con la rueda y haz clic en cualquier punto de cierre. '
+            'Se descargará el MDT de 25×25m del IGN y se calcularán la red D8 y la divisoria. '
+            'En Análisis de cuenca podrás cambiar de resolución, abrir Satélite o generar un hidrograma.', self)
         self.instruction.setWordWrap(True)
         layout.addWidget(self.instruction)
+        self.keep_grid = QCheckBox(self)
+        self.keep_grid.hide()
+        layout.addWidget(self.keep_grid)
         attribution = QLabel('Cartografía: © Google y proveedores de imágenes · Búsqueda: CartoCiudad (IGN)', self)
         layout.addWidget(attribution)
         bottom = QHBoxLayout()
@@ -138,13 +160,33 @@ class FreeBasinDialog(QDialog):
             main = iface.mapCanvas()
             extent = QgsCoordinateTransform(main.mapSettings().destinationCrs(),
                 self.canvas.mapSettings().destinationCrs(), QgsProject.instance()).transformBoundingBox(main.extent())
-            if extent.isEmpty() or extent.width() <= 0 or extent.height() <= 0:
+            if (extent.isEmpty() or not extent.intersects(QgsRectangle(*PENINSULA))
+                    or extent.width() > 2000000 or extent.width() < 5):
                 raise ValueError('Extensión vacía')
         except Exception:
-            extent = QgsRectangle(100000, 3950000, 900000, 4900000)
+            extent = QgsRectangle(*PENINSULA)
         self.canvas.setExtent(extent)
         self.canvas.refresh()
         self.finished.connect(self.dispose)
+
+    def _overview(self):
+        self.canvas.setExtent(QgsRectangle(*PENINSULA))
+        self.canvas.refresh()
+
+    def show_reference(self, result):
+        from .watershed_layers import framed_extent, map_layers
+        layers = map_layers(result)
+        self._reference = result
+        self.keep_grid.setText(f'Conservar MDT de {result.analysis.cell_width:g} m y su red D8')
+        self.keep_grid.setChecked(True)
+        self.keep_grid.show()
+        self.instruction.setText('Haz clic sobre el nuevo cierre. Para salir de la malla actual '
+                                 'desmarca «Conservar MDT». Se descargará el MDT25 para la nueva zona.')
+        self._references.extend(layers)
+        self._refresh_layers()
+        self.canvas.setExtent(framed_extent(layers[1], self.canvas))
+        self.canvas.refresh()
+        self.status.setText('La red azul y la divisoria anterior sirven de referencia. Elige el nuevo cierre.')
 
     def _set_pick(self, enabled):
         self.pick_button.setChecked(bool(enabled))
@@ -232,8 +274,9 @@ class FreeBasinDialog(QDialog):
         self.x_field.setText(f'{x:.3f}')
         self.y_field.setText(f'{y:.3f}')
         try:
-            directory = results_directory('DelineadoCuenca', create=True)
-            task = self._task = FreeBasinTask(x, y, directory, self._completed)
+            directory = results_directory('DelineadoCuenca', uuid4().hex[:12], create=True)
+            task = self._task = FreeBasinTask(x, y, directory, self._completed, standalone=True,
+                reference=self._reference if self.keep_grid.isChecked() else None)
             task.progress_text.connect(self._progress)
             self.progress.setValue(0)
             self.progress.show()
@@ -263,13 +306,13 @@ class FreeBasinDialog(QDialog):
             return
         self._task = None
         self.cancel_button.setEnabled(False)
-        if not success:
+        if not success or task.isCanceled():
             self.progress.hide()
             self.status.setText(task.error or 'Cálculo cancelado. Selecciona de nuevo el cierre.')
             return
         self.progress.setValue(100)
         try:
-            self.on_result(task.result, (task.x, task.y), self.canvas.extent())
+            self.on_result(task.result)
         except Exception as error:
             self.status.setText('No se ha podido abrir el análisis: ' + str(error))
             return

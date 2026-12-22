@@ -133,7 +133,7 @@ def style_query_network(project):
             layer.setCustomProperty('HidroCAUMAX/query_network_style', NETWORK_STYLE_REVISION)
         layer.setCustomProperty('HidroCAUMAX/query_network_pink', True)
 
-def terrain_background(project, native_group):
+def terrain_background(project, native_group=None):
     """Switch the native overview background without changing extent or CRS."""
     root = project.layerTreeRoot()
     terrain = next((layer for layer in project.mapLayers().values()
@@ -155,7 +155,7 @@ def terrain_background(project, native_group):
     if node is not None:
         node.setItemVisibilityChecked(True)
         node.setExpanded(False)
-    for original in native_group.findLayers():
+    for original in native_group.findLayers() if native_group is not None else ():
         if original.layer() and original.layer().name() == 'Mapas raster del IGN':
             original.setItemVisibilityChecked(False)
     if root.hasCustomLayerOrder():

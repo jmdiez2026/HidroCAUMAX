@@ -216,6 +216,58 @@ class SmallRationalIntegrationTest(unittest.TestCase):
         self.assertEqual(self.settings.value('/caumax/basinsize'), 10)
         self.assertEqual(self.paths, original_paths)
 
+    def test_existing_free_outlet_reuses_terrain_and_selected_po(self):
+        from caumax_consulta.rational_small import SmallTerrain
+        terrain = SmallTerrain.from_result(*self.point, self.terrain)
+        self.assertTrue(self.binding.small.use_delineation(terrain, period=25, po=17.36))
+        self.builder.assert_not_called()
+        self.assertEqual(self.dialog.basinCalc.cellsize, 25)
+        self.assertEqual(self.dialog.basinCalc.area, self.terrain.analysis.area_m2)
+        self.assertEqual(float(self.dialog.txtP0.text()), 17.36)
+        self.assertEqual(self.dialog.comboReturnPeriod.currentText(), '25')
+        self.binding.basin_button.click()
+        query, = self.queries
+        self.assertEqual((query.x, query.y), self.point)
+        self.assertEqual((query.dem_path, query.directions_path), self.fine)
+        self.assertEqual(self.settings.value('/caumax/basinsize'), 10)
+
+    def test_free_origin_retains_station_manual_pd_and_owns_save_and_return(self):
+        from qgis.PyQt.QtWidgets import QDialog
+        from caumax_consulta.hidromet_rainfall import load_package, selected_pd
+        from caumax_consulta.rational_small import SmallTerrain
+        source = QDialog(self.window)
+        source.setAttribute(Qt.WA_DontShowOnScreen)
+        source.analysis = self.terrain.analysis
+        source._disposed = source._delineation_cleared = False
+        source._resolution_pending = source._surface_pending = False
+        source._surface_valid = True
+        source._saved_hidromet = dict(choice='gumbel', period=25., manual=None,
+            package=load_package(Path(__file__).parent/'fixtures'/'hidromet.hidromet'))
+        source._torrentiality_controller = Mock()
+        source._torrentiality_controller.rational_input.return_value = None
+        source.set_free_flow = Mock()
+        source._refresh_snczi_storm_inputs = Mock()
+        source.basin_hydrology_widget = Mock()
+        source.save_project_button = Mock()
+        source._basin_hydrology_busy = Mock(return_value=False)
+        source._internal_po_controller = SimpleNamespace(busy=False)
+        source._choose_save_project = Mock()
+        terrain = SmallTerrain.from_result(*self.point, self.terrain)
+        self.assertTrue(self.binding.small.use_delineation(terrain, period=25, po=17.36, source=source))
+        self.assertAlmostEqual(self.binding.flow_result['inputs']['txtRainfall'],
+                               selected_pd(source._saved_hidromet,25), places=2)
+        source.set_free_flow.assert_called()
+        self.assertIsNot(source._saved_hidromet,self.dialog._hidrocaumax_hidromet)
+        self.layers._form_pd_edited(self.binding,101.)
+        self.assertEqual(source._saved_hidromet['manual'],101.)
+        source._refresh_snczi_storm_inputs.assert_called()
+        source.basin_hydrology_widget._edit_rainfall.assert_not_called()
+        self.binding.application_button.click()
+        source._choose_save_project.assert_called_once_with(parent=self.dialog)
+        self.binding.basin_button.click()
+        self.assertTrue(source.isVisible())
+        self.assertEqual(self.queries,[])
+
     def test_entered_point_keeps_regional_limit(self):
         self.zone = 72
         d = self.dialog

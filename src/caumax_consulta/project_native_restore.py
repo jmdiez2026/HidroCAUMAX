@@ -580,6 +580,8 @@ def open_native_session(plugin, saved, *, project=None):
     if getattr(plugin, '_enabled', True) is False:
         raise ValueError('Las herramientas HidroCAUMAX están desactivadas. '
                          'Selecciona «Restaurar herramientas HidroCAUMAX» antes de abrir un proyecto.')
+    if kind == 'free_basin':
+        return plugin._show_free_analysis(saved.query, saved=saved, project=project)
     action = _native_action(plugin.iface, kind)
     if getattr(plugin, '_opening_saved_project', False):
         raise ValueError('Ya se está abriendo un proyecto guardado.')

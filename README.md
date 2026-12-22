@@ -4,10 +4,18 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 [Manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.292**. -->
+<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.294**. -->
 
 ## Novedades de la versión 1.0.5
 
+- **Cuenca hidrográfica** permite marcar el cierre en Google Terrain sin usar las redes violeta o negra. Descarga el MDT de 25 m del IGN, calcula D8 y abre Análisis de cuenca. Puedes cambiar de resolución, revisar la red local y pasar a Satélite, Hidrograma o Método racional desde esa divisoria. El archivo `.hidrocuenca` conserva el MDT activo y el último cálculo IC-5.2 de esa divisoria. Revisa la tabla y la gráfica en **Caudales Máximos**. Si cambias el P₀, la lluvia o el período, pulsa **Método racional** para actualizar el caudal.
+- **Usar cuenca delineada** en los dos menús de la barra identifica el área y el MDT. En el Método racional, **Guardar** y **Análisis Cuenca** conservan el proyecto de origen. El ajuste de HidroMET y la consulta puntual de las capas del SNCZI se guardan por separado. **Guardar Divisoria** identifica la celda del MDT cuando se puede verificar.
+- **Satélite** permite aplicar el P₀ supervisado al análisis coincidente. **Hidrograma** recupera el episodio vinculado a la cuenca abierta y guarda los cambios del análisis junto con la simulación.
+- En **Morfometría → Morfología avanzada de la cuenca**, mide el eje y las anchuras, selecciona intervalos de altitud, pendiente y TRI en el mapa y compara la hipsometría y los órdenes de Strahler de la red D8. Puedes exportar PDF y CSV desde los tres accesos al análisis.
+- En **Lluvias Máximas**, elige el período y el escenario del CEDEX. **Aplicar Ccc al Método Racional** guarda la elección para el próximo cálculo de cierre libre. **Capas de máximos** consulta el SNCZI en las coordenadas del clic y muestra el perfil de la cuenca. Si el punto carece de dato, el cierre y el caudal IC-5.2 se conservan.
+- El cierre libre admite también **1 m** donde haya datos originales disponibles y **0,5 m** si existe cobertura del servicio o se aporta un MDT local de esa resolución.
+- **MDT de 2×2 m** busca hojas del CNIG en Descargas y en la carpeta de resultados MDT02. Comprueba los servicios autonómicos según la zona. Usa cotas de 2 m en Castilla y León, Navarra y Cataluña, y la media de cuatro cotas de 1 m en Andalucía, Euskadi y la Comunitat Valenciana. Si falta cobertura, consulta el aviso de hojas MTN25 y pulsa **Abrir MDT02 del CNIG…**. Tras descargarlas, vuelve a marcar 2 m o selecciona los archivos manualmente.
+- **Nuevo punto** permite recolocar el cierre en la malla que estás viendo. Desmarca **Conservar MDT** para iniciar otra delimitación con el MDT25. **Exportar D8** guarda el terreno, las direcciones o las tres capas vectoriales en GeoPackage.
 - En **Método racional**, marca **Cuenca pequeña · MDT25** y pulsa **Seleccionar en mapa** para calcular el caudal de un arroyo fuera de la red negra. HidroCAUMAX delimita la cuenca desde la celda de 25 m del clic y conserva la configuración de CAUMAX.
 - En **Funciones de distribución** de [HidroMET](https://hidromet-esp.streamlit.app), pulsa **Exportar para HidroCAUMAX**. En **Método racional**, junto al enlace a la serie histórica, pulsa el botón **HidroMET** con el icono azul oficial y abre el archivo `.hidromet`. Compara Gumbel, SQRT-ET máx y Log-Pearson III para tu periodo de retorno. Elige un ajuste, el máximo, la media o el mínimo.
 - **CEDEX** sigue siendo la fuente inicial. Puedes editar Pd-T con cualquiera de las fuentes, borrar la sustitución para recuperar el valor de cálculo o volver a CEDEX desde el selector. El proyecto conserva los ajustes de la estación sin depender del fichero original.
@@ -210,7 +218,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.292
+python scripts/build_release.py --output dist --tag v1.0.294
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -218,8 +226,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_292.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.292 --reuse-zip dist/HidroCAUMAX_v1_0_292.zip --installer dist/HidroCAUMAX_v1_0_292_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_294.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.294 --reuse-zip dist/HidroCAUMAX_v1_0_294.zip --installer dist/HidroCAUMAX_v1_0_294_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

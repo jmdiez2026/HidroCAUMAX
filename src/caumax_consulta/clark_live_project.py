@@ -5,7 +5,6 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QObject
 
 from .clark_context import capture
-from .flow_quantiles import is_free_basin_query
 
 
 _CANCELLED = 'Se canceló la preparación del proyecto de cuenca.'
@@ -76,7 +75,7 @@ def prepare_live_basin(dialog, destination, context, callback):
     try:
         if not _available(dialog):
             raise ValueError(_CANCELLED)
-        if Path(destination).suffix.lower() != '.hidrocuenca' or is_free_basin_query(dialog.query):
+        if Path(destination).suffix.lower() != '.hidrocuenca':
             raise ValueError('Selecciona una consulta o aplicación para guardar una cuenca completa.')
         controller = dialog._resolution_controller
         if dialog._saving_project or (controller and controller.busy):

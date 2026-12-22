@@ -26,6 +26,8 @@ def classify_session(loaded_session: Any) -> str:
         raise ValueError('El proyecto no incluye una consulta válida.')
     kind = getattr(query, 'source_kind', 'caumax_raster')
     context = getattr(query, 'rational_context', None)
+    if kind == 'free_basin' and context is None:
+        return kind
     if kind == 'caumax_raster':
         if context is not None:
             raise ValueError('La consulta de caudales contiene datos IC-5.2 incompatibles.')
@@ -38,7 +40,7 @@ def classify_session(loaded_session: Any) -> str:
 
 
 def open_validated_json(source: Any, *, loader: Callable, open_snczi: Callable,
-                        open_rational: Callable) -> RoutedSession:
+                        open_rational: Callable, open_free_basin=None) -> RoutedSession:
     """Validate once and dispatch exactly once, with no path-based guessing.
 
     The native callbacks must be implemented and integration-tested in QGIS.
@@ -46,7 +48,11 @@ def open_validated_json(source: Any, *, loader: Callable, open_snczi: Callable,
     """
     loaded = loader(source)
     kind = classify_session(loaded)
-    if kind == 'snczi':
+    if kind == 'free_basin':
+        if open_free_basin is None:
+            raise ValueError('Abre la cuenca de cierre libre desde la barra de HidroCAUMAX.')
+        open_free_basin(loaded)
+    elif kind == 'snczi':
         open_snczi(loaded)
     else:
         open_rational(loaded)

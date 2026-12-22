@@ -92,6 +92,25 @@ def _basin_results(display):
             or getattr(display, '_incoming_rational_query', None) is not None):
         return
     query = display.query
+    if query.source_kind == 'free_basin':
+        from .free_basin_rational import flow_record
+        official = getattr(display, '_free_maximum', None)
+        if official:
+            point = official['point']
+            click = _outlet(point['x'], point['y'], point['crs_wkt'])
+            for period, flow in zip(official['periods'], official['flows']):
+                if flow is not None and math.isfinite(flow) and flow > 0:
+                    yield ReachSource(f'SNCZI · celda del clic · T = {period} años', click, flow)
+        saved = getattr(display, '_free_flow', None)
+        if not saved or flow_record(display.analysis, saved['result']) != saved:
+            return
+        panel = display.rational_frequency_widget
+        if panel.frequency is None or panel._calculation_identity != (None, saved['result']):
+            return
+        analysis = display.analysis
+        outlet = _outlet(analysis.outlet_x, analysis.outlet_y, analysis.crs_wkt)
+        yield from _quantiles(panel.frequency.model, outlet, 'IC-5.2 · Cierre libre')
+        return
     if query.source_kind != 'rational':
         return
     context = query.rational_context

@@ -26,6 +26,40 @@ def _double_field(name, precision=10):
     return QgsField(name, QVariant.Double, "", 32, precision)
 
 
+def basin_origin(query):
+    source = getattr(query, 'source_kind', 'caumax_raster')
+    return {'free_basin': 'de cierre libre', 'rational': 'Método racional'}.get(source, 'CAUMAX')
+
+
+def outlet_cell(result, query):
+    """Keep the original CAUMAX cell, or locate the free outlet on its active DEM."""
+    if getattr(query, 'source_kind', '') != 'free_basin':
+        return getattr(query, 'cell', None)
+    from .basin import _geotransform, _open_raster
+    from .grid import cell_at_point
+
+    # Free projects deliberately have no query.cell. A missing or replaced
+    # raster must not prevent export of the saved geometry or invent a row.
+    path = Path(str(getattr(query, 'dem_path', '') or ''))
+    try:
+        if not path.is_file():
+            return None
+        dem = _open_raster(path, 'MDT')
+        x0, dx, _, y0, _, dy = _geotransform(dem, 'MDT')
+        cols, rows = dem.RasterXSize, dem.RasterYSize
+        if (QgsCoordinateReferenceSystem.fromWkt(dem.GetProjection()) !=
+                QgsCoordinateReferenceSystem.fromWkt(result.crs_wkt)
+                or not math.isclose(dx, result.cell_width)
+                or not math.isclose(-dy, result.cell_height)):
+            return None
+        cell = cell_at_point(result.outlet_x, result.outlet_y, x0, y0 + rows * dy,
+                             x0 + cols * dx, y0, cols, rows)
+        if math.hypot(cell.x - result.outlet_x, cell.y - result.outlet_y) < 1e-6:
+            return cell
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
 def make_layer(result, query):
     """Return one memory MultiPolygon with values from result and query.
 
@@ -55,13 +89,16 @@ def make_layer(result, query):
         raise ValueError("La superficie y el perímetro deben ser positivos y finitos.")
     if not math.isclose(geometry.area(), area, rel_tol=1e-8, abs_tol=1e-4):
         raise ValueError("La superficie de la geometría no coincide con la cuenca calculada.")
-    if query.cell is None:
+    free = getattr(query, 'source_kind', '') == 'free_basin'
+    cell = outlet_cell(result, query)
+    if cell is None and not free:
         raise ValueError("No se conocen la fila y la columna de la celda consultada.")
     metrics = shape_metrics(area, perimeter)
     rational = getattr(query, 'source_kind', 'caumax_raster') == 'rational'
-    origin = 'Método racional' if rational else 'CAUMAX'
-    period_text = 'T pendiente' if query.period is None else 'T = %s años' % query.period
-    layer = QgsVectorLayer("MultiPolygon", "Cuenca %s · %s" % (origin, period_text), "memory")
+    title = 'Cuenca ' + basin_origin(query)
+    if not free:
+        title += ' · ' + ('T pendiente' if query.period is None else 'T = %s años' % query.period)
+    layer = QgsVectorLayer("MultiPolygon", title, "memory")
     if not layer.isValid():
         raise ValueError("No se ha podido crear la capa de la cuenca.")
     layer.setCrs(crs)
@@ -70,14 +107,17 @@ def make_layer(result, query):
         _double_field("X_CIERRE"), _double_field("Y_CIERRE"),
         _double_field("AREA_KM2"), _double_field("PERIM_KM"),
         _double_field("KC_GRAV"), _double_field("IC_CIRC"),
-        QgsField("FILA_MDT" if rational else "FILA_Q", QVariant.LongLong, "", 20),
-        QgsField("COL_MDT" if rational else "COL_Q", QVariant.LongLong, "", 20),
+        QgsField("FILA_MDT" if rational or free else "FILA_Q", QVariant.LongLong, "", 20),
+        QgsField("COL_MDT" if rational or free else "COL_Q", QVariant.LongLong, "", 20),
         QgsField("N_CELDAS", QVariant.LongLong, "", 20),
         _double_field("RES_X_M"), _double_field("RES_Y_M"),
     ]
     if rational:
         fields.extend([QgsField('ORIGEN', QVariant.String, '', 24),
                        QgsField('ESTADO_Q', QVariant.String, '', 16)])
+    elif free:
+        fields.extend([QgsField('ORIGEN', QVariant.String, '', 24),
+                       _double_field('X_CLIC'), _double_field('Y_CLIC')])
     provider = layer.dataProvider()
     if not provider.addAttributes(fields):
         raise ValueError("No se han podido crear los atributos de la cuenca.")
@@ -87,11 +127,14 @@ def make_layer(result, query):
     attributes = [
         query.flow, query.period, result.outlet_x, result.outlet_y,
         area / 1e6, perimeter / 1000, metrics.compactness, metrics.circularity,
-        int(query.cell.row) + 1, int(query.cell.col) + 1, int(result.cell_count),
+        int(cell.row) + 1 if cell else None, int(cell.col) + 1 if cell else None,
+        int(result.cell_count),
         result.cell_width, result.cell_height,
     ]
     if rational:
         attributes.extend(['Metodo racional', 'pendiente' if query.flow is None else 'calculado'])
+    elif free:
+        attributes.extend(['Cierre libre', query.x, query.y])
     feature.setAttributes(attributes)
     added, _ = provider.addFeatures([feature])
     if not added:
@@ -156,6 +199,8 @@ def write_layer(layer, destination):
 
 
 def suggested_filename(query):
+    if getattr(query, 'source_kind', '') == 'free_basin':
+        return f'cuenca_libre_X{query.x:.3f}_Y{query.y:.3f}.shp'
     origin = 'Racional' if getattr(query, 'source_kind', 'caumax_raster') == 'rational' else 'CAUMAX'
     period = '' if query.period is None else '_T%s' % format(query.period, 'g')
     return 'cuenca_' + origin + period + '.shp'

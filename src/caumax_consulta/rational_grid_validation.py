@@ -113,10 +113,10 @@ def verify_rational_climate_crs(dem_path, climate_paths):
 
 
 
-def verify_fine_rational_pair(dem_path, d8_path, x, y):
+def verify_fine_rational_pair(dem_path, d8_path, x, y, *, local_step=None):
     """Verify real 25/5 m sources and the exact rational calculation outlet.
 
-    Returns None if the MDT is not 25 or 5 m; otherwise an inspection result.
+    An explicitly linked local terrain may have a finer native grid.
     Raises ValueError for invalid sources, masks, CRS or outlet coverage.
     D8 and MDT may have different dimensions if they share the same origin,
     pixel size, CRS and cover the selected outlet; CAUMAX's detailed basin
@@ -131,9 +131,9 @@ def verify_fine_rational_pair(dem_path, d8_path, x, y):
         resolution = abs(dem_transform[1])
         if not any(math.isclose(resolution, size, rel_tol=0, abs_tol=1e-7)
                    and math.isclose(-dem_transform[5], size, rel_tol=0, abs_tol=1e-7)
-                   for size in _FINE):
+                   for size in (_FINE if local_step is None else (local_step,))):
             return None
-        size = round(resolution)
+        size = round(resolution) if local_step is None else local_step
         directions = _open(d8_path, 'D8 ESRI')
         direction_transform, d8_crs = _grid(directions, 'D8')
         if (not dem_crs.IsSame(d8_crs)

@@ -1,0 +1,312 @@
+"""An arbitrary outlet, its D8 network and its consumers in a clean QGIS project."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+import numpy as np
+from osgeo import gdal, ogr
+from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsProject, QgsRectangle
+from qgis.gui import QgsMapCanvas, QgsMessageBar
+from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QAction, QMainWindow
+
+from caumax_consulta import free_basin, free_basin_products
+from caumax_consulta.native_plugin import NativeCaumaxPlugin
+from caumax_consulta.portable_project import unpack_project
+from caumax_consulta.project_native_restore import open_native_session
+from caumax_consulta.satellite_dialog import SatelliteDialog
+from caumax_consulta.terrain import analyze_basin
+
+
+class FreeBasinChain(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QgsApplication.instance() or QgsApplication([], False)
+        cls.app.initQgis()
+
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        self.project = QgsProject.instance()
+        self.crs = QgsCoordinateReferenceSystem('EPSG:25830')
+        self.project.setCrs(self.crs)
+        self.click = (400308.25, 4649382.75)
+        self.source = self.grid(25)
+
+    def grid(self, step):
+        # The outlet is deliberately off centre. All 24 x 24 interior cells
+        # converge on its column, then drain south. The outer ring stays dry.
+        row, col = np.indices((26, 26))
+        z = 200. + abs(col-12) + (24-row)
+        codes = np.zeros_like(row)
+        codes[1:25, 1:12] = 1
+        codes[1:25, 13:25] = 16
+        codes[1:25, 12] = 4
+        x, y = self.click
+        for name, array, dtype in (('mdt', z, gdal.GDT_Float32), ('d8', codes, gdal.GDT_Byte)):
+            path = self.directory / f'{name}_{step}.tif'
+            ds = gdal.GetDriverByName('GTiff').Create(str(path), 26, 26, 1, dtype)
+            ds.SetProjection(self.crs.toWkt())
+            ds.SetGeoTransform(((x//step-12)*step, step, 0, (y//step+25)*step, 0, -step))
+            ds.GetRasterBand(1).WriteArray(array)
+            ds = None
+        dem = str(self.directory / f'mdt_{step}.tif')
+        d8 = str(self.directory / f'd8_{step}.tif')
+        return SimpleNamespace(analysis=analyze_basin(d8, dem, x, y), dem_path=dem,
+                               directions_path=d8, metadata={})
+
+    def test_morphology_matches_active_mdt_and_quantiles_are_at_original_click(self):
+        from caumax_consulta.basin_morphology import calculate
+        from caumax_consulta.basin_maximum import closure_quantiles
+        s = self.source
+        args = (s.analysis,s.dem_path,s.directions_path)
+        data = calculate(*args)
+        self.assertEqual(data.area,360000.)
+        self.assertEqual(data.connected,data.area)
+        self.assertEqual(len(data.distributions),3)
+        for field,key in zip(data.distributions,('zmean_m','tri_m','slope_d8_pct')):
+            self.assertAlmostEqual(field.mean,s.analysis.values[key])
+            self.assertAlmostEqual(field.area.sum(),s.analysis.area_m2)
+        qs = closure_quantiles(s.analysis,25,paths=[s.dem_path]*6)
+        self.assertEqual((qs['point']['x'],qs['point']['y']),self.click)
+        self.assertEqual(qs['flows'],[200.]*6)
+        self.assertEqual(closure_quantiles(s.analysis,25,paths={})['flows'],[None]*6)
+        with self.assertRaises(InterruptedError):
+            calculate(*args,cancelled=lambda:True)
+
+    def test_advanced_morphology_counts_partial_cells_on_the_active_contour(self):
+        from caumax_consulta.basin_morphology import calculate
+        s = self.source
+        geometry = ogr.CreateGeometryFromWkb(bytes(s.analysis.geometry_wkb))
+        # A ten metre inset keeps exactly the same cell centres on the 25 m grid.
+        inset = geometry.Buffer(-10.)
+        analysis = analyze_basin(s.directions_path, s.dem_path, *self.click,
+                                 surface_wkb=inset.ExportToWkb())
+        data = calculate(analysis,s.dem_path,s.directions_path)
+        self.assertAlmostEqual(data.area,580.**2)
+        self.assertAlmostEqual(data.connected,data.area)
+        for field,key in zip(data.distributions,('zmean_m','tri_m','slope_d8_pct')):
+            self.assertAlmostEqual(field.mean,analysis.values[key])
+            self.assertAlmostEqual(field.valid_m2,data.area)
+
+    def test_exact_outlet_network_and_cancel(self):
+        result = free_basin_products.build_layers(self.source, self.directory)
+        self.assertEqual(result.analysis.cell_count, 576)
+        ds = ogr.Open(str(result.path))
+        self.assertEqual(ds.GetLayerByName('divisoria').GetNextFeature()['area_m2'], 360000)
+        point = ds.GetLayerByName('cierre').GetNextFeature()
+        self.assertEqual(point.GetGeometryRef().GetPoint()[:2], self.click)
+        self.assertNotEqual(point['x_celda'], self.click[0])
+        network = ds.GetLayerByName('red_d8')
+        self.assertGreater(result.segments, 0)
+        self.assertTrue(any(f['area_fin_m2'] == 360000 for f in network))
+        ds = None
+        with self.assertRaises(InterruptedError):
+            free_basin_products.build_layers(self.source, self.directory, cancelled=lambda: True)
+        self.assertTrue(result.path.is_file())
+
+    def test_adjust_on_native_2m_grid_preserves_original_and_has_no_network_dependency(self):
+        source = self.grid(2)
+        first = free_basin_products.build_layers(source, self.directory)
+        x, y = self.click
+        with patch.object(free_basin, 'discover_resolutions', side_effect=AssertionError):
+            moved = free_basin_products.redelineate(first, x, y+4, self.directory/'new',
+                                                    lambda: False, lambda *_: None)
+            self.assertEqual(moved.analysis.cell_width, 2)
+            self.assertEqual(moved.analysis.cell_count, 22*24)
+            self.assertEqual(moved.analysis.selected_y, y+4)
+            self.assertEqual(first.analysis.cell_count, 576)
+            self.assertNotEqual(first.terrain.dem_path, moved.terrain.dem_path)
+            with self.assertRaisesRegex(ValueError, 'fuera de la malla'):
+                free_basin_products.redelineate(first, x+500, y, self.directory/'outside',
+                                                lambda: False, lambda *_: None)
+
+    def test_coverage_gap_and_mismatched_closure(self):
+        option = SimpleNamespace(available=True, resolution_m=25)
+        self.source.analysis.diagnostics['tri_excluded_cells'] = 1
+        with patch.object(free_basin, 'discover_resolutions', return_value=[option]), \
+                patch.object(free_basin, 'download_dem', return_value=self.source.dem_path), \
+                patch.object(free_basin, 'analyze_dem', return_value=self.source):
+            with self.assertRaisesRegex(ValueError, 'sin cotas'):
+                free_basin.build_free_basin(*self.click, self.directory, standalone=True)
+        with self.assertRaisesRegex(ValueError, 'otro cierre'):
+            free_basin.build_free_basin(400005., 4649382., self.directory, step=5,
+                                        reference=self.source.analysis, standalone=True)
+
+    def _wait(self, dialog):
+        for _ in range(200):
+            QTest.qWait(30)
+            if (not dialog._resolution_pending and not dialog._surface_pending
+                    and not dialog._smoothing_timer.isActive() and not dialog._basin_hydrology_busy()
+                    and not dialog._auto_hydrology_timer.isActive()):
+                return
+        self.fail(dialog.status.text())
+
+    def _check_consumers(self, plugin, dialog, *, toolbar=False):
+        if toolbar:
+            plugin._toolbar_tool('clark')
+            plugin._toolbar_tool('satellite')
+        else:
+            dialog.hydrograph_button.click()
+            dialog.satellite_button.click()
+        self.assertIs(plugin._clark_dialog._context.analysis, dialog.analysis)
+        self.assertEqual(plugin._clark_dialog._context.directions, dialog.query.directions_path)
+        satellite = plugin._satellite
+        self.assertEqual(satellite.boundary.currentData(), dialog._boundary_layers.layers['original'].id())
+        self.assertAlmostEqual(satellite._area.basin_km2, dialog.analysis.area_m2 / 1e6)
+        self.assertIs(plugin._satellite_basin(dialog._boundary_layers.key, satellite._area), dialog)
+
+    def test_active_grid_goes_to_both_tools_and_survives_reopen(self):
+        from caumax_consulta import native_layers_view
+        window = QMainWindow()
+        canvas = QgsMapCanvas(window)
+        canvas.setDestinationCrs(self.crs)
+        canvas.setExtent(QgsRectangle(399000, 4648000, 401000, 4651000))
+        bar = QgsMessageBar(window)
+        iface = SimpleNamespace(mapCanvas=lambda:canvas, mainWindow=lambda:window,
+            messageBar=lambda:bar, activeLayer=lambda:None, setActiveLayer=Mock(), layerTreeView=Mock())
+        plugin = NativeCaumaxPlugin(iface)
+        plugin._enabled = True
+        plugin.free_basin_action = plugin.clark_action = plugin.satellite_action = QAction(window)
+        held = set(self.project.mapLayers())
+        for mock in (patch.object(native_layers_view, 'terrain_background'),
+                     patch.object(SatelliteDialog, '_reset_dates'),
+                     patch('caumax_consulta.boundary_layers.storage_directory', return_value=self.directory),
+                     patch('caumax_consulta.project_native_restore._native_action',
+                           side_effect=AssertionError('unexpected CAUMAX dialog'))):
+            mock.start()
+            self.addCleanup(mock.stop)
+        try:
+            d = plugin._free_basin_ready(free_basin_products.build_layers(self.source, self.directory))
+            self._wait(d)
+            self.assertEqual(d._active_resolution_key, '25')
+            self.assertEqual(set(d.resolution_checkboxes), {'25', '5', '2', '1', '0.5'})
+            self.assertIsNone(d.query.flow)
+            self.assertTrue(all(d.analysis_tabs.isTabVisible(i) for i in range(6)))
+            self.assertTrue(d.report_button.isVisible())
+            self.assertTrue(d.open_project_button.isVisible())
+            from caumax_consulta.basin_hydrology import basin_fingerprint
+            climate = dict(period=25., factor=1.1, fingerprint=basin_fingerprint(d.analysis),
+                           rcp='RCP4.5', horizon='2041-2070', valid_fraction=1.,
+                           sources=[self.source.dem_path]*2)
+            self.assertEqual(d._climate_panel._context()[1],25)
+            d._climate_panel._apply_handler(climate)
+            self.assertEqual(d._free_climate.selection()['factor'],1.1)
+            d.basin_hydrology_widget.period_spin.setValue(5)
+            self.assertIsNone(d._climate_panel._context())
+            self.assertIsNone(d._free_climate.selection())
+            with self.assertRaises(ValueError):
+                d._free_climate.select(climate)
+            d.basin_hydrology_widget.period_spin.setValue(25)
+            d.set_free_flow(dict(period=25., flow=3.14))
+            self.assertIsNone(d.query.flow)
+            self.assertIn('3,14', d.rational_frequency_widget.heading.text())
+            d.morphology_button.click()
+            morph = d._morphology_dialog
+            def wait_for_morphology():
+                for _ in range(200):
+                    QTest.qWait(20)
+                    if morph.task is None:
+                        break
+                self.assertIsNotNone(morph.data, morph.status.text())
+                self.assertIs(morph.analysis,d.analysis)
+                self.assertEqual(morph.data.area,d.analysis.area_m2)
+            wait_for_morphology()
+            morph.mode.setCurrentText('TRI de Riley')
+            morph.table.selectRow(0)
+            self.assertEqual(morph.selected,0)
+            from caumax_consulta.morphology_charts import export
+            for extension in ('pdf','csv'):
+                path = self.directory/('morph.'+extension)
+                export(path,morph.data,d.analysis)
+                self.assertGreater(path.stat().st_size,500)
+            with patch('caumax_consulta.basin_maximum._source_paths',return_value=['']*6):
+                d.maximum_button.click()
+                self.assertEqual(d._maximum_dialog.view.snapshot()['flows'],[None]*6)
+                d._maximum_dialog.close()
+            self.assertIn('3,14', d.rational_frequency_widget.heading.text())
+            from caumax_consulta.reach_sources import sources
+            self.assertTrue(any(q.peak == 3.14 and 'Cierre libre' in q.label for q in sources(plugin)))
+            self.assertTrue(d.d8_open_button.isEnabled())
+            from qgis.PyQt.QtWidgets import QMenu, QFileDialog
+            path = self.directory/'exported.gpkg'
+            with patch.object(QMenu, 'exec_', new=lambda menu, pos: menu.actions()[-1]), \
+                    patch.object(QFileDialog, 'getSaveFileName', return_value=(str(path),'')):
+                d.d8_open_button.click()
+            self.assertEqual(ogr.Open(str(path)).GetLayerCount(), 3)
+            self._check_consumers(plugin, d)
+            fine = self.grid(5)
+            with patch.object(free_basin, 'build_free_basin', return_value=fine) as build:
+                d.resolution_checkboxes['5'].click()
+                self._wait(d)
+                self.assertEqual(build.call_args.args[:2], self.click)
+                self.assertTrue(build.call_args.kwargs['standalone'])
+                self.assertEqual(d.analysis.cell_width, 5.)
+                wait_for_morphology()
+                self.assertEqual(morph.mode.currentText(),'TRI de Riley')
+                morph.close()
+                self.assertIsNone(d._free_flow)
+                self.assertFalse(any('Cierre libre' in q.label for q in sources(plugin)))
+                self._check_consumers(plugin, d, toolbar=True)
+                d.resolution_checkboxes['25'].click()
+                self._wait(d)
+                build.assert_called_once()
+            self._check_consumers(plugin, d)
+            self.assertEqual(d._free_flow['result']['flow'], 3.14)
+            d._free_climate.select(climate)
+            from caumax_consulta.hidromet_rainfall import load_package
+            station = dict(package=load_package(Path(__file__).parent/'fixtures'/'hidromet.hidromet'),
+                           choice='mean', period=25., manual=110.)
+            d._saved_hidromet = station
+            with patch('caumax_consulta.basin_maximum._sample', side_effect=[None,2.,3.,4.,5.,6.]):
+                d.maximum_button.click()
+                d._maximum_dialog.view.period_spin.setValue(35)
+                d._maximum_dialog.close()
+            saved = d.save_project(self.directory / 'cuenca.hidrocuenca')
+            plugin._release_satellite()
+            plugin._close_dialogs()
+            self.project.removeMapLayers(list(set(self.project.mapLayers())-held))
+            for path in (self.source.dem_path, self.source.directions_path):
+                Path(path).rename(path+'.old')
+            project = unpack_project(saved)
+            d = open_native_session(plugin, project.saved, project=project)
+            self._wait(d)
+            self.assertEqual((d.query.x, d.query.y), self.click)
+            self.assertTrue(Path(d.query.dem_path).is_file())
+            self.assertTrue(d._resolution_controller.watersheds['25'].path.is_file())
+            self.assertEqual(d._free_flow['result']['flow'], 3.14)
+            self.assertEqual(d._free_climate.selection()['factor'],1.1)
+            self.assertEqual(d._saved_hidromet,station)
+            self.assertEqual(d._storm_inputs['precipitation_mm'],110.)
+            self.assertIn('HidroMET',d.storm_blocks_widget.source_label.text())
+            with patch('caumax_consulta.basin_maximum._sample', return_value=None) as sample:
+                d.maximum_button.click()
+                sample.assert_not_called()
+                self.assertEqual(d._maximum_dialog.view.period_spin.value(),35)
+                d._maximum_dialog.refresh.click()
+                self.assertEqual(d._maximum_dialog.view.snapshot()['flows'],[None,2.,3.,4.,5.,6.])
+                self.assertIn('Sin datos',d._maximum_dialog.header.text())
+                d._maximum_dialog.close()
+            self.assertTrue(any(q.peak==4. and 'SNCZI' in q.label for q in sources(plugin)))
+            self.assertIsNone(d.query.flow)
+            self.assertIsNotNone(d.rational_frequency_widget.frequency)
+            from caumax_consulta.reports import build_report_html
+            html = build_report_html(d.analysis, d.query, smoothing_state=d.get_smoothing_state())
+            self.assertIn('CIERRE LIBRE', html)
+            self.assertIn('Último cálculo IC-5.2', html)
+            self.assertIn('SNCZI · celda del clic',html)
+            self.assertNotIn('Caudal CAUMAX original', html)
+            self._check_consumers(plugin, d, toolbar=True)
+            tables = {layer.customProperty('HidroCAUMAX/free_table'): layer.geometryType()
+                      for layer in self.project.mapLayers().values()
+                      if layer.customProperty('HidroCAUMAX/free_table')}
+            self.assertEqual(tables, {'cierre': 0, 'red_d8': 1})
+        finally:
+            plugin._release_satellite()
+            plugin._close_dialogs()
+            self.project.removeMapLayers(list(set(self.project.mapLayers())-held))
+            window.close()
+            QTest.qWait(80)

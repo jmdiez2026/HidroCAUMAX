@@ -304,9 +304,10 @@ def validate_rational_context(context):
     if xoff + width > shape[1] or yoff + height > shape[0] or result['cell_count'] > width * height:
         raise ValueError('La máscara de la cuenca está fuera de la malla original.')
     result['geotransform'] = transform = _transform(result['geotransform'])
-    if small and (result['small_basin'] is not True or transform[1] != 25 or transform[5] != -25
+    if small and (result['small_basin'] is not True or transform[1] != -transform[5]
+                  or (transform[1] not in (25., 5.) and not 0 < transform[1] <= 2.)
                   or result['area_m2'] >= _MAX_AREA or result['cell_count'] < 2):
-        raise ValueError('La cuenca pequeña no corresponde al modo MDT25.')
+        raise ValueError('La cuenca no corresponde a una malla local del Método racional.')
     _reference(result['crs_wkt'])
     expected_area = result['cell_count'] * transform[1] * -transform[5]
     if not math.isclose(result['area_m2'], expected_area, rel_tol=1e-10, abs_tol=1e-5):
@@ -513,7 +514,7 @@ def capture_rational_query(dialog, *, flow_result=None, parameters_validated=Fal
     try:
         if terrain is not None:
             if (x, y) != (terrain.x, terrain.y):
-                raise ValueError('El cierre ha cambiado desde el cálculo del MDT25.')
+                raise ValueError('El cierre ha cambiado desde el cálculo del MDT.')
             dem_path, d8_path = terrain.paths
         else:
             provider = _layer_provider(dialog, calculator)

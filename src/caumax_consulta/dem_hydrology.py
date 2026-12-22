@@ -1186,6 +1186,12 @@ def analyze_dem(dem_path, outlet_x, outlet_y, cache_dir,
                     "cache_directory": str(cache), "requested_cache_directory": str(requested_cache),
                     "accumulation_path": accumulation_path,
                     "accumulation_cache_reused": accumulation_reused}
+        if (selected.width == selected.height == 2 and
+                dataset.GetMetadataItem('MDT_AGGREGATION') == 'mean_2x2' and
+                dataset.GetMetadataItem('MDT_NATIVE_RESOLUTION_M') in ('1', '1.0')):
+            metadata.update(native_resolution=(1.,1.), output_resolution=(2.,2.),
+                            elevation_source='MDT de 1 m · media 2×2',
+                            mdt_source=dataset.GetMetadataItem('MDT_PROVIDER') or '')
     finally:
         dataset = None
     _check(cancelled)
@@ -1209,6 +1215,8 @@ def analyze_dem(dem_path, outlet_x, outlet_y, cache_dir,
             'a su resolución original, resolviendo depresiones y planicies por búsqueda de coste. '
             'Las cotas, el TRI y la pendiente local se calculan sobre el MDT original, sin rellenarlo ni remuestrearlo.')
     notes = (*analysis.notes, routing_note)
+    if metadata.get('output_resolution') == (2.,2.):
+        notes = (metadata['mdt_source'] + '. Cada cota de 2 m promedia cuatro celdas de 1 m.', *notes)
     if snap is not None and snap.get('method') == 'reference_basin_d8':
         selection_note = (
             "Se selecciona el centro de celda admisible más cercano al clic original "

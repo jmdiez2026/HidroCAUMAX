@@ -98,7 +98,13 @@ def _read_project(path, area, *, linking):
             errors.append('Faltan los grupos de permeabilidad del IGME necesarios para calcular el P₀.')
         if linking and errors:
             raise ValueError(errors[0])
-        return SimpleNamespace(analysis=analysis, clc=clc, dem=dem, choice=choice,
+        free_key = None
+        if getattr(saved.query, 'source_kind', '') == 'free_basin':
+            # Use the same identity as the live outline, including the original
+            # click, effective outlet and resolution even after relocation.
+            from .boundary_layers import boundary_key
+            free_key = boundary_key(analysis, saved.query)
+        return SimpleNamespace(analysis=analysis, clc=clc, dem=dem, choice=choice, free_key=free_key,
                                overrides=overrides, sources=sources, po_error=' '.join(errors))
     except (OSError, RuntimeError, TypeError, AttributeError, KeyError, IndexError, OverflowError) as error:
         raise ValueError('No se pudieron leer los datos de P₀ del proyecto de cuenca.') from error

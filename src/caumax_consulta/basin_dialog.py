@@ -212,7 +212,7 @@ class BasinDialog(QDialog):
                       else None)
         super().__init__(qgis_owner if independent_window else parent)
         self.setObjectName('CaumaxCuencaHidrograficaDialog')
-        self.setWindowTitle('HidroCAUMAX · Delineado Cuenca · Análisis' if is_free_basin_query(query) else
+        self.setWindowTitle('HidroCAUMAX · Cuenca hidrográfica · Análisis de cuenca' if is_free_basin_query(query) else
                             'HidroCAUMAX · IC-5.2-Análisis Cuenca' if is_rational_query(query)
                             else 'HidroCAUMAX · SNCZI-Análisis Cuenca')
         self.setStyleSheet(BLUE_BUTTON_STYLE)
@@ -224,6 +224,8 @@ class BasinDialog(QDialog):
         if is_rational_query(query) or is_free_basin_query(query):
             self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
         self.query, self.iface = query, iface
+        self._free_flow = None
+        self._free_climate = None
         self.analysis = None
         self._flow_animation_task = None
         self._flow_animation = None
@@ -241,6 +243,7 @@ class BasinDialog(QDialog):
         self._new_selection_pending = None
         self._rational_input_handler = None
         self._incoming_rational_query = None
+        self._free_maximum = deepcopy(saved_session.smoothing_state.get('free_maximum')) if saved_session else None
         self._saved_hidromet = (saved_session.smoothing_state.get('hidromet') if saved_session
                                 else getattr(parent, '_hidrocaumax_hidromet', None))
         self._surface_task = None
@@ -405,6 +408,14 @@ class BasinDialog(QDialog):
         self.context.hide()
         # The Morfometría tab already names the section: present the live
         # table directly, without a redundant group frame or title row.
+        self._morphology_dialog = self._maximum_dialog = None
+        self.morphology_button = QPushButton('Morfología avanzada de la cuenca',body)
+        self.morphology_button.setToolTip('Dimensiones, histogramas, hipsometría, TRI, pendientes y red D8.')
+        self.morphology_button.setAutoDefault(False)
+        self.morphology_button.setEnabled(False)
+        self.morphology_button.clicked.connect(self._open_morphology)
+        style_resolution_action(self.morphology_button,'free_basin_1.svg')
+        layout.addWidget(self.morphology_button)
         self.table = MorphologyTable(len(MORPHOLOGY_TABLE_METRICS), 3, body)
         self.table.setAccessibleName('Morfología de la cuenca')
         self.morphology_group = self.table  # Preserve section visibility and existing callers.
@@ -578,18 +589,19 @@ class BasinDialog(QDialog):
         from .storm_blocks_export import StormBlocksExportController
 
         self.storm_blocks_widget = StormBlocksWidget(body)
-        self.storm_blocks_widget.set_source_context('rational' if self._responsive_rational else 'snczi')
+        self.storm_blocks_widget.set_source_context('rational' if is_rational_query(query)
+                                                    else 'free_basin' if is_free_basin_query(query) else 'snczi')
         runoff_context = None
-        if self._responsive_rational:
+        if is_rational_query(query):
             self._storm_inputs = saved_native_storm_inputs(query)
             runoff_context = saved_native_runoff_context(query, period=self._storm_inputs.get('return_period'))
         self.storm_blocks_widget.set_inputs(self._storm_inputs, runoff_context=runoff_context)
         self.storm_blocks_widget.changed.connect(self._storm_controls_changed)
         self._storm_export_controller = StormBlocksExportController(self.storm_blocks_widget, parent=self)
-        if not self._responsive_rational:
+        if not is_rational_query(query):
             from .snczi_storm_controller import SNCZIStormController
             self._snczi_storm_controller = SNCZIStormController(self, self._set_snczi_storm_inputs)
-        terrain_sections = (self.morphology_group, self.terrain_raster_panel, self.hypsometry_widget,
+        terrain_sections = (self.morphology_button,self.morphology_group, self.terrain_raster_panel, self.hypsometry_widget,
                             self.course_terrain_widget)
         self._analysis_sections = (*terrain_sections, discharge_widget, self.basin_hydrology_widget, climate)
         self._analysis_sections_by_tab = {
@@ -712,6 +724,30 @@ class BasinDialog(QDialog):
         self._update_context()
         resolution_help.setWordWrap(True)
         resolution_layout.addWidget(resolution_help)
+        if is_free_basin_query(query):
+            links = QHBoxLayout()
+            links.setSpacing(3)
+            self.satellite_button = QPushButton('Satélite', resolution_group)
+            self.hydrograph_button = QPushButton('Hidrograma', resolution_group)
+            self.hydrograph_button.setToolTip('Clark y ModClark con la divisoria activa.')
+            self.free_rational_button = QPushButton('Método racional', resolution_group)
+            self.free_rational_button.setToolTip(
+                'Usar este cierre, MDT, D8 y P₀ en el cálculo IC-5.2 si el área y el Tc lo permiten.')
+            for button in (self.satellite_button, self.hydrograph_button, self.free_rational_button):
+                style_resolution_action(button, 'satellite.svg' if button is self.satellite_button
+                                        else 'rational_shortcut.svg' if button is self.free_rational_button
+                                        else 'free_basin_1.svg')
+                button.setAutoDefault(False)
+                button.setEnabled(False)
+                links.addWidget(button)
+            self.maximum_button = QPushButton('Capas de máximos',resolution_group)
+            self.maximum_button.setAutoDefault(False)
+            self.maximum_button.setToolTip('Consultar Qci-n del SNCZI en este cierre y a lo largo del curso principal.')
+            self.maximum_button.clicked.connect(self._open_free_maximum)
+            style_resolution_action(self.maximum_button,'free_basin_1.svg')
+            links.addWidget(self.maximum_button)
+            links.addStretch()
+            resolution_layout.addLayout(links)
         self.pin_button = AnalysisPinButton(
             resolution_group, self, source_window if independent_window else None,
             'rational' if is_rational_query(query) else 'snczi')
@@ -760,7 +796,14 @@ class BasinDialog(QDialog):
             'Ajustar manualmente el punto de cierre con las direcciones o un clic en '
             'el mapa; recalcula toda la cuenca al aplicar.')
         self.outlet_adjust_button.setEnabled(False)
-        self.outlet_adjust_button.clicked.connect(self._open_outlet_selection)
+        if is_free_basin_query(query):
+            self.new_selection_button.setToolTip(
+                'Elegir otro punto de la malla actual o iniciar un nuevo cierre libre con el MDT25.')
+            self.outlet_adjust_button.setText('MDT local…')
+            self.outlet_adjust_button.setToolTip('Usar hojas GeoTIFF de 5 m, 2 m o más finas en el mismo cierre.')
+            self.outlet_adjust_button.clicked.connect(self._local_free_mdt)
+        else:
+            self.outlet_adjust_button.clicked.connect(self._open_outlet_selection)
         self.clear_delineation_button = QPushButton('Borrar', resolution_group)
         self.clear_delineation_button.setToolTip(
             'Retirar todas las capas de divisoria, MDT y curso principal generadas '
@@ -771,13 +814,18 @@ class BasinDialog(QDialog):
         # D8 query context and auxiliary window.
         maximum_flow_query = not self._responsive_rational
         self.d8_open_button = None
-        if maximum_flow_query or rational_d8_handler is not None:
+        if maximum_flow_query or rational_d8_handler is not None or is_free_basin_query(query):
             self.d8_open_button = QPushButton(D8_ACTION_TEXT, resolution_group)
             if maximum_flow_query:
                 self.d8_open_button.setObjectName('HidroCAUMAXGenerarD8Caudales')
                 self.d8_open_button.setToolTip(
                     'Generar Esri-D8 para la cuenca activa del SNCZI (red violeta >50 km²). '
                     'Usa la resolución MDT marcada arriba; no cambia el Método Racional.')
+            elif is_free_basin_query(query):
+                self.d8_open_button.setText('Exportar D8')
+                self.d8_open_button.setObjectName('HidroCAUMAXExportarD8Libre')
+                self.d8_open_button.setToolTip('Guardar el MDT, las direcciones o la red de la malla activa.')
+                self.d8_open_button.clicked.connect(self._export_free_grids)
             else:
                 self.d8_open_button.setObjectName('HidroCAUMAXGenerarD8Racional')
                 self.d8_open_button.setToolTip(D8_RATIONAL_TOOLTIP)
@@ -953,8 +1001,10 @@ class BasinDialog(QDialog):
         self.analysis_tabs.currentChanged.connect(self._show_analysis_tab)
         self._show_analysis_tab(self.analysis_tabs.currentIndex())
         if is_free_basin_query(query):
-            for button in (self.save_project_button, self.open_project_button, self.report_button):
-                button.hide()
+            from .free_basin_rational import FreeClimate
+            self._free_climate = FreeClimate(self)
+            self.open_project_button.setToolTip('Abrir otra cuenca de cierre libre.')
+            self.report_button.setToolTip('Informe de la divisoria activa y de los cálculos disponibles.')
             self.new_selection_button.setToolTip('Elegir un nuevo cierre libre en el mapa.')
             self._boundary_adopt_existing = False
         self.finished.connect(self.dispose)
@@ -1071,7 +1121,7 @@ class BasinDialog(QDialog):
 
     def _set_snczi_storm_inputs(self, inputs, message=''):
         """Publish the current SNCZI basin and Pd(T), preserving its own context."""
-        if self._disposed or self._responsive_rational or self.storm_blocks_widget is None:
+        if self._disposed or is_rational_query(self.query) or self.storm_blocks_widget is None:
             return
         self._storm_inputs = deepcopy(inputs)
         self._storm_input_message = str(message)
@@ -1245,6 +1295,9 @@ class BasinDialog(QDialog):
         available = (self.height() - margins.top() - margins.bottom() - layout.spacing()
                      - self.analysis_tabs.minimumSizeHint().height())
         height = min(required + horizontal_bar, max(1, available))
+        if is_free_basin_query(self.query):
+            # Keep the active tab usable even when the point and MDT controls wrap.
+            height = min(height, max(100, int(self.height() * .52)))
         if scroll.minimumHeight() != height or scroll.maximumHeight() != height:
             scroll.setFixedHeight(height)
 
@@ -1394,7 +1447,7 @@ class BasinDialog(QDialog):
                     'Método Racional: selecciona el nuevo cierre en el mapa. '
                     'Cuando termine el cálculo, abre IC-5.2 Análisis Cuenca.'
                     if is_rational_query(self.query) else
-                    'Selecciona el nuevo cierre en el visor Delineado Cuenca.'
+                    'Selecciona el nuevo cierre en el visor Cuenca hidrográfica.'
                     if is_free_basin_query(self.query) else
                     'Nuevo punto activo: haz clic en el mapa de QGIS. '
                     'CAUMAX consultará el caudal y HidroCAUMAX recalculará '
@@ -1494,9 +1547,14 @@ class BasinDialog(QDialog):
         if analysis is not None:
             self.context_mdt.setText('MDT activo: '+_compact_resolution(analysis.cell_width,analysis.cell_height))
         if is_free_basin_query(query):
-            self.resolution_help.setText('Delineado desde el punto elegido libremente con un MDT oficial de 25 m. '
-                'Se conservan las coordenadas del clic y la celda D8 de cierre. Puedes refinar la cuenca '
-                'con MDT oficiales o usar la malla de 100 m obtenida por media de 4 × 4 celdas del MDT25.')
+            help_text = ('Cada MDT usa la celda que contiene tu clic. La red azul sirve de referencia. '
+                         'Pulsa «Nuevo punto» para cambiar el cierre.')
+            reference = getattr(self._resolution_controller, 'variants', {}).get('25', {}).get('analysis')
+            if analysis is not None and (analysis.cell_count < 10 or
+                    (reference is not None and not 0.5 <= analysis.area_m2 / reference.area_m2 <= 2)):
+                help_text += (' ⚠ Revisa el cierre con «Nuevo punto». La celda puede estar fuera del cauce '
+                              f'({analysis.cell_count} celdas aportantes).')
+            self.resolution_help.setText(help_text)
         elif rational:
             native = getattr(query, 'rational_context', None) or {}
             transform = native.get('geotransform')
@@ -1625,7 +1683,8 @@ class BasinDialog(QDialog):
         return state['basin_fingerprint'], source, mean
 
     def _rational_precipitation_state(self):
-        if (not is_rational_query(self.query) or self._disposed or self.analysis is None
+        if (not (is_rational_query(self.query) or is_free_basin_query(self.query))
+                or self._disposed or self.analysis is None
                 or self._delineation_cleared or self._task is not None
                 or not self._surface_valid or self._surface_pending or self._resolution_pending):
             return None
@@ -1895,8 +1954,16 @@ class BasinDialog(QDialog):
         self._basin_hydrology_loading = False
         self._quantiles_loading=True
         self.quantiles_widget.set_query(self.query, snapshot=quantile_snapshot)
+        previous_flow = self._free_flow
+        self._free_flow = None
         if self.rational_frequency_widget is not None:
             self.rational_frequency_widget.set_query(self.query)
+            if surface_po is not None and previous_flow is not None and is_free_basin_query(self.query):
+                # Surface refresh can finish just after switching back to a
+                # cached grid. Retain the last Qp only for that exact footprint.
+                from .free_basin_rational import flow_record
+                if previous_flow == flow_record(self.analysis, previous_flow['result']):
+                    self.set_free_flow(previous_flow['result'])
         if self._surface_pending:
             self.quantiles_widget.course_profile.clear()
         else:
@@ -2000,7 +2067,20 @@ class BasinDialog(QDialog):
         self._refresh_snczi_storm_inputs()
         self._cache_variant_state()
 
+    def set_free_flow(self, result):
+        """Display a returned IC-5.2 calculation without changing the outlet query."""
+        from .free_basin_rational import flow_record
+        snapshot = flow_record(self.analysis, result)
+        if snapshot != self._free_flow:
+            accepted = snapshot['result']
+            view = replace(self.query, period=accepted['period'], flow=accepted['flow'],
+                           rational_context={'flow_result': accepted})
+            self.rational_frequency_widget.set_query(view)
+            self._free_flow = snapshot
+
     def _show_form_rainfall(self, form):
+        if is_free_basin_query(self.query):
+            return  # The rational snapshot must not rewrite this basin's rainfall table.
         # A fitted station quantile is an alternative to the CEDEX series.
         # Copying it into the table as an edit would destroy the reference.
         state = self._saved_hidromet
@@ -2339,6 +2419,8 @@ class BasinDialog(QDialog):
                 or self.basin_hydrology_widget.selected_po_source() != source):
             return
         self._po_auto_preview.initial_pending = False
+        if is_free_basin_query(self.query):
+            return  # The user selected this grid explicitly, independently of P₀.
         self._po_mdt_pending = (source, target)
         self._try_po_mdt_default()
 
@@ -3462,6 +3544,11 @@ class BasinDialog(QDialog):
             from .course_layers import retire_other_course_groups
             retire_other_course_groups(iface=self.iface)
 
+    def _export_free_grids(self, *args):
+        from .watershed_layers import export_menu
+        product = self._resolution_controller.watersheds.get(self._active_resolution_key)
+        export_menu(self, self.d8_open_button, product)
+
     def _open_maximum_flow_d8(self, *args):
         """Show D8 controls for THIS native maximum-flow watershed only."""
         if self._disposed or self._d8_window is None:
@@ -3804,7 +3891,8 @@ class BasinDialog(QDialog):
                 box.deleteLater()
         self.resolution_checkboxes = {}
         self._resolution_layout_columns = None
-        displayed = [option for option in options if str(option['key']) != '0.5']
+        hidden = '100' if is_free_basin_query(self.query) else '0.5'
+        displayed = [option for option in options if str(option['key']) != hidden]
         mdt2 = next((option for option in displayed if option['key'] == '2'), None)
         mdt5 = next((option for option in displayed if option['key'] == '5'), None)
         if mdt2 is not None and mdt5 is not None:
@@ -3825,29 +3913,64 @@ class BasinDialog(QDialog):
         self._layout_resolution_options()
         self._refresh_outlet_button()
         self._sync_d8_resolution_options()
+        if is_free_basin_query(self.query) and not self._resolution_pending:
+            self._free_status()
         if self._po_mdt_pending and not self._resolution_discovering:
             QTimer.singleShot(0, self._try_po_mdt_default)
 
+    def _free_status(self):
+        if self.analysis is not None:
+            self._set_resolution_status_text(
+                f'Cierre · X {self.query.x:.2f}  Y {self.query.y:.2f} · ETRS89 / UTM 30N')
+
     def _refresh_mdt2_choice(self):
-        for key in ('2',):
+        for key in ('2', '1', '0.5'):
             box = self.resolution_checkboxes.get(key)
             if box is not None:
                 box.setEnabled(self.analysis is not None and self._resolution_controller is not None
                                and not self._resolution_discovering and not self._saving_project)
+
+    def _local_free_mdt(self):
+        from .free_basin import local_resolution
+        paths, _ = QFileDialog.getOpenFileNames(self, 'MDT local de 5 m, 2 m o más fino', '',
+                                               'GeoTIFF o COG (*.tif *.tiff *.TIF *.TIFF)')
+        if not paths or self._disposed:
+            return
+        try:
+            step = local_resolution(paths[0])
+        except (ValueError, RuntimeError) as error:
+            QMessageBox.warning(self, 'MDT local', str(error))
+            return
+        self._select_resolution(format(step, '.12g'), local_mdt2=paths)
 
     def _choose_local_mdt2(self, status, key='2'):
         notice = QMessageBox(QMessageBox.Information, f'MDT de {key} m', str(status), parent=self)
         notice.setTextFormat(Qt.PlainText)
         notice.setInformativeText(f'Puedes seleccionar uno o varios GeoTIFF o COG nativos del MDT de {key} m '
                                   'que cubran la cuenca. Se conserva la cuenca activa mientras tanto.')
-        choose = notice.addButton(f'Elegir archivos de {key} m…', QMessageBox.AcceptRole)
+        label = 'Elegir archivos MDT02…' if key == '2' else f'Elegir archivos de {key} m…'
+        choose = notice.addButton(label, QMessageBox.AcceptRole)
+        catalogue = None
+        if key == '2':
+            catalogue = notice.addButton('Abrir MDT02 del CNIG…', QMessageBox.ActionRole)
+            notice.setInformativeText(notice.informativeText() +
+                '\nDescarga las hojas del CNIG y vuelve a marcar 2×2 m. '
+                'Se reconocen los nombres originales en Descargas y en '
+                + str(results_directory('MDT02')) + '.')
         cancel = notice.addButton(QMessageBox.Cancel)
-        for button in (choose, cancel):
+        for button in notice.buttons():
             button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
             button.setFixedHeight(max(22, button.fontMetrics().height() + 6))
         notice.setDefaultButton(choose)
         notice.setEscapeButton(cancel)
         notice.exec_()
+        if catalogue is not None and notice.clickedButton() is catalogue and not self._disposed:
+            from qgis.PyQt.QtCore import QUrl
+            from qgis.PyQt.QtGui import QDesktopServices
+            from .national_mdt2 import CNIG_URL
+            if not QDesktopServices.openUrl(QUrl(CNIG_URL)):
+                QMessageBox.information(self, 'Centro de Descargas del CNIG', CNIG_URL)
+            return ()
         if notice.clickedButton() is not choose or self._disposed:
             return ()
         paths, _ = QFileDialog.getOpenFileNames(self, f'Elegir archivos de {key} m', '',
@@ -3907,11 +4030,11 @@ class BasinDialog(QDialog):
         was_pending = self._resolution_pending
         self._resolution_pending = False
         self._resolution_discovering = False
-        self._set_resolution_status_text(str(text))
         self.resolution_progress.hide()
         controller = self._resolution_controller
         if controller is not None:
             self._resolution_options(controller.options)
+        self._set_resolution_status_text(str(text))
         if self._saving_project:
             return
         self.resolution_refresh_button.setEnabled(True)
@@ -3923,19 +4046,14 @@ class BasinDialog(QDialog):
             self._resume_pending_po_reference()
         if request is not None:
             reason = str(text) + '\nSe conserva la cuenca y el MDT anteriores.'
-            if (request == 'automatic' and controller is not None
+            key, automatic = request
+            if (automatic and controller is not None
                     and not getattr(controller, 'outlet_selection_context', None)):
-                paths = self._choose_local_mdt2(reason)
+                paths = self._choose_local_mdt2(reason) if key == '2' else self._choose_local_mdt2(reason, key)
                 if paths and controller is self._resolution_controller:
-                    self._select_resolution('2', local_mdt2=paths)
+                    self._select_resolution(key, local_mdt2=paths)
                 return
-            if (request == 'fine_automatic' and controller is not None
-                    and not getattr(controller, 'outlet_selection_context', None)):
-                paths = self._choose_local_mdt2(reason, '0.5')
-                if paths and controller is self._resolution_controller:
-                    self._select_resolution('0.5', local_mdt2=paths)
-                return
-            QMessageBox.warning(self, 'MDT de 0,5 m' if request.startswith('fine_') else 'MDT de 2 m', reason)
+            QMessageBox.warning(self, f'MDT de {key} m'.replace('.', ','), reason)
             if self._disposed or controller is not self._resolution_controller:
                 return
         if self._outlet_apply_pending:
@@ -4071,8 +4189,31 @@ class BasinDialog(QDialog):
                 and bool(getattr(self.query, 'directions_path', None))
                 and bool(getattr(self.query, 'dem_path', None)))
 
+    def _open_morphology(self):
+        from .morphology_dialog import MorphologyDialog
+        if self._morphology_dialog is None:
+            self._morphology_dialog = MorphologyDialog(self)
+        self._morphology_dialog.show()
+        self._morphology_dialog.raise_()
+        self._morphology_dialog.sync()
+
+    def _open_free_maximum(self):
+        from .basin_maximum import MaximumDialog
+        if self._maximum_dialog is None:
+            self._maximum_dialog = MaximumDialog(self)
+        self._maximum_dialog.show()
+        self._maximum_dialog.raise_()
+        self._maximum_dialog.sync()
+
     def _refresh_flow_animation_button(self):
         self._view3d.refresh()
+        ready = self._flow_animation_available()
+        self.morphology_button.setEnabled(ready)
+        if hasattr(self, 'maximum_button'):
+            self.maximum_button.setEnabled(ready)
+        for dialog in (self._morphology_dialog, self._maximum_dialog):
+            if dialog is not None and dialog.isVisible():
+                dialog.sync()
         preparing = self._flow_animation_task is not None
         self.flow_animation_button.setEnabled(self._flow_animation_available() and not preparing)
         self.flow_animation_button.setToolTip(
@@ -4249,7 +4390,7 @@ class BasinDialog(QDialog):
         controller = self._resolution_controller
         if self._disposed or self._saving_project or controller is None:
             return
-        if key in ('2', '0.5'):
+        if key in ('2', '1', '0.5'):
             if self.analysis is None or self._resolution_discovering:
                 return
             if self._resolution_pending and controller.requested_key == key:
@@ -4275,7 +4416,7 @@ class BasinDialog(QDialog):
         self._close_outlet_selection()
         # A new MDT02 can still fail while its coverage is being checked. Keep
         # current workers and layers until the replacement has been validated.
-        if key not in ('2', '0.5') or key == self._active_resolution_key:
+        if key not in ('2', '1', '0.5') or key == self._active_resolution_key:
             self._leave_resolution(key)
         self._cache_variant_state()
         if (key == self._active_resolution_key
@@ -4298,7 +4439,7 @@ class BasinDialog(QDialog):
             return
         if self._resolution_pending and controller.requested_key == key:
             return
-        if key not in ('2', '0.5'):
+        if key not in ('2', '1', '0.5'):
             self._clear_interpretations()
         self._resolution_pending = True
         self._block_storm_inputs()
@@ -4311,7 +4452,7 @@ class BasinDialog(QDialog):
         self._set_export_enabled(False)
         self.resolution_progress.show()
         self.resolution_refresh_button.setEnabled(False)
-        self._mdt2_request = ('local' if local_mdt2 else 'automatic') if key == '2' else ('fine_local' if local_mdt2 else 'fine_automatic') if key == '0.5' else None
+        self._mdt2_request = (key, not local_mdt2) if key in ('2', '1', '0.5') else None
         if local_mdt2:
             try:
                 controller.select(key, local_mdt2=local_mdt2)
@@ -4338,7 +4479,7 @@ class BasinDialog(QDialog):
                       and key != self._active_resolution_key
                       and not self._outlet_apply_pending and not self._resolution_loading else {})
         previous_quantiles = self.quantiles_widget.snapshot() or {}
-        if key in ('2', '0.5') and request is not None:
+        if key in ('2', '1', '0.5') and request is not None:
             self._leave_resolution(key)
         # A manual outlet can replace the current resolution in the controller.
         # Do not write the previous basin/smoothing back over that new result.
@@ -4357,6 +4498,8 @@ class BasinDialog(QDialog):
         self._resolution_pending = False
         self.resolution_refresh_button.setEnabled(True)
         self._display_analysis()
+        if is_free_basin_query(query) and key in controller.watersheds:
+            self._publish_free_layers(controller.watersheds[key])
         if state:
             cached = state.get('basin_hydrology') or {}
             if (previous_hydrology.get('po_source') == 'external' and cached.get('po_source') == 'external'
@@ -4915,12 +5058,18 @@ class BasinDialog(QDialog):
         state['hypsometric_selected_index'] = hypso_selection['selected_index']
         state['hypsometric_opacity'] = hypso_selection['opacity']
         state['pd_clip_period'] = self.basin_hydrology_widget.selected_pd_period()
+        if self._free_flow is not None and is_free_basin_query(self.query):
+            state['free_flow'] = deepcopy(self._free_flow)
+        if self._free_climate is not None and self._free_climate.selection():
+            state['free_climate'] = deepcopy(self._free_climate.record)
+        if is_free_basin_query(self.query) and self._free_maximum is not None:
+            state['free_maximum'] = deepcopy(self._free_maximum)
         if is_rational_query(self.query):
             # The imported distribution belongs to the study, not to the
             # displayed CEDEX raster, the rainfall chart or an individual MDT.
             self._sync_project_hidromet()
-            if self._saved_hidromet is not None:
-                state['hidromet'] = deepcopy(self._saved_hidromet)
+        if (is_rational_query(self.query) or is_free_basin_query(self.query)) and self._saved_hidromet is not None:
+            state['hidromet'] = deepcopy(self._saved_hidromet)
         torrentiality = self._torrentiality_controller.snapshot()
         if torrentiality is not None:
             state['torrentiality'] = torrentiality
@@ -4974,6 +5123,13 @@ class BasinDialog(QDialog):
         )
         geometry.transform(transform)
         return geometry, transform
+
+    def _publish_free_layers(self, product):
+        from .watershed_layers import add_to_project
+        try:
+            add_to_project(self.iface, product, self.query)
+        except (RuntimeError, ValueError) as error:
+            self._set_resolution_status_text('No se pudo mostrar la red D8. ' + str(error))
 
     def _sync_boundary_layers(self):
         """Keep real outlines independently of the temporary canvas overlays."""
@@ -5122,8 +5278,6 @@ class BasinDialog(QDialog):
             remove_overlay(item)
 
     def _report(self):
-        if is_free_basin_query(self.query):
-            return
         if self.analysis is not None and not self._disposed:
             from .reports import ask_basin_pdf
             try:
@@ -5306,14 +5460,21 @@ class BasinDialog(QDialog):
             raise ValueError('Hay un cálculo nativo del Método Racional activo. '
                              'Cierra esta ventana y utiliza «Abrir proyecto» '
                              'de la barra para cargar otra aplicación.')
-        previous = bundle.apply_settings() if bundle else None
+        # A free outlet owns its grid. Like the toolbar opener, leave the
+        # settings for the native CAUMAX drainage networks untouched.
+        previous = bundle.apply_settings() if bundle and incoming != 'free_basin' else None
         try:
             self._restore_session(saved)
             from .project_native_restore import _is_native_dialog, _restore_native_snapshot
-            if native is not None and _is_native_dialog(native, incoming):
+            if incoming != 'free_basin' and native is not None and _is_native_dialog(native, incoming):
                 _restore_native_snapshot(native, saved, incoming)
             if bundle:
                 bundle.restore_view(self)
+                if incoming == 'free_basin':
+                    from .watershed_layers import restored_product
+                    product = restored_product(bundle, self)
+                    if product is not None:
+                        self._resolution_controller.watersheds[self._active_resolution_key] = product
         except Exception:
             if previous:
                 from .project_calculation_settings import restore_settings
@@ -5359,6 +5520,7 @@ class BasinDialog(QDialog):
             self._native_query = self.query
         self._delineation_cleared = False
         state = saved.smoothing_state
+        self._free_maximum = deepcopy(state.get('free_maximum'))
         self._saved_hidromet = deepcopy(state.get('hidromet'))
         if is_rational_query(self.query):
             self._seed_rational_precipitation_queries(self.query, state.get('basin_hydrology'))
@@ -5396,6 +5558,11 @@ class BasinDialog(QDialog):
         if state.get('course_flow_profile') and not is_rational_query(self.query):
             self.quantiles_widget.course_profile.restore_snapshot(state['course_flow_profile'])
         self.basin_hydrology_widget.set_analysis(self.analysis, state=state.get('basin_hydrology'))
+        if self._free_climate is not None:
+            self._free_climate.select(state.get('free_climate'))
+            self._climate_panel.refresh_context()
+        if state.get('free_flow') and is_free_basin_query(self.query):
+            self.set_free_flow(state['free_flow']['result'])
         self._torrentiality_controller.restore(state.get('torrentiality'))
         self._erosivity_controller.restore(state.get('erosivity'))
         storm = state.get('storm_blocks')
@@ -5403,7 +5570,7 @@ class BasinDialog(QDialog):
             self.storm_blocks_widget.restore(storm['controls'])
             # A cached MDT's saved inputs cannot replace fields currently
             # being displayed in the live CAUMAX calculation.
-            if self._responsive_rational and not self._storm_native_bound:
+            if is_rational_query(self.query) and not self._storm_native_bound:
                 self._storm_inputs = deepcopy(storm['inputs'])
                 # Older storm snapshots stored native Fa in the Id label.
                 # Correct that presentation only from the same accepted
@@ -5519,9 +5686,7 @@ class BasinDialog(QDialog):
                 ' con cierre y divisoria en Capas_Generadas.')
         return saved_path
 
-    def _choose_save_project(self):
-        if is_free_basin_query(self.query):
-            return
+    def _choose_save_project(self, *, parent=None):
         self._close_outlet_selection()
         if self._internal_po_controller.busy:
             self.basin_hydrology_widget.set_internal_po_status(
@@ -5538,22 +5703,27 @@ class BasinDialog(QDialog):
         try:
             # Always use the current QGIS profile (default on the user's
             # installation), not the Python home or plugin installation path.
-            suggested = (default_application_path(self.analysis)
-                         if is_rational_query(self.query)
-                         else default_consultation_path())
+            if is_free_basin_query(self.query):
+                from .storage_layout import results_directory
+                suggested = results_directory('DelineadoCuenca', create=True) / (
+                    f'Cuenca_X{self.query.x:.0f}_Y{self.query.y:.0f}_MDT{self.analysis.cell_width:g}.hidrocuenca')
+            else:
+                suggested = (default_application_path(self.analysis)
+                             if is_rational_query(self.query)
+                             else default_consultation_path())
         except (OSError, ValueError, TypeError) as error:
             QMessageBox.critical(
-                self, 'Guardar Aplicación' if is_rational_query(self.query) else 'Guardar Consulta',
+                parent or self, 'Guardar Aplicación' if is_rational_query(self.query) else 'Guardar Consulta',
                 'No se puede crear la carpeta de consultas de HidroCAUMAX: ' + str(error))
             return
         destination, _ = QFileDialog.getSaveFileName(
-            self, 'Guardar Aplicación' if is_rational_query(self.query) else 'Guardar Consulta',
+            parent or self, 'Guardar Aplicación' if is_rational_query(self.query) else 'Guardar Consulta',
             str(suggested), CONSULTATION_FILTER)
         if destination:
             try:
                 effective = project_filename(destination)
                 if effective != destination and Path(effective).exists():
-                    answer = QMessageBox.question(self, 'Guardar proyecto',
+                    answer = QMessageBox.question(parent or self, 'Guardar proyecto',
                         'Ya existe el archivo:\n' + effective + '\n¿Quieres sustituirlo?',
                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
                     if answer != QMessageBox.Yes:
@@ -5564,14 +5734,15 @@ class BasinDialog(QDialog):
                         f'Proyecto guardado con la divisoria del MDT de {self._active_resolution_key} m.')
             except Exception as error:
                 if not self._disposed:
-                    QMessageBox.critical(self, 'Guardar proyecto', str(error))
+                    QMessageBox.critical(parent or self, 'Guardar proyecto', str(error))
 
     def _choose_open_project(self):
-        if is_free_basin_query(self.query):
-            return
-        title = 'Abrir Aplicación' if is_rational_query(self.query) else 'Abrir Consulta'
+        free = is_free_basin_query(self.query)
+        title = 'Abrir cuenca de cierre libre' if free else (
+            'Abrir Aplicación' if is_rational_query(self.query) else 'Abrir Consulta')
         try:
-            folder = (application_directory() if is_rational_query(self.query)
+            folder = (results_directory('DelineadoCuenca', create=True) if free else
+                      application_directory() if is_rational_query(self.query)
                       else consultation_directory())
         except OSError as error:
             QMessageBox.critical(
@@ -5593,6 +5764,10 @@ class BasinDialog(QDialog):
             return
         self._disposed = True
         self._clark_episode_cache = None
+        for dialog in (self._morphology_dialog,self._maximum_dialog):
+            if dialog is not None:
+                dialog.stop()
+                dialog.close()
         self._view3d.stop()
         if self._climate_panel is not None:
             self._climate_panel.dispose()

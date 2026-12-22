@@ -1341,9 +1341,10 @@ class StormBlocksWidget(QWidget):
         """Name the supplied data without implying a native dialog in SNCZI."""
         if self._disposed:
             return
-        if context not in ('rational', 'snczi'):
+        if context not in ('rational', 'snczi', 'free_basin'):
             raise ValueError('Contexto de aguacero desconocido.')
         self._source_context = context
+        self._basin_label = 'cuenca de cierre libre' if context == 'free_basin' else 'cuenca SNCZI'
         if context != 'rational':
             self._runoff_context = None
         self.duration_warning.setVisible(context == 'snczi')
@@ -1351,9 +1352,9 @@ class StormBlocksWidget(QWidget):
         self._arrange(self.width())
         self.source_label.setText(
             'IDF genérica 5.2-IC'
-            if context == 'rational' else 'IDF genérica 5.2-IC (Fa) · Datos de la cuenca SNCZI')
+            if context == 'rational' else f'IDF genérica 5.2-IC (Fa) · Datos de la {self._basin_label}')
         empty = ('Las gráficas se actualizarán con los datos del Método racional.'
-                 if context == 'rational' else 'Las gráficas se actualizarán con los datos de la cuenca SNCZI.')
+                 if context == 'rational' else f'Las gráficas se actualizarán con los datos de la {self._basin_label}.')
         for plot in (self.idf_plot, self.block_plot):
             plot.empty_message = empty
             plot.update()
@@ -1373,7 +1374,7 @@ class StormBlocksWidget(QWidget):
 
     def _missing_message(self, missing):
         prefix = ('Faltan datos del Método racional: ' if self._source_context == 'rational'
-                  else 'Faltan datos de la cuenca SNCZI: ')
+                  else f'Faltan datos de la {self._basin_label}: ')
         return prefix + ', '.join(missing) + '.'
 
     def _missing_inputs(self):
@@ -1412,11 +1413,11 @@ class StormBlocksWidget(QWidget):
                 parts.append(f'{label} = {formatted}' + (f' {unit}' if unit else ''))
         if _finite(values.get('return_period')):
             parts.append(f'T = {_compact(values["return_period"])} años')
-        prefix = 'Método racional: ' if self._source_context == 'rational' else 'Cuenca SNCZI: '
+        prefix = 'Método racional: ' if self._source_context == 'rational' else self._basin_label.replace('cuenca', 'Cuenca') + ': '
         self.inputs_label.setText(prefix + ' · '.join(parts))
         self.inputs_label.setToolTip(
             'Valores actuales de Método racional. Pd corresponde exclusivamente a su celda Precipitación (mm).'
-            if self._source_context == 'rational' else 'Valores actuales de la cuenca SNCZI y del periodo de retorno seleccionado.')
+            if self._source_context == 'rational' else f'Valores actuales de la {self._basin_label} y del periodo de retorno seleccionado.')
 
     def _duration_mode_changed(self, *args):
         if self._disposed or self._restoring:

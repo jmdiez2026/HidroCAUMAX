@@ -4,6 +4,7 @@ The native calculator and installed CAUMAX files remain untouched. Coordinates
 belong to the canvas CRS at entry time; a later canvas CRS change does not
 reinterpret the numbers already present in the fields.
 """
+from copy import deepcopy
 from dataclasses import dataclass, field
 from contextlib import contextmanager, nullcontext
 import math
@@ -514,6 +515,10 @@ class RationalLayersBridge(QObject):
                 self._apply_linked_p0(binding, owner, refresh=True, schedule=False)
                 self._apply_linked_precipitation(binding, owner, automatic=True, schedule=False)
                 self._refresh_climate_rain(binding, strict=False)
+            elif binding.small is not None and binding.small.source_basin() is not None:
+                if not self._apply_linked_precipitation(binding, None, automatic=True, schedule=False):
+                    return
+                self._refresh_climate_rain(binding, strict=False)
             else:
                 self._refresh_unlinked_consulted_rainfall(binding)
             if binding.intermediate_edits is not None and binding.intermediate_edits.active:
@@ -946,7 +951,10 @@ class RationalLayersBridge(QObject):
             except (AttributeError, OSError, RuntimeError, TypeError, ValueError) as error:
                 self._invalidate_basin(binding, str(error))
         binding.basin_button.setEnabled(binding.basin_ready and self.on_basin_requested is not None)
-        binding.basin_button.setToolTip(binding.basin_message)
+        source = binding.small.source_basin() if binding.small is not None else None
+        binding.basin_button.setToolTip(
+            'Volver a la cuenca delineada. Se cerrará el formulario modal del Método racional.'
+            if source is not None and binding.basin_ready else binding.basin_message)
         display = self._linked_basin(binding)
         pending = display is not None and (
             getattr(display, '_resolution_pending', False) or getattr(display, '_saving_project', False))
@@ -1096,6 +1104,19 @@ class RationalLayersBridge(QObject):
             return
         try:
             self._finish_edited_ordinary(binding, binding.flow_result)
+            source = binding.small.source_basin() if binding.small is not None else None
+            if source is not None:
+                # The free study already owns the MDT. Opening a rational study
+                # here would fork the project and lose its linked panels.
+                self._publish_linked_query(binding)
+                if binding.dialog.isModal() and not binding.dialog.close():
+                    return
+                if source.isMinimized():
+                    source.showNormal()
+                source.show()
+                source.raise_()
+                source.activateWindow()
+                return source
             display = self._linked_basin(binding)
             if display is not None:
                 self._publish_linked_query(binding)
@@ -1473,6 +1494,19 @@ class RationalLayersBridge(QObject):
         if binding.manual_mode.active:
             binding.manual_mode.panel.save_application()
             return
+        source = binding.small.source_basin() if binding.small is not None else None
+        if source is not None:
+            self._sync_basin(binding)
+            if (not binding.basin_ready or binding.calculating or binding.automatic_running
+                    or binding.recalculation_timer.isActive() or not source.save_project_button.isEnabled()
+                    or source._basin_hydrology_busy() or source._internal_po_controller.busy
+                    or binding.small.source_basin() is not source):
+                self._automatic_error(binding, 'Espera a que termine el cálculo de la cuenca y vuelve a guardar.')
+                return
+            self._finish_edited_ordinary(binding, binding.flow_result)
+            self._publish_linked_query(binding)
+            source._choose_save_project(parent=binding.dialog)
+            return
         # The detailed IC-5.2 window owns the current resolutions, maps and
         # hydrology. On first use its analysis can still be running.
         display = self._request_basin(binding)
@@ -1542,6 +1576,28 @@ class RationalLayersBridge(QObject):
                 corrector.setText(value)
             elif not self._set_regional_corrector(binding):
                 return False
+            source = binding.small.source_basin() if binding.small is not None else None
+            if source is not None:
+                station = deepcopy(getattr(source, '_saved_hidromet', None))
+                if station:
+                    period = self._selected_period(dialog)
+                    if station['period'] != period:
+                        station.update(period=period, manual=None)
+                        self._store_free_station(binding, station)
+                    restore_hidromet(dialog, station)
+                    binding.intermediate_edits.sync(force=True)
+                if not self._apply_linked_precipitation(binding, None, automatic=True, schedule=False):
+                    return False
+                climate = getattr(source, '_free_climate', None)
+                chosen = climate.selection() if climate is not None else None
+                if chosen is not None:
+                    from .free_basin_rational import climate_record
+                    record = climate_record(source.analysis, self._selected_period(dialog), chosen)
+                    if binding.climate_adjustment is None or not hasattr(dialog, 'txtClimateChangeCcc'):
+                        raise ValueError('No se puede trasladar Ccc a esta versión del Método racional.')
+                    binding.climate_adjustment.select(record, self._display_basis(binding), source.analysis)
+                    self._refresh_climate_rain(binding)
+                    self._guard_climate_report(binding)
             flow.click()
             return binding.flow_result is not None
         except (AttributeError, OSError, RuntimeError, TypeError, ValueError) as error:
@@ -1651,6 +1707,17 @@ class RationalLayersBridge(QObject):
         return binding.basin_stamp[3:5], binding.source_signature
 
     def _publish_linked_query(self, binding):
+        if (binding.small is not None and binding.basin_ready and not binding.calculating
+                and binding.flow_result is not None):
+            basin = binding.small.source_basin()
+            if basin is not None:
+                try:
+                    basin.set_free_flow(binding.flow_result)
+                    period = binding.flow_result.get('period')
+                    if period is not None and 2 <= period <= 500 and float(period).is_integer():
+                        basin.basin_hydrology_widget.period_spin.setValue(int(period))
+                except (TypeError, ValueError, RuntimeError) as error:
+                    self._automatic_error(binding, 'No se pudo devolver el caudal a la cuenca. ' + str(error))
         display = self._linked_basin(binding)
         if display is None or not binding.basin_ready or binding.calculating:
             return
@@ -2404,9 +2471,17 @@ class RationalLayersBridge(QObject):
         from .project_native_restore import restore_station_change
         return restore_station_change(binding, state)
 
+    @staticmethod
+    def _store_free_station(binding, state):
+        source = binding.small.source_basin() if binding.small is not None else None
+        if source is not None:
+            source._saved_hidromet = deepcopy(state)
+            source._refresh_snczi_storm_inputs()
+
     def _hidromet_changed(self, binding, state):
         """Switch Pd source at the current T, preserving independent CEDEX edits."""
         restore_hidromet(binding.dialog, state)
+        self._store_free_station(binding, state)
         binding.precipitation_signature = binding.previous_flow = None
         self._unblock_precipitation(binding)
         self._select_external_pd(binding)
@@ -2433,6 +2508,7 @@ class RationalLayersBridge(QObject):
                 binding.hidromet.refresh()
             if period is not None and state['period'] != period:
                 state.update(period=period, manual=None)
+                self._store_free_station(binding, state)
                 edits.overrides.pop('pd', None)
             if active_state(binding.dialog):
                 return
@@ -2447,6 +2523,7 @@ class RationalLayersBridge(QObject):
         state = getattr(binding.dialog, '_hidrocaumax_hidromet', None)
         if state and period is not None and (state['choice'] != 'cedex' or not binding.basin_ready):
             state.update(period=period, manual=value)
+            self._store_free_station(binding, state)
             self._refresh_restored_station(binding)
             return
         if period not in PERIODS or not binding.basin_ready or binding.basin_stamp is None:
@@ -2458,6 +2535,9 @@ class RationalLayersBridge(QObject):
         else:
             series[period] = value
         display = self._linked_basin(binding)
+        source = binding.small.source_basin() if binding.small is not None else None
+        if source is not None:
+            source.basin_hydrology_widget._edit_rainfall({period: value})
         if display is not None and binding.basin_display_basis == self._display_basis(binding):
             panel = getattr(display, 'basin_hydrology_widget', None)
             if hasattr(panel, '_edit_rainfall'):
@@ -2570,13 +2650,14 @@ class RationalLayersBridge(QObject):
                 or (not automatic and (binding.automatic_running
                     or (binding.recalculate_parameters and not binding.basin_parameters_pending)))):
             return False
-        display = self._linked_basin(binding)
+        free = binding.small.source_basin() if owner_ref is None and binding.small is not None else None
+        display = free or self._linked_basin(binding)
         reader = getattr(display, 'rational_precipitation_input', None)
         series_reader = getattr(display, 'rational_precipitation_series', None)
-        if (not callable(reader)
-                or getattr(getattr(display, 'query', None), 'source_kind', None) != 'rational'):
+        if (not callable(reader) or (free is None
+                and getattr(getattr(display, 'query', None), 'source_kind', None) != 'rational')):
             return True
-        if not self._basin_input_matches(binding, display):
+        if free is None and not self._basin_input_matches(binding, display):
             self._set_consulted_rainfall(binding, None)
             return True  # A previous consultation cannot replace a new native basin.
         basis = self._display_basis(binding)
@@ -2720,7 +2801,7 @@ class RationalLayersBridge(QObject):
             if binding.climate_report_tooltip is None:
                 binding.climate_report_tooltip = button.toolTip()
             button.setEnabled(False)
-            button.setToolTip('Para la cuenca pequeña con MDT25, genera el informe desde Análisis Cuenca.')
+            button.setToolTip('Para esta divisoria D8, genera el informe desde Análisis Cuenca.')
         elif climate is not None and climate.selection is not None and climate.factor != 1.0:
             if binding.climate_report_tooltip is None:
                 binding.climate_report_tooltip = button.toolTip()

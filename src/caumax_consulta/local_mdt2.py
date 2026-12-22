@@ -31,6 +31,11 @@ def _blocks(width, height):
 
 def _source_info(source, target, aligned, step=_STEP):
     dataset = _open_raster(source)
+    return _window_info(dataset, target, aligned, step)
+
+
+def _window_info(dataset, target, aligned, step):
+    """Native pixel window for a local file or a bounded remote read."""
     try:
         reference = _reference(dataset.GetProjection(), metric=True)
         transform = dataset.GetGeoTransform(can_return_null=True)
@@ -127,7 +132,7 @@ def prepare_local_mdt2(paths, bounds, crs_wkt, destination,
     precedence. A missing or masked input never erases a valid elevation.
     """
     _check(cancelled)
-    if step not in (5., 2., .5):
+    if step != 5. and not 0 < step <= 2.:
         raise ValueError("Resolución nativa no admitida.")
     if isinstance(paths, (str, os.PathLike)):
         paths = (paths,)

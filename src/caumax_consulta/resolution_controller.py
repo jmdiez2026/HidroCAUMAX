@@ -91,6 +91,8 @@ class _Mdt2Source:
         if self.cache_tag == 'navarra2024':
             from .navarra_mdt2 import PROVIDER
             return PROVIDER
+        if self.cache_tag == 'peninsula':
+            return 'MDT02 · hojas CNIG y coberturas autonómicas'
         return 'ITACyL · MDT02 PNOA-LiDAR'
 
 
@@ -159,37 +161,25 @@ def _download_dem(option,bounds,crs_wkt,destination,cancelled,progress):
             from .local_mdt2 import prepare_local_mdt2
             return prepare_local_mdt2(option.local_paths, bounds, crs_wkt, destination,
                                       cancelled=cancelled, progress=progress, step=option.resolution_m)
-        if option.cache_tag == 'navarra2024':
-            from .navarra_mdt2 import prepare_navarra_mdt2, NavarraMdt2Unavailable
-            from .local_mdt2 import LocalMdt2CoverageError
-            try:
-                return prepare_navarra_mdt2(bounds,crs_wkt,destination,
-                                           cancelled=cancelled,progress=progress)
-            except (NavarraMdt2Unavailable,LocalMdt2CoverageError):
-                _check(cancelled)
-                from .regional_mdt2 import can_try_regional_mdt2
-                if not can_try_regional_mdt2(bounds,crs_wkt):
-                    raise
-        from .regional_mdt2 import prepare_extended_regional_mdt2
-        return prepare_extended_regional_mdt2(bounds, crs_wkt, destination,
-                                              cancelled=cancelled, progress=progress)
+        if option.resolution_m == 1:
+            from .national_mdt2 import prepare_mdt1
+            return prepare_mdt1(bounds, crs_wkt, destination, cancelled, progress)
+        from .national_mdt2 import prepare_mdt2
+        return prepare_mdt2(bounds, crs_wkt, destination, cancelled, progress,
+                            preferred=option.cache_tag)
     from .dem_provider import download_dem
     try:
         return download_dem(option,bounds,crs_wkt,destination,
                             cancelled=cancelled,progress=progress)
-    except (ValueError,ConnectionError) as error:
+    except (ValueError,ConnectionError):
         _check(cancelled)
+        if float(getattr(option,'resolution_m',0)) == 1:
+            from .national_mdt2 import prepare_mdt1
+            return prepare_mdt1(bounds, crs_wkt, destination, cancelled, progress)
         if float(getattr(option,'resolution_m',0)) != 2:
             raise
-        from .navarra_mdt2 import can_try_navarra_mdt2
-        from .regional_mdt2 import can_try_regional_mdt2
-        if can_try_navarra_mdt2(bounds,crs_wkt):
-            fallback = _Mdt2Source(cache_tag='navarra2024')
-        elif can_try_regional_mdt2(bounds,crs_wkt):
-            fallback = _Mdt2Source()
-        else:
-            raise
-        return _download_dem(fallback,bounds,crs_wkt,destination,cancelled,progress)
+        from .national_mdt2 import prepare_mdt2
+        return prepare_mdt2(bounds, crs_wkt, destination, cancelled, progress)
 
 
 def _analyze_dem(path,x,y,cache_dir,cancelled,progress,**snap_options):
@@ -317,6 +307,8 @@ def _build(option,bounds,basin_crs,source_crs,x,y,cache_root,snap_options,cancel
         # Keep the actual provider when the first automatic source failed.
         raster = gdal.Open(str(path),gdal.GA_ReadOnly)
         provider = raster.GetMetadataItem('MDT_PROVIDER') if raster is not None else None
+        if step == 2 and raster is not None and raster.GetMetadataItem('MDT_AGGREGATION') == 'mean_2x2':
+            metadata.update(native_resolution=1., output_resolution=2.)
         raster = None
         metadata['mdt_source'] = (option.provider if isinstance(option,_Mdt2Source) and option.local_paths
                                   else provider or option.provider)
@@ -411,6 +403,7 @@ class ResolutionController(QObject):
         # variants are not automatically discarded because a file is missing.
         self._verified_cache_sources=set()
         self._set_base(base_analysis,base_query)
+        self.watersheds = {}
         self.active_key=self._base_key
         self.variants={self._base_key:{'analysis':base_analysis,'query':base_query,
                                       'smoothing_state':None,'metadata':{'provider':self._base_option()['provider']}}}
@@ -425,6 +418,7 @@ class ResolutionController(QObject):
             parent.destroyed.connect(self.dispose)
 
     def _set_base(self,analysis,query):
+        self.free_basin = getattr(query, 'source_kind', '') == 'free_basin'
         self.base_analysis,self.base_query=analysis,query
         self.reference_area_m2=_reference_area_m2(analysis,query)
         self._base_key=_key(min(analysis.cell_width,analysis.cell_height))
@@ -447,6 +441,8 @@ class ResolutionController(QObject):
         rational = getattr(self.base_query, 'source_kind', 'caumax_raster') == 'rational'
         free = (getattr(self.base_query, 'source_kind', '') == 'free_basin'
                 or (getattr(self.base_query, 'rational_context', None) or {}).get('small_basin'))
+        if self.free_basin and self._base_key != '25':
+            return self._free_option(self._base_key)
         label = 'MDT inicial oficial' if free else 'Original método racional' if rational else 'Original CAUMAX'
         return {'key':self._base_key,'resolution':float(self._base_key),
                 'label':f'{label} · {self._base_key} m','provider':'IGN/CNIG' if free else 'CAUMAX',
@@ -486,8 +482,28 @@ class ResolutionController(QObject):
         self._task=task
         QgsApplication.taskManager().addTask(task)
 
+    def _free_option(self, key):
+        cached = key in getattr(self, 'variants', {}) or key == self._base_key
+        product = self.watersheds.get(key)
+        source = product.provider if product else 'IGN/CNIG' if key in ('25', '5') else ''
+        return dict(key=key, resolution=float(key), label=f'MDT de {key} m', provider=source,
+                    available=cached or key in ('25', '5', '2', '1', '0.5'),
+                    status=('Divisoria disponible' if cached else
+                            'Se comprobará la cobertura al elegir esta resolución'),
+                    metadata_url='', url='')
+
+    def _free_options(self):
+        # A terrain request checks coverage at the click, not the centre of a
+        # bounding rectangle which may be offshore. No additional downloads on open.
+        keys = {'25', '5', '2', '1', '0.5', *self.variants}
+        self.options = [self._free_option(k) for k in sorted(keys, key=float, reverse=True)]
+
     def discover(self):
         if self._disposed:return False
+        if self.free_basin:
+            self._free_options()
+            self._on_options(deepcopy(self.options))
+            return True
         selection_context=deepcopy(self.outlet_selection_context)
         self.cancel()
         self.outlet_selection_context=selection_context
@@ -563,7 +579,9 @@ class ResolutionController(QObject):
         return can_try_navarra_mdt2(_buffered_bounds(reference, geometry), reference.crs_wkt)
 
     def can_try_automatic_mdt2(self):
-        return self.can_try_navarra_mdt2() or self.can_try_regional_mdt2()
+        # A regional bounding box is never a guarantee. A CNIG mosaic
+        # and the official sheet lookup are available throughout the peninsula.
+        return True
 
     def _source_option(self, key):
         if key == '2' and self._mdt2_source is not None:
@@ -585,7 +603,9 @@ class ResolutionController(QObject):
         key=str(key)
         option=next((item for item in self.options if item['key']==key),None)
         if local_mdt2 is not None:
-            if key not in ('2', '0.5') or isinstance(local_mdt2, (str, Path)):
+            local_step = float(key) if self.free_basin else None
+            if ((key not in ('2', '0.5') and not (self.free_basin and
+                    (local_step == 5 or 0 < local_step <= 2))) or isinstance(local_mdt2, (str, Path))):
                 raise ValueError('Selecciona uno o varios GeoTIFF para la resolución fina solicitada.')
             paths = tuple(dict.fromkeys(Path(path).absolute() for path in local_mdt2))
             if not paths:
@@ -616,12 +636,18 @@ class ResolutionController(QObject):
             self.requested_key=key
             self._start_cached_refinement(key,'select')
             return True
+        if self.free_basin and key in ('25', '5', '2', '1', '0.5'):
+            self.cancel()
+            self.requested_key=key
+            self._start_build(key, 'select')
+            return True
         if option is None or not option['available'] or self._source_option(key) is None:
             if key == '2' and option is not None:
                 if self.can_try_navarra_mdt2():
                     return self._select_mdt2_source(_Mdt2Source(cache_tag='navarra2024'))
                 if self.can_try_regional_mdt2():
                     return self._select_mdt2_source(_Mdt2Source())
+                return self._select_mdt2_source(_Mdt2Source(cache_tag='peninsula'))
             if variant is not None and recheck:
                 message=('Los resultados guardados necesitan comprobarse con la cuenca de referencia. '
                          'Sus rásteres no están disponibles; consulta las resoluciones para recalcularlos. '
@@ -745,6 +771,24 @@ class ResolutionController(QObject):
         return True
 
     def _start_build(self,key,kind,*,source=None):
+        if self.free_basin:
+            from .free_basin_products import delineate
+            from .storage_layout import results_directory
+            x, y = self._query_x, self._query_y
+            reference = None if key == '25' else self.variants.get('25', {}).get('analysis', self.base_analysis)
+            paths = getattr(source, 'local_paths', ())
+            directory = results_directory('DelineadoCuenca', uuid4().hex[:12])
+            def operation(cancelled, publish):
+                directory.mkdir(parents=True, exist_ok=True)
+                result = delineate(x, y, directory, cancelled, publish,
+                                   reference=reference, step=float(key), local_paths=paths)
+                terrain = result.terrain
+                return dict(analysis=result.analysis, dem_path=terrain.dem_path,
+                            directions_path=terrain.directions_path, metadata=dict(terrain.metadata),
+                            watershed=result)
+            self._on_status('Calculando la cuenca en el punto elegido…')
+            self._start('Cuenca hidrográfica · MDT ' + key + ' m', operation, kind, key)
+            return
         option=self._source_option(key) if source is None else source
         if key == '100' and '25' in self.variants and self._base_key != '25':
             # A 25 m result may now exist even if it wasn't cached at discovery.
@@ -831,6 +875,8 @@ class ResolutionController(QObject):
         return snap.get('reference_mismatch_override') is True
 
     def _needs_reference_rebuild(self,key):
+        if self.free_basin:
+            return False
         variant=self.variants.get(key)
         if variant is None:return False
         reference,_=self._current_reference()
@@ -998,6 +1044,9 @@ class ResolutionController(QObject):
             self._portable_grids.pop(key, None)
             self.variants[key]={'analysis':data['analysis'],'query':query,
                                 'smoothing_state':None,'metadata':data['metadata']}
+            if self.free_basin:
+                self.watersheds[key] = data['watershed']
+                self._free_options()
             if (not data['metadata'].get('manual_outlet_selected')
                     and self._cached_sources_available(key)):
                 self._verified_cache_sources.add(key)
@@ -1071,7 +1120,9 @@ class ResolutionController(QObject):
         self._mdt2_source=None
         # Older projects may have an embedded 25 m grid but no 100 m option.
         # Offer it on demand, leaving all saved variants and the active one intact.
-        if not any(item['key'] == '100' for item in options) and len(options) < 6:
+        if self.free_basin:
+            self._free_options()
+        elif not any(item['key'] == '100' for item in options) and len(options) < 6:
             source = self._mdt100_option()
             self._option_objects['100'] = source
             index = next((i for i, item in enumerate(options) if float(item['resolution']) < 100), len(options))

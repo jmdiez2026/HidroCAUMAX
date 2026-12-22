@@ -168,11 +168,19 @@ class NativeCaumaxPlugin(QObject):
         self.weather_refresh_action = QAction('Actualizar Meteorología', self.iface.mainWindow())
         self._command_crs.bind(self.weather_refresh_action.triggered, self._map_services.refresh_weather)
         self.iface.addPluginToMenu(self.MENU, self.weather_refresh_action)
+        self.free_basin_action = QAction(QIcon(str(Path(__file__).parent / 'assets' / 'free_basin_1.svg')),
+                                         'Cuenca hidrográfica', self.iface.mainWindow())
+        self.free_basin_action.setObjectName('HidroCAUMAXFreeBasin')
+        self.free_basin_action.setToolTip(
+            'Marcar un cierre libre en Google Terrain y obtener la divisoria y la red D8 desde el MDT25')
+        self.free_basin_action.setStatusTip(self.free_basin_action.toolTip())
+        self._command_crs.bind(self.free_basin_action.triggered, self._open_free_basin)
+        self.iface.addPluginToMenu(self.MENU, self.free_basin_action)
         self.clark_action = QAction('Hidrograma ModClark…', self.iface.mainWindow())
-        self._command_crs.bind(self.clark_action.triggered, self._show_clark)
+        self._command_crs.bind(self.clark_action.triggered, lambda: self._toolbar_tool('clark'))
         self.iface.addPluginToMenu(self.MENU, self.clark_action)
         self.satellite_action = QAction('Satélite…', self.iface.mainWindow())
-        self._command_crs.bind(self.satellite_action.triggered, self._show_satellite)
+        self._command_crs.bind(self.satellite_action.triggered, lambda: self._toolbar_tool('satellite'))
         self.iface.addPluginToMenu(self.MENU, self.satellite_action)
         self.open_satellite_action = QAction('Abrir satélite…', self.iface.mainWindow())
         self._command_crs.bind(self.open_satellite_action.triggered, self._open_satellite_file)
@@ -293,13 +301,17 @@ class NativeCaumaxPlugin(QObject):
             action.setStatusTip(tip)
             self._toolbar.addAction(action)
         # Reuse the official actions, including their enabled state and slots.
+        if hasattr(self, 'free_basin_action'):
+            self._toolbar.insertAction(self.clark_action, self.free_basin_action)
         assets = Path(__file__).parent / 'assets'
         self._max_flow_menu = CaumaxMenuShortcut(
             self.iface, 'Cuenca > 50 km²', 'Mapa de caudales máximos',
-            QIcon(str(assets / 'max_shortcut.svg')), self._toolbar)
+            QIcon(str(assets / 'max_shortcut.svg')), self._toolbar,
+            basin_entry=(lambda: self._free_menu_entry('maximum')) if hasattr(self, 'free_basin_action') else None)
         self._rational_menu = CaumaxMenuShortcut(
             self.iface, 'Cuenca ≤ 50 km²', 'Método racional',
-            QIcon(str(assets / 'rational_shortcut.svg')), self._toolbar)
+            QIcon(str(assets / 'rational_shortcut.svg')), self._toolbar,
+            basin_entry=(lambda: self._free_menu_entry('rational')) if hasattr(self, 'free_basin_action') else None)
         self.max_flow_action = install_toolbar_shortcut(
             self._toolbar, self.clark_action, self._max_flow_menu,
             'HidroCAUMAXMaxFlowMenu',
@@ -367,12 +379,15 @@ class NativeCaumaxPlugin(QObject):
             toolbar.deleteLater()
 
 
-    def _open_free_basin(self, *_):
+    def _open_free_basin(self, *_, reference=None):
         if not self._enabled:
             return False
         if self._free_basin_picker is None:
             from .free_basin_dialog import FreeBasinDialog
             picker = FreeBasinDialog(self.iface, self._free_basin_ready)
+            picker.setWindowIcon(self.free_basin_action.icon())
+            if reference is not None and reference.path.is_file():
+                picker.show_reference(reference)
             self._free_basin_picker = picker
             picker.finished.connect(lambda *_: self._forget_free_picker(picker))
         self._free_basin_picker.show()
@@ -384,38 +399,152 @@ class NativeCaumaxPlugin(QObject):
         if self._free_basin_picker is picker:
             self._free_basin_picker = None
 
-    def _free_basin_ready(self, result, point, extent):
+    def _free_basin_ready(self, result):
+        from qgis.core import QgsCoordinateReferenceSystem
         from .caumax_bridge import NativeQuery
-        from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform,
-                               QgsProject, QgsGeometry, QgsRectangle)
-        crs = QgsCoordinateReferenceSystem('EPSG:25830')
-        if result.analysis.touches_boundary:
+        a = result.analysis
+        if a.touches_boundary:
             raise ValueError('No se puede publicar una divisoria truncada.')
-        query = NativeQuery(None, None, point[0], point[1], crs,
-            result.directions_path, result.dem_path, 'MDT25 oficial · punto libre',
-            source_kind='free_basin')
-        # A failed or cancelled new delineation must not clear existing results.
-        # Only a successfully validated complete watershed reaches this callback.
-        clear_delineations(close_dialogs=True, preserve_published_drainage=True)
-        dialog = BasinDialog(query, self.iface, self.iface.mainWindow(), initial_analysis=result.analysis)
-        dialog.set_new_selection_handler(self._open_free_basin)
+        query = NativeQuery(None, None, a.selected_x, a.selected_y,
+            QgsCoordinateReferenceSystem('EPSG:25830'), result.terrain.directions_path,
+            result.terrain.dem_path, 'Cuenca hidrográfica · cierre libre', source_kind='free_basin')
+        return self._show_free_analysis(query, result=result)
+
+    def _show_free_analysis(self, query, *, result=None, saved=None, project=None):
+        """One live BasinDialog provides the active resolution to both tools."""
+        from qgis.core import QgsProject
+        from .native_layers_view import terrain_background
+        from .watershed_layers import framed_extent
         key = 'free_basin'
+        previous = self._dialogs.get(key)
+        dialog = BasinDialog(query, self.iface, self.iface.mainWindow(), saved_session=saved,
+                             initial_analysis=result.analysis if result else None)
+        try:
+            dialog.setWindowIcon(self.free_basin_action.icon())
+            dialog.set_new_selection_handler(lambda: self._open_free_basin(
+                reference=dialog._resolution_controller.watersheds.get(dialog._active_resolution_key)))
+            terrain_background(QgsProject.instance())
+            if result is not None:
+                dialog._resolution_controller.watersheds[dialog._active_resolution_key] = result
+                dialog._publish_free_layers(result)
+                dialog.basin_hydrology_widget.period_spin.setValue(25)
+                dialog.basin_hydrology_widget.set_po_source('miteco500')
+            elif project is not None:
+                project.restore_view(dialog)
+                from .watershed_layers import restored_product
+                restored = restored_product(project, dialog)
+                if restored is not None:
+                    dialog._resolution_controller.watersheds[dialog._active_resolution_key] = restored
+            elif dialog._boundary_layers is not None:
+                canvas = self.iface.mapCanvas()
+                canvas.setExtent(framed_extent(dialog._boundary_layers.layers['original'], canvas))
+                canvas.refresh()
+            for button, action, tool in ((dialog.satellite_button, self.satellite_action, 'satellite'),
+                                         (dialog.hydrograph_button, self.clark_action, 'clark'),
+                                         (dialog.free_rational_button, getattr(self, 'rational_menu_action', None), 'rational')):
+                if action is not None and not action.icon().isNull():
+                    button.setIcon(action.icon())
+                button.setEnabled(True)
+                button.clicked.connect(lambda checked=False, name=tool: self._open_free_tool(dialog, name))
+        except Exception:
+            dialog.close()
+            raise
+        if previous is not None:
+            previous.close()
         self._dialogs[key] = dialog
         dialog.finished.connect(lambda *_: self._forget(key, dialog))
         dialog.destroyed.connect(lambda *_: self._forget(key, dialog))
-        canvas = self.iface.mapCanvas()
-        geometry = QgsGeometry()
-        geometry.fromWkb(bytes(result.analysis.geometry_wkb))
-        native_crs = QgsCoordinateReferenceSystem.fromWkt(result.analysis.crs_wkt)
-        geometry.transform(QgsCoordinateTransform(native_crs,
-            canvas.mapSettings().destinationCrs(), QgsProject.instance()))
-        bounds = QgsRectangle(geometry.boundingBox())
-        bounds.scale(1.14)
-        canvas.setExtent(bounds)
-        canvas.refresh()
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()
+        return dialog
+
+    def _active_free_basin(self):
+        from qgis.PyQt import sip
+        dialog = self._dialogs.get('free_basin')
+        if (dialog is not None and not sip.isdeleted(dialog) and not dialog._disposed
+                and not dialog._delineation_cleared):
+            return dialog
+
+    def _free_menu_entry(self, tool):
+        """Only extend HidroCAUMAX's shortcuts. Leave the official menus intact."""
+        dialog = self._active_free_basin()
+        if dialog is None:
+            return
+        a = dialog.analysis
+        if (a is None or dialog._resolution_pending or dialog._surface_pending
+                or not dialog._surface_valid):
+            return 'Actualizando la cuenca delineada…', 'Espera a que termine el cálculo.', None
+        area = (f'{a.area_m2 / 1e6:.6f}'.rstrip('0').rstrip('.') + ' km²'
+                if a.area_m2 >= 10000 else f'{a.area_m2:g} m²')
+        title = f'Usar cuenca delineada · {area} · MDT {a.cell_width:g} m'.replace('.', ',')
+        tip = ('Método racional con el MDT y el P₀ de la cuenca activa.' if tool == 'rational'
+               else 'Consultar los datos oficiales en el cierre y a lo largo del curso principal.')
+        if tool == 'rational' and a.area_m2 >= 50e6:
+            return title + ' · Fuera del límite IC-5.2', 'Se requiere una cuenca menor de 50 km².', None
+
+        def use_basin(*_):
+            if self._active_free_basin() is dialog and dialog.analysis is a:
+                self._open_free_tool(dialog, tool)
+        return title, tip, use_basin
+
+    def _toolbar_tool(self, tool):
+        """Prefer the live free delineation, including when another layer is selected."""
+        dialog = self._active_free_basin()
+        if dialog is not None:
+            return self._open_free_tool(dialog, tool)
+        return self._show_clark() if tool == 'clark' else self._show_satellite()
+
+    def _open_free_tool(self, dialog, tool):
+        from qgis.core import QgsProject
+        from qgis.PyQt import sip
+        if (dialog._disposed or dialog._delineation_cleared or dialog._resolution_pending
+                or dialog._surface_pending or not dialog._surface_valid):
+            dialog._set_resolution_status_text('Espera a que haya una divisoria activa.')
+            return
+        if tool == 'maximum':
+            dialog._open_free_maximum()
+            return
+        if tool in ('clark', 'rational'):
+            if dialog._basin_hydrology_busy() or dialog._internal_po_controller.busy:
+                dialog._set_resolution_status_text('Espera a que finalice el cálculo de las variables de la cuenca.')
+                return
+            if tool == 'clark':
+                self._show_clark(preferred=dialog)
+            else:
+                from .free_basin_rational import open_rational
+                try:
+                    open_rational(self, dialog)
+                except (ValueError, RuntimeError, OSError) as error:
+                    QMessageBox.information(dialog, 'Método racional', str(error))
+            return
+        dialog._sync_boundary_layers()
+        layers = getattr(dialog._boundary_layers, 'layers', {})
+        layer = layers.get('suavizada' if dialog.smooth_check.isChecked() else 'original')
+        if layer is None or sip.isdeleted(layer) or not QgsProject.instance().mapLayer(layer.id()):
+            dialog._set_resolution_status_text('No se pudo publicar la divisoria activa en QGIS.')
+            return
+        satellite = self._satellite
+        if satellite is not None:
+            from .satellite_basin_link import matches_area
+            area = satellite._area
+            # A matching project or frozen query can have a different layer
+            # ID. Conversely, smoothing can change an outline in place.
+            if (area is not None and area.boundary == dialog._boundary_layers.key
+                    and matches_area(area, dialog.analysis)):
+                self._show_satellite()
+                return
+            if getattr(satellite._burn_review, '_satellite_owner', None) is satellite:
+                QMessageBox.information(dialog, 'Satélite', 'Cierra la reclasificación antes de cambiar de cuenca.')
+                return
+            if satellite._task is not None and satellite._task.mode != 'search':
+                QMessageBox.information(dialog, 'Satélite', 'Espera a que termine la operación de Satélite.')
+                return
+            if satellite._query_result is not None and QMessageBox.question(
+                    dialog, 'Satélite', 'Hay imágenes abiertas de otra divisoria. ¿Cambiar de cuenca y descartar '
+                    'los cambios sin guardar?', QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                return
+        self._show_satellite(preferred_id=layer.id())
 
     def _open_satellite_file(self, *_):
         self._show_satellite()
@@ -437,15 +566,23 @@ class NativeCaumaxPlugin(QObject):
         from qgis.PyQt import sip
         from .satellite_basin_link import matches_area
         exact, same_polygon = [], []
+        # A HidroCAUMAX boundary key identifies the click, outlet, origin and
+        # grid. Only older files or external layers need a polygon-only match.
+        managed = (isinstance(boundary_key, str) and len(boundary_key) == 32
+                   and all(c in '0123456789abcdef' for c in boundary_key))
         for dialog in [*self._dialogs.values(), *self._saved_dialogs]:
             if ((isinstance(dialog, QObject) and sip.isdeleted(dialog)) or dialog._disposed
                     or getattr(dialog, '_delineation_cleared', False)):
                 continue
             boundaries = getattr(dialog, '_boundary_layers', None)
             same_key = getattr(boundaries, 'key', None) == boundary_key
+            if managed and not same_key:
+                continue
             analysis = getattr(dialog, 'analysis', None)
             if area is not None and analysis is not None:
-                if not matches_area(area, analysis, getattr(dialog, '_base_geometry_wkb', None)):
+                free = getattr(getattr(dialog, 'query', None), 'source_kind', '') == 'free_basin'
+                base = None if free else getattr(dialog, '_base_geometry_wkb', None)
+                if not matches_area(area, analysis, base):
                     continue
                 same_polygon.append(dialog)
             if same_key:
@@ -500,13 +637,39 @@ class NativeCaumaxPlugin(QObject):
             dialog.dispose()
             dialog.deleteLater()
 
-    def _show_clark(self, *_):
+    def _show_clark(self, *_, preferred=None):
         from .clark_dialog import ClarkDialog
         if self._clark_dialog is None:
-            self._clark_dialog = ClarkDialog(self.iface,
-                lambda: list(self._dialogs.values()) + list(self._saved_dialogs))
+            def sources():
+                candidates = list(self._dialogs.values()) + list(self._saved_dialogs)
+                if preferred in candidates:
+                    candidates.remove(preferred)
+                    candidates.insert(0, preferred)
+                return candidates
+            self._clark_dialog = ClarkDialog(self.iface, sources)
             self._clark_dialog.setWindowIcon(self.clark_action.icon())
             self._clark_dialog.finished.connect(self._release_clark)
+        elif preferred is not None:
+            from .clark_context import capture
+            current = self._clark_dialog
+            if current._task is not None:
+                QMessageBox.information(preferred, 'Hidrograma', 'Espera a que finalice la simulación.')
+                return
+            try:
+                fresh = capture(preferred)
+            except ValueError as error:
+                QMessageBox.information(preferred, 'Hidrograma', str(error))
+                return
+            old = current._context
+            unchanged = old is not None and old.analysis is fresh.analysis and old == fresh
+            if not unchanged:
+                manual = (current.storm_mode.currentData() == 'manual'
+                          and (current.rain_table.hidden_rain() or any(current.rain_table.manual_values())))
+                if (manual or current._result is not None) and QMessageBox.question(
+                        preferred, 'Hidrograma', '¿Actualizar la cuenca y sustituir la simulación o el '
+                        'pluviograma en curso?', QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                    return
+                current.refresh_context(preferred=preferred)
         elif self._clark_dialog._result is None:
             # Refreshing reselects the basin's synthetic storm. Leave drafts
             # (including incomplete or temporarily hidden rows) to Actualizar.
@@ -801,6 +964,8 @@ class NativeCaumaxPlugin(QObject):
     def set_enabled(self, enabled):
         enabled = bool(enabled)
         self._enabled = enabled
+        if hasattr(self, 'free_basin_action'):
+            self.free_basin_action.setEnabled(enabled)
         if not enabled:
             self._layer_hover.stop()
         # The CAUMAX-loader shortcut is independent of HidroCAUMAX's enabled
@@ -1019,7 +1184,7 @@ class NativeCaumaxPlugin(QObject):
                 self._map_services.state_changed.disconnect(self._sync_reference_action)
             except (RuntimeError, TypeError):
                 pass
-        for attribute in ('action', 'restore_action', 'open_action', 'migrate_action',
+        for attribute in ('action', 'restore_action', 'open_action', 'migrate_action', 'free_basin_action',
                           'update_action', 'clear_layers_action', 'reference_action', 'satellite_action', 'open_satellite_action', 'clark_action', 'hydraulics_action', 'weather_refresh_action',
                           'lucas_texture_action', 'hysogs_original_action'):
             action = getattr(self, attribute, None)

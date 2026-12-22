@@ -1,7 +1,7 @@
 """Live shortcuts to the CAUMAX plugin's existing actions.
 
 The source menus and calculations belong to CAUMAX. HidroCAUMAX supplies two
-distinct toolbar labels and icons, and never creates new calculation actions.
+distinct toolbar labels and icons and can link to an existing delineation.
 """
 import unicodedata
 
@@ -24,25 +24,40 @@ def _submenu(menu, title):
 
 class CaumaxMenuShortcut(QMenu):
     """Refresh shared QActions before each opening, including late plugin load."""
-    def __init__(self, iface, title, source_title, icon, parent=None):
+    def __init__(self, iface, title, source_title, icon, parent=None, *, basin_entry=None):
         super().__init__(title, parent)
         self.iface = iface
         self.source_title = source_title
         self.setIcon(icon)
         self.setToolTipsVisible(True)
         self._placeholder = None
+        self._basin_entry = basin_entry
+        self._local_entries = []
         self.aboutToShow.connect(self.refresh)
         self.refresh()
 
     def _remove_entries(self):
         for action in self.actions():
             self.removeAction(action)
+        for action in self._local_entries:
+            action.deleteLater()
+        self._local_entries.clear()
         if self._placeholder is not None:
             self._placeholder.deleteLater()
             self._placeholder = None
 
     def refresh(self):
         self._remove_entries()
+        entry = self._basin_entry() if self._basin_entry is not None else None
+        if entry:
+            title, tip, callback = entry
+            action = self.addAction(self.icon(), title)
+            action.setObjectName('HidroCAUMAXUseActiveBasin')
+            action.setToolTip(tip)
+            action.setEnabled(callback is not None)
+            if callback is not None:
+                action.triggered.connect(callback)
+            self._local_entries.extend((action, self.addSeparator()))
         try:
             root = _submenu(self.iface.pluginMenu(), 'CAUMAX')
             source = _submenu(root, self.source_title)
@@ -61,6 +76,7 @@ class CaumaxMenuShortcut(QMenu):
 
     def dispose(self):
         self.aboutToShow.disconnect(self.refresh)
+        self._basin_entry = None
         self._remove_entries()
 
 

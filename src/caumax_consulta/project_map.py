@@ -33,6 +33,7 @@ _OWNERS = set(OWNERS) | set(OWNER_PROPERTIES) | {
     _PREFIX + 'manual_point', _PREFIX + 'hydrology_clipped',
 }
 _PROPERTIES = _OWNERS | {_PREFIX + name for name in (
+    'free_table', 'free_threshold',
     'soil_basin_clip/manual', 'boundary_kind', 'boundary_query', 'boundary_updated_ns', 'boundary_default_collapsed',
     'drainage_role', 'drainage_published', 'satellite_product_id', 'order_rank', 'manual_mode', 'return_period',
     'po_style', 'po_supervised', 'ramp_key', 'ramp_kind', 'ramp_display_range_mm', 'ccc_ramp',
@@ -147,6 +148,10 @@ def _scope(dialog):
         controller = getattr(dialog, '_' + role + '_layers', None)
         if getattr(controller, 'owner_key', None):
             owners[_PREFIX + role + '_owner'] = {controller.owner_key}
+    owners[_PREFIX + 'free_basin'] = set()
+    if getattr(getattr(dialog, 'query', None), 'source_kind', '') == 'free_basin' and analysis:
+        from .boundary_layers import boundary_key
+        owners[_PREFIX + 'free_basin'].add(boundary_key(analysis, dialog.query))
     boundary = getattr(dialog, '_boundary_layers', None)
     if getattr(boundary, '_result_keys', None):
         key = getattr(boundary, 'key', None)
@@ -409,6 +414,9 @@ def capture_map(project, folder, dialog=None):
                 continue
         if isinstance(layer, QgsVectorLayer):
             kind, path, opacity = 'vector', _vector_path(layer, project, folder), layer.opacity()
+            if _PREFIX + 'free_table' in props and path.parent == folder:
+                # A staged export has one table named features, not the original GeoPackage.
+                props.pop(_PREFIX + 'free_table')
         elif isinstance(layer, QgsRasterLayer) and provider == 'gdal':
             if source.suffix.lower() not in ('.tif', '.tiff', '.vrt'):
                 continue
@@ -493,7 +501,13 @@ def _open(info):
     cls = QgsRasterLayer if info['kind'] == 'raster' else QgsVectorLayer
     options = cls.LayerOptions()
     options.loadDefaultStyle = False
-    layer = cls(info['path'], info['name'], 'gdal' if cls is QgsRasterLayer else 'ogr', options)
+    uri = info['path']
+    table = info['properties'].get(_PREFIX + 'free_table')
+    if table is not None:
+        _require(cls is QgsVectorLayer and table in ('cierre', 'red_d8')
+                 and _PREFIX + 'free_basin' in info['properties'])
+        uri += '|layername=' + table
+    layer = cls(uri, info['name'], 'gdal' if cls is QgsRasterLayer else 'ogr', options)
     if not layer.isValid():
         raise ValueError('No se puede recuperar la capa ' + info['name'])
     _appearance(layer, info)
@@ -506,6 +520,8 @@ def _same_object(layer, candidate, props, info):
     # different basins merely because the display names are the same.
     roles = props.keys() & info['properties'].keys() & _OWNERS
     if not roles:
+        return False
+    if props.get(_PREFIX + 'free_table') != info['properties'].get(_PREFIX + 'free_table'):
         return False
     if (layer.source().split('|', 1)[0] == info['path']
             or info.get('clip_path') and info['clip_path'] == layer.customProperty(_CLIP, '')):

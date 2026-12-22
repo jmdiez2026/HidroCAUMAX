@@ -323,6 +323,7 @@ class ClarkDialog(QDialog):
         self.setWindowFlags(self.windowFlags()|Qt.WindowMinimizeButtonHint|Qt.WindowMaximizeButtonHint)
         self.setModal(False);self.resize(1020,900)
         self._disposed=False;self._task=None;self._cancel_preparation=None;self._dialogs=[];self._context=None;self._saved_source=None
+        self._linked_grid=None
         self._result=None;self._grid=None;self._folder=None;self._travel_cache_dir=None;self._iso_cache_dir=None;self._updating=False
         self._storm_label=''
         layout=QVBoxLayout(self);layout.setContentsMargins(8,7,8,7)
@@ -697,6 +698,7 @@ class ClarkDialog(QDialog):
         from .clark_episode_archive import read_episode
         from .clark_live_project import same_basin
         from .clark_episode_controls import validate_controls
+        live=self._dialogs[self.basin.currentIndex()] if expected is not None else None
         def work(task):
             stamp=self._file_stamp(path)
             context,grid,result,state=read_episode(path,task.isCanceled)
@@ -711,6 +713,9 @@ class ClarkDialog(QDialog):
                 grid.po_ii[grid.mask]/=factor
             if expected is not None and not same_basin(expected,context):
                 raise ValueError('El episodio guardado corresponde a otra cuenca o a otro P₀.')
+            if expected is not None and state['mode']=='synthetic' and (
+                    expected.storm_ends!=context.storm_ends or expected.storm_depths!=context.storm_depths):
+                raise ValueError('El pluviograma de bloques ha cambiado. Abra el proyecto directamente para consultar el episodio anterior.')
             return _EpisodeSource(str(path),context,grid,stamp,result,state)
 
         def done(error,out=None):
@@ -723,9 +728,21 @@ class ClarkDialog(QDialog):
                 if error or out is None:
                     self.status.setText('No se pudo abrir el episodio. '+str(error or 'Archivo no válido.'))
                     return
-                self._saved_source=out
-                self.refresh_context(preferred=out)
-            except (TypeError,AttributeError,KeyError,ValueError,RuntimeError,IndexError,OverflowError) as exc:
+                if live is None:
+                    self._saved_source=out
+                    self.refresh_context(preferred=out)
+                else:
+                    # The archive supplies the event only. Keep the actual analysis
+                    # selected, including its current layers and project save hook.
+                    if (sip.isdeleted(live) or self._dialogs[self.basin.currentIndex()] is not live
+                            or live.analysis is not expected.analysis or _capture_source(live)!=expected
+                            or live._clark_project_path!=path or self._file_stamp(path)!=out.file_stamp):
+                        raise ValueError('La cuenca o el proyecto cambiaron durante la apertura. Pulse Actualizar.')
+                    if not (expected.directions and expected.po_path) and out.grid is not None:
+                        self._linked_grid=out.grid
+                        self.modclark.setEnabled(True)
+                    self._restore_episode(out)
+            except (TypeError,AttributeError,KeyError,ValueError,RuntimeError,IndexError,OverflowError,OSError) as exc:
                 self.status.setText('No se pudo mostrar el episodio. '+str(exc))
             finally:
                 self._ready()
@@ -898,21 +915,20 @@ class ClarkDialog(QDialog):
         self.basin.setToolTip(self.basin.currentText())
         if isinstance(selected,_EpisodeSource) and old is selected and preferred is None:
             return
-        self._select_basin()
-        if preferred is None and old is None and self._context is not None and candidates:
-            linked=getattr(candidates[self.basin.currentIndex()],'_clark_project_path',None)
-            if linked and Path(linked).is_file():
-                self._open_episode(linked,expected=self._context)
+        # Actualizar deliberately reads the active inputs without reloading a
+        # past event. Entering a different basin also restores its own episode.
+        self._select_basin(load_link=old is None or preferred is not None)
 
     def _stored_grid(self):
         index=self.basin.currentIndex()
         if 0<=index<len(self._dialogs):
             source=self._dialogs[index]
             if isinstance(source,_EpisodeSource):return source.grid
-        return None
+        return self._linked_grid
 
-    def _select_basin(self,*_):
+    def _select_basin(self,*_,load_link=True):
         if self._task is not None:return
+        self._linked_grid=None
         self._context=None;self.invalidate()
         self.save_project_button.setEnabled(False)
         i=self.basin.currentIndex()
@@ -944,20 +960,27 @@ class ClarkDialog(QDialog):
         self._storm_mode_changed()
         source=self._dialogs[i]
         if isinstance(source,_EpisodeSource):
-            from .clark_episode_controls import restore_controls,restore_view
-            restore_controls(self,source.state)
-            self._result=source.result
-            if self._result is not None:
-                self._grid=source.grid if 'modclark_ki' in self._result['methods'] else None
-                self.render()
-            else:
-                self.status.setText('Borrador recuperado. Complete los datos y pulse Calcular.')
-            restore_view(self,source.state)
+            self._restore_episode(source)
             if self._task is None:self._ready()
+            return
+        linked=getattr(source,'_clark_project_path',None)
+        if load_link and linked and Path(linked).is_file():
+            self._open_episode(linked,expected=c)
             return
         if c.po_mean is None:self.status.setText('P₀ pendiente o no calculable. Calcule y guarde el P₀ en Análisis Cuenca, o actualice los datos.')
         elif not c.tc:self.status.setText('Tc no disponible: introduzca un Tc justificado antes de calcular.')
         else:self.status.setText('Revise C, fechas y paso de cómputo. K=C·Tc; C=0,213 por defecto es una hipótesis inicial.')
+
+    def _restore_episode(self,source):
+        from .clark_episode_controls import restore_controls,restore_view
+        restore_controls(self,source.state)
+        self._result=source.result
+        if self._result is not None:
+            self._grid=source.grid if 'modclark_ki' in self._result['methods'] else None
+            self.render()
+        else:
+            self.status.setText('Borrador recuperado. Complete los datos y pulse Calcular.')
+        restore_view(self,source.state)
 
     def _instant(self,final=False):
         date,hour=(self.end,self.end_time) if final else (self.start,self.start_time)
@@ -1768,7 +1791,7 @@ class ClarkDialog(QDialog):
         if self._task is not None:
             self._task.cancel();self._task=None
         self.provider=lambda:()
-        self._dialogs.clear();self._saved_source=None
+        self._dialogs.clear();self._saved_source=None;self._linked_grid=None
 
     def closeEvent(self,event):
         self.dispose();super().closeEvent(event)

@@ -259,7 +259,8 @@ def _fine_preflight(dialog, paths):
         resolution = None
     finally:
         dem = None
-    if (not named_fine and resolution is not None
+    linked = terrain_for(dialog)
+    if (linked is None and not named_fine and resolution is not None
             and not any(math.isclose(resolution, r, abs_tol=1e-7, rel_tol=0)
                         for r in _FINE_RESOLUTIONS)):
         return None
@@ -270,7 +271,8 @@ def _fine_preflight(dialog, paths):
         y = _rational_coordinate(dialog.txtY.text())
     except (AttributeError, TypeError, ValueError):
         return None  # Let CAUMAX report an invalid native point.
-    verified = verify_fine_rational_pair(paths[0], paths[1], x, y)
+    options = dict(local_step=linked.step) if linked is not None else {}
+    verified = verify_fine_rational_pair(paths[0], paths[1], x, y, **options)
     if verified is not None:
         all_sources = _configured_rational_paths(dialog, all_sources=True)
         if all_sources and len(all_sources) > 2:
@@ -658,7 +660,7 @@ class RationalInputsBridge(QObject):
                 try:
                     calculator = local_calculator(original, terrain)
                 except (KeyError, AttributeError, OSError, RuntimeError, TypeError) as error:
-                    raise FineGridError('No se pudieron leer el MDT25 o las capas de CAUMAX. ' + str(error)) from error
+                    raise FineGridError('No se pudieron leer el MDT o las capas de CAUMAX. ' + str(error)) from error
             else:
                 module = sys.modules.get(original.__module__)
                 get_path = getattr(module, 'getLayerPath', None)
@@ -670,7 +672,7 @@ class RationalInputsBridge(QObject):
                 issue = _fine_grid_issue(calculator, path)
                 if issue:
                     raise FineGridError(issue)
-            if (owned or fine is not None) and self._running:
+            if (owned or fine is not None or terrain is not None) and self._running:
                 previous = vars(calculator).get('_processCell', _MISSING)
                 replacement = types.MethodType(_process_cell_iterative, calculator)
                 calculator._processCell = replacement
@@ -781,10 +783,10 @@ class RationalInputsBridge(QObject):
                 try:
                     verified = _fine_preflight(owner, paths)
                     if terrain is not None and (
-                            not verified or verified['resolution_m'] != 25
+                            not verified or verified['resolution_m'] != terrain.step
                             or (_rational_coordinate(owner.txtX.text()), _rational_coordinate(owner.txtY.text()))
                             != (terrain.x, terrain.y)):
-                        raise ValueError('El MDT25 no corresponde al cierre seleccionado. Vuelve a marcarlo.')
+                        raise ValueError('El MDT no corresponde al cierre seleccionado. Vuelve a marcarlo.')
                     if verified is not None:
                         binding.checked_sample = (
                             _rational_coordinate(owner.txtX.text()),

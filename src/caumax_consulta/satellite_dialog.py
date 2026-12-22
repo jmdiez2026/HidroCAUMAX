@@ -39,6 +39,12 @@ def _number(value, digits=1):
     return f'{round(value, digits) or 0.:.{digits}f}'.replace('.', ',')
 
 
+def _surface(km2):
+    if 0 < km2 < .01:
+        return _number(km2 * 1e6, 2).rstrip('0').rstrip(',') + ' m²'
+    return _number(km2, 4 if km2 < 1 else 2) + ' km²'
+
+
 def _windows(first, last, radius, today):
     if last < first:
         raise ValueError('La fecha final debe ser igual o posterior a la inicial.')
@@ -478,7 +484,7 @@ class SatelliteDialog(QDialog):
             try:
                 self._grid = area.grid(self.resolution.currentData())
                 self.area_info.setText(
-                    f'Cuenca {_number(area.basin_km2, 2)} km²   ·   Con buffer {_number(area.total_km2, 2)} km²'
+                    f'Cuenca {_surface(area.basin_km2)}   ·   Con buffer {_surface(area.total_km2)}'
                     f"   ·   Malla {self._grid['width']} × {self._grid['height']} píxeles")
             except ValueError as error:
                 self.area_info.setText(str(error))
@@ -768,7 +774,7 @@ class SatelliteDialog(QDialog):
             analysis = project.analysis
             layer = frozen_layer(SimpleNamespace(
                 basin_polygon=analysis.geometry_wkb, wkt=analysis.crs_wkt,
-                boundary=basin_fingerprint(analysis)))
+                boundary=getattr(project, 'free_key', None) or basin_fingerprint(analysis)))
             layer.setName(f'{path.stem} · MDT {analysis.cell_width:g} m')
             area = freeze_area(layer, round(1000 * self.buffer.value()), self.project)
         except (ValueError, RuntimeError, OSError, TypeError, KeyError) as error:
@@ -1036,17 +1042,29 @@ class SatelliteDialog(QDialog):
         # Freeze the unbuffered outline used for this pair of dates. Never
         # switch a review to a different basin if the selector changes later.
         area = self._area if self._area and self._area.boundary == key else None
+        from .satellite_basin_link import matches_area
+
         def resolve():
-            if getattr(resolve, 'project_basin', None) is not None:
+            saved = getattr(resolve, 'project_basin', None)
+            if saved is not None:
+                # The file stays read-only. Only a live analysis of this exact
+                # free outlet and grid can receive the post-fire P₀ scenario.
+                if not getattr(saved, 'free_key', None) or self._area_source is None:
+                    return None
+                live = self._area_source(saved.free_key, area)
+                if (getattr(getattr(live, '_boundary_layers', None), 'key', None) == saved.free_key
+                        and matches_area(area, live.analysis)):
+                    return live
                 return None
             if self._area_source is not None:
                 return self._area_source(key, area)
             return self._basin_source(key) if self._basin_source else None
         resolve.area = area
         if self._basin_project is not None and area is not None:
-            from .satellite_basin_link import matches_area
+            free_key = getattr(self._basin_project, 'free_key', None)
             if (self.boundary.currentData() == _BASIN_PROJECT or
-                    (self.boundary.currentData() == ARCHIVED and matches_area(area, self._basin_project.analysis))):
+                    (self.boundary.currentData() == ARCHIVED and (not free_key or free_key == key)
+                     and matches_area(area, self._basin_project.analysis))):
                 resolve.project_basin = self._basin_project
         return resolve
 
@@ -1204,10 +1222,9 @@ class SatelliteDialog(QDialog):
     def _cleared(self, *_):
         if self.boundary.currentData() in (ARCHIVED, _BASIN_PROJECT):
             return
-        # QGIS can replace the source layer as the basin is recalculated. Keep
-        # the completed image pair and its original outline with the active review.
-        if (not self._disposed and self._query_result is not None and self._area is not None
-                and getattr(self._burn_review, '_satellite_owner', None) is self):
+        # A change of MDT can replace the source layer even before the user
+        # opens the review. Keep completed images tied to their original outline.
+        if not self._disposed and self._query_result is not None and self._area is not None:
             from .satellite_session import frozen_layer
             self._search_timer.stop()
             name = self.boundary.currentText()

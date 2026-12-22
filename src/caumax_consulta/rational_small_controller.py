@@ -1,6 +1,7 @@
 """Automatic MDT25 outlet selection in the native Método racional form."""
 from pathlib import Path
 from uuid import uuid4
+from weakref import ref
 
 from qgis.PyQt.QtCore import Qt, QSignalBlocker
 from qgis.PyQt.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLabel, QSizePolicy
@@ -16,6 +17,7 @@ class SmallBasinController:
 
     def __init__(self, bridge, binding, group):
         self.bridge, self.binding, self.dialog = bridge, binding, binding.dialog
+        self._source = None
         self.task = None
         self.check = QCheckBox('Cuenca pequeña · MDT25', group)
         self.check.setObjectName('HidroCAUMAXSmallBasin')
@@ -23,6 +25,7 @@ class SmallBasinController:
             'Para cierres fuera de la red negra. Marca el punto o introduce X e Y. '
             'Se descarga el MDT25 del IGN y se calcula D8 desde la celda marcada, '
             'sin aplicar el mínimo del MDT de 500 m ni cambiar las capas de CAUMAX.')
+        self._default_tip = self.check.toolTip()
         self.status = QLabel(group)
         self.status.setTextFormat(Qt.PlainText)
         self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -73,7 +76,10 @@ class SmallBasinController:
 
     def clear(self):
         self.cancel()
+        self._source = None
         self.dialog._hidrocaumax_small_terrain = None
+        self.check.setText('Cuenca pequeña · MDT25')
+        self.check.setToolTip(self._default_tip)
         self.dialog.basinCalc = None
         self.dialog.btnCalculate.setEnabled(False)
         outline = getattr(self.dialog, 'rubberBand', None)
@@ -156,18 +162,62 @@ class SmallBasinController:
     def _activate(self, terrain):
         self.dialog.basinCalc = None
         self.dialog._hidrocaumax_small_terrain = terrain
-        area = f'{terrain.cells * .000625:.6f}'.rstrip('0').rstrip('.').replace('.', ',')
+        self.check.setText('Cuenca pequeña · MDT25' if terrain.step == 25
+                           else f'Cuenca libre · {terrain.step:g} m')
+        area = f'{terrain.cells * terrain.step**2 / 1e6:.8f}'.rstrip('0').rstrip('.').replace('.', ',')
         self._status(f'D8 · {terrain.cells} celdas · {area} km²')
+
+    def source_basin(self):
+        """A new outlet or a replacement grid ends the link to the original analysis."""
+        if self._source is not None:
+            owner, analysis, terrain = self._source
+            basin = owner()
+            if (basin is not None and not basin._disposed and basin.analysis is analysis
+                    and not basin._resolution_pending and not basin._surface_pending
+                    and not basin._delineation_cleared and basin._surface_valid
+                    and terrain_for(self.dialog) is terrain and self.check.isChecked()):
+                return basin
+
+    def use_delineation(self, terrain, *, period, po, source=None):
+        """Start the native calculation on the already validated local pair."""
+        if self.task is not None or self.dialog.basinCalc is not None:
+            raise ValueError('El Método racional ya tiene un cálculo en curso.')
+        with QSignalBlocker(self.check):
+            self.check.setChecked(True)
+        self.dialog.txtX.setText(repr(float(terrain.x)))
+        self.dialog.txtY.setText(repr(float(terrain.y)))
+        if self.bridge._study_point(self.binding)[:2] != (terrain.x, terrain.y):
+            raise ValueError('El formulario no conserva el cierre elegido.')
+        self._activate(terrain)
+        self._source = (ref(source), source.analysis, terrain) if source is not None else None
+        if source is not None:
+            self.check.setText(f'Cuenca delineada · {terrain.step:g} m'.replace('.', ','))
+            self.check.setToolTip('Se utiliza la divisoria activa de Cuenca hidrográfica. '
+                                  'Si eliges otro cierre, se desvinculará este cálculo.')
+        if period is not None and 2 <= period <= 500 and float(period).is_integer():
+            self.dialog.comboReturnPeriod.setCurrentText(str(int(period)))
+        self.binding.recalculation_timer.stop()
+        self.binding.coordinates_edited = False
+        if po is not None:
+            self.dialog.txtP0.setText(f'{po:.2f}')
+            self.dialog.txtP0.hasBeenEdited = True
+        if source is not None:
+            factor = source._torrentiality_controller.rational_input()
+            if factor is not None and factor[2] is not None:
+                self.dialog.txtI1Id.setText(f'{factor[2]:.2f}')
+                self.dialog.txtI1Id.hasBeenEdited = True
+        return self.bridge.calculate_restored_flow(self.dialog)
 
     def restore(self, context):
         self.cancel()
+        self._source = None
         self.dialog._hidrocaumax_small_terrain = None
         with QSignalBlocker(self.check):
             self.check.setChecked(bool(context.get('small_basin')))
         if self.check.isChecked():
             terrain = SmallTerrain.from_context(context)
             if not all(Path(path).is_file() for path in terrain.paths):
-                self._status('MDT25 pendiente')
+                self._status(f'MDT de {terrain.step:g} m pendiente')
                 return
             self._activate(terrain)
         else:

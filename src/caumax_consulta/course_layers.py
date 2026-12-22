@@ -407,11 +407,15 @@ class CourseLayers:
         if self._group is None or sip.isdeleted(self._group):
             self._group = create_result_group(project, 'HidroCAUMAX · Curso principal', 0)
             self._group.setCustomProperty(_OWNER_PROPERTY, self.owner_key)
-        cell = getattr(query, 'cell', None)
+        from .watershed_export import outlet_cell
+        cell = outlet_cell(analysis, query)
         cell_text = (f'{cell.row + 1},{cell.col + 1}' if cell is not None else '—')
-        cell_kind = 'MDT' if getattr(query, 'source_kind', 'caumax_raster') == 'rational' else 'Q'
+        source = getattr(query, 'source_kind', 'caumax_raster')
+        cell_kind = 'MDT' if source in ('rational', 'free_basin') else 'Q'
+        if source == 'free_basin':
+            cell_text += ' · cierre libre'
         self._group.setName(
-            f'HidroCAUMAX · Curso principal [X={analysis.outlet_x:g}; Y={analysis.outlet_y:g}; '
+            f'HidroCAUMAX · Curso principal [X={analysis.outlet_x:.12g}; Y={analysis.outlet_y:.12g}; '
             f'celda {cell_kind} {cell_text}; {analysis.cell_width:g}×{analysis.cell_height:g} m]')
         for kind in _KINDS:
             layer = self.layers[kind]

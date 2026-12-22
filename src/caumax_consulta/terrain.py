@@ -57,7 +57,7 @@ def _dem_halo(band, window, raster_cols, raster_rows, cancelled):
     return halo
 
 
-def _terrain_means(halo, mask, dx, dy, cancelled, weights=None):
+def _terrain_fields(halo, mask, dx, dy, cancelled):
     """Riley TRI and local D8 slope, independently excluding invalid cells.
 
     TauDEM defines D8 slope as the steepest neighbour drop/distance. On an
@@ -84,6 +84,12 @@ def _terrain_means(halo, mask, dx, dy, cancelled, weights=None):
             np.maximum(maximum_descent, difference / distance, out=maximum_descent)
     tri_valid = complete & np.isfinite(sum_squares)
     slope_valid = complete & np.isfinite(maximum_descent) & (maximum_descent >= 0)
+    return sum_squares, maximum_descent, complete, tri_valid, slope_valid
+
+
+def _terrain_means(halo, mask, dx, dy, cancelled, weights=None):
+    sum_squares, maximum_descent, complete, tri_valid, slope_valid = _terrain_fields(
+        halo, mask, dx, dy, cancelled)
     tri_count, slope_count = int(np.count_nonzero(tri_valid)), int(np.count_nonzero(slope_valid))
     pit_count = int(np.count_nonzero(complete & (maximum_descent < 0)))
     average = lambda values, valid: (np.mean(values, dtype=np.float64) if weights is None

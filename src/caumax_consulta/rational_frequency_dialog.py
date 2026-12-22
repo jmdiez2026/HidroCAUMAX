@@ -1164,9 +1164,19 @@ class BasinRationalFrequencyWidget(QWidget):
     def set_query(self, query):
         self._query = query
         if getattr(query, 'source_kind', '') == 'free_basin':
-            self.heading.setText('Caudales punta · Delineado Cuenca')
-            self.pending.setText('Caudales pendientes de conexión con el cálculo racional de punto libre. '
-                                 'No se atribuyen cuantiles CAUMAX a esta sección.')
+            self.heading.setText('Caudales punta · Cierre libre')
+            self.pending.setText('Pulsa «Método racional» para calcular Qp con esta divisoria si el área, '
+                                 'el tiempo de concentración y el período lo permiten.')
+            if query.flow is not None:
+                result = query.rational_context['flow_result']
+                inputs = result.get('inputs', {})
+                labels = [f'T = {query.period:g} años', f'Qp = {query.flow:.2f} m³/s']
+                for key, name in (('txtRainfall', 'Pd'), ('txtP0', 'P₀')):
+                    if inputs.get(key) is not None:
+                        labels.append(f'{name} = {inputs[key]:.2f} mm')
+                self.heading.setText('Último cálculo IC-5.2 · ' + ' · '.join(labels).replace('.', ','))
+                self.heading.setToolTip('Tras cambiar P₀, la lluvia o el período, pulsa «Método racional» '
+                                        'para actualizar el caudal.')
         else:
             self.heading.setText('Caudales punta - Método Racional IC-5.2')
             self.pending.setText('Calcula el caudal en Método Racional para completar la tabla y ver la gráfica.')

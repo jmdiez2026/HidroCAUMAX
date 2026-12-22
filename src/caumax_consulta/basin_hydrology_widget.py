@@ -915,6 +915,8 @@ class BasinHydrologyWidget(QWidget):
         self._build_extra_po_controls('po_internal')
         self._po_buttons = []
         self._po_action_rows = {}
+        self._po_action_controls = {}
+        self._po_edit_rows = {}
         self._po_toolbar_width = None
         self._po_toolbar_fit_key = None
         self._po_action_bars = {source: self._build_po_action_bar(kind)
@@ -1143,6 +1145,7 @@ class BasinHydrologyWidget(QWidget):
         layout.addLayout(row)
         source = next(source for source, value in _PO_SOURCES.items() if value == kind)
         self._po_action_rows[source] = row
+        self._po_action_controls[source] = (clip, check, distance, edit, ramp, export)
         bar.hide()
         return bar
 
@@ -1939,8 +1942,7 @@ class BasinHydrologyWidget(QWidget):
             ordered.append(active)
         for source in ordered:
             row = self._po_action_rows[source]
-            controls = [row.itemAt(i).widget() for i in range(row.count())]
-            controls = [v for v in controls if v is not None and v is not self.po_comparison_row]
+            controls = self._po_action_controls[source]
             font = QFont(self.font())
             size = font.pointSizeF()
             if size <= 0:
@@ -1968,17 +1970,45 @@ class BasinHydrologyWidget(QWidget):
                 if needed <= width or size <= 8.5:
                     break
                 size = max(8.5, size - .25)
-            if source == active and source in _PO_SOURCES:
+            if source == active:
                 below = needed > width
+                # On narrow screens the six crop/edit controls alone may exceed the
+                # viewport, even with the comparison slider on the following line.
+                minimum = sum(self._control_width(c) for c in controls) + 5 * row.spacing()
+                self._wrap_po_actions(source, minimum > width)
             row.invalidate()
         from .po_comparison import attach_row
         attach_row(self, active, below=below)
-        if active in _PO_SOURCES:
+        if active in self._po_action_bars:
             bar = self._po_action_bars[active]
             bar.layout().invalidate()
             bar.setFixedHeight(bar.layout().sizeHint().height())
             self._po_source_layout.invalidate()
             self.p0_group.layout().invalidate()
+
+    def _wrap_po_actions(self, source, wrap):
+        extra = self._po_edit_rows.get(source)
+        if wrap == (extra is not None):
+            return
+        row = self._po_action_rows[source]
+        stack = self._po_action_bars[source].layout()
+        if wrap:
+            extra = self._po_edit_rows[source] = QHBoxLayout()
+            extra.setSpacing(row.spacing())
+            stack.insertLayout(1, extra)
+        for index, control in enumerate(self._po_action_controls[source][3:], start=3):
+            if wrap:
+                row.removeWidget(control)
+                extra.addWidget(control)
+            else:
+                extra.removeWidget(control)
+                row.insertWidget(index, control)
+        if wrap:
+            extra.addStretch()
+        else:
+            stack.removeItem(extra)
+            self._po_edit_rows.pop(source)
+            extra.deleteLater()
 
     def _fit_precipitation_queries(self, width):
         layout = self._query_layout

@@ -52,7 +52,7 @@ _STATE_OPTIONAL = {'geometry_wkb', 'stats', 'map_png', 'map_caption', 'map_exten
                    'base_geometry_wkb', 'cell_grid_visible', 'base_drainage_state',
                    'chart_snapshots', 'course_flow_profile', 'contour_transparency', 'pd_clip_period',
                    'hypsometric_selected_index', 'hypsometric_opacity', 'hydrology_clips',
-                   'hydrology_clip_styles', 'torrentiality', 'erosivity', 'storm_blocks', 'hidromet'}
+                   'hydrology_clip_styles', 'torrentiality', 'erosivity', 'storm_blocks', 'hidromet', 'free_flow', 'free_climate', 'free_maximum'}
 # Both clip kinds share these stable serialized IDs. Loading a consultation
 # does not need to import the raster renderer or construct a palette.
 _CLIP_PALETTE_KEYS = frozenset({
@@ -1577,9 +1577,13 @@ def _decode_single(document):
     qdata = dict(qdata)
     qdata.setdefault('source_kind', 'caumax_raster')
     qdata.setdefault('rational_context', None)
-    if qdata['source_kind'] not in ('caumax_raster', 'rational'):
+    if qdata['source_kind'] not in ('caumax_raster', 'rational', 'free_basin'):
         _fail('origen de la consulta', 'origen desconocido')
     rational = qdata['source_kind'] == 'rational'
+    free = qdata['source_kind'] == 'free_basin'
+    if free and (qdata['flow'] is not None or qdata['period'] is not None or
+                 qdata['cell'] is not None or qdata['flow_layer_path'] or qdata['layer_id'] or has_snap):
+        _fail('cierre libre', 'no admite caudales, celdas CAUMAX ni ajustes del cierre')
     outlet_proof = diagnostics.get('outlet_snap') or {}
     if (outlet_proof.get('method') == 'reference_basin_d8'
             and outlet_proof.get('reference_policy_version') == 2 and not rational):
@@ -1589,7 +1593,7 @@ def _decode_single(document):
         qdata['rational_context'] = validate_rational_context(qdata['rational_context'])
     elif qdata['rational_context'] is not None:
         _fail('origen de la consulta', 'contexto racional en una consulta de capas de caudales')
-    qdata['flow'] = _float(qdata['flow'], 'caudal', nullable=rational)
+    qdata['flow'] = _float(qdata['flow'], 'caudal', nullable=rational or free)
     if qdata['flow'] is not None and qdata['flow'] < 0:
         _fail('caudal', 'valor negativo')
     if rational:
@@ -1611,12 +1615,14 @@ def _decode_single(document):
             if (recorded.get('frequency', {}).get('accepted_ordinary')
                     and use_cedex_mco(recorded)):
                 qdata['flow'] = recorded['flow']
-    else:
+    elif not free:
         qdata['period'] = _int(qdata['period'], 'periodo', 1)
     for key in ('x', 'y'):
         qdata[key] = _float(qdata[key], 'consulta ' + key)
     query_crs = _crs(qdata.pop('crs_wkt'), 'CRS de consulta')
     qdata['crs'] = query_crs
+    if free and (query_crs.authid() != 'EPSG:25830' or query_crs != basin_crs):
+        _fail('cierre libre', 'se requiere ETRS89 / UTM 30N')
     if has_snap:
         original_x, original_y = _query_point_in_basin_crs(query_crs, basin_crs, qdata['x'], qdata['y'])
         _point_close(original_x, selected_x, 'consulta original X')
@@ -1754,10 +1760,32 @@ def _decode_single(document):
             index = _int(index, 'índice de cota hipsométrica', minimum=0,
                          maximum=len(elevations) - 1)
         state['hypsometric_selected_index'] = index
+    if 'free_flow' in state:
+        from .free_basin_rational import flow_record
+        saved_flow = state['free_flow']
+        if not free or not isinstance(saved_flow, dict) or not isinstance(saved_flow.get('result'), dict):
+            _fail('caudal de cierre libre', 'origen o resultado incompatible')
+        expected = flow_record(analysis, saved_flow['result'])
+        if saved_flow != expected:
+            _fail('caudal de cierre libre', 'el cálculo no corresponde al MDT y al cierre guardados')
+        state['free_flow'] = expected
+    if 'free_maximum' in state:
+        if not free:
+            _fail('máximos del cierre libre', 'origen incompatible')
+        record = _flow_quantiles(state['free_maximum'], query, free_lookup=True)
+        if any(record['source_paths']) or all(q is None for q in record['flows']):
+            _fail('máximos del cierre libre', 'se esperan datos de la consulta sin rutas externas')
+        state['free_maximum'] = record
     if 'flow_quantiles' in state:
         state['flow_quantiles'] = _flow_quantiles(state['flow_quantiles'], query)
     if 'basin_hydrology' in state:
         state['basin_hydrology'] = _basin_hydrology(state['basin_hydrology'], analysis)
+    if 'free_climate' in state:
+        from .free_basin_rational import climate_record
+        if not free:
+            _fail('Ccc de cierre libre', 'origen incompatible')
+        period = (state.get('basin_hydrology') or {}).get('input_period')
+        state['free_climate'] = climate_record(analysis, period, state['free_climate'])
     if 'torrentiality' in state:
         from .basin_torrentiality import normalise_snapshot
         state['torrentiality'] = normalise_snapshot(state['torrentiality'], analysis)
@@ -1765,7 +1793,7 @@ def _decode_single(document):
         from .basin_erosivity import normalise_snapshot as normalise_erosivity
         state['erosivity'] = normalise_erosivity(state['erosivity'], analysis)
     if 'hidromet' in state:
-        if not rational:
+        if not (rational or free):
             _fail('HidroMET', 'la importación requiere un proyecto del Método racional')
         state['hidromet'] = _hidromet(state['hidromet'])
     if 'storm_blocks' in state:
@@ -2227,7 +2255,9 @@ def _hypsometric_curve(value, basin, values):
         _close(hi, values['hypsometric'], 'HI exacto de curva')
 
 
-def _flow_quantiles(value, query):
+def _flow_quantiles(value, query, *, free_lookup=False):
+    if not free_lookup and getattr(query, 'source_kind', '') == 'free_basin':
+        _fail('cierre libre', 'no hay cuantiles de la red CAUMAX')
     if getattr(query, 'source_kind', 'caumax_raster') == 'rational':
         _fail('cuantiles CAUMAX', 'las capas de caudales no son resultados del método racional')
     required = {'version', 'periods', 'flows', 'source_paths', 'point',

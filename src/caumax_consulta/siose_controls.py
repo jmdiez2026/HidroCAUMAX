@@ -225,8 +225,11 @@ class SioseControls:
         self.auto_timer.timeout.connect(self.auto_recalculate)
         self.style=None
         bar=QWidget(w.p0_group)
-        row=QHBoxLayout(bar)
-        row.setContentsMargins(0,1,0,0)
+        stack=QVBoxLayout(bar)
+        stack.setContentsMargins(0,1,0,0)
+        stack.setSpacing(2)
+        row=QHBoxLayout()
+        stack.addLayout(row)
         row.setSpacing(2)
         w._po_action_bars['siose']=bar
         w._po_action_rows['siose']=row
@@ -250,6 +253,7 @@ class SioseControls:
                 row.addWidget(self.buffer)
                 row.addWidget(self.distance)
         row.addStretch()
+        w._po_action_controls['siose']=(self.clip,self.buffer,self.distance,self.edit,self.ramp,self.export)
         self.clip.setToolTip('Calcular y recortar P₀ con el inventario SIOSE AR revisado.')
         from .po_style import ramp_labels
         menu=QMenu(self.ramp)

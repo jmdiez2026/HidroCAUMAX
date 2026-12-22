@@ -32,8 +32,8 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.292'
-REVIEW_DATE = '21/12/2026'
+REVISION = '1.0.294'
+REVIEW_DATE = '22/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
     (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/arialbd.ttf')),
@@ -71,14 +71,15 @@ if regular.name == 'DejaVuSans.ttf':
 # Títulos = páginas: el visor de ayuda muestra una miniatura por página.
 CHAPTERS = [
  ('Introducción y alcance', [
-   ('Objetivo', 'HidroCAUMAX amplía el complemento oficial <b>CAUMAX 3.0</b> en QGIS. Permite consultar los caudales máximos de SNCZI, trabajar con el Método Racional (IC-5.2), delimitar y caracterizar cuencas, visualizar información hidrológica y producir cartografía y documentos exportables.'),
+   ('Objetivo', 'HidroCAUMAX amplía <b>CAUMAX 3.0</b> en QGIS. Permite delimitar una cuenca con un clic en Google Terrain, caracterizarla y calcular caudales e hidrogramas.'),
    ('Dos procesos hidrológicos', 'La <b>consulta de capas de caudales máximos</b> utiliza la cartografía oficial de caudales y sus periodos de retorno. El <b>Método Racional</b> determina el caudal de cálculo a partir de las variables del emplazamiento. Cada proyecto identifica el método y conserva sus resultados.'),
-   ('Principio de integridad', 'La aplicación distingue <b>datos originales</b> (CAUMAX y servicios cartográficos), <b>productos calculados</b> (MDT, direcciones D8, drenaje y cuenca) y <b>exportaciones</b> (.hidrocuenca, TIFF, SHP o PDF). Los resultados se guardan fuera de la carpeta de instalación del complemento. La sección <b>Carpetas y organización de resultados</b> indica dónde encontrarlos.'),
+   ('Archivos', 'Los datos originales se conservan. Se generan aparte el MDT, las direcciones D8, la red y la divisoria. Consulta <b>Carpetas y organización de resultados</b> para localizar los proyectos y las exportaciones.'),
    ('Escoge el modo de trabajo', 'En el <b>modo normal</b> puedes marcar un cierre en la red o activar <b>Cuenca pequeña · MDT25</b> para delimitar la cuenca de un arroyo fuera de la red negra. Para introducir tus propios datos, pulsa <b>Modo Manual</b> bajo el logotipo GEA. Puedes calcular sin punto o consultar los datos de su entorno. Prueba el <b>Ejemplo con seis bloques de cinco minutos</b>.'),
-   ('Pestañas de análisis', 'Al delimitar una cuenca dispones de Morfometría, Lluvias Máximas, Caudales Máximos, Umbral Po, Aguacero Bloques y Agroclimático. En el modo manual se conservan las cinco últimas y se abre directamente el aguacero.'),
+   ('Pestañas de análisis', 'El cierre libre abre Morfometría, Lluvias Máximas, Caudales Máximos, Umbral Po, Aguacero Bloques y Agroclimático. Para completar Caudales Máximos pulsa <b>Método racional</b> cuando proceda.'),
  ]),
  ('Primeros pasos en QGIS', [
    ('Sistema de coordenadas del trabajo', 'Al ejecutar un comando de <b>CAUMAX</b> o <b>HidroCAUMAX</b>, el proyecto y el lienzo principal se ajustan a <b>EPSG:25830 (ETRS89 / UTM zona 30N)</b> si usan otro sistema. QGIS conserva la zona visible y dibuja cada capa a partir de su CRS original.'),
+   ('Delimitar desde el terreno', 'Abre <b>Cuenca hidrográfica</b>, busca la localidad, acerca el mapa y pulsa <b>Seleccionar cierre</b>. Haz clic en el punto de salida. El análisis se abre en cuanto se completa la cuenca.'),
    ('Analizar una consulta de caudales máximos', 'Carga la cartografía de CAUMAX. Abre <b>Consulta de capas de caudales máximos</b>, elige un período y sitúa el punto mediante sus coordenadas o sobre el mapa. Pulsa <b>Consultar</b> y abre <b>SNZI-Análisis Cuenca</b>. Allí puedes revisar el cierre, delinear y obtener los productos de cuenca.'),
    ('Analizar una aplicación IC-5.2', 'Abre <b>Método Racional</b> y elige el periodo. Para una sección de cierre fuera de la red negra, marca <b>Cuenca pequeña · MDT25</b> (pág. 9). Pulsa <b>Seleccionar en mapa</b> y señala el cierre. El programa calcula las variables intermedias, aplica el corrector regional medio de P₀ y obtiene el caudal punta. Comprueba la divisoria en <b>IC-5.2 Análisis Cuenca</b>.'),
    ('Trabajar con las ventanas y el mapa', 'Las consultas de Máximos y Método racional se abren a la derecha de QGIS, a la altura del borde superior del mapa. La ventana de <b>Análisis Cuenca</b> se sitúa justo debajo del título de la consulta. Puedes moverla y cambiar su tamaño. Si minimizas una ventana, usa la chincheta para fijar su barra y haz doble clic en el título para restaurarla.'),
@@ -91,6 +92,7 @@ CHAPTERS = [
    ('Barra principal', 'Para abrir el asistente de un tramo fluvial, ve a <b>Complementos → HidroCAUMAX → 13. Hidráulica…</b>.'),
    ('Acciones de la barra', None),
  ], [
+   ('Cuenca hidrográfica', 'Calcula la divisoria en el punto elegido. Desde el análisis abre Satélite, Hidrograma o Método racional.'),
    ('Cuenca', 'Abre el mapa de caudales máximos para más de 50 km². El Método Racional de CAUMAX 3.0 requiere un área inferior a 50 km².'),
    ('Hidrograma ModClark', 'Abre una cuenca, elige lluvia sintética o manual y guarda el episodio de Clark, ModClark o ambos en el mismo archivo .hidrocuenca.'),
    ('Satélite', 'Pulsa «Indicar con ratón (500x500m)» o «Abrir proyecto». Puedes trabajar sin abrir Análisis Cuenca.'),
@@ -249,9 +251,9 @@ CHAPTERS = [
    ('Qué se actualiza en modo automático', 'Al cambiar el MDT o el P₀, el Método Racional actualiza las variables y el caudal. Si el P₀ está pendiente, espera y comprueba la cobertura. <b>Morfometría</b> aporta el área y <b>Tc(L)</b>. La cruz verde indica el punto más alejado.'),
    ('Relieve y altitud en el mapa', 'QGIS sustituye las capas de relieve y altitud al cambiar de malla y las retira al volver a 500 m. Los rásteres de origen se conservan.'),
    ('Cobertura oficial de 25 y 5 m', 'El complemento consulta la cobertura IGN/CNIG mediante la API de coberturas de IDEE. Si hay datos válidos para la zona, descarga y prepara el terreno a su resolución nativa. El estado y el texto de ayuda de cada casilla muestran la disponibilidad.'),
-   ('MDT02 regional de Castilla y León', 'Al elegir <b>2mx2m</b>, HidroCAUMAX puede buscar teselas de la cobertura regional de ITACyL distribuida por SCAYLE. La búsqueda comprueba la extensión de trabajo. Si la cobertura regional no basta, el aviso ofrece seleccionar hojas locales.'),
-   ('Elegir archivos MDT02…', 'Para usar el MDT02 nacional, descarga las hojas necesarias del <link href="https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt02-segunda-cobertura" color="#006F9B"><u>Centro de Descargas del CNIG</u></link>. En el aviso <b>MDT de 2 m</b>, pulsa <b>Elegir archivos MDT02…</b> y selecciona los GeoTIFF o COG nativos de 2 m en UTM. Incluye hojas vecinas si la extensión de cálculo lo requiere. HidroCAUMAX abre las hojas en solo lectura y valida el mosaico.'),
-   ('Si falta cobertura', 'Aunque el CNIG publique una hoja de la zona, puede faltar una tesela en el catálogo regional. Si el mosaico deja celdas sin cota en la extensión solicitada, añade hojas que cubran el hueco y repite el cálculo. Si falla el MDT02 o cancelas la selección, se mantiene la cuenca y el MDT anteriores.'),
+   ('Mallas finas', 'Para <b>2mx2m</b> hay modelos de 2 m en Castilla y León, Navarra y Cataluña. En Andalucía, Euskadi y la Comunitat Valenciana se promedian cuatro cotas válidas de 1 m. En cierre libre puedes pedir también el MDT de 1 m original. La opción de 0,5 m requiere cobertura oficial o un GeoTIFF local con esa resolución.'),
+   ('Hojas del CNIG para la Península', 'Si falta cobertura, anota las hojas MTN25 que indica el aviso y pulsa <b>Abrir MDT02 del CNIG…</b>. Descárgalas en <b>Descargas</b> con los nombres originales del <link href="https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt02-segunda-cobertura" color="#006F9B"><u>Centro de Descargas</u></link> y vuelve a marcar 2 m. Si cambiaste los nombres o la carpeta, pulsa <b>Elegir archivos MDT02…</b> y selecciona todos los GeoTIFF o COG necesarios.'),
+   ('Si falta cobertura', 'Incluye las hojas vecinas para cubrir el margen de cálculo. El programa comprueba las cotas y la resolución. Si falta terreno o cancelas, se conserva la cuenca anterior.'),
  ]),
  ('Ajuste del punto de cierre y cobertura de la cuenca', [
    ('Punto original y centro de celda', 'El marcador naranja identifica el punto original de consulta. La cruz azul señala el cierre de cálculo en un centro de celda del MDT activo. Con la malla original se usa el centro de la celda que contiene el punto. El recuadro de <b>Resolución MDT</b> indica el MDT activo y las coordenadas y el CRS del punto original. Consulta el caudal del Método Racional en su formulario de cálculo.'),
@@ -368,7 +370,7 @@ CHAPTERS = [
    ('Escala fija', 'En el menú <b>Rampa</b>, elige <b>Escala fija…</b> e indica el mínimo y el máximo en milímetros. Usa los mismos límites para comparar dos representaciones de una misma variable. <b>Escala automática</b> recupera la escala calculada. El informe PDF recoge la rampa y los límites disponibles al generarlo.'),
  ]),
  ('Editar celdas desde el mapa y la tabla', [
-   ('Abrir el editor de Umbral Po', 'Desde <b>Método racional</b> (IC-5.2) o <b>Mapa de caudales máximos</b> (SNCZI), abre <b>Análisis Cuenca → Umbral Po</b>. En la fuente que quieras editar, pulsa <b>Recortar</b> y luego <b>Editar</b>. Puedes desactivar la selección para usar otras herramientas de QGIS y volver a activarla sin cerrar el editor.'),
+   ('Abrir el editor de Umbral Po', 'En el análisis de cierre libre, IC-5.2 o SNCZI, abre <b>Umbral Po</b>. Selecciona la capa, pulsa <b>Recortar</b> y luego <b>Editar</b>. En ventanas estrechas, Editar, Rampa y Exportar pasan a la fila inferior. Puedes desactivar la selección para usar otras herramientas de QGIS sin cerrar el editor.'),
    ('Selección por celdas', 'Haz clic en una celda o arrastra para marcar un rectángulo. <b>Ctrl+clic</b> añade o quita una celda y <b>Ctrl+arrastrar</b> añade otro rectángulo. El mapa y la tabla muestran la misma selección. Las celdas grises quedan excluidas.'),
    ('Cambiar el valor de una o varias celdas', 'Haz doble clic en una celda válida del mapa. Para editar toda la selección, pulsa <b>Asignar valor…</b> o haz clic derecho en una celda seleccionada. En la tabla, haz doble clic, escribe el valor y confirma con <b>Intro</b>. Introduce un P₀ finito y no negativo en milímetros.'),
    ('Selección por polígono en P₀', 'Dibuja por puntos o a mano alzada, como en Satélite (pág. 66). Con clic derecho o <b>Retroceso</b> quitas el último vértice. <b>Esc</b> borra solo el dibujo en curso. Cierra con doble clic o <b>Intro</b>. Comprueba el resaltado, escribe el <b>P₀ en mm</b> y confirma. Si pulsas <b>Cancelar</b> en la ventana del valor, puedes seguir dibujando.'),
@@ -838,12 +840,65 @@ class Guide(Flowable):
 
 
 ADDITIONS = application_pages() + hydrograph_pages() + hydraulics_pages() + siose_pages()
+ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
+    para('Pulsa <b>Cuenca hidrográfica</b> junto al logotipo. Elige un cierre en cualquier punto de la España peninsular. Para calcular la divisoria necesitas conexión al IGN y el motor de drenaje de GRASS o TauDEM.'),
+    Image(str(FIGURES / 'cierre-libre.png'), width=365, height=365 * 680 / 960),
+    para('1. Marca el punto de salida', 'h2'),
+    para('Busca el municipio o escribe X e Y en ETRS89 / UTM 30N. <b>Localizar</b> centra el visor. Con <b>Seleccionar cierre</b> activo, haz clic en el mapa. El programa obtiene el MDT25, calcula las direcciones D8, la red de drenaje y la divisoria. Si la cuenca llega al borde, amplía el terreno. Si falta cobertura o se supera la capacidad de cálculo, avisa y descarta el recorte incompleto.'),
+    para('2. Comprueba el cauce y la resolución', 'h2'),
+    para('Con <b>Nuevo punto</b> y <b>Conservar MDT</b> puedes recolocar el cierre en la red azul sin descargar otra vez el terreno. Desmarca la casilla para cambiar de zona. <b>MDT local…</b> admite GeoTIFF de 5 m, 2 m o más finos. <b>Exportar D8</b> guarda las mallas o la red con el cierre y la divisoria.'),
+    para('3. Continúa con la misma divisoria', 'h2'),
+    para('Revisa P₀ y la lluvia. Se proponen MITECO 500 m y T = 25 años. El tamaño de celda de P₀ es independiente del MDT. <b>Satélite</b> selecciona la divisoria y <b>Hidrograma</b> usa la cuenca activa en Clark y ModClark. <b>Método racional</b> recibe el cierre, el MDT, la dirección D8 y el P₀. El cálculo automático requiere área inferior a 50 km², Tc superior a 15 minutos y datos válidos para la región.'),
+    para('Pulsa <b>Guardar</b> para conservar el MDT activo y los datos en un <b>.hidrocuenca</b>. Puedes recuperar esa cuenca con <b>Abrir</b> en la barra o dentro del análisis de cierre libre.'),
+]))
+ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
+    para('En el ejemplo de Artana, selecciona el MDT25 y comprueba el área en <b>Morfometría</b>. Elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Método racional</b> desde la misma ventana. Al volver, consulta <b>Caudales Máximos</b>.'),
+    Image(str(FIGURES / 'caudal-cierre-libre.png'), width=256, height=256 * 925 / 610),
+    para('La última aplicación de la norma 5.2-IC dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Las rayas de 100 y 500 años indican el límite regional. Si cambias la lluvia, el período o el P₀, vuelve a pulsar <b>Método racional</b>. El proyecto guarda el último cálculo de la malla activa y el informe PDF identifica sus entradas.'),
+    para('Para simular otro episodio, revisa <b>Aguacero Bloques</b> y pulsa <b>Hidrograma</b>. Puedes seguir con el pluviograma sintético o introducir lluvia manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, los dos botones de la barra general también toman esta cuenca. Comprueba el área y la resolución antes de continuar.'),
+    para('Pulsa <b>Capas de máximos</b> para consultar el SNCZI en el punto marcado y recorrer el perfil del cauce. Puede faltar el dato oficial o representar otra superficie aportante. El cálculo IC-5.2 se mantiene separado.'),
+]))
+ADDITIONS.append(('Morfología avanzada de la cuenca', [
+    para('En <b>Morfometría</b>, pulsa <b>Morfología avanzada de la cuenca</b>. El visor funciona en cierre libre, Método racional y Caudales máximos. Al cambiar de MDT o suavizar la divisoria, comprueba el área que aparece arriba.'),
+    Image(str(FIGURES / 'morfologia-avanzada.png'), width=412, height=412 * 730 / 1060),
+    para('Dimensiones y relieve', 'h2'),
+    para('El eje une la celda de cota mínima con el vértice más lejano. Compara su longitud con la medida desde el cierre y con la del curso principal. Pulsa sobre la curva de anchuras para localizar una sección. La mayor anchura es una estimación a partir de cortes perpendiculares continuos que excluyen los huecos.'),
+    para('Frecuencias e hipsometría', 'h2'),
+    para('Elige <b>Altitud</b>, <b>Pendiente D8</b> o <b>TRI de Riley</b>. Pulsa una barra o una fila para destacar esa franja en el mapa. Los porcentajes se refieren a la superficie válida. El TRI resume los desniveles con las ocho celdas vecinas y depende del tamaño de píxel. En <b>Hipsometría</b>, activa <b>Adimensional</b> para comparar cuencas de distinto relieve.'),
+    para('Red de drenaje y resultados', 'h2'),
+    para('En <b>Red D8</b>, ajusta la superficie de inicio de cauce en m² y pulsa <b>Recalcular red</b>. Revisa los órdenes de Strahler, las longitudes y la densidad de drenaje. Esta elección solo afecta al análisis de la red. Puedes guardar las tablas en CSV y el informe en PDF.'),
+]))
+ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
+    para('Usa la divisoria activa para comparar la lluvia histórica y los escenarios de cambio climático antes de abrir el Método racional.'),
+    para('1. Revisa la precipitación de la cuenca', 'h2'),
+    para('En <b>Lluvias Máximas (Pd-T)</b> elige el periodo de retorno. Comprueba la superficie cubierta y la precipitación media. Si cambias la resolución o el punto de salida, espera a que se actualice la divisoria. Revisa la torrencialidad, la erosividad y el umbral P₀ de la misma cuenca.'),
+    para('2. Compara las alternativas de cambio climático', 'h2'),
+    para('Para un periodo de 10 a 500 años, compara los dos escenarios RCP y los tres horizontes de la tabla Ccc. Comprueba qué superficie tiene dato oficial y en qué zonas se estima. Selecciona una fila y pulsa <b>Aplicar Ccc al Método Racional</b>. Si cambias de periodo, vuelve a elegir el escenario.'),
+    para('3. Calcula y contrasta el resultado', 'h2'),
+    para('Pulsa <b>Método racional</b>. Comprueba el porcentaje Ccc, la lluvia corregida y el caudal. Para obtener el resultado histórico, vuelve al análisis, pulsa <b>Restaurar Ccc = 0,00 %</b> y abre otra vez el método. La lluvia de partida se conserva.'),
+    para('Ejemplo de Artana con MDT25', 'h2'),
+    para('Con cierre en X = 734615 m e Y = 4420838 m (ETRS89 / UTM 30N), la divisoria tiene 0,76625 km². Para T = 25 años y P₀ = 8,10 mm, la lluvia de partida es 175,64 mm y el caudal es 17,42 m³/s.'),
+    para('Al elegir RCP8.5 para 2071–2100, la tasa de la prueba es +13,16 %. La lluvia corregida alcanza 198,74 mm y el caudal asciende a 20,20 m³/s. Este escenario sirve para practicar la comparación. Elige el que corresponda a tu estudio.'),
+    para('El proyecto <b>.hidrocuenca</b> conserva la selección para el siguiente cálculo y el último caudal calculado con sus datos de partida. Si cambias la selección, vuelve a calcular para actualizar el caudal.'),
+]))
+ADDITIONS.append(('Un proyecto desde la divisoria hasta el hidrograma', [
+    para('Con <b>Cuenca hidrográfica</b>, marca un punto de cierre. Espera a que termine el cálculo. En Análisis de cuenca comprueba el área, el MDT, las pendientes, el curso principal y la lluvia. Mantén abierto este análisis mientras trabajas.'),
+    para('Accesos desde la barra de QGIS', 'h2'),
+    para('En los menús de cuenca, pulsa <b>Usar cuenca delineada</b>. El área y la resolución te ayudan a reconocer la divisoria. Las opciones originales de CAUMAX siguen disponibles. Para el Método racional se requiere un área inferior a 50 km² y la divisoria de las celdas D8.'),
+    para('Lluvia y cálculo del caudal', 'h2'),
+    para('Elige el período en <b>Lluvias Máximas</b>. En <b>Método racional</b> puedes usar la lluvia de la cuenca o importar una estación de HidroMET. El proyecto conserva el ajuste y la elección. La edición manual de una lluvia de estación solo afecta a ese período. La tabla del CEDEX se mantiene independiente.'),
+    para('En el formulario del Método racional, <b>Guardar</b> guarda el proyecto de origen. <b>Análisis Cuenca</b> cierra el formulario modal y te devuelve a la misma divisoria. En <b>Capas de máximos</b>, los caudales del SNCZI corresponden a la celda del clic. Se guardan aparte del caudal calculado. Puedes volver a consultar las capas.'),
+    para('Satélite y simulación', 'h2'),
+    para('Desde <b>Satélite</b>, aplica el P₀ supervisado al análisis que coincide en cierre, MDT y contorno. Abrir únicamente el archivo de cuenca en Satélite permite consultar la cuenca. Para modificarla, abre también su análisis. Guarda las imágenes y la revisión en el proyecto de satélite.'),
+    para('En <b>Aguacero Bloques</b>, comprueba el origen de Pd. Con HidroMET activo, el pluviograma sintético usa el cuantil de la estación. En <b>Hidrograma</b>, revisa el P₀ y guarda el episodio en el mismo <b>.hidrocuenca</b>. Al reabrir el proyecto y pulsar Hidrograma recuperas la simulación. La lluvia manual queda aparte de los bloques sintéticos.'),
+    para('Con <b>Guardar Divisoria</b> puedes exportar el contorno, el clic y el cierre. Si se puede verificar la malla, se incluyen la fila y la columna del MDT.'),
+]))
 TITLE_NAMES = ['Portada', 'Índice'] + [name for name, _, *rest in CHAPTERS + ADDITIONS]
 story = [
     Spacer(1, 20),
     anchored_title('HidroCAUMAX v.1.0', 'Portada', 'cover', 'title'),
     para('Manual integral de usuario', 'h1'),
-    para('SNCZI, Método Racional IC-5.2, Satélite e Hidrograma ModClark en QGIS.'),
+    para('Cuenca hidrográfica, SNCZI, Método Racional, Satélite e Hidrograma en QGIS.'),
     Spacer(1, 10),
     Table([[Image(str(FIGURES / filename), width=236, height=236 * 1310 / 1328)
             for filename in ('po-06-mapa.png', 'po-11-resalte-pendiente.png')]],
@@ -907,6 +962,10 @@ for num, (name, entries, *tables) in enumerate(CHAPTERS, 1):
     if name == 'Introducción y alcance':
         story.append(para('Accesos rápidos a las novedades', 'h2'))
         for target, label in [
+            ('Cuenca hidrográfica con cierre libre', 'Delimitar desde cualquier punto de Google Terrain'),
+            ('Del cierre libre al caudal y al hidrograma', 'Usar la misma divisoria en los demás cálculos'),
+            ('Morfología avanzada de la cuenca', 'Medir anchuras y explorar frecuencias, pendientes, TRI y red D8'),
+            ('Lluvias y cambio climático en cierre libre', 'Comparar escenarios del CEDEX en la divisoria activa'),
             ('Método Racional IC-5.2 en modo normal', 'Calcular una cuenca pequeña fuera de la red negra con MDT25'),
             ('Resolución MDT y hojas nativas de 2 m', 'Obtener una malla de 100 m a partir del MDT25'),
             ('Umbral P₀ y grupos hidrológicos', 'Elegir IGME-Permeabilidad o HYSOGs en Aplicar'),

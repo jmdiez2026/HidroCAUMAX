@@ -4,10 +4,18 @@ Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. Incluye procesamient
 
 [Manual de usuario](docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- La versión técnica del paquete es **1.0.292** y la identificación visible es **HidroCAUMAX v.1.0** -->
+<!-- La versión técnica del paquete es **1.0.294** y la identificación visible es **HidroCAUMAX v.1.0** -->
 
 ## Novedades de la versión 1.0.5
 
+- **Cuenca hidrográfica** permite marcar el cierre en Google Terrain sin usar las redes violeta o negra. Descarga el MDT de 25 m del IGN, calcula D8 y abre Análisis de cuenca. Puedes cambiar de resolución, revisar la red local y pasar a Satélite, Hidrograma o Método racional desde esa divisoria. El archivo `.hidrocuenca` conserva el MDT activo y el último cálculo IC-5.2 de esa divisoria. Revisa la tabla y la gráfica en **Caudales Máximos**. Si cambias el P₀, la lluvia o el período, pulsa **Método racional** para actualizar el caudal.
+- **Usar cuenca delineada** en los dos menús de la barra identifica el área y el MDT. En el Método racional, **Guardar** y **Análisis Cuenca** conservan el proyecto de origen. El ajuste de HidroMET y la consulta puntual de las capas del SNCZI se guardan por separado. **Guardar Divisoria** identifica la celda del MDT cuando se puede verificar.
+- **Satélite** permite aplicar el P₀ supervisado al análisis coincidente. **Hidrograma** recupera el episodio vinculado a la cuenca abierta y guarda los cambios del análisis junto con la simulación.
+- En **Morfometría → Morfología avanzada de la cuenca**, mide el eje y las anchuras, selecciona intervalos de altitud, pendiente y TRI en el mapa y compara la hipsometría y los órdenes de Strahler de la red D8. Puedes exportar PDF y CSV desde los tres accesos al análisis.
+- En **Lluvias Máximas**, elige el período y el escenario del CEDEX. **Aplicar Ccc al Método Racional** guarda la elección para el próximo cálculo de cierre libre. **Capas de máximos** consulta el SNCZI en las coordenadas del clic y muestra el perfil de la cuenca. Si el punto carece de dato, el cierre y el caudal IC-5.2 se conservan.
+- El cierre libre admite también **1 m** donde haya datos originales disponibles y **0,5 m** si existe cobertura del servicio o se aporta un MDT local de esa resolución.
+- **MDT de 2×2 m** busca hojas del CNIG en Descargas y en la carpeta de resultados MDT02. Comprueba los servicios autonómicos según la zona. Usa cotas de 2 m en Castilla y León, Navarra y Cataluña, y la media de cuatro cotas de 1 m en Andalucía, Euskadi y la Comunitat Valenciana. Si falta cobertura, consulta el aviso de hojas MTN25 y pulsa **Abrir MDT02 del CNIG…**. Tras descargarlas, vuelve a marcar 2 m o selecciona los archivos manualmente.
+- **Nuevo punto** permite recolocar el cierre en la malla que estás viendo. Desmarca **Conservar MDT** para iniciar otra delimitación con el MDT25. **Exportar D8** guarda el terreno, las direcciones o las tres capas vectoriales en GeoPackage.
 - En **Método racional**, marca **Cuenca pequeña · MDT25** y pulsa **Seleccionar en mapa** para calcular el caudal de un arroyo fuera de la red negra. HidroCAUMAX delimita la cuenca desde la celda de 25 m del clic y conserva la configuración de CAUMAX.
 - En **Funciones de distribución** de [HidroMET](https://hidromet-esp.streamlit.app), pulsa **Exportar para HidroCAUMAX**. En **Método racional**, junto al enlace a la serie histórica, pulsa el botón **HidroMET** con el icono azul oficial y abre el archivo `.hidromet`. Compara Gumbel, SQRT-ET máx y Log-Pearson III para tu periodo de retorno. Elige un ajuste, el máximo, la media o el mínimo.
 - **CEDEX** sigue siendo la fuente inicial. Puedes editar Pd-T con cualquiera de las fuentes, borrar la sustitución para recuperar el valor de cálculo o volver a CEDEX desde el selector. El proyecto conserva los ajustes de la estación sin depender del fichero original.
@@ -291,7 +299,8 @@ El borrado mantiene abiertas las ventanas y conserva sus cálculos para consulta
 | **500 m · CAUMAX original** | MDT y direcciones de drenaje originales configurados en CAUMAX. |
 | **25 m** | Descarga oficial IGN/CNIG mediante API-Coverages IDEE, previa comprobación de disponibilidad. |
 | **5 m** | El mismo proveedor oficial, con descarga y cálculo de mayor detalle. |
-| **2 m / 0,5 m** | Controles deshabilitados en esta entrega: no se ha comprobado una colección de descarga automática utilizable mediante la API integrada. La limitación se refiere a ese acceso automático, no a la existencia de esos productos en la zona. |
+| **2 m** | Hojas MDT02 del IGN y datos autonómicos según cobertura. En las zonas con MDT de 1 m se calcula la media de cada bloque completo de 2×2 celdas. |
+| **0,5 m** | En cierre libre puedes aportar un GeoTIFF local con esta resolución. |
 
 Las opciones descargadas necesitan conexión al servicio oficial. Se comprueban cobertura, resolución, CRS y cotas de la extensión solicitada. Para el MDT nuevo se obtienen direcciones **D8 con GRASS GIS o, si no está disponible, con el TauDEM integrado en Windows de 64 bits**; las cotas originales se conservan para las estadísticas del terreno. El caudal **Q sigue siendo el consultado en el ráster original de CAUMAX**: cambiar el MDT recalcula cuenca y parámetros, no produce un nuevo caudal de avenida.
 

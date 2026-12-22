@@ -13,32 +13,34 @@ class SmallTerrain:
     dem_path: str
     directions_path: str
     cells: int | None = None
+    step: float = 25.
 
     @property
     def paths(self):
         return self.dem_path, self.directions_path
 
     @classmethod
-    def from_result(cls, x, y, result):
+    def from_result(cls, x, y, result, *, step=25.):
         analysis = result.analysis
         check_basin(analysis.cell_count, analysis.area_m2, analysis.touches_boundary,
                     analysis.values.get('tc_h'), analysis.diagnostics.get('tc_candidate_h'))
-        if (not math.isclose(analysis.cell_width, 25.) or not math.isclose(analysis.cell_height, 25.)
-                or abs(analysis.outlet_x - x) > 12.5 or abs(analysis.outlet_y - y) > 12.5):
+        if ((step not in (25., 5.) and not 0 < step <= 2.)
+                or not math.isclose(analysis.cell_width, step) or not math.isclose(analysis.cell_height, step)
+                or abs(analysis.outlet_x - x) > step/2 or abs(analysis.outlet_y - y) > step/2):
             raise ValueError('El cierre calculado no corresponde a la celda del punto elegido.')
-        return cls(x, y, str(result.dem_path), str(result.directions_path), analysis.cell_count)
+        return cls(x, y, str(result.dem_path), str(result.directions_path), analysis.cell_count, step)
 
     @classmethod
     def from_context(cls, context):
         point = context['outlet']
         sources = context['sources']
         return cls(point['x'], point['y'], sources['dem']['path'],
-                   sources['directions']['path'], context['cell_count'])
+                   sources['directions']['path'], context['cell_count'], context['geotransform'][1])
 
 
 def check_basin(cells, area, boundary, tc, candidate=None):
     if boundary:
-        raise ValueError('La cuenca llega al borde del MDT25. Se necesita mayor cobertura.')
+        raise ValueError('La cuenca llega al borde del MDT. Se necesita mayor cobertura.')
     if cells < 2:
         raise ValueError('La celda marcada no recibe aportaciones. Revisa la posición del cierre en el cauce local.')
     if not 0 < area < 50e6:
@@ -98,7 +100,7 @@ def validate_calculator(calculator, terrain):
     mask = calculator.basinCells
     cells = int(mask.sum())
     if terrain.cells is not None and cells != terrain.cells:
-        raise ValueError('El MDT25 y el cálculo racional han obtenido divisorias distintas. Revisa el cierre.')
+        raise ValueError('El MDT y el cálculo racional han obtenido divisorias distintas. Revisa el cierre.')
     boundary = mask[0].any() or mask[-1].any() or mask[:, 0].any() or mask[:, -1].any()
     check_basin(cells, calculator.area, boundary, calculator.concentrationTime)
     if any(not math.isfinite(calculator.rain.get(t, math.nan)) for t in calculator.rainFiles):
