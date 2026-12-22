@@ -151,10 +151,10 @@ class BasinAnalysisTabTests(unittest.TestCase):
         else:
             self.assertIn('28,50 mm', hydrology.po_miteco_label.text())
             self.assertNotIn('27,50 mm', hydrology.p0_label.text())
-        self.assertTrue(hydrology.po_clip_button.isEnabled())
+        prefix = 'po' if active == 'adr100' else 'po_miteco'
+        self.assertTrue(getattr(hydrology, prefix + '_clip_button').isEnabled())
         self.assertTrue(hydrology.soil_groups_clip_button.isEnabled())
         self.assertFalse(hydrology.soil_groups_export_button.isEnabled())
-        prefix = 'po' if hydrology.selected_po_source() == 'adr100' else 'po_miteco'
         for control in (hydrology.p0_label, hydrology.p0_statistics_label,
                         hydrology.po_miteco_label, hydrology.po_miteco_statistics_label,
                         hydrology.soil_groups_clip_button,
@@ -180,6 +180,8 @@ class BasinAnalysisTabTests(unittest.TestCase):
         chooser.assert_called_once()
 
     def _assert_morphology_page(self, dialog):
+        self.assertTrue(dialog.morphology_button.isVisible())
+        self.assertEqual(dialog.morphology_button.text(), 'Morfología avanzada de la cuenca')
         self.assertTrue(dialog.table.isVisible())
         self.assertGreater(dialog.table.rowCount(), 0)
         self.assertNotEqual(dialog.table.item(0, 1).text(), 'Calculando…')
@@ -1134,6 +1136,11 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 if snczi:
                     self._seed_native_course_flows(dialog)
                 self._show(dialog)
+                # The fixture holds jobs in a fake queue. A local CAUMAX
+                # installation can supply I1/Id even on the synthetic grid.
+                task = dialog._torrentiality_controller._task
+                if task is not None:
+                    task.finished(task.run())
                 # Exercise selected P₀ controls using synthetic statistics;
                 # the fixture has no corresponding source TIFF to preview.
                 self.enterContext(patch.object(dialog._po_auto_preview, 'fail'))
@@ -1157,8 +1164,9 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 smoothing = dialog.export_button.parentWidget()
                 footer = dialog.report_button.parentWidget()
                 discharge = quantiles if snczi else dialog.rational_frequency_widget
-                sections = (dialog.morphology_group, dialog.terrain_raster_panel, dialog.hypsometry_widget,
-                            dialog.course_terrain_widget, discharge, dialog.basin_hydrology_widget)
+                terrain_sections = (dialog.morphology_button, dialog.morphology_group, dialog.terrain_raster_panel,
+                                    dialog.hypsometry_widget, dialog.course_terrain_widget)
+                sections = (*terrain_sections, discharge, dialog.basin_hydrology_widget)
                 climate = dialog._agroclimate_controller.widget
                 sections += (climate,)
                 sections += (dialog.storm_blocks_widget,)
@@ -1220,7 +1228,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
                             else:
                                 self.assertTrue(discharge.heading.isVisible())
                         elif index == 0:
-                            self.assertEqual(visible_sections, sections[:4])
+                            self.assertEqual(visible_sections, terrain_sections)
                             self._assert_morphology_page(dialog)
                         elif index == 3:
                             self.assertEqual(visible_sections, (hydrology,))
