@@ -413,7 +413,7 @@ class ResolutionController(QObject):
         self._set_base(base_analysis,base_query)
         self.active_key=self._base_key
         self.variants={self._base_key:{'analysis':base_analysis,'query':base_query,
-                                      'smoothing_state':None,'metadata':{'provider':'IGN/CNIG' if getattr(base_query, 'source_kind', '') == 'free_basin' else 'CAUMAX'}}}
+                                      'smoothing_state':None,'metadata':{'provider':self._base_option()['provider']}}}
         self.options=[self._base_option()]+[
             {'key':_key(r),'resolution':r,'label':_MDT100_LABEL if r == 100 else f'MDT de {_key(r)} m',
              'provider':'','available':False,'status':'Pendiente de consultar cobertura',
@@ -445,7 +445,8 @@ class ResolutionController(QObject):
 
     def _base_option(self):
         rational = getattr(self.base_query, 'source_kind', 'caumax_raster') == 'rational'
-        free = getattr(self.base_query, 'source_kind', '') == 'free_basin'
+        free = (getattr(self.base_query, 'source_kind', '') == 'free_basin'
+                or (getattr(self.base_query, 'rational_context', None) or {}).get('small_basin'))
         label = 'MDT inicial oficial' if free else 'Original método racional' if rational else 'Original CAUMAX'
         return {'key':self._base_key,'resolution':float(self._base_key),
                 'label':f'{label} · {self._base_key} m','provider':'IGN/CNIG' if free else 'CAUMAX',

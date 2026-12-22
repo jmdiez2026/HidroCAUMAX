@@ -115,7 +115,7 @@ def intensity_factor(tc, torrentiality):
     return torrentiality ** ((28 ** .1 - tc ** .1) / (28 ** .1 - 1))
 
 
-def calculate_manual(overrides=None, sampled=None, period=None, *, native=None):
+def calculate_manual(overrides=None, sampled=None, period=None, *, native=None, exact_area=False):
     """Calculate what is possible, respecting explicit edits and invalid drafts.
 
     An empty override is removed by the UI. Invalid nonempty overrides must not
@@ -201,7 +201,8 @@ def calculate_manual(overrides=None, sampled=None, period=None, *, native=None):
             operands = [values[k] for k in ('c', 'intensity', 'area', 'kt')]
             if native is not None:
                 # Match rational_inputs._discharge_with_displayed_inputs.
-                operands = [float(f'{value:.2f}') for value in operands]
+                operands = [value if exact_area and i == 2 else float(f'{value:.2f}')
+                            for i, value in enumerate(operands)]
             q = math.prod(operands) / 3.6
             if math.isfinite(q) and q >= 0:
                 flow = q

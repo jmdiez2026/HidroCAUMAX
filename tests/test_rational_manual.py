@@ -6,6 +6,13 @@ from caumax_consulta.rational_manual import calculate_manual, rainfall_anchors, 
 
 
 class ManualRationalTests(unittest.TestCase):
+    def test_native_edits_keep_mdt25_cell_area_only_in_small_basin_mode(self):
+        native = dict(area=.123125, c=.5, intensity=48.703, kt=1.02)
+        small = calculate_manual(period=25, native=native, exact_area=True)
+        standard = calculate_manual(period=25, native=native)
+        self.assertAlmostEqual(small.flow, .5 * 48.70 * .123125 * 1.02 / 3.6)
+        self.assertAlmostEqual(standard.flow, .5 * 48.70 * .12 * 1.02 / 3.6)
+
     def test_empty_and_point_only(self):
         empty = calculate_manual(period=100)
         self.assertTrue(all(v is None for v in empty.values.values()))

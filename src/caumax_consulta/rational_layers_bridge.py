@@ -30,6 +30,7 @@ from .rational_manual_dialog import (MANUAL_BUTTON_NAME, MANUAL_PROPERTY, MANUAL
                                       RationalManualMode)
 from .caumax_bridge import ANALYSIS_BUTTON_COLORS, BASIN_ANALYSIS_ACCENT, LOGO_PATH
 from .rational_basin import rational_query_with_flow, same_rational_reference
+from .rational_small import terrain_for
 from .hidromet_controller import active_state, estimate, install_hidromet, restore_hidromet
 from .rational_value_styles import (CAPTION_COLOR, apply_rational_value_styles, rational_style_base,
                                     rational_value_weight)
@@ -95,6 +96,9 @@ def _number(text):
 
 
 def _layer_paths(dialog):
+    terrain = terrain_for(dialog)
+    if terrain is not None:
+        return terrain.paths
     module = _native_module(dialog)
     layers = sys.modules.get(module.__name__.rsplit('.', 1)[0] + '.layers') if module is not None else None
     if layers is None or not all(hasattr(layers, name) for name in ('getLayerPath', 'MDT', 'FLOWDIRS')):
@@ -147,6 +151,7 @@ class _Binding:
     manual_button: object = None
     point_button: object = None
     manual_mode: object = None
+    small: object = None
     native_height: object = None
     native_width: object = None
     native_layout_controller: object = None
@@ -326,6 +331,8 @@ class RationalLayersBridge(QObject):
             return False
 
     def _coordinates_changed(self, binding):
+        if binding.small is not None and binding.small.check.isChecked():
+            binding.small.clear()
         binding.dialog._hidrocaumax_restored_terrain = None
         if getattr(binding.dialog, '_hidrocaumax_hidromet', None):
             restore_hidromet(binding.dialog, None)
@@ -528,7 +535,10 @@ class RationalLayersBridge(QObject):
         if self._selected_period(dialog) is None and not dialog.chkOrdinaryMaxFlood.isChecked():
             return False
         try:
-            self._context(binding)
+            if binding.small is not None and binding.small.check.isChecked():
+                self._study_point(binding)
+            else:
+                self._context(binding)
         except ValueError:
             return False
         # CAUMAX writes its original 500 m inputs during the click. Replay the
@@ -1275,6 +1285,8 @@ class RationalLayersBridge(QObject):
         binding.recalculation_timer = QTimer(container)
         binding.recalculation_timer.setSingleShot(True)
         binding.recalculation_timer.setInterval(350)
+        from .rational_small_controller import SmallBasinController
+        binding.small = SmallBasinController.install(self, binding)
         self._connect(binding, binding.recalculation_timer.timeout,
                       lambda: self._recalculate_native(binding))
         self._group_save_button(binding)
@@ -1447,6 +1459,8 @@ class RationalLayersBridge(QObject):
         binding.basin_parameters_pending = False
         binding.picked_point_request = None
         # Manual studies are independent of the DEM and flow-direction layers.
+        if binding.small is not None:
+            binding.small.cancel()
         mode.activate()
         self._set_manual_footer(binding, True)
         binding.error.hide()
@@ -1683,7 +1697,10 @@ class RationalLayersBridge(QObject):
         if binding.intermediate_edits is not None:
             binding.intermediate_edits.accept_terrain(area=False)
         self._morphology_edited(binding, _MORPHOLOGY_FIELDS[key], explicit=True)
-        field.setText(f'{value:.3f}' if value >= .001 else f'{value:g}')
+        if key == 'area_km2' and terrain_for(binding.dialog) is not None:
+            field.setText(repr(float(value)))
+        else:
+            field.setText(f'{value:.3f}' if value >= .001 else f'{value:g}')
         self._mark_morphology_input(binding, state)
         state['manual_field_style'] = self._manual_native_style(state)
         if binding.intermediate_edits is not None:
@@ -2699,7 +2716,12 @@ class RationalLayersBridge(QObject):
         if button is None:
             return
         climate = binding.climate_adjustment
-        if climate is not None and climate.selection is not None and climate.factor != 1.0:
+        if terrain_for(binding.dialog) is not None:
+            if binding.climate_report_tooltip is None:
+                binding.climate_report_tooltip = button.toolTip()
+            button.setEnabled(False)
+            button.setToolTip('Para la cuenca pequeña con MDT25, genera el informe desde Análisis Cuenca.')
+        elif climate is not None and climate.selection is not None and climate.factor != 1.0:
             if binding.climate_report_tooltip is None:
                 binding.climate_report_tooltip = button.toolTip()
             button.setEnabled(False)
@@ -3136,6 +3158,8 @@ class RationalLayersBridge(QObject):
         binding = self._bindings.pop(key, None)
         if binding is None:
             return
+        if binding.small is not None:
+            binding.small.dispose(destroying)
         if binding.manual_mode is not None:
             try:
                 pinned = binding.manual_mode.deactivate(destroying=destroying, keep_pinned=native_closed)

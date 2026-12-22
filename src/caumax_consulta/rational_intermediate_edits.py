@@ -8,6 +8,7 @@ from qgis.PyQt.QtWidgets import QLineEdit
 from .native_decimal import format_decimal
 from .hidromet_controller import active_state, estimate
 from .rational_manual import calculate_manual, checked, FORMULAS, intensity_factor, number
+from .rational_small import terrain_for
 
 
 ROWS = {
@@ -121,6 +122,8 @@ class RationalIntermediateEdits:
         if self.result is not None:
             value = self.result.values[key]
             text = '' if value is None else format_decimal(value, '.2f')
+            if key == 'area' and value is not None and terrain_for(self.dialog) is not None:
+                text = format_decimal(value, '.6f').rstrip('0').rstrip(',')
             if key in self.overrides:
                 hint = 'Valor manual. Borra la casilla para recuperar el valor automático.'
                 if value is None or (field.editor.hasFocus() and not finished):
@@ -175,7 +178,8 @@ class RationalIntermediateEdits:
                 edits = dict(edits, pd=estimate(station, float(period.replace(',', '.'))))
             if self._terrain_tc and {'distance', 'highest', 'lowest'} & edits.keys():
                 edits = dict(edits, tc=base['tc'])
-            self.result = calculate_manual(edits, period=period, native=current)
+            self.result = calculate_manual(edits, period=period, native=current,
+                                           exact_area=terrain_for(self.dialog) is not None)
             if imported:
                 self.result.origins['pd'] = 'hidromet'
         else:

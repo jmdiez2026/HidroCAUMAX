@@ -27,13 +27,12 @@ OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
 MANUAL_BARS = {
     'Barra principal': 'barra-principal.png',
-    'Botones junto al logotipo de GEA': 'barra-automatica.png',
     '5. Guarda antes de cambiar de modo': 'barra-manual.png',
     'Las cinco pestañas de IC-5.2 Análisis Cuenca': 'analisis-manual.png',
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.291'
+REVISION = '1.0.292'
 REVIEW_DATE = '21/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -75,13 +74,13 @@ CHAPTERS = [
    ('Objetivo', 'HidroCAUMAX amplía el complemento oficial <b>CAUMAX 3.0</b> en QGIS. Permite consultar los caudales máximos de SNCZI, trabajar con el Método Racional (IC-5.2), delimitar y caracterizar cuencas, visualizar información hidrológica y producir cartografía y documentos exportables.'),
    ('Dos procesos hidrológicos', 'La <b>consulta de capas de caudales máximos</b> utiliza la cartografía oficial de caudales y sus periodos de retorno. El <b>Método Racional</b> determina el caudal de cálculo a partir de las variables del emplazamiento. Cada proyecto identifica el método y conserva sus resultados.'),
    ('Principio de integridad', 'La aplicación distingue <b>datos originales</b> (CAUMAX y servicios cartográficos), <b>productos calculados</b> (MDT, direcciones D8, drenaje y cuenca) y <b>exportaciones</b> (.hidrocuenca, TIFF, SHP o PDF). Los resultados se guardan fuera de la carpeta de instalación del complemento. La sección <b>Carpetas y organización de resultados</b> indica dónde encontrarlos.'),
-   ('Escoge el modo de trabajo', 'Para una cuenca con cierre en la red, utiliza el <b>modo normal</b>. Para introducir tus propios datos, pulsa <b>Modo Manual</b> bajo el logotipo de GEA. Puedes calcular el caudal sin situar un punto o consultar los datos del entorno de un punto libre. El capítulo <b>Ejemplo con seis bloques de cinco minutos</b> permite reproducir un cálculo completo.'),
+   ('Escoge el modo de trabajo', 'En el <b>modo normal</b> puedes marcar un cierre en la red o activar <b>Cuenca pequeña · MDT25</b> para delimitar la cuenca de un arroyo fuera de la red negra. Para introducir tus propios datos, pulsa <b>Modo Manual</b> bajo el logotipo GEA. Puedes calcular sin punto o consultar los datos de su entorno. Prueba el <b>Ejemplo con seis bloques de cinco minutos</b>.'),
    ('Pestañas de análisis', 'Al delimitar una cuenca dispones de Morfometría, Lluvias Máximas, Caudales Máximos, Umbral Po, Aguacero Bloques y Agroclimático. En el modo manual se conservan las cinco últimas y se abre directamente el aguacero.'),
  ]),
  ('Primeros pasos en QGIS', [
    ('Sistema de coordenadas del trabajo', 'Al ejecutar un comando de <b>CAUMAX</b> o <b>HidroCAUMAX</b>, el proyecto y el lienzo principal se ajustan a <b>EPSG:25830 (ETRS89 / UTM zona 30N)</b> si usan otro sistema. QGIS conserva la zona visible y dibuja cada capa a partir de su CRS original.'),
    ('Analizar una consulta de caudales máximos', 'Carga la cartografía de CAUMAX. Abre <b>Consulta de capas de caudales máximos</b>, elige un período y sitúa el punto mediante sus coordenadas o sobre el mapa. Pulsa <b>Consultar</b> y abre <b>SNZI-Análisis Cuenca</b>. Allí puedes revisar el cierre, delinear y obtener los productos de cuenca.'),
-   ('Analizar una aplicación IC-5.2', 'Abre <b>Método Racional</b>, elige el periodo y pulsa <b>Seleccionar en mapa</b>. Al elegir un cierre válido se calculan las variables intermedias, se aplica el coeficiente corrector de P₀ recomendado para la región y se calcula el caudal. Después abre <b>IC-5.2 Análisis Cuenca</b>.'),
+   ('Analizar una aplicación IC-5.2', 'Abre <b>Método Racional</b> y elige el periodo. Para una sección de cierre fuera de la red negra, marca <b>Cuenca pequeña · MDT25</b> (pág. 9). Pulsa <b>Seleccionar en mapa</b> y señala el cierre. El programa calcula las variables intermedias, aplica el corrector regional medio de P₀ y obtiene el caudal punta. Comprueba la divisoria en <b>IC-5.2 Análisis Cuenca</b>.'),
    ('Trabajar con las ventanas y el mapa', 'Las consultas de Máximos y Método racional se abren a la derecha de QGIS, a la altura del borde superior del mapa. La ventana de <b>Análisis Cuenca</b> se sitúa justo debajo del título de la consulta. Puedes moverla y cambiar su tamaño. Si minimizas una ventana, usa la chincheta para fijar su barra y haz doble clic en el título para restaurarla.'),
    ('Entregar o retomar un trabajo', 'Guarda el proyecto de análisis para conservar el estado y los resultados. Exporta las capas, los libros de Excel, el vídeo D8 o el informe que necesites. Usa <b>Abrir</b> de la barra para recuperar una sesión de CAUMAX desde su archivo.'),
  ]),
@@ -92,9 +91,9 @@ CHAPTERS = [
    ('Barra principal', 'Para abrir el asistente de un tramo fluvial, ve a <b>Complementos → HidroCAUMAX → 13. Hidráulica…</b>.'),
    ('Acciones de la barra', None),
  ], [
-   ('Cuenca', 'Elige el mapa de caudales máximos para más de 50 km² o el Método Racional para 50 km² o menos.'),
-   ('Hidrograma ModClark', 'Abre una cuenca, elige lluvia sintética o manual y guarda el episodio de Clark, ModClark o ambos en el mismo <b>.hidrocuenca</b>.'),
-   ('Satélite', 'Pulsa <b>Indicar con ratón (500x500m)</b> o <b>Abrir proyecto</b>. Puedes trabajar sin abrir Análisis Cuenca.'),
+   ('Cuenca', 'Abre el mapa de caudales máximos para más de 50 km². El Método Racional de CAUMAX 3.0 requiere un área inferior a 50 km².'),
+   ('Hidrograma ModClark', 'Abre una cuenca, elige lluvia sintética o manual y guarda el episodio de Clark, ModClark o ambos en el mismo archivo .hidrocuenca.'),
+   ('Satélite', 'Pulsa «Indicar con ratón (500x500m)» o «Abrir proyecto». Puedes trabajar sin abrir Análisis Cuenca.'),
    ('Abrir', 'Limpia el mapa antes de elegir el proyecto. Si cancelas, los archivos se conservan.'),
    ('Limpiar','Conserva los dos grupos de inicio y Google Terrain. Pide confirmación para retirar las demás capas y borrar sus archivos locales.'),
    ('Actualizar','Comprueba si hay una versión compatible y permite instalarla.'),
@@ -137,12 +136,15 @@ CHAPTERS = [
    ('Restauración', 'El botón <b>Abrir</b> de la barra reconoce las consultas SNCZI por el tipo del documento y abre su entorno con los resultados guardados.'),
  ]),
  ('Método Racional IC-5.2 en modo normal', [
-   ('1. Selecciona la cuenca', 'Abre <b>Método Racional</b>. Si necesitas localizar un río, despliega <b>Búsqueda de ríos</b> y utiliza <b>Nombre</b> y <b>Zoom</b>. En <b>Configurar capas de cálculo</b> puedes revisar el MDT, las direcciones D8, la lluvia, la torrencialidad, el umbral y la cuenca mínima. El MDT y las direcciones deben compartir sistema de coordenadas, tamaño de celda y origen de malla.'),
-   ('2. Define el periodo y el cierre', 'Elige un periodo de retorno o escribe un valor de <b>2 a 500 años</b>. Pulsa <b>Seleccionar en mapa</b> y marca un cierre válido en la red. Al soltar el ratón se calculan las variables intermedias, se propone el corrector regional medio del umbral y se obtiene el caudal punta. Si escribes X e Y, termina la edición de las coordenadas.'),
-   ('3. Revisa los datos', 'Puedes modificar cualquiera de las <b>19 variables intermedias</b>. Cada cambio válido recalcula las variables que dependen de él y el caudal. La marca verde identifica una sustitución manual. Borra el valor para recuperar el automático. Al elegir otro cierre se descartan las sustituciones del anterior. Para usar la lluvia de una estación, consulta <b>HidroMET</b> (pág. 10).'),
-   ('4. Abre IC-5.2 Análisis Cuenca', 'Al cambiar el MDT o la capa de P₀, el modo automático ejecuta <b>Calcular variables intermedias</b> y recalcula el caudal cuando los datos están listos. Con un MDT más fino que 500 m se aplican el área y <b>Tc(L)</b>. Para usar <b>Tc(L10-85)</b> se pide confirmación.'),
+   ('1. Elige el periodo y el tipo de cierre', 'Elige un periodo de <b>2 a 500 años</b> permitido en la región. Fuera de la red negra, marca <b>Cuenca pequeña · MDT25</b>.'),
+   ('2. Marca la sección de cierre', 'Pulsa <b>Seleccionar en mapa</b> y haz clic en el cauce. También puedes escribir X e Y en metros (EPSG:25830) y pulsar <b>Calcular variables intermedias</b>. Comprueba que hay datos de lluvia, torrencialidad y P₀.'),
+   ('Qué hace la opción de cuenca pequeña', 'Descarga el MDT25 del IGN y delimita por D8 desde la celda marcada. Amplía la cobertura si la divisoria toca el borde. Permite calcular por debajo del mínimo de CAUMAX. Desmarca la casilla para volver al modo habitual.'),
+   ('3. Comprueba el área y el tiempo de concentración', 'Se exige <b>A &lt; 50 km²</b> y pendiente positiva. Si solo aporta una celda, revisa el cierre. Con <b>Tc ≤ 0,25 h</b> se requiere un cálculo por tramos y se detiene el cálculo automático.'),
+   ('Ejemplo en Artana', 'Con X = 734615, Y = 4420838 y T = 25 años, la prueba con MDT25 dio 1.226 celdas, <b>0,76625 km²</b> y Tc de unos 43 minutos. Con las capas originales de CAUMAX, FRA = 1 y Q = 17,42 m³/s.'),
+   ('4. Revisa las variables y abre IC-5.2 Análisis Cuenca', 'Cada edición recalcula el caudal. Borra un valor en verde para recuperar el automático. Cambiar de punto descarta las ediciones. Para <b>HidroMET</b>, ve a la pág. 10.'),
+   ('Al cambiar el MDT o la capa de P₀', 'Se recalculan las variables y el caudal. Con mallas más finas que 500 m se aplican el área y <b>Tc(L)</b>. El uso de <b>Tc(L10-85)</b> requiere confirmación.'),
    ('Botones junto al logotipo de GEA', None),
-   ('5. Guarda el trabajo', 'Con la cuenca calculada, pulsa <b>Guardar</b> junto al logotipo GEA. Si aún no has abierto el análisis, se abrirá y el programa esperará a que esté listo para pedirte el nombre del archivo .hidrocuenca. Para exportar el cierre a SHP, usa <b>Guardar Cierre</b> dentro del análisis.'),
+   ('5. Guarda el trabajo', 'Pulsa <b>Guardar</b> para conservar la opción y los rásteres locales en <b>.hidrocuenca</b>. Genera el informe desde Análisis Cuenca. <b>Guardar Cierre</b> exporta a SHP.'),
  ], [
    ('Fila superior','Guardar · Logotipo de GEA · IC-5.2 Análisis Cuenca · Guardar punto'),
    ('Fila inferior','Modo Manual · Generar capas D8 · Guardar Divisoria'),
@@ -151,11 +153,11 @@ CHAPTERS = [
    ('Cómo leer las celdas en modo normal', 'El fondo azul claro señala Pd-T. La tasa Ccc se distingue en rojo. Las cifras de A, I, C y Kt están en negrita y el resultado Q tiene fondo verde claro. Puedes escribir también en los campos calculados.'),
    ('Qué cambia al editar un dato', None),
    ('De la lluvia al caudal punta', 'La intensidad diaria Id-T se obtiene al dividir la precipitación diaria corregida entre 24. La intensidad para Tc es <b>I = Id-T × Fa</b>. La precipitación del aguacero de duración Tc es <b>P(Tc) = I × Tc</b>. Esta última celda es informativa.'),
-   ('Comprobación de unidades', 'Usa A en km², I en mm/h y Tc en horas. El programa calcula <b>Q = C × I × A × Kt / 3,6</b> en m³/s con los cuatro factores redondeados a dos decimales.'),
+   ('Comprobación de unidades', 'Usa A en km², I en mm/h y Tc en horas. El programa calcula <b>Q = C × I × A × Kt / 3,6</b> y presenta el caudal punta en m³/s con dos decimales.'),
    ('1. Exporta los ajustes desde HidroMET', 'En la fila <b>Pd-T</b>, abre el enlace <link href="https://hidromet-esp.streamlit.app" color="#006F9B"><u>HidroMET</u></link>. Selecciona la estación y su serie de <b>precipitaciones máximas diarias anuales</b>. En <b>Funciones de distribución</b>, pulsa <b>Exportar para HidroCAUMAX</b> y guarda el archivo <b>.hidromet</b>.'),
    ('2. Elige la lluvia en el Método Racional', 'Abre el archivo con el botón <b>HidroMET</b> del icono azul, a la derecha del enlace. Revisa la estación y los años. Compara los ajustes por <b>L-momentos</b> de Gumbel, SQRT-ET máx y Log-Pearson III. Elige un ajuste o la media, el mínimo o el máximo de los tres cuantiles. También puedes marcar <b>Volver a CEDEX</b>. Pulsa <b>Aplicar</b> (pág. 15).'),
  ], [
-   ('A y FRA', 'El área determina el factor reductor por área. Revisa las unidades antes de modificarlo.'),
+   ('A y FRA', 'Con Cuenca pequeña · MDT25, FRA = 1 para A ≤ 1 km². Para A > 1 km² se aplica 1 − log₁₀(A) / 15.'),
    ('Longitud, cotas y Tc', 'La longitud en metros y las dos cotas permiten estimar Tc. Si escribes Tc directamente, prevalece tu valor.'),
    ('Pd-T y Ccc', 'Pd-T es la lluvia máxima diaria del periodo elegido. Con Ccc expresado en porcentaje, la lluvia corregida es Pd-T × FRA × (1 + Ccc/100).'),
    ('I1/Id y Fa', 'La torrencialidad y la duración determinan el factor de intensidad Fa. I1/Id y el coeficiente de uniformidad Kt son magnitudes distintas.'),
@@ -905,6 +907,7 @@ for num, (name, entries, *tables) in enumerate(CHAPTERS, 1):
     if name == 'Introducción y alcance':
         story.append(para('Accesos rápidos a las novedades', 'h2'))
         for target, label in [
+            ('Método Racional IC-5.2 en modo normal', 'Calcular una cuenca pequeña fuera de la red negra con MDT25'),
             ('Resolución MDT y hojas nativas de 2 m', 'Obtener una malla de 100 m a partir del MDT25'),
             ('Umbral P₀ y grupos hidrológicos', 'Elegir IGME-Permeabilidad o HYSOGs en Aplicar'),
             ('Satélite en la cuenca', 'Abrir una cuenca o recuperar imágenes desde Satélite'),

@@ -378,7 +378,8 @@ def rational_anchors(dialog, rainfall, *, inputs=None, supporting=()):
                     intensity, runoff = dialog.factorsFromRainfall(
                         number(rain[period]) * area_correction, p0 * correction, factor)
                     flow = number(dialog.getFlow(runoff, intensity) if inputs is None else
-                                  displayed_discharge(runoff, intensity, area, uniformity))
+                                  displayed_discharge(runoff, intensity, area, uniformity,
+                                      exact_area=getattr(dialog, '_hidrocaumax_small_terrain', None) is not None))
                     values[float(period)] = FrequencyPoint(float(period), flow, 'Método racional')
                 except (IndexError, KeyError, TypeError, ValueError, ArithmeticError):
                     # Native formulas can produce a negative runoff for small

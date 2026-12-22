@@ -163,8 +163,13 @@ def _restore_native_snapshot(dialog, saved, kind):
         raise ValueError('El Método Racional ya contiene un cálculo activo. '
                          'Cierra su ventana y abre el proyecto desde «Abrir proyecto» '
                          'para recuperar los datos sin mezclar cuencas.')
-    _set_text_quiet(getattr(dialog, 'txtX', None), _print_number(query.x))
-    _set_text_quiet(getattr(dialog, 'txtY', None), _print_number(query.y))
+    small = kind == 'rational' and (query.rational_context or {}).get('small_basin')
+    if kind == 'rational':
+        controller = getattr(dialog, '_hidrocaumax_small_controller', None)
+        if controller is not None:
+            controller.restore(query.rational_context)
+    _set_text_quiet(getattr(dialog, 'txtX', None), repr(query.x) if small else _print_number(query.x))
+    _set_text_quiet(getattr(dialog, 'txtY', None), repr(query.y) if small else _print_number(query.y))
     _set_text_quiet(getattr(dialog, 'txtResultFlow', None), _print_number(query.flow),
                     clear_missing=True)
     _set_text_quiet(getattr(dialog, 'txtResultReturnPeriod', None),
@@ -426,7 +431,8 @@ def _recalculate_restored(binding, display, current, period, changes, historical
         same_period = float(dialog.comboReturnPeriod.currentText().replace(',', '.')) == period
     except ValueError:
         same_period = False
-    result = calculate_manual(changes, period=period, native=native)
+    result = calculate_manual(changes, period=period, native=native,
+                              exact_area=bool((current.rational_context or {}).get('small_basin')))
     for key in (*changes, 'fra', 'corrected', 'fa', 'intensity', 'computed_rainfall',
                 'kt', 'p0_corrected', 'c'):
         name = 'txtIntensityFactor' if key == 'fa' else ROWS[key]
@@ -486,12 +492,16 @@ def _show_restored_basin(plugin, native, saved, kind):
     registered = False
     try:
         imported = _restore_native_snapshot(native, saved, kind)
+        small = kind == 'rational' and (saved.query.rational_context or {}).get('small_basin')
+        local_ready = not small or getattr(native, '_hidrocaumax_small_terrain', None) is not None
         message = 'Consulta recuperada. La ventana de cuenca contiene los resultados.'
         # Use the original controls after restoring X/Y, T and MCO but before
         # linking the panel, so a failed run cannot erase the saved analysis.
         # A fresh native run would replace the selected fit or manual Pd with CEDEX.
         ready = False
-        if imported:
+        if not local_ready:
+            message += ' Se conservan los resultados guardados. Revisa la disponibilidad del MDT25.'
+        elif imported:
             message += ' Se ha recuperado la precipitación de HidroMET sin repetir el cálculo.'
         else:
             try:
@@ -501,10 +511,11 @@ def _show_restored_basin(plugin, native, saved, kind):
                 ready = False
         if ready:
             message += ' Caudal actualizado en CAUMAX.'
-            native.btnReport.setToolTip('')
+            if not small:
+                native.btnReport.setToolTip('')
             if kind == 'rational':
                 native.btnCalculate.setToolTip('')
-        elif not imported:
+        elif not imported and local_ready:
             message += ' Revisa el punto, el periodo y las capas antes de repetir el cálculo del caudal.'
         results._native_query = saved.query
         if kind == 'snczi' and hasattr(results, 'set_new_selection_handler'):

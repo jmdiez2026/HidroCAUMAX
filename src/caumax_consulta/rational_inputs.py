@@ -23,6 +23,8 @@ from qgis.core import Qgis, QgsMessageLog
 
 from .rational_grid_validation import (verify_fine_rational_pair,
                                        verify_rational_climate_crs)
+from .rational_small import (correct_area, local_calculator, parameter_namespace,
+                             terrain_for, validate_calculator)
 
 
 _MISSING = object()
@@ -207,6 +209,9 @@ def _configured_rational_paths(dialog, *, all_sources=False):
                 keys.extend(getattr(module, name) for name in (
                     'I1ID', 'P0', 'RAIN_2', 'RAIN_5', 'RAIN_10',
                     'RAIN_25', 'RAIN_100', 'RAIN_500') if hasattr(module, name))
+            terrain = terrain_for(dialog)
+            if terrain is not None:
+                return terrain.paths + tuple(os.fspath(reader(key)) for key in keys[2:])
             return tuple(os.fspath(reader(key)) for key in keys)
         except (OSError, KeyError, AttributeError, ValueError, TypeError):
             return None
@@ -506,7 +511,7 @@ def _clone_calculation(original, make_factory, *, make_lookup=None, require_fact
         namespace = current.__globals__
         if (make_factory is not None and 'BasinCalculator' in current.__code__.co_names
                 and callable(namespace.get('BasinCalculator'))):
-            namespace = namespace.copy()
+            namespace = parameter_namespace(namespace, owner).copy()
             namespace['BasinCalculator'] = make_factory(namespace['BasinCalculator'])
             replacements[0] += 1
         if (make_lookup is not None and 'getValueAtPoint' in current.__code__.co_names
@@ -571,20 +576,22 @@ def _accepted_flow_with_two_decimals(dialog, event, direct, interpolated):
     return f'{candidate:.2f}'
 
 
-def displayed_discharge(runoff, intensity, area, uniformity):
+def displayed_discharge(runoff, intensity, area, uniformity, *, exact_area=False):
     """Return Q from displayed operands, or None if rounding hides a negative Q."""
     values = (runoff, intensity, area, uniformity)
-    flow = math.prod(float(f'{value:.2f}') for value in values) / 3.6
+    flow = math.prod(value if exact_area and i == 2 else float(f'{value:.2f}')
+                     for i, value in enumerate(values)) / 3.6
     return None if flow == 0 and math.prod(values) < 0 else flow
 
 
 def _discharge_with_displayed_inputs(dialog, get_flow):
-    """Use the same two decimals that the four operands show on screen."""
+    """Match the displayed operands, keeping the full cell area on the local grid."""
     @functools.wraps(get_flow)
     def discharge(runoff, intensity):
         area = float(dialog.txtArea.text())
         uniformity = float(dialog.txtUniformity.text())
-        flow = displayed_discharge(runoff, intensity, area, uniformity)
+        flow = displayed_discharge(runoff, intensity, area, uniformity,
+                                   exact_area=terrain_for(dialog) is not None)
         if flow is None:
             # Preserve CAUMAX's rejection of a negative discharge even if
             # rounding makes a small negative runoff coefficient display zero.
@@ -645,14 +652,19 @@ class RationalInputsBridge(QObject):
     def _factory(self, original, binding):
         @functools.wraps(original)
         def create(*args, **kwargs):
-            module = sys.modules.get(original.__module__)
-            path = None
-            if module is not None:
+            terrain = terrain_for(binding.dialog)
+            if terrain is not None:
+                path = terrain.directions_path
+                try:
+                    calculator = local_calculator(original, terrain)
+                except (KeyError, AttributeError, OSError, RuntimeError, TypeError) as error:
+                    raise FineGridError('No se pudieron leer el MDT25 o las capas de CAUMAX. ' + str(error)) from error
+            else:
+                module = sys.modules.get(original.__module__)
                 get_path = getattr(module, 'getLayerPath', None)
-                if callable(get_path):
-                    path = get_path(getattr(module, 'FLOWDIRS', 'FLOWDIRS'))
+                path = get_path(getattr(module, 'FLOWDIRS', 'FLOWDIRS')) if callable(get_path) else None
+                calculator = original(*args, **kwargs)
             owned = _is_owned_directions(path) if path else False
-            calculator = original(*args, **kwargs)
             fine = _fine_resolution(calculator)
             if fine is not None and self._running:
                 issue = _fine_grid_issue(calculator, path)
@@ -662,8 +674,22 @@ class RationalInputsBridge(QObject):
                 previous = vars(calculator).get('_processCell', _MISSING)
                 replacement = types.MethodType(_process_cell_iterative, calculator)
                 calculator._processCell = replacement
-                binding.calculators.append(_CalculatorBinding(
-                    weakref.ref(calculator), previous, replacement))
+                if terrain is not None:
+                    calculate = calculator.calculate
+
+                    def calculate_small(point):
+                        try:
+                            calculate(point)
+                            validate_calculator(calculator, terrain)
+                        except ValueError as error:
+                            raise FineGridError(str(error)) from error
+
+                    calculator.calculate = calculate_small
+                else:
+                    # The local calculator is discarded with the outlet. Do
+                    # not pin a full climate and terrain array for each click.
+                    binding.calculators.append(_CalculatorBinding(
+                        weakref.ref(calculator), previous, replacement))
             return calculator
         return create
 
@@ -681,6 +707,10 @@ class RationalInputsBridge(QObject):
         def observed(owner, *args, **kwargs):
             if not self._running or self._bindings.get(id(owner)) is not binding:
                 return original(*args, **kwargs)
+            controller = getattr(owner, '_hidrocaumax_small_controller', None)
+            if controller is not None and controller.defer(stage):
+                return None
+            terrain = terrain_for(owner)
             precipitation_context = nullcontext()
             if stage == 'flow':
                 edits = getattr(owner, '_hidrocaumax_intermediate_edits', None)
@@ -750,6 +780,11 @@ class RationalInputsBridge(QObject):
                 binding.checked_sample = None
                 try:
                     verified = _fine_preflight(owner, paths)
+                    if terrain is not None and (
+                            not verified or verified['resolution_m'] != 25
+                            or (_rational_coordinate(owner.txtX.text()), _rational_coordinate(owner.txtY.text()))
+                            != (terrain.x, terrain.y)):
+                        raise ValueError('El MDT25 no corresponde al cierre seleccionado. Vuelve a marcarlo.')
                     if verified is not None:
                         binding.checked_sample = (
                             _rational_coordinate(owner.txtX.text()),
@@ -761,7 +796,8 @@ class RationalInputsBridge(QObject):
                     try:
                         point_x = _rational_coordinate(owner.txtX.text())
                         point_y = _rational_coordinate(owner.txtY.text())
-                        candidate = _matching_qgis_pair(paths, point_x, point_y) if paths else None
+                        candidate = (_matching_qgis_pair(paths, point_x, point_y)
+                                     if paths and terrain is None else None)
                         if candidate and _offer_qgis_pair_recovery(
                                 owner, paths, point_x, point_y, candidate):
                             native = next((sys.modules.get(cls.__module__.rsplit('.', 1)[0]
@@ -785,7 +821,7 @@ class RationalInputsBridge(QObject):
                                         'cargadas en QGIS; vuelve a pulsar '
                                         'Calcular variables intermedias para '
                                         'aceptar su configuración.')
-                        else:
+                        elif terrain is None:
                             message += _configured_pair_hint(paths, point_x, point_y)
                     except (AttributeError, TypeError, ValueError, OSError) as recovery_error:
                         if str(recovery_error) != message:
@@ -840,6 +876,15 @@ class RationalInputsBridge(QObject):
                     # observer validates/captures Q and its immutable source.
                     with precipitation_context:
                         result = original(*args, **kwargs)
+                    if terrain is not None:
+                        if stage == 'parameters' and owner.btnCalculate.isEnabled():
+                            # The native form rounds A to 0.001 km² and computes
+                            # KA > 1 below 1 km². Keep the actual contributing area.
+                            owner.txtArea.setText(str(owner.basinCalc.area / 1e6))
+                            owner.txtArea.hasBeenEdited = False
+                            correct_area(owner)
+                        elif stage == 'flow':
+                            owner.btnReport.setEnabled(False)
                     if (stage == 'parameters'
                             and not owner.btnCalculate.isEnabled()):
                         # An early native return (outside BASINS, restricted

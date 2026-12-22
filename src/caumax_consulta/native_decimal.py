@@ -55,6 +55,9 @@ class _FieldPresentation(QObject):
             try:
                 value = float(text)
                 if math.isfinite(value):
+                    if (self.native.objectName() == 'txtArea'
+                            and getattr(self.native.window(), '_hidrocaumax_small_terrain', None)):
+                        return f'{value:.6f}'.rstrip('0').rstrip('.').replace('.', ',')
                     return f'{value:.2f}'.replace('.', ',')
             except (TypeError, ValueError, OverflowError):
                 pass

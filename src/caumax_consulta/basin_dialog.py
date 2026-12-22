@@ -5296,7 +5296,9 @@ class BasinDialog(QDialog):
         # calculator. Use the actual calculator to replace or clear an import.
         if incoming == 'rational':
             origin = self._rational_project_origin()
-            if origin is not None and ('hidromet' in saved.smoothing_state
+            if origin is not None and (saved.query.rational_context.get('small_basin')
+                                       or getattr(origin, '_hidrocaumax_small_terrain', None)
+                                       or 'hidromet' in saved.smoothing_state
                                        or getattr(origin, '_hidrocaumax_hidromet', None)):
                 native = origin
         if (incoming == 'rational' and native is not None

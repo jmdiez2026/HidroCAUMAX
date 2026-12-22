@@ -283,7 +283,8 @@ def validate_rational_context(context):
         result = json.loads(encoded)
     except (TypeError, ValueError, OverflowError, RecursionError) as error:
         raise ValueError('El contexto racional debe ser JSON finito y acotado.') from error
-    _keys(result, _CONTEXT_KEYS, 'la cuenca racional')
+    small = isinstance(result, dict) and 'small_basin' in result
+    _keys(result, _CONTEXT_KEYS | ({'small_basin'} if small else set()), 'la cuenca racional')
     if type(result['version']) is not int or result['version'] != _VERSION:
         raise ValueError('La versión del contexto racional no es compatible.')
     for key in ('fingerprint', 'mask_sha256', 'geometry_sha256'):
@@ -303,6 +304,9 @@ def validate_rational_context(context):
     if xoff + width > shape[1] or yoff + height > shape[0] or result['cell_count'] > width * height:
         raise ValueError('La máscara de la cuenca está fuera de la malla original.')
     result['geotransform'] = transform = _transform(result['geotransform'])
+    if small and (result['small_basin'] is not True or transform[1] != 25 or transform[5] != -25
+                  or result['area_m2'] >= _MAX_AREA or result['cell_count'] < 2):
+        raise ValueError('La cuenca pequeña no corresponde al modo MDT25.')
     _reference(result['crs_wkt'])
     expected_area = result['cell_count'] * transform[1] * -transform[5]
     if not math.isclose(result['area_m2'], expected_area, rel_tol=1e-10, abs_tol=1e-5):
@@ -504,11 +508,20 @@ def capture_rational_query(dialog, *, flow_result=None, parameters_validated=Fal
     expected.fromWkb(geometry_wkb)
     if not native or not expected.isGeosEqual(QgsGeometry.unaryUnion(native)):
         raise ValueError('La divisoria nativa no coincide con su máscara; vuelve a calcular las variables intermedias.')
-    provider = _layer_provider(dialog, calculator)
+    from .rational_small import terrain_for
+    terrain = terrain_for(dialog)
     try:
+        if terrain is not None:
+            if (x, y) != (terrain.x, terrain.y):
+                raise ValueError('El cierre ha cambiado desde el cálculo del MDT25.')
+            dem_path, d8_path = terrain.paths
+        else:
+            provider = _layer_provider(dialog, calculator)
+            dem_path = provider.getLayerPath(provider.MDT)
+            d8_path = provider.getLayerPath(provider.FLOWDIRS)
         sources = {
-            'dem': _verified_source(provider.getLayerPath(provider.MDT), dem, getattr(calculator, 'nodataMdt', None), transform, reference, dem.shape),
-            'directions': _verified_source(provider.getLayerPath(provider.FLOWDIRS), directions, getattr(calculator, 'nodataDirs', None), transform, reference, directions.shape),
+            'dem': _verified_source(dem_path, dem, getattr(calculator, 'nodataMdt', None), transform, reference, dem.shape),
+            'directions': _verified_source(d8_path, directions, getattr(calculator, 'nodataDirs', None), transform, reference, directions.shape),
         }
     except (OSError, RuntimeError) as error:
         raise ValueError('No se pudieron verificar las capas originales de la cuenca racional.') from error
@@ -529,6 +542,8 @@ def capture_rational_query(dialog, *, flow_result=None, parameters_validated=Fal
         'flow_status': 'pending' if flow is None else 'calculated',
         'flow_result': flow_result,
     }
+    if terrain is not None:
+        context['small_basin'] = True
     context['fingerprint'] = _identity(context)
     context = validate_rational_context(context)
     return NativeQuery(flow=flow, period=period, x=x, y=y,
