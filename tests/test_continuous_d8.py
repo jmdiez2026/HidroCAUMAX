@@ -10,7 +10,10 @@ from osgeo import gdal
 
 from caumax_consulta.continuous_d8 import MitecoD8, _reference, delineate
 from caumax_consulta.continuous_d8_outlet import OutletChoiceRequired, nearby_outlet
+from caumax_consulta.dem_hydrology import _preflight_analysis
 from caumax_consulta.grid import cell_at_point
+from caumax_consulta.outlet_errors import IncompleteD8Coverage
+from caumax_consulta.terrain import analyze_basin
 
 
 class ContinuousD8Tests(TestCase):
@@ -81,8 +84,29 @@ class ContinuousD8Tests(TestCase):
         suggestion = nearby_outlet(counts, gt, x, y)
         self.assertEqual(suggestion.distance_m, 50)
         self.assertEqual(suggestion.area_m2, 112500)
-        counts[cell.row, cell.col] = 320  # 0.2 km² is a valid small basin.
+        counts[cell.row, cell.col] = 320  # A valid tributary can be beside a much larger river.
+        suggestion = nearby_outlet(counts, gt, x, y)
+        self.assertEqual(suggestion.distance_m, 75)
+        counts[cell.row, cell.col+3] = 350
         self.assertIsNone(nearby_outlet(counts, gt, x, y))
+
+    def test_an_interior_direction_gap_is_detected_with_a_complete_dem(self):
+        transform = (400000, 25, 0, 4650000, 0, -25)
+        wkt = _reference(25830).ExportToWkt()
+        values = np.zeros((16, 16), dtype=np.uint8)
+        values[2:11, 6] = 4
+        values[7, 6] = 255
+        directions = self.raster(self.root/'corte.tif', values, transform, wkt,
+                                 datatype=gdal.GDT_Byte, nodata=255)
+        dem = self.raster(self.root/'cotas.tif', np.ones(values.shape), transform, wkt,
+                          datatype=gdal.GDT_Float32, nodata=-9999)
+        cell = cell_at_point(400162.5, 4649712.5, 400000, 4649600, 400400, 4650000, 16, 16)
+        old = analyze_basin(directions, dem, cell.x, cell.y)
+        self.assertEqual(old.cell_count, 4)
+        self.assertFalse(old.touches_boundary)
+        self.assertEqual(old.diagnostics['tri_excluded_cells'], 0)
+        with self.assertRaisesRegex(IncompleteD8Coverage, 'truncado.*400162'):
+            _preflight_analysis(directions, cell, lambda: False, require_direction_halo=True)
 
     def test_an_outlet_proposal_does_not_download_the_dem_until_chosen(self):
         transform = (400000, 25, 0, 4650000, 0, -25)

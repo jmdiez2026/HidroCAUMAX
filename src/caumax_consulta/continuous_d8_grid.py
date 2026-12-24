@@ -14,6 +14,7 @@ from osgeo import gdal
 from .basin import DIRECTIONS, _check_cancel, _geotransform, _open_raster, _read, _spatial_reference
 from .dem_hydrology import MAX_RASTER_CELLS
 from .grid import Cell, cell_at_point
+from .outlet_errors import IncompleteD8Coverage
 
 
 NODATA = 255
@@ -158,7 +159,8 @@ def trace_basin(source, x, y, cancelled=lambda: False, progress=lambda count: No
     while pending:
         row, col = divmod(pending.pop(), cols)
         if row in (0, rows - 1) or col in (0, cols - 1):
-            raise ValueError('La cuenca toca el límite de la red D8. Su área vertiente podría estar incompleta.')
+            raise IncompleteD8Coverage('La cuenca toca el límite de la red D8. Su área vertiente podría estar incompleta.',
+                                       transform[0]+(col+.5)*transform[1], transform[3]+(row+.5)*transform[5])
         if not (left <= col <= right and top <= row <= bottom):
             left, right = min(col, left), max(col, right)
             top, bottom = min(row, top), max(row, bottom)
@@ -198,8 +200,10 @@ def trace_basin(source, x, y, cancelled=lambda: False, progress=lambda count: No
                 if candidate == NODATA:
                     adjacent_nodata = True
                     if reject_adjacent_nodata:
-                        raise ValueError('La red D8 tiene celdas sin cobertura junto a la cuenca. '
-                                         'No se puede confirmar su área vertiente.')
+                        raise IncompleteD8Coverage('La red D8 tiene celdas sin cobertura junto a la cuenca. '
+                                                   'No se puede confirmar su área vertiente.',
+                                                   transform[0]+(col+dx+.5)*transform[1],
+                                                   transform[3]+(row+dy+.5)*transform[5])
                 continue
             if neighbour_states[yy, xx]:
                 raise ValueError('La red D8 contiene un ciclo en la cuenca.')

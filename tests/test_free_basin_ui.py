@@ -14,6 +14,7 @@ from qgis.gui import QgsMapCanvas
 
 from caumax_consulta import free_basin_dialog as picker
 from caumax_consulta.boundary_layers import BoundaryLayers
+from caumax_consulta.continuous_d8_outlet import OutletSuggestion
 
 class FreePickerTests(unittest.TestCase):
     @classmethod
@@ -54,6 +55,39 @@ class FreePickerTests(unittest.TestCase):
             self.assertIsNotNone(self.dialog._marker)
             self.dialog._click(QgsPointXY(400503,4600533),Qt.LeftButton)
             task.assert_called_once()
+
+    def test_both_closures_are_visible_before_choosing_the_channel(self):
+        d = self.dialog
+        task = SimpleNamespace(x=400502., y=4600532., result=None)
+        suggestion = OutletSuggestion(400522., 4600532., 20., 3500000.)
+        d._show_review(task, suggestion, 6250.)
+        self.assertTrue(d.review_panel.isVisible())
+        self.assertTrue(d._marker.isVisible())
+        self.assertTrue(all(item.isVisible() for item in d._comparison))
+        self.assertIn('20 m', d.review_text.text())
+        self.assertFalse(d.methods.isEnabled())
+        d.on_result.assert_not_called()
+        with patch.object(d, '_start') as start:
+            d.use_channel_button.click()
+        self.assertEqual(start.call_args.args[0], QgsPointXY(suggestion.x, suggestion.y))
+        self.assertFalse(start.call_args.kwargs['suggest_outlet'])
+        self.assertFalse(d.review_panel.isVisible())
+        self.assertTrue(d.methods.isEnabled())
+        self.assertEqual(d._comparison, ())
+
+    def test_can_keep_original_when_suggested_channel_is_truncated(self):
+        d = self.dialog
+        result = Mock()
+        original = SimpleNamespace(x=400502., y=4600532., result=result)
+        suggestion = OutletSuggestion(400522., 4600532., 20., 3500000.)
+        retry = SimpleNamespace(isCanceled=lambda: False, choice=None,
+            review=(original, suggestion, 6250.), error='La red D8 toca el límite del ráster.')
+        d._task = retry
+        d._completed(retry, False)
+        self.assertTrue(d.review_panel.isVisible())
+        self.assertIn('límite', d.status.text())
+        d.keep_click_button.click()
+        d.on_result.assert_called_once_with(result)
 
     def _start_input(self, expected):
         d = self.dialog

@@ -12,7 +12,7 @@ import numpy as np
 
 from osgeo import gdal, osr
 
-from .basin import _geotransform, _open_raster, _spatial_reference
+from .basin import _geotransform, _open_raster, _read, _spatial_reference
 from .dem_hydrology import DemResult, _check, _memory_feasibility
 
 
@@ -125,15 +125,19 @@ def _suggest_outlet(source, basin, x, y, cancelled):
 
     outlet = basin.outlet
     area = basin.cell_count*outlet.width*outlet.height
-    if area >= .02e6:
-        return
     grid = _geotransform(source, 'direcciones D8')
     band = source.GetRasterBand(1)
-    radius = 64
+    radius = math.ceil(1600/outlet.width)
     col, row = max(0, outlet.col-radius), max(0, outlet.row-radius)
     width = min(source.RasterXSize-col, outlet.col+radius+1-col)
     height = min(source.RasterYSize-row, outlet.row+radius+1-row)
-    data = band.ReadAsArray(col, row, width, height)
+    try:
+        data = _read(band, col, row, width, height)
+    except (ConnectionError, RuntimeError, ValueError):
+        # The comparison is optional. Its local window can fail even when
+        # the contributing cells at the exact click were fully verified.
+        _check(cancelled)
+        return
     if isinstance(source, MitecoD8):
         data[data == 3] = 0
     valid = np.isin(data, (0, 1, 2, 4, 8, 16, 32, 64, 128))
@@ -176,8 +180,8 @@ def delineate(x, y, directory, cancelled, publish, *, d8_path=None, suggest_outl
             _suggest_outlet(source, basin, x, y, cancelled)
     except ValueError as exc:
         if d8_path is None and ('sin cobertura' in str(exc) or 'NoData' in str(exc)):
-            raise ValueError('La red pública de MITECO solo cubre territorio español y tiene huecos. '
-                             'Para esta cuenca usa un D8 continuo local con cobertura de toda la cabecera.') from exc
+            raise ValueError(f'{exc} La red pública de MITECO solo cubre territorio español. '
+                             'Para esta cuenca usa un D8 local que incluya toda la cabecera.') from exc
         raise
     finally:
         source = None

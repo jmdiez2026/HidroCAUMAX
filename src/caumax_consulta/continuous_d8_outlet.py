@@ -1,4 +1,4 @@
-"""Offer a nearby D8 channel when the original click contributes very little."""
+"""Offer a nearby D8 channel with substantially greater contributing area."""
 
 from dataclasses import dataclass
 import math
@@ -26,15 +26,15 @@ class OutletChoiceRequired(ValueError):
 def nearby_outlet(counts, transform, x, y):
     """Find the nearest distinctly larger stream cell without moving the closure.
 
-    This is only a suggestion for very small apparent catchments. In particular,
-    genuine headwaters can always keep the exact clicked cell.
+    Compare contributing area within the same grid window. A small tributary
+    beside a larger river can also have a valid area of its own.
     """
     rows, cols = counts.shape
     left, dx, _, top, _, dy = transform
     click = cell_at_point(x, y, left, top+rows*dy, left+cols*dx, top, cols, rows)
     selected = int(counts[click.row, click.col])
     cell_area = dx * -dy
-    if selected == 0 or selected*cell_area >= 0.02e6:
+    if selected == 0:
         return None
     radius = 75.
     n = math.ceil(radius/dx)+1

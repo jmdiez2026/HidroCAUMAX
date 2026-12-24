@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- **Cuenca hidrográfica** muestra el clic y el cauce propuesto antes de mover el cierre. Si faltan direcciones aguas arriba, identifica el hueco y evita abrir una divisoria truncada. **Afinar MDT…** ofrece las resoluciones disponibles por debajo de la malla activa.
+
 - **Cuenca hidrográfica** delimita primero con la red D8 oficial de 25 m en España y después descarga las cotas de la cuenca y su halo. Permite aportar una red local continua de 5 o 25 m y calcular D8 con MDT05 nativo para cuencas pequeñas. Ofrece elegir un cauce cercano si el punto marcado aporta muy poca superficie.
 
 - **Cuenca hidrográfica** amplía el MDT de 25 m hacia los bordes que alcanza la cuenca, reutiliza el terreno descargado y comprueba la divisoria con una extensión mayor. **Nuevo punto** amplía también la cobertura cuando el MDT25 está activo. El análisis avisa si faltan cotas que impiden verificar la cuenca completa.

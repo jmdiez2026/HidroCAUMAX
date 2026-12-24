@@ -156,6 +156,7 @@ def redelineate(result, x, y, directory, cancelled, publish, *, click_epsg=None)
     from .dem_hydrology import _preflight_analysis, DemResult
     from .continuous_d8 import _reference, transform_point
     from .free_basin import INITIAL_RESOLUTION, _footprint, _near_edges
+    from .outlet_errors import IncompleteD8Coverage
     from .terrain import analyze_basin
     _check(cancelled)
     old = result.terrain
@@ -182,7 +183,11 @@ def redelineate(result, x, y, directory, cancelled, publish, *, click_epsg=None)
     if geo[1] in (5., INITIAL_RESOLUTION) and any(_near_edges((x, y, x, y), bounds, geo[1])):
         return extend('El cierre se aproxima al borde del MDT activo.')
     publish('Comprobando el nuevo cierre en la red D8…', 0)
-    count, window, boundary, memory = _preflight_analysis(old.directions_path, selected, cancelled)
+    try:
+        count, window, boundary, memory = _preflight_analysis(
+            old.directions_path, selected, cancelled, require_direction_halo=True)
+    except IncompleteD8Coverage as exc:
+        return extend(str(exc))
     if boundary:
         return extend('Esta cuenca llega al borde del MDT activo.')
     analysis = analyze_basin(old.directions_path, old.dem_path, x, y, cancelled=cancelled,

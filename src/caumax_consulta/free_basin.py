@@ -7,6 +7,7 @@ from osgeo import gdal, ogr, osr
 
 from .dem_provider import discover_resolutions, download_dem
 from .dem_hydrology import MAX_RASTER_CELLS, analyze_dem
+from .outlet_errors import IncompleteD8Coverage
 
 INITIAL_RESOLUTION = 25.0
 INITIAL_HALF_WIDTH = 5000.0
@@ -155,6 +156,7 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
                 reason += ' Puedes abrir hojas GeoTIFF con «MDT local…».'
             raise ValueError(f'No se ha podido obtener el {label} oficial. ' + reason)
     previous_signature = previous_dem = None
+    previous_gap = None
     attempt = 0
     while True:
         check()
@@ -198,9 +200,16 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
         try:
             result = analyze_dem(dem, x, y, local / 'hidrologia', cancelled=cancelled,
                 progress=lambda p: publish(tag + ' · calculando D8 y divisoria', 45 + .54 * p),
-                snap_enabled=False, coverage_check=verify_coverage)
+                snap_enabled=False, coverage_check=verify_coverage, require_direction_halo=standalone)
         except _ExtendCoverage as retry:
             edges, previous_signature = retry.edges, retry.signature
+        except IncompleteD8Coverage as gap:
+            if (previous_gap is not None
+                    and math.hypot(gap.x-previous_gap.x, gap.y-previous_gap.y) < step / 2):
+                raise
+            previous_gap = gap
+            previous_signature = None
+            edges = _near_edges((gap.x, gap.y, gap.x, gap.y), bounds, 4*step)
         else:
             check()
             # TRI and slope use a one-cell halo. Voids there may cut off
@@ -214,6 +223,8 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
         enlarged = _expand(bounds, edges, step,
                            confirmation_fraction=.5 if attempt == 1 and reference is None else .15)
         if enlarged == bounds:
+            if previous_gap is not None:
+                raise previous_gap
             raise ValueError(f'No se ha podido verificar toda el área vertiente con el {label}. '
                              f'Se ha alcanzado el límite de {MAX_RASTER_CELLS:,} celdas. '
                              'La divisoria podría estar truncada.')

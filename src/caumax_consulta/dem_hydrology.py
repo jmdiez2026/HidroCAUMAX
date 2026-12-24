@@ -30,8 +30,8 @@ from osgeo import gdal
 
 from . import basin as _b
 from .grid import cell_at_point
-from .outlet_errors import OutletSelectionRequired
-from .terrain import Analysis, analyze_basin
+from .outlet_errors import IncompleteD8Coverage, OutletSelectionRequired
+from .terrain import Analysis, _dem_halo, analyze_basin
 
 
 _VERSION = "grass-watershed-sfd-native-v1"
@@ -984,7 +984,8 @@ def _nearest_main_channel(counts, transform, original_x, original_y,
     return effective, diagnostic
 
 
-def _preflight_analysis(directions_path, selected, cancelled, *, coverage_check=None):
+def _preflight_analysis(directions_path, selected, cancelled, *, coverage_check=None,
+                        require_direction_halo=False):
     """Bound terrain.py's RAM demand without moving or coarsening the outlet."""
     dataset = _b._open_raster(directions_path, "direcciones")
     try:
@@ -992,7 +993,6 @@ def _preflight_analysis(directions_path, selected, cancelled, *, coverage_check=
             dataset.GetRasterBand(1), selected.row, selected.col, cancelled, lambda n: None)
         if coverage_check is not None:
             coverage_check(mask, window, boundary, dataset.GetGeoTransform())
-        del mask
         window_cells = window[2] * window[3]
         feasibility = _memory_feasibility(dataset.RasterXSize * dataset.RasterYSize, window_cells)
         if not feasibility["feasible"]:
@@ -1001,6 +1001,23 @@ def _preflight_analysis(directions_path, selected, cancelled, *, coverage_check=
                 f"({selected.width:g} × {selected.height:g} m). " + feasibility["reason"] +
                 " Las direcciones ya están en caché. Libere memoria o elija un MDT "
                 "descargado expresamente a otra resolución; no se remuestrea automáticamente.")
+        if require_direction_halo:
+            band = dataset.GetRasterBand(1)
+            halo = _dem_halo(band, window, dataset.RasterXSize, dataset.RasterYSize, cancelled)
+            missing = ~np.isfinite(halo)
+            _, _, width, height = window
+            contributing = mask != 0
+            for dc, dr, _ in _b.DIRECTIONS:
+                _check(cancelled)
+                gaps = contributing & missing[1+dr:1+dr+height, 1+dc:1+dc+width]
+                if gaps.any():
+                    row, col = np.unravel_index(gaps.argmax(), gaps.shape)
+                    transform = dataset.GetGeoTransform()
+                    raise IncompleteD8Coverage(
+                        'Faltan direcciones D8 en el entorno de la divisoria. '
+                        'El trazado aguas arriba podría quedar truncado.',
+                        transform[0]+(window[0]+col+dc+.5)*transform[1],
+                        transform[3]+(window[1]+row+dr+.5)*transform[5])
         return count, window_cells, boundary, feasibility
     finally:
         dataset = None
@@ -1010,7 +1027,7 @@ def analyze_dem(dem_path, outlet_x, outlet_y, cache_dir,
                 cancelled=lambda: False, progress=lambda n: None, *,
                 reference_area_m2=None, reference_cell_width=None, reference_cell_height=None,
                 snap_enabled=False, snap_radius_m=None, snap_minimum_fraction=0.9,
-                refinement_reference=None, coverage_check=None):
+                refinement_reference=None, coverage_check=None, require_direction_halo=False):
     """Return DemResult from a real, native-resolution local DEM.
 
     DEM: north-up, unrotated, metric projected grid with metre elevations.
@@ -1174,7 +1191,8 @@ def analyze_dem(dem_path, outlet_x, outlet_y, cache_dir,
                 }))
             progress(74)
         count, window_cells, boundary, feasibility = _preflight_analysis(
-            directions, effective, cancelled, coverage_check=coverage_check)
+            directions, effective, cancelled, coverage_check=coverage_check,
+            require_direction_halo=require_direction_halo)
         if snap is not None:
             expected_area = count * abs(transform[1] * transform[5])
             if snap["candidate_upstream_area_m2"] != expected_area:

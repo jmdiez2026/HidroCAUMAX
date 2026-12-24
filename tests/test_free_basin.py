@@ -8,6 +8,7 @@ import numpy as np
 
 from caumax_consulta import free_basin
 from caumax_consulta.free_basin import build_free_basin
+from caumax_consulta.outlet_errors import IncompleteD8Coverage
 
 
 class FreeBasinTests(unittest.TestCase):
@@ -80,6 +81,24 @@ class FreeBasinTests(unittest.TestCase):
             self.assertEqual(cells, sorted(set(cells)))
             self.assertLessEqual(max(cells), 400000)
             self.assertGreater(max(cells), 390000)
+
+    def test_persistent_d8_gap_is_retried_and_never_used_as_a_divide(self):
+        x, y = self.x, self.y
+        clipped = self.result(x-2500, y-25, x+25, y+500)
+        gap = IncompleteD8Coverage('Faltan direcciones aguas arriba.', x, y+525)
+        with patch.object(free_basin, 'discover_resolutions', return_value=[self.option]), \
+             patch.object(free_basin, 'download_dem', side_effect=lambda o,b,c,p,**kw:p) as download:
+            simulate = self.analyze(download, itertools.repeat(clipped))
+
+            def analyze(*args, **kwargs):
+                simulate(*args, **kwargs)
+                self.assertTrue(kwargs['require_direction_halo'])
+                raise gap
+
+            with patch.object(free_basin, 'analyze_dem', side_effect=analyze):
+                with self.assertRaisesRegex(IncompleteD8Coverage, 'Faltan direcciones'):
+                    build_free_basin(x, y, self.cache.name, standalone=True)
+        self.assertEqual(download.call_count, 4)
 
     def test_cancel_before_network(self):
         with patch.object(free_basin, 'discover_resolutions') as discover:

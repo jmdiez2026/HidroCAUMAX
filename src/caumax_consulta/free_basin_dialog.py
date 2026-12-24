@@ -1,4 +1,5 @@
 """Independent QGIS map picker for an arbitrary watershed outlet."""
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -7,13 +8,13 @@ import math
 from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
-                                 QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QProgressBar,
+                                 QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar,
                                  QSizePolicy, QVBoxLayout, QWidget)
 from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsSettings,
-                       QgsCoordinateTransform, QgsDataSourceUri, QgsPointXY, QgsProject,
+                       QgsCoordinateTransform, QgsDataSourceUri, QgsGeometry, QgsPointXY, QgsProject,
                        QgsRasterLayer, QgsRectangle, QgsTask, QgsVectorLayer, QgsWkbTypes)
 from qgis.gui import (QgsMapCanvas, QgsMapToolEmitPoint, QgsMapToolPan, QgsMessageBar,
-                      QgsProjectionSelectionWidget, QgsVertexMarker)
+                      QgsProjectionSelectionWidget, QgsRubberBand, QgsVertexMarker)
 
 from .continuous_d8_outlet import OutletChoiceRequired
 from .free_basin import build_free_basin
@@ -95,6 +96,8 @@ class FreeBasinDialog(QDialog):
         self._reference = None
         self._marker = None
         self._picked = None
+        self._review = None
+        self._comparison = ()
         layout = QVBoxLayout(self)
         self.messages = QgsMessageBar(self)
         layout.addWidget(self.messages)
@@ -190,6 +193,25 @@ class FreeBasinDialog(QDialog):
         self.instruction = QLabel(self)
         self.instruction.setWordWrap(True)
         layout.addWidget(self.instruction)
+        self.review_panel = QWidget(self)
+        review = QVBoxLayout(self.review_panel)
+        review.setContentsMargins(0, 0, 0, 0)
+        self.review_text = QLabel(self.review_panel)
+        self.review_text.setWordWrap(True)
+        review.addWidget(self.review_text)
+        actions = QHBoxLayout()
+        self.keep_click_button = QPushButton('Conservar el clic', self.review_panel)
+        self.use_channel_button = QPushButton('Usar el cauce cercano', self.review_panel)
+        discard = QPushButton('Cancelar elección', self.review_panel)
+        self.keep_click_button.clicked.connect(lambda: self._choose_outlet(False))
+        self.use_channel_button.clicked.connect(lambda: self._choose_outlet(True))
+        discard.clicked.connect(self._dismiss_review)
+        for button in (self.keep_click_button, self.use_channel_button, discard):
+            actions.addWidget(button)
+        actions.addStretch()
+        review.addLayout(actions)
+        self.review_panel.hide()
+        layout.addWidget(self.review_panel)
         self.source_row = QWidget(self)
         sources = QHBoxLayout(self.source_row)
         sources.setContentsMargins(0, 0, 0, 0)
@@ -333,7 +355,8 @@ class FreeBasinDialog(QDialog):
             self.status.setText('Desplazamiento activo.')
 
     def _position(self, point):
-        if self._task is None and not self._disposed and not self.entry.isVisible():
+        if (self._task is None and self._review is None and not self._disposed
+                and not self.entry.isVisible()):
             self.position_label.setText(f'X {point.x():.2f}   Y {point.y():.2f}   ·   EPSG:25830')
 
     def _crs_changed(self, crs):
@@ -342,7 +365,7 @@ class FreeBasinDialog(QDialog):
         self._clear_preview()
 
     def _clear_preview(self, *_):
-        if not self._disposed and self._task is None:
+        if not self._disposed and self._task is None and self._review is None:
             if self._marker is not None:
                 self._marker.hide()
             self.position_label.setText('ETRS89 / UTM 30N')
@@ -357,7 +380,8 @@ class FreeBasinDialog(QDialog):
             self.status.setText(message)
 
     def _point_changed(self):
-        if self._disposed or self._task is not None or not self.point_button.isChecked():
+        if (self._disposed or self._task is not None or self._review is not None
+                or not self.point_button.isChecked()):
             return
         self._refresh_layers()
         self._clear_preview()
@@ -468,7 +492,8 @@ class FreeBasinDialog(QDialog):
         self.status.setText('Capa localizada. Haz clic para elegir el cierre.')
 
     def _click(self, point, button):
-        if self._disposed or self._task is not None or button != Qt.LeftButton or not self.pick_button.isChecked():
+        if (self._disposed or self._task is not None or self._review is not None
+                or button != Qt.LeftButton or not self.pick_button.isChecked()):
             return
         self._start(point)
 
@@ -485,11 +510,11 @@ class FreeBasinDialog(QDialog):
 
     def _busy(self, busy):
         for control in (self.entry, self.methods, self.keep_grid, self.open_file, self.source_row):
-            control.setEnabled(not busy)
+            control.setEnabled(not busy and self._review is None)
         self.cancel_button.setEnabled(busy)
         self.progress.setVisible(busy)
 
-    def _start(self, point, *, suggest_outlet=True):
+    def _start(self, point, *, suggest_outlet=True, review=None):
         x, y = float(point.x()), float(point.y())
         if not all(math.isfinite(v) for v in (x, y)) or not QgsRectangle(*PENINSULA).contains(point):
             self.status.setText('Elige un punto de cierre en el ámbito peninsular.')
@@ -510,6 +535,7 @@ class FreeBasinDialog(QDialog):
                 reference=self._reference if self.keep_grid.isChecked() else None,
                 source=mode, d8_path=self._d8_path if mode == 'local_d8' else None,
                 suggest_outlet=suggest_outlet)
+            task.review = review
             task.progress_text.connect(self._progress)
             self.progress.setValue(0)
             self._busy(True)
@@ -541,55 +567,111 @@ class FreeBasinDialog(QDialog):
             self.status.setText('Cálculo cancelado. Selecciona de nuevo el cierre.')
             return
         if task.choice is not None:
-            use = self._confirm_outlet(task.choice.suggestion, task.choice.original_area_m2)
-            if use is not None:
-                point = (QgsPointXY(task.choice.suggestion.x, task.choice.suggestion.y)
-                         if use else QgsPointXY(task.x, task.y))
-                self._start(point, suggest_outlet=False)
+            self._show_review(task, task.choice.suggestion, task.choice.original_area_m2)
             return
         if not success:
-            self.status.setText(task.error or 'No se pudo delinear la cuenca.')
+            message = task.error or 'No se pudo delinear la cuenca.'
+            previous = task.review
+            if previous is not None:
+                self._show_review(*previous)
+            self.status.setText(message)
             return
         suggestion = getattr(task.result, 'outlet_suggestion', None)
         if task.suggest_outlet and suggestion is not None:
-            use = self._confirm_outlet(suggestion, task.result.analysis.area_m2)
-            if use is None:
-                return
-            if use:
-                self._start(QgsPointXY(suggestion.x, suggestion.y), suggest_outlet=False)
-                return
+            analysis = task.result.analysis
+            crs = QgsCoordinateReferenceSystem.fromWkt(analysis.crs_wkt)
+            transform = QgsCoordinateTransform(crs, self.canvas.destinationCrs(), QgsProject.instance())
+            point = transform.transform(QgsPointXY(suggestion.x, suggestion.y))
+            suggestion = replace(suggestion, x=point.x(), y=point.y())
+            self._show_review(task, suggestion, analysis.area_m2)
+            return
+        result = task.result
+        if task.review is not None:
+            original, suggestion, area_m2 = task.review
+            if (task.x, task.y) == (suggestion.x, suggestion.y):
+                analysis = result.analysis
+                diagnostics = dict(analysis.diagnostics, outlet_choice={
+                    'original': [original.x, original.y], 'chosen': [suggestion.x, suggestion.y],
+                    'crs': CRS, 'distance_m': suggestion.distance_m, 'original_area_m2': area_m2,
+                })
+                analysis = replace(analysis, diagnostics=diagnostics, notes=(*analysis.notes,
+                    f'Cierre elegido en el cauce D8 a {suggestion.distance_m:.0f} m del clic original.'))
+                result = replace(result, terrain=replace(result.terrain, analysis=analysis))
+        self._open_result(result)
+
+    def _open_result(self, result):
         self.progress.setValue(100)
         try:
-            self.on_result(task.result)
+            self.on_result(result)
         except Exception as error:
             self.status.setText('No se ha podido abrir el análisis: ' + str(error))
             return
         self.accept()
 
-    def _confirm_outlet(self, suggestion, original_area_m2):
-        prompt = QMessageBox(self)
-        prompt.setWindowTitle('Elegir el punto de cierre')
+    def _show_review(self, task, suggestion, original_area_m2):
+        self._review = (task, suggestion, original_area_m2)
+        original = QgsPointXY(task.x, task.y)
+        proposed = QgsPointXY(suggestion.x, suggestion.y)
+        self._mark(original)
+        marker = QgsVertexMarker(self.canvas)
+        marker.setColor(QColor('#075ba7'))
+        marker.setIconType(QgsVertexMarker.ICON_CIRCLE)
+        marker.setIconSize(17)
+        marker.setPenWidth(3)
+        marker.setCenter(proposed)
+        line = QgsRubberBand(self.canvas, QgsWkbTypes.LineGeometry)
+        line.setColor(QColor('#075ba7'))
+        line.setLineStyle(Qt.DashLine)
+        line.setWidth(2)
+        line.setToGeometry(QgsGeometry.fromPolylineXY([original, proposed]), None)
+        self._comparison = (marker, line)
         candidate = f'{suggestion.area_m2/1e6:.3f}'.replace('.', ',')
-        prompt.setText(f'La celda marcada recibe {original_area_m2:.0f} m². '
-                       f'Hay un cauce D8 a {suggestion.distance_m:.0f} m '
-                       f'con una aportación estimada de al menos {candidate} km² en la zona comprobada.')
-        exact = prompt.addButton('Conservar el clic', QMessageBox.AcceptRole)
-        channel = prompt.addButton('Usar el cauce cercano', QMessageBox.ActionRole)
-        prompt.addButton(QMessageBox.Cancel)
-        prompt.setDefaultButton(exact)
-        prompt.exec_()
-        self.status.setText('Elige un punto de cierre en el mapa.')
-        chosen = prompt.clickedButton()
-        if chosen is channel:
-            return True
-        if chosen is exact:
-            return False
-        return None
+        original_area = (f'{original_area_m2:,.0f} m²' if original_area_m2 < 10000
+                         else f'{original_area_m2/1e6:.3f} km²').replace(',', ' ').replace('.', ',')
+        self.review_text.setText(
+            f'<b style="color:#a72917">Cruz roja</b> · Clic exacto: {original_area}. '
+            f'<b style="color:#075ba7">Círculo azul</b> · Cauce a {suggestion.distance_m:.0f} m. '
+            f'Aportación estimada en la zona comprobada: {candidate} km² o más.')
+        self.review_panel.show()
+        extent = self.canvas.extent()
+        if (not extent.contains(original) or not extent.contains(proposed)
+                or suggestion.distance_m < 40*self.canvas.mapUnitsPerPixel()):
+            extent = QgsRectangle(original, proposed)
+            extent.grow(max(25., suggestion.distance_m))
+            self.canvas.setExtent(extent)
+            self.canvas.refresh()
+        self.canvas.setMapTool(self._pan_tool)
+        self._busy(False)
+        self.status.setText('Compara los dos puntos y elige el cierre.')
+
+    def _dismiss_review(self):
+        for item in self._comparison:
+            self.canvas.scene().removeItem(item)
+        self._comparison = ()
+        self._review = None
+        self.review_panel.hide()
+        if not self._disposed:
+            self._set_mode(self._modes.checkedButton())
+            self._busy(False)
+            self.status.setText('Elige un punto de cierre en el mapa.')
+
+    def _choose_outlet(self, use_channel):
+        review = self._review
+        if review is None:
+            return
+        task, suggestion, _ = review
+        self._dismiss_review()
+        if not use_channel and task.result is not None:
+            self._open_result(task.result)
+            return
+        point = QgsPointXY(suggestion.x, suggestion.y) if use_channel else QgsPointXY(task.x, task.y)
+        self._start(point, suggest_outlet=False, review=review if use_channel else None)
 
     def dispose(self, *_):
         if self._disposed:
             return
         self._disposed = True
+        self._dismiss_review()
         self.locality.dispose()
         if self._task is not None:
             self._task.callback = None
