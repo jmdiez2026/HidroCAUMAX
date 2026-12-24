@@ -36,7 +36,8 @@ def render_plan(dialog, destination):
             painter.setRenderHint(QPainter.SmoothPixmapTransform)
             painter.drawImage(rect(data.terrain.extent),image(data.terrain.pixels))
             painter.setRenderHint(QPainter.SmoothPixmapTransform,False)
-        paint_layers(painter,rect(data.extent),data,*options(dialog),backdrop=mode!='plain')
+        paint_layers(painter,rect(data.extent),data,*options(dialog),backdrop=mode!='plain',
+                     contours=dialog.contours)
     finally:
         painter.end()
     ptr = canvas.constBits()
@@ -90,10 +91,21 @@ class MorphologyLayer:
         layer = project.mapLayer(self.layer_id) if self.layer_id else None
         mode = d.background.currentData()
         name = 'Morfología · '+d.mode.currentText()
-        if d.selected>=0 and d.mode.currentText()!='Dimensiones':
-            name += ' · '+d.table.item(d.selected,0).text()
+        if d.selected>=0:
+            row = d.selected
+            if d.mode.currentText()=='Dimensiones':
+                row += len(d.data.dimensions)
+            if d.mode.currentText()=='Hipsometría':
+                name += ' ≥ '+d.table.item(row,1).text()+' m'
+            else:
+                name += ' · '+d.table.item(row,0).text()
+                if d.field:
+                    name += ' '+d.field.unit
+        interval = d.contours.interval if d.contours else 0
+        if interval:
+            name += (' · Curvas cada '+format(interval,'g').replace('.',',')+' m')
         # Separate files keep layers already saved in a project usable on Windows.
-        path = self.folder/f'{mode}_{d.mode.currentIndex()}_{d.selected}.tif'
+        path = self.folder/f'{mode}_{d.mode.currentIndex()}_{d.selected}_{interval}.tif'
         if not path.exists():
             self.folder.mkdir(parents=True,exist_ok=True)
             temp = self.folder/(uuid4().hex+'.tif')

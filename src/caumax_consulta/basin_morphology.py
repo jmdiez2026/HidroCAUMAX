@@ -4,6 +4,7 @@ The calculation owns its raster handles. No Qt/QGIS objects cross the worker
 boundary. All distances and areas are measured in the active metric grid.
 """
 from dataclasses import dataclass
+from decimal import Decimal
 import math
 
 import numpy as np
@@ -18,6 +19,9 @@ from .terrain import _dem_halo, _terrain_fields
 from .terrain_surface import surface_window
 
 
+MAX_INTERVALS = 4096
+
+
 @dataclass
 class Distribution:
     name: str
@@ -28,6 +32,9 @@ class Distribution:
     mean: float
     deviation: float
     image: np.ndarray
+    width: float = 0.
+    minimum: float = None
+    maximum: float = None
 
 
 @dataclass
@@ -50,6 +57,7 @@ class Morphology:
     network: np.ndarray
     note: str
     terrain: object = None
+    elevations: np.ndarray = None
 
 
 def _rings(geometry):
@@ -110,12 +118,36 @@ def _dimensions(rings, origin, cancelled):
     return tuple(origin+axis), length, sections, index
 
 
-def _distribution(name, unit, field, valid, weights, cell_area, stride):
+def distribution_edges(low, high, width=0.):
+    """Keep automatic classes or enclose the observed range in whole multiples.
+
+    Construct the limits in decimal so 0.3 is on the 0.3 boundary of a 0.1
+    grid. Like numpy.histogram, the last interval includes its upper limit.
+    """
+    if not (math.isfinite(low) and math.isfinite(high) and low <= high):
+        raise ValueError('El rango de la distribución no es válido.')
+    if width == 0:
+        return np.linspace(low,high,13) if high > low else np.array([low,low])
+    if not math.isfinite(width) or width < 0:
+        raise ValueError('La amplitud debe ser positiva o cero para usar el modo automático.')
+    step = Decimal(str(width))
+    start = math.floor(Decimal(str(low))/step)
+    stop = max(start+1,math.ceil(Decimal(str(high))/step))
+    if stop-start > MAX_INTERVALS:
+        raise ValueError(f'La amplitud genera más de {MAX_INTERVALS} intervalos. '
+                         'Elige una amplitud mayor o usa el modo automático.')
+    edges = np.array([float(i*step) for i in range(start,stop+1)])
+    if not np.isfinite(edges).all() or not (np.diff(edges) > 0).all():
+        raise ValueError('No se pueden representar los límites con esa amplitud.')
+    return edges
+
+
+def _distribution(name, unit, field, valid, weights, cell_area, stride, width=0.):
     values = field[valid]
     if not values.size:
         return None
     low, high = float(values.min()), float(values.max())
-    edges = np.linspace(low,high,13) if high > low else np.array([low,low])
+    edges = distribution_edges(low,high,width)
     mass = weights[valid] if weights is not None else None
     area = np.histogram(values, bins=edges, weights=mass)[0].astype(float)
     if mass is None:
@@ -124,10 +156,11 @@ def _distribution(name, unit, field, valid, weights, cell_area, stride):
     sigma = math.sqrt(float(np.average((values-mean)**2, weights=mass)))
     # 0 is transparent. The map is a display sample, the table is full scale.
     small = field[::stride,::stride]
-    image = np.zeros(small.shape, dtype=np.uint8)
+    image = np.zeros(small.shape, dtype=np.uint8 if len(area) <= 255 else np.uint16)
     show = valid[::stride,::stride]
     image[show] = np.searchsorted(edges[1:-1],small[show],side='right')+1
-    return Distribution(name, unit, edges, area, float(area.sum()), mean, sigma, image)
+    return Distribution(name, unit, edges, area, float(area.sum()), mean, sigma, image,
+                        float(width), low, high)
 
 
 def _network(directions, valid, outlet, dx, dy, weights, threshold, stride, cancelled):
@@ -198,7 +231,52 @@ def _grid(d8, dem, analysis, cancelled):
     return (mask!=0),window,weights,(cell.row-row)*width+cell.col-col,(x0+col*dx,y0+row*sy,dx,-sy)
 
 
-def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:False, progress=lambda p:None):
+def _terrain_window(dem, inside, window, cancelled):
+    stride = max(1,math.ceil(max(inside.shape)/1000))
+    halo = _dem_halo(dem.GetRasterBand(1),window,dem.RasterXSize,dem.RasterYSize,cancelled)
+    valid = inside & np.isfinite(halo[1:-1,1:-1])
+    if not valid.any():
+        raise ValueError('El MDT no contiene cotas válidas para esta divisoria.')
+    return halo,valid,stride
+
+
+def _distributions(halo, inside, valid, grid, weights, stride, widths, cancelled, only=None):
+    dx,dy = grid[2:]
+    fields = []
+    def include(name,unit,data,selection):
+        if only is not None and only != name:
+            return
+        b._check_cancel(cancelled)
+        width = widths.get(name,0.) if widths else 0.
+        field = _distribution(name,unit,data,selection,weights,dx*dy,stride,width)
+        if field is not None:
+            fields.append(field)
+    include('Altitud','m',halo[1:-1,1:-1],valid)
+    if only != 'Altitud':
+        sums,slopes,_,tri_ok,slope_ok = _terrain_fields(halo,inside,dx,dy,cancelled)
+        np.sqrt(sums,out=sums)
+        include('TRI de Riley','m',sums,tri_ok)
+        slopes *= 100
+        include('Pendiente D8','%',slopes,slope_ok)
+    return fields
+
+
+def reclassify(analysis, dem_path, d8_path, name, width, cancelled=lambda:False):
+    """Rebuild a distribution from the original grid, without tracing the network."""
+    b._check_cancel(cancelled)
+    d8 = b._open_raster(d8_path,'direcciones D8')
+    dem = b._open_raster(dem_path,'elevaciones')
+    inside,window,weights,_,grid = _grid(d8,dem,analysis,cancelled)
+    halo,valid,stride = _terrain_window(dem,inside,window,cancelled)
+    fields = _distributions(halo,inside,valid,grid,weights,stride,{name:width},cancelled,only=name)
+    if not fields:
+        raise ValueError(f'No hay datos válidos para {name}.')
+    b._check_cancel(cancelled)
+    return fields[0]
+
+
+def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:False,
+              progress=lambda p:None, widths=None):
     b._check_cancel(cancelled)
     progress(2)
     d8 = b._open_raster(d8_path,'direcciones D8')
@@ -208,15 +286,11 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
     height,width = inside.shape
     area = analysis.area_m2
     cell_area = dx*dy
-    stride = max(1,math.ceil(max(width,height)/1000))
     threshold = recommended_threshold(area,cell_area) if threshold is None else float(threshold)
     if not math.isfinite(threshold) or threshold <= 0:
         raise ValueError('El umbral de drenaje debe ser positivo.')
-    halo = _dem_halo(dem.GetRasterBand(1),window,dem.RasterXSize,dem.RasterYSize,cancelled)
+    halo,valid,stride = _terrain_window(dem,inside,window,cancelled)
     z = halo[1:-1,1:-1]
-    valid = inside & np.isfinite(z)
-    if not valid.any():
-        raise ValueError('El MDT no contiene cotas válidas para esta divisoria.')
     progress(12)
     def extreme(value):
         # Prefer the nearest valid minimum to the closure on a plateau.
@@ -230,18 +304,11 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
     rings = tuple(_rings(geometry))
     far,length,sections,widest = _dimensions(rings,np.asarray(origin),cancelled)
     progress(28)
-    heights = _distribution('Altitud','m',z,valid,weights,cell_area,stride)
-    fields = [heights]
-    def include(name,unit,data,selection):
-        field = _distribution(name,unit,data,selection,weights,cell_area,stride)
-        if field is not None:
-            fields.append(field)
-    sums,slopes,complete,tri_ok,slope_ok = _terrain_fields(halo,inside,dx,dy,cancelled)
-    np.sqrt(sums,out=sums)
-    include('TRI de Riley','m',sums,tri_ok)
-    slopes *= 100
-    include('Pendiente D8','%',slopes,slope_ok)
-    del halo,z,valid,sums,slopes,complete,tri_ok,slope_ok
+    fields = _distributions(halo,inside,valid,grid,weights,stride,widths,cancelled)
+    heights = fields[0]
+    # Hit testing the hypsometric curve needs the unclassified sampled heights.
+    elevations = z[::stride,::stride].copy()
+    del halo,z,valid
     progress(51)
     directions, valid = _band_data(d8.GetRasterBand(1),window)
     from .morphology_relief import sample
@@ -301,4 +368,4 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
     progress(100)
     return Morphology((x0,y0-height*dy,x0+width*dx,y0),rings,course,origin,far,high,
                       (analysis.outlet_x,analysis.outlet_y),sections,widest,dims,fields,orders,
-                      threshold,connected,area,network,note,terrain)
+                      threshold,connected,area,network,note,terrain,elevations)

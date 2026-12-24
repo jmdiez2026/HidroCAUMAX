@@ -22,7 +22,10 @@ def satellite():
 def options(d):
     mode = d.mode.currentText()
     section = d.selected if mode=='Dimensiones' and d.selected>=0 else None
-    return d.field,mode=='Dimensiones',mode=='Red D8',d.selected,section
+    above = None
+    if mode=='Hipsometría' and d.selected>=0:
+        above = d.analysis.diagnostics['hypsometric_curve']['elevation_m'][d.selected]
+    return d.field,mode=='Dimensiones',mode=='Red D8',d.selected,section,above
 
 
 class BasinMap(QWidget):
@@ -30,14 +33,14 @@ class BasinMap(QWidget):
         super().__init__(dialog)
         self.dialog = dialog
         self.setMinimumSize(310,185)
-        self.setToolTip('Rueda para acercar o alejar · Arrastra para desplazar · Doble clic para encajar')
+        self.setMouseTracking(True)
         self.setCursor(Qt.OpenHandCursor)
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.request)
         self.job = self.layer = self.photo = self.cache = self.base = None
         self.message = ''
-        self.drag = None
+        self.drag = self.press = self.target = None
         self.angle = -32
         self.mesh = None
         self.fit()
@@ -66,18 +69,68 @@ class BasinMap(QWidget):
 
     def mousePressEvent(self,event):
         if event.button()==Qt.LeftButton:
-            self.drag = event.pos()
+            self.drag = self.press = event.pos()
             self.setCursor(Qt.ClosedHandCursor)
 
     def mouseMoveEvent(self,event):
-        if self.drag is not None:
+        if self.drag is None:
+            row = self.row_at(event.pos())
+            self.setCursor(Qt.PointingHandCursor if row is not None else Qt.OpenHandCursor)
+            self.dialog.hint(self,event.globalPos(),row)
+        else:
+            if self.press is not None and (event.pos()-self.press).manhattanLength() <= 3:
+                return
+            self.press = None
             self.offset += QPointF(event.pos()-self.drag)
             self.drag = event.pos()
             self.refresh()
 
     def mouseReleaseEvent(self,event):
-        self.drag = None
+        if self.press is not None and (event.pos()-self.press).manhattanLength() <= 3:
+            row = self.row_at(event.pos())
+            if row is not None:
+                self.dialog.table.selectRow(row)
+        self.drag = self.press = None
         self.setCursor(Qt.OpenHandCursor)
+
+    def row_at(self,pos):
+        d = self.dialog
+        if not d.data or pos.y() > self.height()-40:
+            return
+        if d.background.currentData()=='3d' and self.target is not None and self.mesh:
+            box = self.target
+            uv = self.mesh.locate((pos.x()-box.left())*self.mesh.clip[2]/box.width(),
+                                  (pos.y()-box.top())*self.mesh.clip[3]/box.height())
+            if uv is None:
+                return
+            west,south,east,north = d.data.terrain.extent
+            x,y = west+uv[0]*(east-west),north-uv[1]*(north-south)
+        else:
+            scale,center = self.frame()
+            delta = QPointF(pos)-QRectF(self.rect()).center()
+            x,y = center[0]+delta.x()/scale,center[1]-delta.y()/scale
+        west,south,east,north = d.data.extent
+        u,v = (x-west)/(east-west),(north-y)/(north-south)
+        if not (0 <= u < 1 and 0 <= v < 1):
+            return
+        mode = d.mode.currentText()
+        field = d.field or d.data.distributions[0]
+        grid = d.data.network if mode=='Red D8' else field.image
+        index = int(grid[int(v*grid.shape[0]),int(u*grid.shape[1])])-1
+        if index < 0:
+            return
+        if mode=='Dimensiones':
+            a,b = d.data.origin,d.data.far
+            dx,dy = b[0]-a[0],b[1]-a[1]
+            station = ((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy)**.5
+            return d.section_row(station)
+        elif mode=='Hipsometría':
+            heights = d.analysis.diagnostics.get('hypsometric_curve',{}).get('elevation_m',[])
+            if len(heights):
+                z = d.data.elevations[int(v*grid.shape[0]),int(u*grid.shape[1])]
+                return min(range(len(heights)),key=lambda i:abs(heights[i]-z))
+        else:
+            return index
 
     def mouseDoubleClickEvent(self,event):
         self.fit()
@@ -151,7 +204,8 @@ class BasinMap(QWidget):
         self.update()
 
     def scene(self, data, args):
-        key = (self.dialog.mode.currentIndex(),self.dialog.selected)
+        contours = self.dialog.contours
+        key = (self.dialog.mode.currentIndex(),self.dialog.selected,contours.interval if contours else None)
         if not self.cache or self.cache[0]!=key:
             t = data.terrain
             west,south,east,north = t.extent
@@ -162,7 +216,7 @@ class BasinMap(QWidget):
             try:
                 painter.scale(2.5,2.5)
                 rect = mapped_rect(data.extent,QRectF(0,0,texture.width()/2.5,texture.height()/2.5),factor/2.5,((west+east)/2,(south+north)/2))
-                paint_layers(painter,rect,data,*args,backdrop=True)
+                paint_layers(painter,rect,data,*args,backdrop=True,contours=contours,perspective=True)
             finally:
                 painter.end()
             if self.mesh is None:
@@ -184,7 +238,7 @@ class BasinMap(QWidget):
         try:
             p.fillRect(box,QColor('#edf3f5'))
             p.setRenderHint(QPainter.SmoothPixmapTransform)
-            gain = None
+            gain = self.target = None
             args = options(d)
             if mode=='satellite' and self.photo:
                 p.drawImage(place(self.photo[1]),self.photo[0])
@@ -192,17 +246,23 @@ class BasinMap(QWidget):
                 if self.base is None:
                     self.base = image(data.terrain.pixels)
                 if mode=='3d':
-                    photo = self.scene(data,args)
+                    try:
+                        photo = self.scene(data,args)
+                    except ValueError as exc:
+                        d.status.setText(str(exc)+' Se muestra el mapa en planta.')
+                        photo = None
+                if mode=='3d' and photo is not None:
                     gain = self.mesh.gain
                     size = photo.size().scaled(self.width()-24,self.height()-55,Qt.KeepAspectRatio)
                     target = QRectF(0,0,size.width()*self.zoom,size.height()*self.zoom)
                     target.moveCenter(box.center()+self.offset-QPointF(0,18))
+                    self.target = target
                     p.drawImage(target,photo)
                 else:
                     p.drawImage(place(data.terrain.extent),self.base)
             p.setRenderHint(QPainter.SmoothPixmapTransform,False)
             if gain is None:
-                paint_layers(p,place(data.extent),data,*args,backdrop=mode!='plain')
+                paint_layers(p,place(data.extent),data,*args,backdrop=mode!='plain',contours=d.contours)
             map_key(p,box,data,d.field,args[2],scale,gain,True,self.angle)
             if mode=='satellite':
                 label = self.message or GOOGLE_SERVICE.attribution

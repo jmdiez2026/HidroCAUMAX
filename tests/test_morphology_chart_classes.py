@@ -1,0 +1,128 @@
+"""Interval visibility, and preservation of the chosen classes in both exports."""
+import csv
+from dataclasses import replace
+import re
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+from qgis.PyQt.QtCore import QRectF
+from qgis.PyQt.QtGui import QColor, QImage, QPainter
+
+import test_free_basin_chain as fixture
+from caumax_consulta import basin_morphology as morph
+from caumax_consulta import morphology_charts as charts
+from caumax_consulta import morphology_contours as contours
+
+
+class MorphologyChartClasses(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixture.FreeBasinChain.setUpClass()
+
+    def test_large_class_indices_preserve_color_transparency_and_selection(self):
+        grid = np.array([[0,1,255,256,257,4096]],np.uint16)
+        colors = charts._ramp(4096,False)
+        plain = charts._raster(grid,colors)
+        self.assertEqual(plain.pixelColor(0,0).alpha(),0)
+        for x,index in enumerate(grid[0,1:],start=1):
+            self.assertEqual(plain.pixelColor(x,0),colors[index-1])
+        selected = charts._raster(grid,colors,selected=255)
+        self.assertEqual(selected.pixelColor(0,0).alpha(),0)
+        self.assertEqual(selected.pixelColor(3,0),QColor(charts.HIGHLIGHT))
+        self.assertNotEqual(selected.pixelColor(2,0),selected.pixelColor(3,0))
+        self.assertEqual(selected.pixelColor(2,0),selected.pixelColor(4,0))
+
+    def test_selected_class_is_opaque_over_translucent_terrain_texture(self):
+        image = QImage(40,10,QImage.Format_ARGB32)
+        image.fill(0)
+        painter = QPainter(image)
+        try:
+            grid = np.array([[0,1,256,257]],np.uint16)
+            charts._draw_classes(painter,QRectF(image.rect()),grid,charts._ramp(257,False),255,.4)
+        finally:
+            painter.end()
+        self.assertEqual(image.pixelColor(5,5).alpha(),0)
+        self.assertTrue(0 < image.pixelColor(15,5).alpha() < 255)
+        self.assertEqual(image.pixelColor(19,5),QColor('white'))
+        self.assertEqual(image.pixelColor(25,5),QColor(charts.HIGHLIGHT))
+
+    def basin(self):
+        f = fixture.FreeBasinChain()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        s = f.source
+        data = morph.calculate(s.analysis,s.dem_path,s.directions_path,
+                               widths={'Altitud':.1,'TRI de Riley':.25,'Pendiente D8':.5})
+        return data,s.analysis,f.directory
+
+    def test_plot_highlights_a_subpixel_bar(self):
+        data,analysis,_ = self.basin()
+        altitude = data.distributions[0]
+        self.assertEqual(len(altitude.area),350)
+        self.assertGreater(altitude.area[260],0.)
+        image = QImage(310,180,QImage.Format_ARGB32)
+        painter = QPainter(image)
+        try:
+            hit = charts.draw_plot(painter,QRectF(image.rect()),data,analysis,'Altitud',altitude,260)
+        finally:
+            painter.end()
+        self.assertTrue(any(image.pixelColor(x,int(hit.rect.bottom())-1)==QColor(charts.HIGHLIGHT)
+                            for x in range(image.width())))
+
+    def test_pdf_maps_clip_the_surrounding_terrain_to_their_frame(self):
+        data,_,_ = self.basin()
+        west,south,east,north = data.extent
+        # A DEM with a full basin-width halo, as in a larger downloaded tile.
+        data.terrain = replace(data.terrain,extent=(west-600,south-600,east+600,north+600))
+        lines = contours.build_contours(data.terrain,2.5)
+        image = QImage(500,500,QImage.Format_ARGB32)
+        image.fill(0)
+        painter = QPainter(image)
+        try:
+            charts.draw_map(painter,QRectF(100,100,300,300),data,contours=lines)
+        finally:
+            painter.end()
+        self.assertEqual(image.pixelColor(250,250).alpha(),255)
+        pixels = np.frombuffer(image.constBits().asstring(image.byteCount()),np.uint32)
+        pixels = pixels.reshape(500,500)
+        self.assertEqual(np.count_nonzero(pixels),300*300)
+
+    def test_csv_and_pdf_use_all_custom_distributions(self):
+        data,analysis,directory = self.basin()
+        lines = contours.build_contours(data.terrain,2.5)
+        csv_file = directory/'intervalos.csv'
+        charts.export(csv_file,data,analysis,contours=lines)
+        with csv_file.open(encoding='utf-8-sig',newline='') as stream:
+            rows = list(csv.reader(stream,delimiter=';'))
+        for field in data.distributions:
+            section = [r for r in rows if r[0]==field.name and r[2]!='Desde']
+            self.assertEqual(len(section),len(field.area))
+            numbers = np.array([[float(n.replace(',','.')) for n in r[2:]] for r in section])
+            np.testing.assert_allclose(numbers[:,0],field.edges[:-1])
+            np.testing.assert_allclose(numbers[:,1],field.edges[1:])
+            np.testing.assert_allclose(numbers[:,2],field.area)
+            self.assertAlmostEqual(numbers[:,3].sum(),100.)
+
+        pdf = directory/'intervalos.pdf'
+        with patch.object(charts,'draw_plot',wraps=charts.draw_plot) as plot, \
+                patch.object(contours,'draw_contours',wraps=contours.draw_contours) as draw:
+            charts.export(pdf,data,analysis,contours=lines)
+        document = pdf.read_bytes()
+        self.assertTrue(document.startswith(b'%PDF-'))
+        self.assertEqual(len(re.findall(rb'/Type\s*/Page\b',document)),3)
+        drawn = [call.args[5] for call in plot.call_args_list if call.args[5] is not None]
+        self.assertEqual([field.width for field in drawn],[.1,.25,.5])
+        self.assertTrue(draw.called)
+        self.assertTrue(all(call.args[2] is lines for call in draw.call_args_list))
+
+    def test_integer_axis_labels_have_exactly_the_displayed_scale(self):
+        for low,high in [(740.31,786.17),(-15.27,5.2),(0,.047),(0,15e6),(-.003,0)]:
+            ticks,suffix,step = charts.axis_ticks(low,high,9)
+            self.assertGreaterEqual(len(ticks),5)
+            self.assertEqual(len(set(label for _,label in ticks)),len(ticks))
+            for number,label in ticks:
+                exponent = int(suffix[6:].translate(str.maketrans('⁻⁰¹²³⁴⁵⁶⁷⁸⁹','-0123456789'))) if suffix else 0
+                self.assertAlmostEqual(number,int(label)*10.**exponent)
+                self.assertGreaterEqual(number,low-1e-8)
+                self.assertLessEqual(number,high+1e-8)

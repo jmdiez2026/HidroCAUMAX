@@ -1,0 +1,271 @@
+"""Exercise the same interval selection in the two real QGIS basin dialogs."""
+from dataclasses import replace
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+from osgeo import gdal
+from qgis.PyQt.QtCore import QPointF, QRectF, Qt
+from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtTest import QTest
+
+import test_drainage_dialog as fixture
+from caumax_consulta.morphology_charts import HIGHLIGHT
+
+
+class MorphologyLinkTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixture.DrainageDialogTests.setUpClass()
+
+    def setUp(self):
+        f = self.fixture = fixture.DrainageDialogTests()
+        f.setUp()
+        self.addCleanup(f.doCleanups)
+        self.addCleanup(f.tearDown)
+        f.query = replace(f.query,source_kind='rational')
+        self.dialogs = (f.dialog,f.make_dialog())
+
+    def wait(self,d):
+        for _ in range(250):
+            QTest.qWait(20)
+            if d.task is None and (d.link is None or not d.link.timer.isActive()):
+                self.assertIsNotNone(d.data,d.status.text())
+                return
+        self.fail(d.status.text())
+
+    def open_viewer(self,basin):
+        basin.show()
+        basin._auto_hydrology_timer.stop()
+        basin._refresh_flow_animation_button()
+        self.assertTrue(basin.morphology_button.isEnabled())
+        basin.morphology_button.click()
+        d = basin._morphology_dialog
+        self.wait(d)
+        d.mode.setCurrentText('Altitud')
+        d.background.setCurrentIndex(d.background.findData('plain'))
+        return d
+
+    def position(self,d,row,col):
+        """Project the centre of one of the nine known fixture cells."""
+        view = d.map
+        view.grab()
+        west,_,_,north = d.data.extent
+        x,y = west+25*(col+.5),north-25*(row+.5)
+        if d.background.currentData()=='3d':
+            target,mesh = view.target,view.mesh
+            self.assertIsNotNone(target)
+            w,s,e,n = d.data.terrain.extent
+            distance = (mesh.uv[0]-(x-w)/(e-w))**2+(mesh.uv[1]-(n-y)/(n-s))**2
+            i = np.argmin(distance)
+            self.assertLess(distance[i],.001)
+            top,left = mesh.dest[0][i],mesh.dest[1][i]
+            sx,sy,width,height = mesh.clip
+            pos = target.topLeft()+QPointF((left-sx+.5)*target.width()/width,
+                                           (top-sy+.5)*target.height()/height)
+        else:
+            scale,(cx,cy) = view.frame()
+            pos = QRectF(view.rect()).center()+QPointF((x-cx)*scale,(cy-y)*scale)
+        self.assertTrue(view.rect().contains(pos.toPoint()))
+        return pos.toPoint()
+
+    def click_cell(self,d,row,col):
+        QTest.mouseClick(d.map,Qt.LeftButton,pos=self.position(d,row,col))
+        self.assertTrue(d.table.selectedItems())
+
+    def test_map_to_table_and_table_to_map_in_both_methods(self):
+        for basin in self.dialogs:
+            with self.subTest(method=basin.query.source_kind):
+                d = self.open_viewer(basin)
+                d.interval.setValue(2.)
+                self.wait(d)
+                self.assertEqual(d.table.rowCount(),6)
+                self.assertEqual(d.field.area.sum(),d.analysis.area_m2)
+                for background in ('plain','3d'):
+                    d.background.setCurrentIndex(d.background.findData(background))
+                    if background=='3d':
+                        d.rotate.click()
+                    d.map.zoom_by(1)
+                    self.click_cell(d,0,2)  # 108 m, on the second bin's lower edge.
+                    self.assertEqual(d.selected,1)
+                    self.assertEqual(d.table.currentRow(),1)
+                    self.assertIn('108',d.legend.text())
+                    d.table.selectRow(5)
+                    self.assertEqual(d.selected,5)
+                    point = self.position(d,2,1)  # 117 m
+                    rendered = d.map.grab().toImage()
+                    self.assertEqual(rendered.pixelColor(point*rendered.devicePixelRatio()),
+                                     QColor(HIGHLIGHT))
+                    d.map.fit()
+                d.background.setCurrentIndex(d.background.findData('relief'))
+                d.mode.setCurrentText('Hipsometría')
+                self.click_cell(d,0,0)
+                self.assertEqual(d.selected,d.table.currentRow())
+                z = d.analysis.diagnostics['hypsometric_curve']['elevation_m'][d.selected]
+                self.assertTrue(106 <= z < 108)
+                d.table.selectRow(100)
+                self.assertEqual(d.selected,100)
+                d.mode.setCurrentText('Dimensiones')
+                self.click_cell(d,0,2)
+                offset = len(d.data.dimensions)
+                self.assertGreaterEqual(d.selected,0)
+                self.assertEqual(d.table.currentRow(),offset+d.selected)
+                d.table.selectRow(offset+7)
+                self.assertEqual(d.selected,7)
+                d.table.selectRow(1)
+                self.assertEqual((d.selected,d.dimension_row),(-1,1))
+                d.mode.setCurrentText('Red D8')
+                self.click_cell(d,0,0)
+                self.assertEqual(d.selected,0)
+                self.click_cell(d,1,1)
+                self.assertEqual(d.selected,1)
+                self.assertEqual(d.table.currentRow(),1)
+                d.close()
+                basin.close()
+
+    def test_linked_layer_refreshes_after_width_and_contour_changes(self):
+        def snapshot(layer):
+            ds = gdal.Open(layer.source())
+            return layer.source(),ds.GetRasterBand(1).Checksum()
+
+        for basin in self.dialogs:
+            with self.subTest(method=basin.query.source_kind):
+                d = self.open_viewer(basin)
+                d.qgis.click()
+                self.assertIsNotNone(d.link,d.status.text())
+                layer = self.fixture.project.mapLayer(d.link.layer_id)
+                automatic = snapshot(layer)
+                d.interval.setValue(2.)
+                self.wait(d)
+                fixed = snapshot(layer)
+                self.assertNotEqual(automatic[0],fixed[0])
+                self.assertNotEqual(automatic[1],fixed[1])
+                d.contour_interval.setValue(2.5)
+                d.show_contours.setChecked(True)
+                self.wait(d)
+                self.assertEqual(d.contours.interval,2.5)
+                first = snapshot(layer)
+                self.assertNotEqual(fixed[1],first[1])
+                self.assertIn('2,5 m',layer.name())
+                d.contour_interval.setValue(4.)
+                self.wait(d)
+                self.assertNotEqual(first[1],snapshot(layer)[1])
+                self.assertIn('4 m',layer.name())
+                d.show_contours.setChecked(False)
+                self.wait(d)
+                self.assertEqual(snapshot(layer),fixed)
+                self.assertEqual(layer.id(),d.link.layer_id)
+                d.close()
+                basin.close()
+
+    @patch('caumax_consulta.morphology_ai.MorphologyRequest')
+    def test_local_preview_and_independent_widths(self,request):
+        for basin in self.dialogs:
+            with self.subTest(method=basin.query.source_kind):
+                d = self.open_viewer(basin)
+                d.interval.setValue(2.)
+                self.wait(d)
+                d.plot_metric.setCurrentText('Área (m²)')
+                d.table.selectRow(1)
+                d.ai.click()
+                preview = d.interpretation.preview.toPlainText
+                self.assertIn('Altitud · Área (m²)',preview())
+                self.assertIn('108 a 110 m',preview())
+                self.assertIn('6 intervalos',preview())
+                self.assertIn('amplitud 2 m',preview())
+                for name,width,unit in [('Pendiente D8',.5,'%'),('TRI de Riley',.25,'m')]:
+                    d.mode.setCurrentText(name)
+                    self.assertIn(name,preview())
+                    self.assertEqual(d.interval.value(),0.)
+                    self.assertEqual(d.interval.suffix().strip(),unit)
+                    d.interval.setValue(width)
+                    self.wait(d)
+                    self.assertEqual(d.field.width,width)
+                    self.click_cell(d,0,0)
+                    self.assertEqual(d.selected,0)
+                    self.assertIn('Selección',preview())
+                d.mode.setCurrentText('Altitud')
+                self.assertEqual(d.interval.value(),2.)
+                self.assertEqual(d.plot_metric.currentText(),'Área (m²)')
+                d.automatic.click()
+                self.wait(d)
+                self.assertEqual(d.table.rowCount(),12)
+                self.assertIn('12 intervalos',preview())
+                request.assert_not_called()
+                d.close()
+                basin.close()
+
+    def test_graph_clicks_hover_and_curve_rows_share_the_painted_geometry(self):
+        for basin in self.dialogs:
+            with self.subTest(method=basin.query.source_kind):
+                d = self.open_viewer(basin)
+                d.interval.setValue(2.)
+                self.wait(d)
+                for mode in ('Altitud','TRI de Riley','Pendiente D8','Red D8','Dimensiones','Hipsometría'):
+                    d.mode.setCurrentText(mode)
+                    d.chart.grab()
+                    hit = d.chart.hit
+                    self.assertIsNotNone(hit,mode)
+                    pos = hit.points[len(hit.points)//2].toPoint()
+                    i = hit.index(pos)
+                    self.assertIsNotNone(i)
+                    row = i+(len(d.data.dimensions) if mode=='Dimensiones' else 0)
+                    QTest.mouseClick(d.chart,Qt.LeftButton,pos=pos)
+                    self.assertEqual(d.selected,i)
+                    self.assertEqual(d.table.currentRow(),row)
+                    self.assertEqual(d.chart.row_at(pos),row)
+                    if mode=='Altitud':
+                        self.assertEqual(d.map.row_at(self.position(d,1,1)),row)
+                        with patch('caumax_consulta.morphology_dialog.QToolTip.showText') as show:
+                            d.hint(d.chart,pos,row)
+                            self.assertIn(d.table.item(row,0).text(),show.call_args.args[1])
+                        self.click_cell(d,0,0)
+                        self.assertEqual(d.selected,0)
+                        image = d.chart.grab().toImage()
+                        centre = d.chart.hit.points[0]
+                        pixel = QPointF(centre.x(),(centre.y()+d.chart.hit.rect.bottom())/2).toPoint()
+                        self.assertEqual(image.pixelColor(pixel*image.devicePixelRatio()),QColor(HIGHLIGHT))
+                    if mode=='Hipsometría':
+                        d.relative.click()
+                        d.chart.grab()
+                        self.assertEqual(d.selected,i)
+                        self.assertIsNotNone(d.chart.hit)
+                d.close()
+                basin.close()
+
+    def test_width_errors_keep_the_active_selection_and_valid_contours(self):
+        d = self.open_viewer(self.dialogs[0])
+        d.table.selectRow(0)
+        d.interval.setValue(.001)
+        self.assertIn('4096',d.status.text())
+        self.assertEqual(d.interval.value(),0)
+        self.assertEqual(d.selected,0)
+        d.show_contours.click()
+        self.assertIsNotNone(d.contours)
+        old = d.contours
+        d.contour_interval.setValue(.001)
+        self.assertIn('150',d.status.text())
+        self.assertIs(d.contours,old)
+        self.assertEqual(d.contour_interval.value(),old.interval)
+        d.contour_interval.setValue(4.)
+        self.assertNotIn('150 curvas',d.status.text())
+        self.assertEqual(d.selected,0)
+        d.close()
+        self.dialogs[0].close()
+
+    def test_hypsometry_uses_cumulative_elevations_even_with_one_histogram_bin(self):
+        d = self.open_viewer(self.dialogs[0])
+        d.interval.setValue(100.)
+        self.wait(d)
+        self.assertEqual(len(d.field.area),1)
+        d.mode.setCurrentText('Hipsometría')
+        d.table.selectRow(100)
+        self.assertEqual(d.selected,100)
+        for row,col,above in [(0,0,False),(2,0,True),(2,2,True)]:
+            point = self.position(d,row,col)
+            rendered = d.map.grab().toImage()
+            self.assertEqual(rendered.pixelColor(point*rendered.devicePixelRatio())==QColor(HIGHLIGHT),above)
+        self.click_cell(d,2,2)
+        self.assertEqual(d.analysis.diagnostics['hypsometric_curve']['elevation_m'][d.selected],118.)
+        d.close()
+        self.dialogs[0].close()

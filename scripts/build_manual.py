@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.303'
+REVISION = '1.0.304'
 REVIEW_DATE = '24/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -863,12 +863,13 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
 ADDITIONS.append(('Morfología avanzada de la cuenca', [
     para('Abre <b>Morfometría → Morfología avanzada de la cuenca</b> desde cierre libre, Método racional o Caudales máximos. La vista usa la divisoria activa.'),
     Image(str(FIGURES / 'morfologia-avanzada.png'), width=390, height=390 * 730 / 1060),
-    para('Acerca la cuenca y elige el fondo', 'h2'),
-    para('Usa la rueda o <b>+</b> y <b>−</b>. Arrastra el mapa para desplazarlo y la separación con el gráfico para ganar altura. Pulsa <b>Encajar</b> o haz doble clic para volver. <b>Google Satellite</b> requiere internet. <b>Relieve MDT</b> y <b>Altimetría 3D</b> usan las cotas del terreno. <b>Girar</b> cambia el ángulo 45°. Z indica el factor vertical de la vista.'),
-    para('Compara las franjas en QGIS', 'h2'),
-    para('Elige <b>Altitud</b>, <b>Pendiente D8</b> o <b>TRI de Riley</b> y pulsa una barra o una fila. <b>Ver en QGIS</b> centra una capa gráfica en planta que sigue la selección. Al cerrar, conserva la última vista. El GeoTIFF guarda la representación en color. La tabla y el CSV mantienen los datos originales.'),
-    para('Dimensiones, hipsometría y drenaje', 'h2'),
-    para('En <b>Dimensiones</b>, pulsa la curva para situar una sección perpendicular al eje entre el mínimo y el vértice más lejano. En <b>Hipsometría</b>, activa <b>Adimensional</b> para comparar cuencas. En <b>Red D8</b>, ajusta el inicio de cauce en m² y pulsa <b>Recalcular red</b> para revisar los órdenes de Strahler. Exporta el informe en PDF o las tablas en CSV.'),
+    para('Define las franjas y las curvas de nivel', 'h2'),
+    para('En <b>Altitud</b>, <b>Pendiente D8</b> o <b>TRI de Riley</b>, escribe la <b>Amplitud</b> y pulsa Intro. Con 5 m se agrupan cotas de 715 a 720 m, de 720 a 725 m, etc. El límite superior entra en la franja siguiente, salvo el máximo final. <b>Auto</b> recupera las clases automáticas. Elige la magnitud del gráfico junto a la variable. Los ejes usan marcas enteras y muestran el factor de escala cuando hace falta.'),
+    para('Activa <b>Curvas de nivel</b> e indica la equidistancia en metros. Se interpolan sobre la muestra del MDT del visor. Las áreas de la tabla y del CSV se calculan con la malla original.'),
+    para('Explora el mapa, el gráfico y la tabla', 'h2'),
+    para('Elige <b>Altimetría 3D</b> o un fondo 2D. Google Satellite requiere internet. Usa la rueda, arrastra, pulsa <b>Girar</b> o <b>Encajar</b>. Pasa el ratón para consultar valores y pulsa en cualquiera de las tres vistas para marcar una franja, sección, cota u orden. <b>Ver en QGIS</b> vincula una capa gráfica en planta y conserva la última vista al cerrar.'),
+    para('En <b>Dimensiones</b>, las secciones siguen a los indicadores. En <b>Hipsometría</b>, prueba <b>Adimensional</b>. En <b>Red D8</b>, ajusta el umbral y pulsa <b>Recalcular red</b>. Exporta el PDF o el CSV.'),
+    para('<b>Análisis IA</b> muestra un resumen local de la selección. Solo <b>Enviar resumen a la IA</b> comparte ese texto con Pollinations, sin mapas ni coordenadas. Comprueba la respuesta con los resultados de QGIS.'),
 ]))
 ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('Usa la divisoria activa para comparar la lluvia histórica y los escenarios de cambio climático antes de abrir el Método racional.'),

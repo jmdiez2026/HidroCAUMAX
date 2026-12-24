@@ -2,29 +2,39 @@
 from pathlib import Path
 
 from qgis.core import QgsApplication, QgsTask
-from qgis.PyQt.QtCore import QRectF, Qt
+from qgis.PyQt.QtCore import QLocale, QRectF, Qt
 from qgis.PyQt.QtGui import QPainter
 from qgis.PyQt.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
     QDoubleSpinBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton,
-    QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+    QSplitter, QTableWidget, QTableWidgetItem, QToolTip, QVBoxLayout, QWidget)
 
-from .basin_morphology import calculate
+from .basin_morphology import calculate, distribution_edges, reclassify
+from .contour_levels import suggest_contour_interval
+from .morphology_ai import MorphologyAI
+from .morphology_contours import build_contours
 from .drainage_threshold import recommended_threshold
-from .morphology_charts import draw_plot, export, fmt
+from .morphology_charts import draw_plot, export, fmt, _ramp
 from .morphology_map import BasinMap
 
 
 class _Compute(QgsTask):
-    def __init__(self, analysis, dem, directions, threshold, callback):
+    def __init__(self, analysis, dem, directions, threshold, callback, widths, variable=None):
         super().__init__('Morfología de la cuenca',QgsTask.CanCancel)
         self.args = (analysis,dem,directions,threshold)
         self.callback = callback
+        self.widths = widths
+        self.variable = variable
         self.error = ''
         self.result = None
 
     def run(self):
         try:
-            self.result = calculate(*self.args,cancelled=self.isCanceled,progress=self.setProgress)
+            if self.variable:
+                self.result = reclassify(*self.args[:3],self.variable,self.widths[self.variable],
+                                         cancelled=self.isCanceled)
+            else:
+                self.result = calculate(*self.args,cancelled=self.isCanceled,progress=self.setProgress,
+                                        widths=self.widths)
             return not self.isCanceled()
         except Exception as error:
             self.error = str(error)
@@ -35,11 +45,35 @@ class _Compute(QgsTask):
             self.callback(self,success)
 
 
+class _Interval(QDoubleSpinBox):
+    def __init__(self,parent):
+        super().__init__(parent)
+        locale = QLocale(QLocale.Spanish,QLocale.Spain)
+        locale.setNumberOptions(QLocale.OmitGroupSeparator | QLocale.RejectGroupSeparator)
+        self.setLocale(locale)
+        self.setDecimals(3)
+        self.setRange(.001,100000)
+        self.setKeyboardTracking(False)
+        self.setSuffix(' m')
+
+    def validate(self,text,pos):
+        return super().validate(text.replace('.',','),pos)
+
+    def valueFromText(self,text):
+        return super().valueFromText(text.replace('.',','))
+
+    def textFromValue(self,value):
+        return fmt(value)
+
+
 class _Chart(QWidget):
     def __init__(self,dialog):
         super().__init__(dialog)
         self.dialog = dialog
         self.setMinimumSize(310,158)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.CrossCursor)
+        self.hit = None
 
     def paintEvent(self, event):
         d = self.dialog
@@ -49,23 +83,27 @@ class _Chart(QWidget):
         try:
             mode = d.mode.currentText()
             rect = QRectF(self.rect())
-            draw_plot(painter,rect,d.data,d.analysis,mode,d.field,d.selected,d.relative.isChecked())
+            self.hit = draw_plot(painter,rect,d.data,d.analysis,mode,d.field,d.selected,d.relative.isChecked(),
+                      d.plot_metric.currentText())
         finally:
             painter.end()
 
-    def mousePressEvent(self,event):
+    def row_at(self,pos):
         d = self.dialog
-        if not d.data or d.mode.currentText()=='Hipsometría':
-            return
-        fraction = min(1.,max(0.,(event.pos().x()-52)/max(1,self.width()-73)))
-        if d.mode.currentText()=='Dimensiones':
-            rows=d.data.sections
-            x=rows[0][0]+fraction*(rows[-1][0]-rows[0][0])
-            d.highlight(min(range(len(rows)),key=lambda i:abs(rows[i][0]-x)))
-        else:
-            count=d.table.rowCount()
-            if count:
-                d.table.selectRow(min(int(count*fraction),count-1))
+        if d.data and self.hit:
+            index = self.hit.index(pos)
+            if index is not None:
+                return index+(len(d.data.dimensions) if d.mode.currentText()=='Dimensiones' else 0)
+
+    def mouseMoveEvent(self,event):
+        row = self.row_at(event.pos())
+        self.setCursor(Qt.PointingHandCursor if row is not None else Qt.ArrowCursor)
+        self.dialog.hint(self,event.globalPos(),row)
+
+    def mousePressEvent(self,event):
+        row = self.row_at(event.pos())
+        if row is not None and event.button()==Qt.LeftButton:
+            self.dialog.table.selectRow(row)
 
 
 class MorphologyDialog(QDialog):
@@ -74,7 +112,11 @@ class MorphologyDialog(QDialog):
         self.setWindowTitle('HidroCAUMAX · Morfología de la cuenca')
         self.resize(1060,730)
         self.data = self.analysis = self.task = self.field = None
-        self.selected = -1
+        self.selected = self.dimension_row = -1
+        self.contours = None
+        self.widths = {}
+        self.description = ''
+        self.metrics = {}
         self.basin = parent
         root = QVBoxLayout(self)
         self.title = QLabel(self)
@@ -86,7 +128,12 @@ class MorphologyDialog(QDialog):
         self.mode.currentIndexChanged.connect(self.render_data)
         controls.addWidget(self.mode)
         self.relative = QCheckBox('Adimensional',self)
-        self.relative.toggled.connect(lambda *_: self.chart.update())
+        self.relative.toggled.connect(self.metric_changed)
+        self.plot_metric = QComboBox(self)
+        self.plot_metric.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.plot_metric.setAccessibleName('Magnitud del gráfico')
+        self.plot_metric.currentIndexChanged.connect(self.metric_changed)
+        controls.addWidget(self.plot_metric)
         controls.addWidget(self.relative)
         controls.addStretch()
         controls.addWidget(QLabel('Inicio de cauce'))
@@ -99,15 +146,41 @@ class MorphologyDialog(QDialog):
         self.apply.clicked.connect(self.compute)
         controls.addWidget(self.apply)
         root.addLayout(controls)
+        settings = QHBoxLayout()
+        self.interval_label = QLabel('Amplitud',self)
+        self.interval = _Interval(self)
+        self.interval.setMinimum(0)
+        self.interval.setSpecialValueText('Automática')
+        self.interval.setAccessibleName('Amplitud de los intervalos')
+        self.interval.setToolTip('Escribe la amplitud y pulsa Intro. El valor cero restablece las clases automáticas.')
+        self.interval.valueChanged.connect(self.change_interval)
+        self.automatic = QPushButton('Auto',self)
+        self.automatic.setToolTip('Recuperar los 12 intervalos automáticos de esta variable')
+        self.automatic.clicked.connect(lambda: self.interval.setValue(0))
+        for control in (self.interval_label,self.interval,self.automatic):
+            settings.addWidget(control)
+        settings.addStretch()
+        self.show_contours = QCheckBox('Curvas de nivel',self)
+        self.show_contours.setToolTip('Curvas interpoladas en el MDT de la vista. Se rotula cada quinta cota.')
+        self.contour_interval = _Interval(self)
+        self.contour_interval.setAccessibleName('Equidistancia de curvas de nivel')
+        self.contour_interval.setValue(5.)
+        self.contour_interval.valueChanged.connect(self.update_contours)
+        self.show_contours.toggled.connect(self.update_contours)
+        settings.addWidget(self.show_contours)
+        settings.addWidget(QLabel('cada',self))
+        settings.addWidget(self.contour_interval)
+        root.addLayout(settings)
         self.split = QSplitter(Qt.Horizontal,self)
         left = QWidget(self.split)
         stack = QVBoxLayout(left)
         stack.setContentsMargins(0,0,0,0)
         self.background = QComboBox(self)
         self.background.setAccessibleName('Fondo del mapa')
-        for label,key in [('Sin fondo','plain'),('Google Satellite','satellite'),
-                          ('Relieve MDT','relief'),('Altimetría 3D','3d')]:
+        for label,key in [('2D · Sin fondo','plain'),('2D · Google Satellite','satellite'),
+                          ('2D · Relieve MDT','relief'),('Altimetría 3D','3d')]:
             self.background.addItem(label,key)
+        self.background.setCurrentIndex(3)
         self.map = BasinMap(self)
         self.chart = _Chart(self)
         tools = QHBoxLayout()
@@ -117,7 +190,7 @@ class MorphologyDialog(QDialog):
         self.rotate.setToolTip('Girar la perspectiva 45°')
         self.rotate.setAutoDefault(False)
         self.rotate.clicked.connect(self.map.orbit)
-        self.rotate.hide()
+        self.rotate.setVisible(True)
         tools.addWidget(self.rotate)
         self.background.currentIndexChanged.connect(
             lambda *_: self.rotate.setVisible(self.background.currentData()=='3d'))
@@ -154,6 +227,7 @@ class MorphologyDialog(QDialog):
         self.table = QTableWidget(self.split)
         self.table.setMinimumWidth(280)
         self.table.setAlternatingRowColors(True)
+        self.table.setStyleSheet('QTableWidget {selection-background-color:#be1746; selection-color:white;}')
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -176,6 +250,11 @@ class MorphologyDialog(QDialog):
         self.qgis.clicked.connect(self.show_qgis)
         self.qgis.setEnabled(False)
         actions.addWidget(self.qgis)
+        self.ai = QPushButton('Análisis IA',self)
+        self.ai.setToolTip('Revisa el resumen de la selección antes de decidir si lo envías a la IA.')
+        self.interpretation = MorphologyAI(self)
+        self.ai.clicked.connect(self.interpretation.show)
+        actions.addWidget(self.ai)
         actions.addStretch()
         self.csv = QPushButton('Exportar CSV',self)
         self.pdf = QPushButton('Informe morfológico (PDF)',self)
@@ -187,6 +266,8 @@ class MorphologyDialog(QDialog):
         for button in (self.csv,self.pdf,close):
             actions.addWidget(button)
         root.addLayout(actions)
+        for button in self.findChildren(QPushButton):
+            button.setAutoDefault(False)
         self.finished.connect(self.stop)
 
     def show_qgis(self):
@@ -203,10 +284,14 @@ class MorphologyDialog(QDialog):
 
     def stop(self,*_):
         self.map.stop()
+        self.interpretation.stop()
         if self.task is not None:
             self.task.callback = None
             self.task.cancel()
             self.task = None
+            if self.data:
+                self.interval_controls(True)
+                self.render_data()
 
     def sync(self):
         basin = self.basin
@@ -219,7 +304,10 @@ class MorphologyDialog(QDialog):
             return
         if self.analysis is basin.analysis and (self.data is not None or self.task is not None):
             return
-        self.link = None
+        self.stop()
+        self.link = self.contours = None
+        self.widths = {}
+        self.show_contours.setChecked(False)
         self.map.fit()
         a = self.analysis = basin.analysis
         self.title.setText(f'Morfología    ·    {fmt(a.area_m2/1e6,6)} km²    ·    MDT {fmt(a.cell_width)} m'
@@ -231,7 +319,11 @@ class MorphologyDialog(QDialog):
         self.compute()
 
     def _busy(self,message):
-        self.data = None
+        self.data = self.field = self.contours = None
+        self.interpretation.reset()
+        self.show_contours.setEnabled(False)
+        self.contour_interval.setEnabled(False)
+        self.interval_controls(False)
         if not self.analysis:
             self.link = None
         self.map.mesh = self.map.base = self.map.cache = self.map.photo = None
@@ -250,7 +342,7 @@ class MorphologyDialog(QDialog):
         self._busy('Analizando las cotas, las secciones y la conectividad D8…')
         query = self.basin.query
         task = self.task = _Compute(self.analysis,query.dem_path,query.directions_path,
-                                    self.threshold.value(),self._completed)
+                                    self.threshold.value(),self._completed,self.widths.copy())
         if not QgsApplication.taskManager().addTask(task):
             self.task = None
             self.status.setText('No se pudo iniciar el cálculo de morfología.')
@@ -265,15 +357,39 @@ class MorphologyDialog(QDialog):
         if self.analysis is not self.basin.analysis or not self.basin._flow_animation_available():
             self.sync()
             return
+        if task.variable:
+            self.interval_controls(True)
+            if success and task.result is not None:
+                fields = self.data.distributions
+                index = next(i for i,f in enumerate(fields) if f.name==task.variable)
+                fields[index] = task.result
+                self.widths[task.variable] = task.result.width
+                self.map.cache = None
+                if self.link:
+                    self.link.new_grid()
+                self.render_data()
+            else:
+                self.set_interval(self.field.width)
+                self.interpretation.reset()
+                self.status.setText(task.error or 'Reclasificación cancelada.')
+            return
         self.apply.setEnabled(True)
         self.threshold.setEnabled(True)
         if not success or task.result is None:
             self.status.setText(task.error or 'Cálculo cancelado.')
             return
         self.data = task.result
+        if not self.mode.count():
+            west,south,east,north = self.data.extent
+            self.map.angle = -67 if north-south > east-west else -22
         if self.link:
             self.link.new_grid()
-        self.qgis.setEnabled(True)
+        self.interval_controls(True)
+        self.show_contours.setEnabled(self.data.terrain is not None)
+        self.contour_interval.setEnabled(self.data.terrain is not None)
+        if not self.show_contours.isChecked():
+            height = self.data.distributions[0]
+            self.contour_interval.setValue(suggest_contour_interval(height.minimum,height.maximum))
         for index in (2,3):
             self.background.model().item(index).setEnabled(self.data.terrain is not None)
         if self.data.terrain is None and self.background.currentIndex() in (2,3):
@@ -286,9 +402,69 @@ class MorphologyDialog(QDialog):
         self.mode.clear()
         self.mode.addItems(['Dimensiones',*[f.name for f in self.data.distributions],
                             'Hipsometría','Red D8'])
-        self.mode.setCurrentText(previous)
+        self.mode.setCurrentText(previous or "Altitud")
         self.mode.blockSignals(False)
         self.render_data()
+        self.update_contours()
+
+    def interval_controls(self,enabled):
+        for widget in (self.mode,self.interval,self.automatic,self.apply,self.ai,self.qgis,self.pdf,self.csv):
+            widget.setEnabled(enabled)
+
+    def set_interval(self,width):
+        self.interval.blockSignals(True)
+        self.interval.setValue(width)
+        self.interval.setSingleStep(.1 if 0 < width < 1 else 1.)
+        self.interval.blockSignals(False)
+
+    def change_interval(self,width):
+        field = self.field
+        if not self.data or not field or width == field.width or self.task:
+            return
+        try:
+            distribution_edges(field.minimum,field.maximum,width)
+        except ValueError as exc:
+            self.set_interval(field.width)
+            self.status.setText(str(exc))
+            return
+        query = self.basin.query
+        self.interval_controls(False)
+        self.interpretation.reset()
+        self.status.setText('Recalculando los intervalos sobre la malla original…')
+        task = self.task = _Compute(self.analysis,query.dem_path,query.directions_path,
+                                    self.data.threshold,self._completed,{field.name:width},field.name)
+        if not QgsApplication.taskManager().addTask(task):
+            self._completed(task,False)
+
+    def update_contours(self,*_):
+        if not self.data:
+            return
+        interval = self.contour_interval.value()
+        self.contour_interval.setSingleStep(.1 if interval < 1 else 1.)
+        if self.show_contours.isChecked():
+            try:
+                self.contours = build_contours(self.data.terrain,interval)
+            except ValueError as exc:
+                if self.contours:
+                    self.contour_interval.blockSignals(True)
+                    self.contour_interval.setValue(self.contours.interval)
+                    self.contour_interval.blockSignals(False)
+                else:
+                    self.show_contours.setChecked(False)
+                self.status.setText(str(exc))
+                return
+        else:
+            self.contours = None
+        self.interpretation.reset()
+        self.status.setText(self.description)
+        self.map.update()
+        if self.link:
+            self.link.schedule()
+
+    def metric_changed(self,*_):
+        self.metrics[self.mode.currentText()] = self.plot_metric.currentText()
+        self.interpretation.reset()
+        self.chart.update()
 
     def _rows(self,headers,rows):
         table=self.table
@@ -309,14 +485,31 @@ class MorphologyDialog(QDialog):
         data = self.data
         if data is None:
             return
-        self.selected=-1
+        self.selected = self.dimension_row = -1
+        self.chart.hit = None
         mode=self.mode.currentText()
         self.field=next((f for f in data.distributions if f.name==mode),None)
         self.relative.setVisible(mode=='Hipsometría')
+        self.plot_metric.setVisible(mode!='Hipsometría')
+        self.plot_metric.blockSignals(True)
+        self.plot_metric.clear()
+        self.plot_metric.addItems({'Dimensiones':['Anchura (m)','Anchura (km)'],
+                                   'Red D8':['Longitud (km)','Cursos','Media (m)']}.get(
+                                       mode,['% válido','Área (ha)','Área (m²)']))
+        self.plot_metric.setCurrentText(self.metrics.get(mode,''))
+        self.plot_metric.blockSignals(False)
+        for control in (self.interval_label,self.interval,self.automatic):
+            control.setVisible(self.field is not None)
+        if self.field:
+            self.interval.setSuffix(' '+self.field.unit)
+            self.set_interval(self.field.width)
         self.table.blockSignals(True)
         self.table.clearSelection()
+        self.table.scrollToTop()
         if mode=='Dimensiones':
-            self._rows(['Indicador','Valor','Unidad'],[(k,fmt(v,5),u) for k,u,v,_ in data.dimensions])
+            rows = [(k,fmt(v,5),u) for k,u,v,_ in data.dimensions]
+            rows.extend(('Anchura a '+fmt(x,2)+' m',fmt(w,3),'m') for x,w,*_ in data.sections)
+            self._rows(['Indicador','Valor','Unidad'],rows)
             for i,(_,_,_,definition) in enumerate(data.dimensions):
                 self.table.item(i,0).setToolTip(definition)
             self.legend.setText('● Naranja · cierre     ▲ Cota máxima     Azul · curso principal\n'
@@ -334,21 +527,28 @@ class MorphologyDialog(QDialog):
             curve=self.analysis.diagnostics.get('hypsometric_curve',{})
             self._rows(['Superficie superior (%)','Cota (m)'],
                 [(fmt(100*x,2),fmt(h,2)) for x,h in zip(curve.get('fraction',[]),curve.get('elevation_m',[]))])
-            self.legend.setText('Cotas del MDT en metros. El círculo naranja identifica la salida.')
+            self.legend.setText('Pulsa el mapa, una fila o la curva para marcar el terreno desde esa cota hacia arriba.')
             self.status.setText('La curva indica qué parte de la superficie válida supera cada cota. '
                 'La opción adimensional normaliza tanto la superficie como el desnivel.')
         else:
             f=self.field
             self._rows(['Intervalo ('+f.unit+')','Área (ha)','% válido'],[
-                (fmt(f.edges[i],2)+' – '+fmt(f.edges[i+1],2),fmt(v/1e4,5),fmt(100*v/f.valid_m2,2))
+                (fmt(f.edges[i],3 if f.width else 5)+' – '+fmt(f.edges[i+1],3 if f.width else 5),
+                 fmt(v/1e4,5),fmt(100*v/f.valid_m2,2))
                 for i,v in enumerate(f.area)])
-            self.legend.setText('Pulsa una barra o una fila para localizar el intervalo sobre la cuenca.')
+            colors = _ramp(len(f.area),False)
+            for i,color in enumerate(colors):
+                self.table.item(i,0).setData(Qt.DecorationRole,color)
+            count = str(len(f.area))+' intervalos' if len(f.area)>1 else '1 intervalo'
+            self.legend.setText(count+' · Pulsa el mapa, una barra o una fila para resaltar la zona.')
             definition={'TRI de Riley':'Raíz de la suma de las diferencias cuadráticas con las ocho celdas vecinas.',
                         'Pendiente D8':'Máximo descenso local entre ocho vecinos. Se excluyen depresiones sin descenso.',
                         'Altitud':'Distribución de cotas ponderada por la superficie de cada celda.'}[mode]
             self.status.setText(f'{definition} Media {fmt(f.mean)} {f.unit} · desviación típica {fmt(f.deviation)} {f.unit}'
                                 f' · cobertura válida {fmt(100*f.valid_m2/data.area,2)} %.')
         self.table.blockSignals(False)
+        self.description = self.status.text()
+        self.interpretation.reset()
         self.map.update()
         self.chart.update()
         if self.link and self.data:
@@ -357,15 +557,57 @@ class MorphologyDialog(QDialog):
     def clear_highlight(self):
         self.render_data()
 
+    def hint(self,widget,pos,row):
+        table = self.table
+        if row is None or not 0 <= row < table.rowCount():
+            QToolTip.hideText()
+            return
+        text = '\n'.join(table.horizontalHeaderItem(i).text()+'  '+table.item(row,i).text()
+                         for i in range(table.columnCount()))
+        if self.field:
+            text += '\nÁrea  '+fmt(self.field.area[row],5)+' m²'
+        QToolTip.showText(pos,text,widget)
+
+    def section_row(self,station):
+        rows = self.data.sections
+        i = min(range(len(rows)),key=lambda j:abs(rows[j][0]-station))
+        return len(self.data.dimensions)+i
+
     def row_changed(self):
-        if self.data and (self.field is not None or self.mode.currentText()=='Red D8'):
-            self.highlight(self.table.currentRow())
+        if not self.data:
+            return
+        row = self.table.currentRow()
+        if self.mode.currentText()=='Dimensiones':
+            count = len(self.data.dimensions)
+            self.dimension_row = row if row < count else -1
+            row = row-count if row>=count else -1
+        self.highlight(row)
 
     def highlight(self,index):
         self.selected=index
+        self.interpretation.reset()
         if self.mode.currentText()=='Dimensiones' and index>=0:
             s,width,*_=self.data.sections[index]
             self.legend.setText(f'Sección a {fmt(s,2)} m del origen del eje. Anchura continua de {fmt(width,2)} m.')
+        elif self.dimension_row>=0:
+            self.legend.setText(self.data.dimensions[self.dimension_row][3])
+        elif index>=0 and self.field:
+            f = self.field
+            label = self.table.item(index,0).text()+' '+f.unit
+            if f.area[index]<=0:
+                self.legend.setText(label+' · Sin superficie en este intervalo.')
+            elif not (f.image==index+1).any():
+                self.legend.setText(label+' · La muestra del mapa no contiene estas celdas.')
+            else:
+                self.legend.setText('● '+label+' · '+fmt(f.area[index],2)+' m² · '+
+                                    fmt(100*f.area[index]/f.valid_m2,2)+' % válido')
+        elif index>=0 and self.mode.currentText()=='Hipsometría':
+            self.legend.setText('Terreno ≥ '+self.table.item(index,1).text()+' m · '+
+                                self.table.item(index,0).text()+' % de superficie por encima')
+        elif index>=0:
+            self.legend.setText('Orden '+self.table.item(index,0).text()+' · '+
+                                self.table.item(index,1).text()+' cursos · '+
+                                self.table.item(index,2).text()+' m')
         self.map.update()
         self.chart.update()
         if self.link and self.data:
@@ -380,6 +622,6 @@ class MorphologyDialog(QDialog):
             return
         target=Path(path if path.lower().endswith('.'+suffix) else path+'.'+suffix)
         try:
-            export(target,self.data,self.analysis)
+            export(target,self.data,self.analysis,self.contours)
         except (ValueError,RuntimeError,OSError) as exc:
             QMessageBox.warning(self,'Morfología de la cuenca',str(exc))

@@ -97,7 +97,7 @@ class Perspective:
         y = depth*cosine-horizontal*sine
         u = (x+(cx-west))/(east-west)
         v = (y+(north-cy))/(north-south)
-        valid = ((np.abs(x)<(right-left)/2+.24*span)&(np.abs(y)<(top-bottom)/2+.24*span)
+        valid = ((np.abs(x)<(right-left)/2+.14*span)&(np.abs(y)<(top-bottom)/2+.14*span)
                  &(u>=0)&(u<1)&(v>=0)&(v<1))
         u = (u*w-.5).clip(0,w-1)
         v = (v*h-.5).clip(0,h-1)
@@ -123,7 +123,7 @@ class Perspective:
             row[:,c] = np.where(valid[rr,c],rr,-1)
             near = idx[-1]
             wall = (axis>ys[near,c])&(axis<=floor[near,0])
-            dim = .78 if abs(x[near,c])>(right-left)/2+.23*span else 1.
+            dim = .78 if abs(x[near,c])>(right-left)/2+.13*span else 1.
             shade = np.clip(1-(axis[wall]-ys[near,c])/span,.45,1)
             self.back[wall,c,:3] = (shade*dim)[:,None]*[120,98,77]
             self.back[wall,c,3] = 255
@@ -131,9 +131,20 @@ class Perspective:
         if not len(r):
             raise ValueError('No hay superficie del MDT visible.')
         self.dest = r.astype(np.int32),c.astype(np.int32)
+        self.visible = r*n+c
         self.uv = (u[row[r,c],c]+.5)/w,(v[row[r,c],c]+.5)/h
         rr,cc = np.nonzero(self.back[:,:,3]|(row>=0))
         self.clip = int(cc.min()),int(rr.min()),int(cc.max()-cc.min()+1),int(rr.max()-rr.min()+1)
+
+    def locate(self, x, y):
+        """Invert the visible-pixel lookup, excluding the side walls and sky."""
+        left,top,w,h = self.clip
+        if not (0 <= x < w and 0 <= y < h):
+            return None
+        pixel = (int(y)+top)*self.back.shape[1]+int(x)+left
+        i = np.searchsorted(self.visible,pixel)
+        if i < self.visible.size and self.visible[i] == pixel:
+            return float(self.uv[0][i]),float(self.uv[1][i])
 
     def render(self, texture):
         from qgis.PyQt.QtGui import QImage

@@ -8,7 +8,7 @@ import numpy as np
 from qgis.PyQt.QtCore import QPointF, QRectF, Qt
 from qgis.PyQt.QtGui import (QColor, QFont, QImage, QPainter, QPdfWriter, QPen, QPolygonF)
 
-from .hypsometry import curve_plot_data, paint_hypsometric_curve
+from .hypsometry import curve_plot_data
 
 
 _PALETTE = ('#165678','#127c8b','#259893','#57ad8b','#8bc17c','#bed581',
@@ -33,24 +33,46 @@ def _font(p, size, bold=False):
     p.setPen(QColor(_INK))
 
 
+HIGHLIGHT = '#ed1554'
+
+
 def _ramp(count, network):
     palette = _WATER if network else _PALETTE
-    return [QColor(palette[round(i*(len(palette)-1)/max(1,count-1))])
-            for i in range(count)]
+    # Interpolate for arbitrary class counts instead of repeating 12 swatches.
+    stops = np.array([QColor(c).getRgb()[:3] for c in palette])
+    pos = np.linspace(0,len(stops)-1,count)
+    channels = [np.interp(pos,np.arange(len(stops)),v) for v in stops.T]
+    return [QColor(*rgb) for rgb in np.rint(np.column_stack(channels)).astype(int).tolist()]
 
 
 def _raster(image, colors, selected=-1):
-    array = np.ascontiguousarray(image)
-    rows,cols = array.shape
-    indexed = QImage(array.data,cols,rows,cols,QImage.Format_Indexed8).copy()
-    indexed.setColorTable([0]+[col.rgba() if selected in (-1,i) else QColor('#dde6e7').rgba()
-                               for i,col in enumerate(colors)])
-    return indexed
+    # A lookup rather than Qt's 8-bit palette keeps class 256 and above intact.
+    palette = [0]+[col.rgba() if selected < 0 else
+                   QColor(HIGHLIGHT if selected == i else '#dae3e6').rgba()
+                   for i,col in enumerate(colors)]
+    pixels = np.ascontiguousarray(np.array(palette,np.uint32)[image])
+    rows,cols = pixels.shape
+    return QImage(pixels.data,cols,rows,4*cols,QImage.Format_ARGB32).copy()
+
+
+def _draw_classes(p,rect,grid,colors,selected,opacity):
+    p.setOpacity(opacity if selected < 0 else min(opacity,.63))
+    p.drawImage(rect,_raster(grid,colors,selected))
+    p.setOpacity(1.)
+    if selected >= 0:
+        # Draw an opaque, white-edged selection even over bright or busy terrain.
+        mask = (grid == selected+1).astype(np.uint8)
+        chosen = _raster(mask,[QColor(HIGHLIGHT)])
+        halo = _raster(mask,[QColor('white')])
+        for x,y in ((1,0),(-1,0),(0,1),(0,-1)):
+            p.drawImage(rect.translated(x,y),halo)
+        p.drawImage(rect,chosen)
 
 
 def draw_map(p, box, data, field=None, *, dimensions=False, network=False, selected=-1,
-             section=None):
+             section=None, contours=None):
     p.save()
+    p.setClipRect(box, Qt.IntersectClip)
     p.setRenderHint(QPainter.Antialiasing)
     p.fillRect(box,QColor('#f6f9fa'))
     west,south,east,north = data.extent
@@ -61,8 +83,8 @@ def draw_map(p, box, data, field=None, *, dimensions=False, network=False, selec
         return
     rect = QRectF(box.center().x()-width*scale/2,box.center().y()-height*scale/2,
                   width*scale,height*scale)
-    paint_layers(p,rect,data,field,dimensions,network,selected,section)
-    map_key(p,box,data,field,network,scale)
+    paint_layers(p,rect,data,field,dimensions,network,selected,section,contours=contours)
+    map_key(p,box,data,field,network,scale,backdrop=contours is not None)
     p.restore()
 
 
@@ -72,7 +94,8 @@ def mapped_rect(bounds, frame, scale, center):
                   frame.center().y()+(center[1]-north)*scale,(east-west)*scale,(north-south)*scale)
 
 
-def paint_layers(p,rect,data,field,dimensions,network,selected,section,backdrop=False):
+def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=None,
+                 backdrop=False,contours=None,perspective=False):
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     west,south,east,north = data.extent
@@ -87,16 +110,21 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,backdrop=
         p.drawPolyline(QPolygonF([xy(a) for a in points]))
     field = field or data.distributions[0]
     colors = _ramp(len(field.area),False)
-    opacity = (.18 if dimensions or network else .42) if backdrop else (.34 if network else .8 if dimensions else 1.)
-    p.setOpacity(opacity)
-    p.drawImage(rect,_raster(field.image,colors,-1 if network or dimensions else selected))
-    p.setOpacity(1.)
-    if backdrop and not network and not dimensions and selected >= 0:
-        masked = np.where(field.image==selected+1,field.image,0).astype(np.uint8)
-        p.drawImage(rect,_raster(masked,colors))
+    opacity = (.18 if dimensions or network else (.86 if perspective else .56)) if backdrop else (
+        .34 if network else .8 if dimensions else 1.)
+    if above is not None:
+        # The curve is cumulative. Show every mapped cell at or above this
+        # elevation, even when the histogram was reclassified independently.
+        grid = np.where(field.image>0,1+(data.elevations>=above).astype(np.uint8),0)
+        _draw_classes(p,rect,grid,_ramp(2,False),1,opacity)
+    else:
+        _draw_classes(p,rect,field.image,colors,-1 if network or dimensions else selected,opacity)
+    if contours is not None:
+        from .morphology_contours import draw_contours
+        bounds = mapped_rect(data.terrain.extent,rect,scale,((west+east)/2,(south+north)/2))
+        draw_contours(p,bounds,contours,basin_rect=rect,perspective=perspective)
     if network and data.orders:
-        colors = _ramp(len(data.orders),True)
-        p.drawImage(rect,_raster(data.network,colors,selected))
+        _draw_classes(p,rect,data.network,_ramp(len(data.orders),True),selected,1.)
     for ring in data.outline:
         if backdrop:
             path(ring,'#ffffff',3.2)
@@ -107,7 +135,7 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,backdrop=
         path([data.origin,data.far],'#1b2b3d',2.2,Qt.DashLine)
         endpoints = data.sections[data.widest if section is None else section][2:]
         path(endpoints,'#ffffff',4)
-        path(endpoints,'#9b2859',2.6)
+        path(endpoints,HIGHLIGHT if selected>=0 else '#9b2859',2.6)
         p.setPen(QPen(QColor('white'),1.8))
         p.setBrush(QColor('#9b2859'))
         pt = xy(data.high)
@@ -157,70 +185,197 @@ def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle
             p.fillRect(QRectF(start+i*step,y-10,step+.2,8),col)
         _font(p,11)
         low,high = (('Orden 1',str(len(data.orders))) if network else
-                    (fmt(field.edges[0],2),fmt(field.edges[-1],2)+' '+field.unit))
+                    (fmt(field.edges[0]),fmt(field.edges[-1])+' '+field.unit))
         p.drawText(QRectF(start,y,84,17),Qt.AlignLeft,low)
         p.drawText(QRectF(start,y,step*len(colors),17),Qt.AlignRight,high)
 
 
 
-def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False):
-    if mode=='Hipsometría':
-        paint_hypsometric_curve(p,box,curve_plot_data(analysis,relative),compact=True)
-        return
-    p.save()
-    p.setRenderHint(QPainter.Antialiasing)
-    p.fillRect(box,QColor('white'))
-    chart = box.adjusted(52,30,-21,-34)
-    if mode=='Dimensiones':
-        values = [s[1] for s in data.sections]
-        xs = [s[0] for s in data.sections]
-        caption = 'Anchura continua (m) según distancia longitudinal (m)'
-    elif mode=='Red D8':
-        values = [s[2]/1000 for s in data.orders]
-        xs = list(range(1,1+len(values)))
-        caption = 'Longitud de cauces (km) por orden de Strahler'
+class PlotHit:
+    """Retain the exact coordinates last painted, also for the nonlinear curves."""
+    def __init__(self,rect,points,bars):
+        self.rect,self.points,self.bars = rect,points,bars
+
+    def index(self,pos):
+        if not self.rect.adjusted(-3,-4,3,4).contains(QPointF(pos)):
+            return None
+        if self.bars:
+            n = len(self.points)
+            return max(0,min(n-1,int((pos.x()-self.rect.left())*n/self.rect.width())))
+        return min(range(len(self.points)),key=lambda i:
+                   (self.points[i].x()-pos.x())**2+(self.points[i].y()-pos.y())**2)
+
+
+def axis_ticks(low,high,target):
+    """Integer tick labels in a declared power-of-ten unit, never rounded data."""
+    raw = (high-low)/max(1,target)
+    if high-low >= 4:
+        raw = max(1.,raw)
+    decade = 10.**math.floor(math.log10(raw))
+    step = min((m*decade for m in (1,2,5,10)),key=lambda x:abs(x-raw))
+    exponent = min(0,round(math.log10(decade)))
+    if step >= 1:
+        exponent = 0
+    elif step >= 10*decade:
+        exponent += 1
+    if step >= 10000:
+        exponent = 3
+    scale = 10.**exponent
+    suffix = ('  × 10'+str(exponent).translate(str.maketrans('-0123456789','⁻⁰¹²³⁴⁵⁶⁷⁸⁹'))
+              if exponent else '')
+    start = math.ceil(low/step-1e-8)
+    end = math.floor(high/step+1e-8)
+    ticks = [(i*step,str(round(i*step/scale))) for i in range(start,end+1)]
+    return ticks,suffix,step
+
+
+def _axes(p,box,rect,x_range,y_range,x_title,y_title,network,count):
+    left,right = x_range
+    bottom,top = y_range
+    def x(v):
+        return rect.left()+rect.width()*(v-left)/(right-left)
+    def y(v):
+        return rect.bottom()-rect.height()*(v-bottom)/(top-bottom)
+    _font(p,11)
+    if network:
+        xticks,xunit,xstep = [(i,str(i)) for i in range(1,count+1)],'',1
     else:
-        values = 100*field.area/field.valid_m2
-        xs = field.edges
-        caption = 'Superficie válida (%) por intervalo de '+field.name.lower()+' ('+field.unit+')'
+        density = rect.width()/44
+        xticks,xunit,xstep = axis_ticks(left,right,density)
+        width = max(p.fontMetrics().horizontalAdvance(label) for _,label in xticks)+10
+        if width > rect.width()*xstep/(right-left):
+            xticks,xunit,xstep = axis_ticks(left,right,rect.width()/(width*1.3))
+    yticks,yunit,ystep = axis_ticks(bottom,top,rect.height()/25)
+    if y_title == 'Cursos' and ystep < 1:
+        yticks,yunit,ystep = [(i,str(i)) for i in range(math.ceil(bottom),int(top)+1)],'',1
+    for ticks,step,low,high,horizontal in ((xticks,xstep,left,right,True),
+                                            (yticks,ystep,bottom,top,False)):
+        for value,label in ticks:
+            p.setPen(QPen(QColor('#dce7ea'),.8))
+            if horizontal:
+                p.drawLine(QPointF(x(value),rect.top()),QPointF(x(value),rect.bottom()))
+            else:
+                p.drawLine(QPointF(rect.left(),y(value)),QPointF(rect.right(),y(value)))
+            p.setPen(QColor(_INK))
+            if horizontal:
+                cx = min(box.right()-p.fontMetrics().horizontalAdvance(label)/2-2,x(value))
+                p.drawText(QRectF(cx-50,rect.bottom()+5,100,15),Qt.AlignCenter,label)
+            else:
+                p.drawText(QRectF(box.left()+16,y(value)-8,rect.left()-box.left()-24,16),
+                           Qt.AlignVCenter|Qt.AlignRight,label)
+        divisions = 1 if horizontal and network else 5
+        p.setPen(QPen(QColor('#668291'),1))
+        for i in range(math.ceil(low/step*divisions-1e-8),math.floor(high/step*divisions+1e-8)+1):
+            value = i*step/divisions
+            length = 5 if i%divisions==0 else 2
+            if horizontal:
+                p.drawLine(QPointF(x(value),rect.bottom()),QPointF(x(value),rect.bottom()+length))
+            else:
+                p.drawLine(QPointF(rect.left()-length,y(value)),QPointF(rect.left(),y(value)))
+    p.drawPolyline(QPolygonF([rect.topLeft(),rect.bottomLeft(),rect.bottomRight()]))
     _font(p,12,True)
-    p.drawText(box.adjusted(6,5,-6,0),Qt.AlignTop | Qt.AlignHCenter,caption)
-    if not len(values) or max(values) <= 0 or chart.width() <= 0 or chart.height() <= 0:
-        p.drawText(box,Qt.AlignCenter,'Sin tramos para el umbral seleccionado')
-        p.restore()
-        return
-    top = max(values)
-    _font(p,11)
-    for i in range(5):
-        y = chart.bottom()-chart.height()*i/4
-        p.setPen(QPen(QColor('#dae5e9'),.7))
-        p.drawLine(QPointF(chart.left(),y),QPointF(chart.right(),y))
-        p.setPen(QColor(_INK))
-        p.drawText(QRectF(chart.left()-52,y-8,47,16),Qt.AlignRight|Qt.AlignVCenter,fmt(top*i/4,2))
-    if mode=='Dimensiones':
-        pts = [QPointF(chart.left()+chart.width()*(x-xs[0])/max(.00001,xs[-1]-xs[0]),
-                       chart.bottom()-chart.height()*v/top) for x,v in zip(xs,values)]
-        p.setPen(QPen(QColor('#007a80'),1.7))
-        p.drawPolyline(QPolygonF(pts))
-        marker = pts[data.widest if selected<0 else selected]
-        p.setBrush(QColor('#9b2859'))
-        p.drawEllipse(marker,4.,4.)
-    else:
-        step = chart.width()/len(values)
-        colors = _ramp(len(values),mode=='Red D8')
-        for i,v in enumerate(values):
-            h = chart.height()*v/top
-            p.fillRect(QRectF(chart.left()+i*step+1,chart.bottom()-h,step-2,h),
-                       colors[i] if selected in (-1,i) else QColor('#d9e3e7'))
-    _font(p,11)
-    for i in range(len(xs)):
-        if mode!='Red D8' and i not in (0,len(xs)//2,len(xs)-1):
-            continue
-        fraction = ((i+.5)/len(xs) if mode=='Red D8' else
-                    (xs[i]-xs[0])/max(1.e-9, xs[-1]-xs[0]))
-        x = min(box.right()-30,max(box.left()+30,chart.left()+chart.width()*fraction))
-        p.drawText(QRectF(x-31,chart.bottom()+5,62,18),Qt.AlignCenter,fmt(xs[i],2))
+    p.drawText(QRectF(rect.left(),rect.bottom()+20,rect.width(),19),Qt.AlignCenter,x_title+xunit)
+    p.save()
+    p.translate(box.left()+10,rect.center().y())
+    p.rotate(-90)
+    title = y_title+yunit
+    while p.fontMetrics().horizontalAdvance(title)>rect.height()+10 and p.font().pixelSize()>8:
+        _font(p,p.font().pixelSize()-1,True)
+    p.drawText(QRectF(-rect.height()/2-8,-10,rect.height()+16,20),Qt.AlignCenter,title)
     p.restore()
+    return x,y
+
+
+def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, metric=''):
+    p.save()
+    try:
+        p.setRenderHint(QPainter.Antialiasing)
+        p.fillRect(box,QColor('white'))
+        rect = box.adjusted(64,14,-20,-40)
+        network = mode=='Red D8'
+        bars = network or field is not None
+        error = 'Sin tramos para el umbral seleccionado'
+        lower = 0.
+        if mode=='Hipsometría':
+            curve = curve_plot_data(analysis,relative)
+            error = curve['reason']
+            values = np.asarray(curve['y'])
+            xs = np.asarray(curve['x'])
+            if curve['available']:
+                if relative:
+                    xs,values = xs*100,values*100
+                    x_title,y_title = 'Superficie acumulada (%)','Cota relativa (%)'
+                else:
+                    xs = xs*curve['x_scale']
+                    x_title,y_title = curve['x_label'].replace('Área acumulada por encima de la cota','Superficie acumulada'),'Altitud (m)'
+                left,right = xs[0],xs[-1]
+                lower = min(values)
+        elif mode=='Dimensiones':
+            values = [s[1]/(1000 if metric=='Anchura (km)' else 1) for s in data.sections]
+            xs = [s[0] for s in data.sections]
+            left,right = xs[0],xs[-1]
+            x_title,y_title = 'Distancia longitudinal (m)',metric or 'Anchura (m)'
+        elif network:
+            values = [length/1000 for _,_,length in data.orders]
+            if metric=='Cursos':
+                values = [n for _,n,_ in data.orders]
+            elif metric=='Media (m)':
+                values = [length/n if n else 0 for _,n,length in data.orders]
+            left,right = .5,len(values)+.5
+            x_title,y_title = 'Orden de Strahler',metric or 'Longitud (km)'
+        else:
+            values = 100*field.area/field.valid_m2
+            if metric in ('Área (ha)','Área (m²)'):
+                values = field.area/(1e4 if metric=='Área (ha)' else 1.)
+            left,right = field.edges[0],field.edges[-1]
+            x_title = field.name+' ('+field.unit+')'
+            y_title = 'Área válida (%)' if metric in ('','% válido') else metric
+        if not len(values) or rect.isEmpty():
+            _font(p,11)
+            p.drawText(box,Qt.AlignCenter|Qt.TextWordWrap,error)
+            return None
+        if right <= left:
+            left,right = left-.5,left+.5
+        top = max(values)
+        if top <= lower:
+            lower,top = top-.5,top+.5
+        if not bars:
+            margin = .04*(top-lower)
+            top += margin
+            if mode=='Hipsometría':
+                lower -= margin
+        else:
+            top += (top-lower)*.04
+        x,y = _axes(p,box,rect,(left,right),(lower,top),x_title,y_title,network,len(values))
+        if not bars:
+            points = [QPointF(x(t),y(v)) for t,v in zip(xs,values)]
+            p.setPen(QPen(QColor('#007a80'),2))
+            p.drawPolyline(QPolygonF(points))
+            i = data.widest if mode=='Dimensiones' and selected<0 else selected
+            if 0 <= i < len(points):
+                marker = points[i]
+                p.setPen(QPen(QColor(HIGHLIGHT),1,Qt.DashLine))
+                p.drawLine(marker,QPointF(marker.x(),rect.bottom()))
+                p.drawLine(marker,QPointF(rect.left(),marker.y()))
+                p.setPen(QPen(QColor('white'),1.6))
+                p.setBrush(QColor(HIGHLIGHT))
+                p.drawEllipse(marker,5.,5.)
+        else:
+            step = rect.width()/len(values)
+            colors = _ramp(len(values),network)
+            gap = min(1.,step*.12)
+            points = [QPointF(rect.left()+(i+.5)*step,y(v)) for i,v in enumerate(values)]
+            for i,pt in enumerate(points):
+                p.fillRect(QRectF(rect.left()+i*step+gap,pt.y(),max(1.,step-2*gap),rect.bottom()-pt.y()),
+                           colors[i] if selected < 0 else QColor('#cfdee2'))
+            if 0 <= selected < len(values):
+                pt = points[selected]
+                h = max(2.,rect.bottom()-pt.y())
+                width = max(2.,step-2*gap)
+                p.fillRect(QRectF(pt.x()-width/2,rect.bottom()-h,width,h),QColor(HIGHLIGHT))
+        return PlotHit(rect,points,bars)
+    finally:
+        p.restore()
 
 
 def export_csv(path, data, analysis):
@@ -249,7 +404,7 @@ def export_csv(path, data, analysis):
             line(x,w,*a,*z)
 
 
-def _pdf(path,data,analysis):
+def _pdf(path,data,analysis,contours=None):
     pdf = QPdfWriter(str(path))
     pdf.setResolution(120)
     pdf.setTitle('Morfología de la cuenca · HidroCAUMAX')
@@ -269,7 +424,7 @@ def _pdf(path,data,analysis):
             _font(p,14)
             p.drawText(28,108,f'MDT {fmt(analysis.cell_width)} m     ·     Cierre de cálculo   X {fmt(data.outlet[0])}    Y {fmt(data.outlet[1])}     ·     Área {fmt(data.area/1e6,6)} km²')
         header('Forma, dimensiones y relieve',1)
-        draw_map(p,QRectF(25,125,790,316),data,dimensions=True)
+        draw_map(p,QRectF(25,125,790,316),data,dimensions=True,contours=contours)
         _font(p,13)
         p.drawText(30,464,'● Cierre naranja     ▲ Cota máxima     Azul · curso principal     Discontinua · eje     Granate · anchura máxima')
         p.drawText(QRectF(30,480,778,72),Qt.TextWordWrap,data.note)
@@ -283,17 +438,21 @@ def _pdf(path,data,analysis):
             _font(p,11)
             p.drawText(QRectF(382,y-14,431,18),Qt.AlignVCenter|Qt.AlignLeft,definition)
         header('Frecuencias de altitud, pendiente y rugosidad',2)
+        if contours is not None:
+            _font(p,13)
+            p.drawText(28,127,'Equidistancia de las curvas de nivel del visor: '+fmt(contours.interval)+' m')
         for index,field in enumerate(data.distributions):
             top=148+327*index
             _font(p,17,True)
-            p.drawText(28,top,field.name)
-            draw_map(p,QRectF(25,top+14,380,236),data,field)
+            p.drawText(28,top,field.name+'  ·  '+str(len(field.area))+(' intervalos' if len(field.area)>1 else ' intervalo')+
+                       (' de '+fmt(field.width)+' '+field.unit if field.width else ' (automático)'))
+            draw_map(p,QRectF(25,top+14,380,236),data,field,contours=contours)
             draw_plot(p,QRectF(413,top+14,400,236),data,analysis,field.name,field)
             _font(p,14)
             p.drawText(29,top+278,f'Media {fmt(field.mean)} {field.unit}    ·    Desviación típica {fmt(field.deviation)} {field.unit}    ·    Cobertura válida {fmt(100*field.valid_m2/data.area,2)} %')
         header('Hipsometría y red de drenaje',3)
         draw_plot(p,QRectF(25,132,790,330),data,analysis,'Hipsometría',None)
-        draw_map(p,QRectF(25,483,380,320),data,network=True)
+        draw_map(p,QRectF(25,483,380,320),data,network=True,contours=contours)
         draw_plot(p,QRectF(410,483,400,320),data,analysis,'Red D8',None)
         _font(p,15,True)
         p.drawText(30,844,'Umbral de inicio de cauce   '+fmt(data.threshold)+' m²')
@@ -308,12 +467,12 @@ def _pdf(path,data,analysis):
         p.end()
 
 
-def export(path,data,analysis):
+def export(path,data,analysis,contours=None):
     path = Path(path)
     with TemporaryDirectory(dir=path.parent) as temp:
         target = Path(temp)/path.name
         if path.suffix.lower()=='.pdf':
-            _pdf(target,data,analysis)
+            _pdf(target,data,analysis,contours)
         else:
             export_csv(target,data,analysis)
         target.replace(path)
