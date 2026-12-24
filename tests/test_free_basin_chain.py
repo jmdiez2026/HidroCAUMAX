@@ -124,6 +124,15 @@ class FreeBasinChain(unittest.TestCase):
                 free_basin_products.redelineate(first, x+500, y, self.directory/'outside',
                                                 lambda: False, lambda *_: None)
 
+    def test_reposition_outside_25m_dem_extends_at_the_same_resolution(self):
+        first = free_basin_products.build_layers(self.source, self.directory)
+        point = self.click[0] + 800, self.click[1]
+        with patch.object(free_basin_products, 'delineate', return_value=first) as extend:
+            moved = free_basin_products.redelineate(first, *point, self.directory/'new',
+                                                    lambda: False, lambda *_: None)
+        self.assertIs(moved, first)
+        self.assertEqual(extend.call_args.args[:2], point)
+
     def test_coverage_gap_and_mismatched_closure(self):
         option = SimpleNamespace(available=True, resolution_m=25)
         self.source.analysis.diagnostics['tri_excluded_cells'] = 1

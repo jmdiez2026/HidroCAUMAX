@@ -3924,8 +3924,13 @@ class BasinDialog(QDialog):
 
     def _free_status(self):
         if self.analysis is not None:
-            self._set_resolution_status_text(
-                f'Cierre · X {self.query.x:.2f}  Y {self.query.y:.2f} · ETRS89 / UTM 30N')
+            text = f'Cierre · X {self.query.x:.2f}  Y {self.query.y:.2f} · ETRS89 / UTM 30N'
+            controller = self._resolution_controller
+            product = controller.watersheds.get(self._active_resolution_key) if controller else None
+            distance = getattr(product, 'nearby_channel_distance', None)
+            if distance is not None:
+                text += f'\nHay un cauce con mayor aportación a {distance:.0f} m. Revísalo con «Nuevo punto».'
+            self._set_resolution_status_text(text)
 
     def _refresh_mdt2_choice(self):
         for key in ('2', '1', '0.5'):

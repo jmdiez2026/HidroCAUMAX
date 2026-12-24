@@ -33,7 +33,7 @@ MANUAL_BARS = {
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
 REVISION = '1.0.298'
-REVIEW_DATE = '23/12/2026'
+REVIEW_DATE = '24/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
     (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/arialbd.ttf')),
@@ -847,8 +847,8 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('<b>Con el ratón</b> está activo al abrir. Acércate con la rueda y haz clic en el mapa para iniciar el cálculo. Usa <b>Desplazar</b> para mover el mapa sin elegir un cierre.'),
     para('En <b>Coordenadas</b>, elige el sistema de referencia (SRC) y escribe X e Y. En grados decimales, X es la longitud e Y la latitud. En <b>SHP de puntos</b>, abre un archivo con su proyección o elige una capa de QGIS y selecciona el punto. Puedes comprobarlo con <b>Localizar</b>. Pulsa <b>Delinear cuenca</b>.'),
     para('2. Comprueba el cauce y la resolución', 'h2'),
-    para('HidroCAUMAX obtiene el MDT25, calcula la red D8 y abre Análisis de cuenca. Elige 5 o 2 m si hay cobertura o usa <b>MDT local…</b>. Cada malla usa la celda del punto elegido.'),
-    para('Al cambiar de resolución, el mismo punto puede quedar fuera del cauce. Si el área cambia mucho, pulsa <b>Nuevo punto</b>, deja marcado <b>Conservar MDT</b> y elige el cierre sobre la red azul. Comprueba el área antes de simular un hidrograma.'),
+    para('HidroCAUMAX empieza con el MDT25. Amplía la descarga hacia los bordes que alcanza la cuenca y comprueba la divisoria en una segunda extensión. Si faltan cotas o se agota el tamaño de cálculo, verás un aviso. Elige 5 o 2 m si hay cobertura o usa <b>MDT local…</b>.'),
+    para('Cada MDT usa la celda del clic. Si el área es pequeña y ves un cauce cercano con mayor aportación, utiliza <b>Nuevo punto</b> y elige el cierre sobre la red azul. Con el MDT25 activo, la cobertura se amplía de nuevo si es necesario.'),
     para('3. Continúa con la misma divisoria', 'h2'),
     para('Revisa la lluvia y el P₀. <b>Satélite</b> selecciona la divisoria activa y <b>Hidrograma</b> utiliza la cuenca para Clark y ModClark. <b>Guardar</b> conserva el MDT activo y los datos en un <b>.hidrocuenca</b>.'),
 ]))

@@ -428,6 +428,7 @@ class NativeCaumaxPlugin(QObject):
             if result is not None:
                 dialog._resolution_controller.watersheds[dialog._active_resolution_key] = result
                 dialog._publish_free_layers(result)
+                dialog._free_status()
                 dialog.basin_hydrology_widget.period_spin.setValue(25)
                 dialog.basin_hydrology_widget.set_po_source('miteco500')
             elif project is not None:

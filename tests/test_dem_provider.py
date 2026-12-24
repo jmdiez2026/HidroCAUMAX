@@ -116,6 +116,20 @@ class DemProviderTests(unittest.TestCase):
         ds=None
         self.assertEqual(progress[-1],100)
 
+    def test_expanding_an_aligned_dem_only_downloads_the_uncovered_strip(self):
+        old = self.folder/'initial.tif'
+        new = self.folder/'expanded.tif'
+        bounds = self.bounds[:3] + (self.bounds[3]+50,)
+        with patch.object(provider, '_open_url', side_effect=self.serve):
+            provider.download_dem(self.option(), self.bounds, self.wkt, old, allow_partial=True)
+            self.requests.clear()
+            provider.download_dem(self.option(), bounds, self.wkt, new, allow_partial=True, reuse_from=old)
+            self.assertEqual(len(self.requests), 1)
+        request = parse_qs(urlsplit(self.requests[0]).query)
+        self.assertEqual(float(request['bbox'][0].split(',')[1]), self.bounds[3]-5)
+        ds = gdal.Open(str(new))
+        np.testing.assert_array_equal(ds.ReadAsArray(), np.full((30, 20), 100, dtype=np.float32))
+
     def test_wrong_native_resolution_is_rejected_instead_of_upscaling(self):
         destination=self.folder/'kept.tif';destination.write_bytes(b'keep old file')
         with patch.object(provider,'_open_url',side_effect=lambda url:Response(self.tiff(url,actual_resolution=25))):

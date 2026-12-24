@@ -10,14 +10,14 @@ from .dem_hydrology import MAX_RASTER_CELLS, analyze_dem
 
 INITIAL_RESOLUTION = 25.0
 INITIAL_HALF_WIDTH = 5000.0
-MAX_ATTEMPTS = 5
+EDGE_GUARD_CELLS = 2
 
 
-def free_basin_bounds(x, y, attempt=0):
+def free_basin_bounds(x, y):
     x, y = float(x), float(y)
-    if not math.isfinite(x) or not math.isfinite(y) or not 0 <= attempt < MAX_ATTEMPTS:
-        raise ValueError('Coordenadas o intento de cobertura no válidos.')
-    half = INITIAL_HALF_WIDTH * 2 ** attempt
+    if not math.isfinite(x) or not math.isfinite(y):
+        raise ValueError('Coordenadas de cierre no válidas.')
+    half = INITIAL_HALF_WIDTH
     return (x-half, y-half, x+half, y+half)
 
 
@@ -34,14 +34,60 @@ def local_resolution(path):
     return transform[1]
 
 
-def _refinement_bounds(reference, step, attempt):
-    # A fixed 2 km margin alone exceeds the raster budget on a 0.5 m grid.
-    # Start with a buffer around the original footprint and expand if needed.
-    geometry = ogr.CreateGeometryFromWkb(bytes(reference.geometry_wkb))
+def _footprint(analysis):
+    geometry = ogr.CreateGeometryFromWkb(bytes(analysis.geometry_wkb))
     left, right, bottom, top = geometry.GetEnvelope()
-    margin = max(50 * step, 2 * reference.cell_width, .10 * max(right-left, top-bottom))
-    margin *= 2 ** attempt
-    return left-margin, bottom-margin, right+margin, top+margin
+    return left, bottom, right, top
+
+
+def _aligned_bounds(bounds, step):
+    left, bottom, right, top = bounds
+    return (math.floor(left/step)*step, math.floor(bottom/step)*step,
+            math.ceil(right/step)*step, math.ceil(top/step)*step)
+
+
+def _cells(bounds, step):
+    left, bottom, right, top = bounds
+    return round((right-left)/step) * round((top-bottom)/step)
+
+
+def _near_edges(footprint, bounds, step):
+    # Some D8 engines leave a ring of invalid directions inside the DEM edge.
+    clearance = EDGE_GUARD_CELLS * step
+    return (footprint[0]-bounds[0] < clearance, footprint[1]-bounds[1] < clearance,
+            bounds[2]-footprint[2] < clearance, bounds[3]-footprint[3] < clearance)
+
+
+def _expand(bounds, edges, step, *, confirmation_fraction):
+    left, bottom, right, top = bounds
+    width, height = right-left, top-bottom
+    side_spans = (width, height, width, height)
+    guard = max(4*step, .10*min(width, height))
+    margins = [(.75*span if edge else guard) if any(edges) else confirmation_fraction*span
+               for span, edge in zip(side_spans, edges)]
+
+    def candidate(fraction):
+        return _aligned_bounds(tuple(value + sign*margin*fraction
+            for value, margin, sign in zip(bounds, margins, (-1, -1, 1, 1))), step)
+
+    if _cells(candidate(1), step) <= MAX_RASTER_CELLS:
+        return candidate(1)
+    # Use the remaining cell budget when the next full expansion would skip
+    # over it. Every enlargement keeps the same grid origin and resolution.
+    low, high = 0., 1.
+    for _ in range(32):
+        middle = (low+high)/2
+        if _cells(candidate(middle), step) <= MAX_RASTER_CELLS:
+            low = middle
+        else:
+            high = middle
+    return candidate(low)
+
+
+class _ExtendCoverage(Exception):
+    def __init__(self, edges, signature=None):
+        self.edges = edges
+        self.signature = signature
 
 
 def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda text, percent: None,
@@ -57,12 +103,13 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
         raise ValueError('La primera delimitación necesita el MDT25 oficial.')
     if reference is not None and (reference.selected_x, reference.selected_y) != (x, y):
         raise ValueError('La delimitación de referencia corresponde a otro cierre.')
-    def window(attempt):
-        if reference is None:
-            return free_basin_bounds(x, y, attempt)
-        return _refinement_bounds(reference, step, attempt)
-
-    bounds = window(0)
+    if reference is None:
+        bounds = free_basin_bounds(x, y)
+    else:
+        left, bottom, right, top = _footprint(reference)
+        margin = max(50*step, 2*reference.cell_width, .10*max(right-left, top-bottom))
+        bounds = left-margin, bottom-margin, right+margin, top+margin
+    bounds = _aligned_bounds(bounds, step)
     crs = osr.SpatialReference()
     crs.ImportFromEPSG(25830)
     wkt = crs.ExportToWkt()
@@ -99,20 +146,24 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             if step < 25:
                 reason += ' Puedes abrir hojas GeoTIFF con «MDT local…».'
             raise ValueError(f'No se ha podido obtener el {label} oficial. ' + reason)
-    for attempt in range(MAX_ATTEMPTS):
+    previous_signature = previous_dem = None
+    attempt = 0
+    while True:
         check()
-        bounds = window(attempt)
-        width = math.ceil(bounds[2]/step) - math.floor(bounds[0]/step)
-        height = math.ceil(bounds[3]/step) - math.floor(bounds[1]/step)
-        if width * height > MAX_RASTER_CELLS:
-            raise ValueError(f'La cobertura necesaria supera el límite de {MAX_RASTER_CELLS:,} celdas '
-                             f'con el {label}. Elige una resolución más gruesa.')
-        local = directory / ('extension_' + str(attempt + 1))
+        cells = _cells(bounds, step)
+        if cells > MAX_RASTER_CELLS:
+            raise ValueError(f'La cobertura inicial requiere {cells:,} celdas con el {label}. '
+                             f'El límite es {MAX_RASTER_CELLS:,}. Elige una resolución más gruesa.')
+        attempt += 1
+        local = directory / f'extension_{attempt}'
         local.mkdir(parents=True, exist_ok=True)
-        tag = label + (f' · ampliación {attempt}' if attempt else '')
+        dimensions = f'{(bounds[2]-bounds[0])/1000:.1f} × {(bounds[3]-bounds[1])/1000:.1f} km'
+        tag = f'{label} · {dimensions} · cálculo {attempt}'
         destination = local / (label.lower().replace(',', '_') + '.tif')
+
         def progress(p):
             publish(tag + (' · leyendo hojas' if local_paths else ' · descargando'), 5 + .40 * p)
+
         if local_paths:
             from .local_mdt2 import prepare_local_mdt2
             dem = prepare_local_mdt2(local_paths, bounds, wkt, destination,
@@ -122,20 +173,43 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             dem = _download_dem(option or regional, bounds, wkt, destination, cancelled, progress)
         else:
             dem = download_dem(option, bounds, wkt, destination, cancelled=cancelled,
-                               progress=progress, allow_partial=standalone)
+                               progress=progress, allow_partial=standalone, reuse_from=previous_dem)
+            previous_dem = dem
         check()
-        result = analyze_dem(dem, x, y, local / 'hidrologia', cancelled=cancelled,
-            progress=lambda p: publish(tag + ' · calculando D8 y divisoria', 45 + .54 * p),
-            snap_enabled=False)
-        check()
-        if not result.analysis.touches_boundary:
-            # TRI requires all eight terrain neighbours for each contributing
-            # cell. A void outside that halo cannot truncate this catchment.
+        def verify_coverage(mask, window, boundary, grid):
+            col, row, width, height = window
+            footprint = (grid[0]+col*step, grid[3]-(row+height)*step,
+                         grid[0]+(col+width)*step, grid[3]-row*step)
+            edges = _near_edges(footprint, bounds, step)
+            if boundary or any(edges):
+                raise _ExtendCoverage(edges)
+            signature = footprint, hashlib.sha256(mask).digest()
+            if signature != previous_signature:
+                raise _ExtendCoverage(edges, signature)
+
+        try:
+            result = analyze_dem(dem, x, y, local / 'hidrologia', cancelled=cancelled,
+                progress=lambda p: publish(tag + ' · calculando D8 y divisoria', 45 + .54 * p),
+                snap_enabled=False, coverage_check=verify_coverage)
+        except _ExtendCoverage as retry:
+            edges, previous_signature = retry.edges, retry.signature
+        else:
+            check()
+            # TRI and slope use a one-cell halo. Voids there may cut off
+            # real contributors even if the rectangle itself is large enough.
             if standalone and result.analysis.diagnostics.get('tri_excluded_cells', 0):
                 raise ValueError('La divisoria limita con una zona sin cotas del MDT. '
                                  'No se puede comprobar que la cuenca esté completa.')
-            publish('Divisoria completa calculada', 100)
+            publish('Divisoria verificada en dos extensiones del MDT', 100)
             return result
-        publish(tag + ' · la cuenca alcanza el borde. Ampliando cobertura…', 0)
-    raise ValueError('La cuenca sigue alcanzando el borde del MDT después de ampliar la cobertura. '
-                     'No se publica una divisoria truncada.')
+        check()
+        enlarged = _expand(bounds, edges, step,
+                           confirmation_fraction=.5 if attempt == 1 and reference is None else .15)
+        if enlarged == bounds:
+            raise ValueError(f'No se ha podido verificar toda el área vertiente con el {label}. '
+                             f'Se ha alcanzado el límite de {MAX_RASTER_CELLS:,} celdas. '
+                             'La divisoria podría estar truncada.')
+        action = ('Ampliando hacia los bordes alcanzados' if previous_signature is None
+                  else 'Verificando en un MDT más amplio')
+        publish(f'{tag} · {action}…', 0)
+        bounds = enlarged

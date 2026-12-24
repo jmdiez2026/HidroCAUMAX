@@ -475,8 +475,36 @@ def _aggregate_project(path, grid, output, cols, rows, cancelled, progress):
         band = source = None
 
 
+def _copy_previous_extent(path, band, aligned, cols, rows, step, fingerprint_for,
+                          target, cancelled, allow_partial):
+    """Copy the exact aligned overlap from a validated, nested download."""
+    previous = _open_raster(path)
+    width, height = previous.RasterXSize, previous.RasterYSize
+    gt = previous.GetGeoTransform()
+    left, top = gt[0], gt[3]
+    bounds = (left, top-height*step, left+width*step, top)
+    col, row = round((left-aligned[0])/step), round((aligned[3]-top)/step)
+    if (col < 0 or row < 0 or col+width > cols or row+height > rows
+            or not math.isclose(left, aligned[0]+col*step, abs_tol=1e-7, rel_tol=0)
+            or not math.isclose(top, aligned[3]-row*step, abs_tol=1e-7, rel_tol=0)):
+        raise ValueError('El MDT anterior debe estar alineado y dentro de la ampliación.')
+    _validate_output(path, target, bounds, width, height, step, fingerprint_for(bounds),
+                     cancelled, allow_partial=allow_partial)
+    old_band = previous.GetRasterBand(1)
+    valid = 0
+    for top_row in range(0, height, 128):
+        _check(cancelled)
+        array = old_band.ReadAsArray(0, top_row, width, min(128, height-top_row))
+        band.WriteArray(array, col, row+top_row)
+        if allow_partial:
+            valid += int(_valid_values(array, NODATA).sum())
+    uncovered = [(0, 0, cols, row), (0, row+height, cols, rows-row-height),
+                 (0, row, col, height), (col+width, row, cols-col-width, height)]
+    return uncovered, width*height, valid
+
+
 def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, progress=lambda n:None,
-                 *, allow_partial=False):
+                 *, allow_partial=False, reuse_from=None):
     """Download native tiles and install one validated aligned metric GeoTIFF.
 
     Reprojection/alignment uses nearest-neighbour at the advertised native
@@ -524,7 +552,10 @@ def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, p
         key_data['project_mdt25'] = local[2]
     if factor > 1:
         key_data['aggregation'] = 'mean_4x4_strict_v1'
-    fingerprint = hashlib.sha256(json.dumps(key_data,sort_keys=True).encode('utf-8')).hexdigest()
+    def fingerprint_for(extent):
+        return hashlib.sha256(json.dumps(dict(key_data, bounds=extent),sort_keys=True).encode('utf-8')).hexdigest()
+
+    fingerprint = fingerprint_for(aligned)
     cache_folder = destination.parent/'.caumax_dem_cache'
     cache = cache_folder/(fingerprint+'.tif')
     progress(0)
@@ -549,9 +580,6 @@ def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, p
     total_cells = cols*rows
     # Split on output cell boundaries, respecting the API's native pixel limit.
     tile_size = max(1, TILE_PIXELS // factor)
-    pending = [] if local is not None else [(col,row,min(tile_size,cols-col),min(tile_size,rows-row),0)
-               for row in range(0,rows,tile_size) for col in range(0,cols,tile_size)]
-    pending.reverse()
     with tempfile.TemporaryDirectory(prefix='.caumax_mdt_',dir=destination.parent) as folder:
         temporary = Path(folder)/'result.tif'
         output = gdal.GetDriverByName('GTiff').Create(str(temporary),cols,rows,1,gdal.GDT_Float32,
@@ -582,6 +610,15 @@ def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, p
         try:
             if local is not None:
                 _aggregate_project(source_path, local, band, cols, rows, cancelled, progress)
+            rectangles = [] if local is not None else [(0, 0, cols, rows)]
+            if reuse_from is not None and factor == 1:
+                rectangles, completed_cells, valid_cells = _copy_previous_extent(
+                    reuse_from, band, aligned, cols, rows, step, fingerprint_for, target, cancelled, allow_partial)
+                progress(95*completed_cells/total_cells)
+            pending = [(col, row, min(tile_size, x+w-col), min(tile_size, y+h-row), 0)
+                       for x, y, w, h in rectangles if w > 0 and h > 0
+                       for row in range(y, y+h, tile_size) for col in range(x, x+w, tile_size)]
+            pending.reverse()
             while pending:
                 _check(cancelled)
                 col,row,width,height,depth = pending.pop()

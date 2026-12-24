@@ -350,9 +350,13 @@ def _visit_upstream(directions_band, outlet_row, outlet_col, cancelled, progress
         # State 0 = unvisited, 1 = basin, 2 = invalid/no-data.
         np.equal(visited, 0, out=visited)
         visited *= np.uint8(2)
+    # Native Esri D8 is byte-sized. Memoryviews avoid allocating NumPy
+    # scalars in the per-neighbour loop of large basin traversals.
+    codes = memoryview(directions) if directions.dtype == np.uint8 else directions
+    states = memoryview(visited)
     _check_cancel(cancelled)
-    value = directions[outlet_row, outlet_col]
-    if visited[outlet_row, outlet_col] == 2 or not np.isfinite(value):
+    value = codes[outlet_row, outlet_col]
+    if states[outlet_row, outlet_col] == 2 or not np.isfinite(value):
         raise ValueError("La celda de cierre no tiene datos de dirección (NoData).")
     if value not in _VALID_CODES:
         raise ValueError("La celda de cierre tiene un código de dirección D8 desconocido.")
@@ -360,7 +364,7 @@ def _visit_upstream(directions_band, outlet_row, outlet_col, cancelled, progress
     if nodata is not None and value == nodata:
         raise ValueError("La celda de cierre no tiene datos de dirección (NoData).")
     steps = tuple(step for step in DIRECTIONS if step[2] != nodata)
-    visited[outlet_row, outlet_col] = 1
+    states[outlet_row, outlet_col] = 1
     root_index = outlet_row * cols + outlet_col
     pending = [root_index] if path_cell_size is None else [(root_index, 0.0)]
     longest, longest_length = root_index, 0.0
@@ -385,12 +389,12 @@ def _visit_upstream(directions_band, outlet_row, outlet_col, cancelled, progress
             neighbour_row, neighbour_col = row + dy, col + dx
             if not (0 <= neighbour_row < rows and 0 <= neighbour_col < cols):
                 continue
-            if (visited[neighbour_row, neighbour_col] == 2 or
-                    directions[neighbour_row, neighbour_col] != expected):
+            if (states[neighbour_row, neighbour_col] == 2 or
+                    codes[neighbour_row, neighbour_col] != expected):
                 continue
-            if visited[neighbour_row, neighbour_col] == 1:
+            if states[neighbour_row, neighbour_col] == 1:
                 raise ValueError("La red de direcciones D8 contiene un ciclo en la cuenca.")
-            visited[neighbour_row, neighbour_col] = 1
+            states[neighbour_row, neighbour_col] = 1
             neighbour = neighbour_row * cols + neighbour_col
             if path_cell_size is None:
                 pending.append(neighbour)
@@ -415,7 +419,7 @@ def _visit_upstream(directions_band, outlet_row, outlet_col, cancelled, progress
         if len(path) % 1000 == 0:
             _check_cancel(cancelled)
         row, col = divmod(index, cols)
-        code = int(directions[row, col])
+        code = int(codes[row, col])
         path.append([row, col, code])
         if index == root_index:
             break

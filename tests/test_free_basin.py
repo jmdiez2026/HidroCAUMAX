@@ -1,50 +1,95 @@
-import os
+import itertools
 import tempfile
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from caumax_consulta.free_basin import build_free_basin, free_basin_bounds
+import numpy as np
+
+from caumax_consulta import free_basin
+from caumax_consulta.free_basin import build_free_basin
+
 
 class FreeBasinTests(unittest.TestCase):
+    x, y = 400125., 4600125.
+
     def setUp(self):
         self.cache = tempfile.TemporaryDirectory()
         self.addCleanup(self.cache.cleanup)
         self.option = SimpleNamespace(available=True, resolution_m=25.)
-        self.full = SimpleNamespace(analysis=SimpleNamespace(touches_boundary=False))
-        self.clipped = SimpleNamespace(analysis=SimpleNamespace(touches_boundary=True))
 
-    def test_exact_outlet_and_expansion(self):
-        with patch('caumax_consulta.free_basin.discover_resolutions', return_value=[self.option]) as discover, \
-             patch('caumax_consulta.free_basin.download_dem', side_effect=lambda o,b,c,p,**kw:p) as download, \
-             patch('caumax_consulta.free_basin.analyze_dem', side_effect=[self.clipped,self.full]) as analyze:
-            result = build_free_basin(400123.4, 4600123.6, self.cache.name)
-            self.assertIs(result,self.full)
-            self.assertEqual(download.call_count,2)
+    @staticmethod
+    def result(left, bottom, right, top, *, boundary=False):
+        return SimpleNamespace(bounds=(left, bottom, right, top), boundary=boundary,
+                               analysis=SimpleNamespace(diagnostics={}))
+
+    @staticmethod
+    def analyze(download, results):
+        def run(*args, coverage_check, **kwargs):
+            result = next(results)
+            left, bottom, right, top = result.bounds
+            xmin, _, _, ymax = download.call_args.args[1]
+            width, height = (right-left)//25, (top-bottom)//25
+            coverage_check(np.ones((int(height), int(width)), dtype=np.uint8),
+                           ((left-xmin)//25, (ymax-top)//25, width, height),
+                           result.boundary, (xmin, 25, 0, ymax, 0, -25))
+            return result
+        return run
+
+    def test_exact_outlet_and_expansion_toward_truncated_headwaters(self):
+        x, y = self.x, self.y
+        clipped = self.result(x-2500, y-25, x+25, y+4975)
+        full = self.result(x-2500, y-25, x+25, y+10000)
+        with patch.object(free_basin, 'discover_resolutions', return_value=[self.option]) as discover, \
+             patch.object(free_basin, 'download_dem', side_effect=lambda o,b,c,p,**kw:p) as download, \
+             patch.object(free_basin, 'analyze_dem',
+                          side_effect=self.analyze(download, iter([clipped, full, full]))) as analyze:
+            self.assertIs(build_free_basin(x, y, self.cache.name), full)
+            self.assertEqual(download.call_count, 3)
             self.assertEqual(discover.call_args.kwargs['resolutions'], (25.,))
             for call in analyze.call_args_list:
-                self.assertEqual(call.args[1:3],(400123.4,4600123.6))
+                self.assertEqual(call.args[1:3], (x, y))
                 self.assertFalse(call.kwargs['snap_enabled'])
-            self.assertEqual(download.call_args_list[1].args[1],free_basin_bounds(400123.4,4600123.6,1))
+            first, second, third = download.call_args_list
+            self.assertGreater(second.args[1][3]-first.args[1][3], first.args[1][1]-second.args[1][1])
+            self.assertEqual(second.kwargs['reuse_from'], first.args[3])
+            self.assertEqual(third.kwargs['reuse_from'], second.args[3])
 
-    def test_truncated_result_never_returns(self):
-        with patch('caumax_consulta.free_basin.discover_resolutions', return_value=[self.option]), \
-             patch('caumax_consulta.free_basin.download_dem', side_effect=lambda o,b,c,p,**kw:p), \
-             patch('caumax_consulta.free_basin.analyze_dem', return_value=self.clipped) as analyze:
-            with self.assertRaisesRegex(ValueError,'truncada'):
-                build_free_basin(400123,4600123,self.cache.name)
-            self.assertEqual(analyze.call_count,5)
+    def test_interior_divisoria_must_survive_a_larger_d8_grid(self):
+        x, y = self.x, self.y
+        false_interior = self.result(x-25, y-25, x+25, y+50)
+        full = self.result(x-6000, y-150, x+25, y+5500)
+        with patch.object(free_basin, 'discover_resolutions', return_value=[self.option]), \
+             patch.object(free_basin, 'download_dem', side_effect=lambda o,b,c,p,**kw:p) as download, \
+             patch.object(free_basin, 'analyze_dem',
+                          side_effect=self.analyze(download, iter([false_interior, full, full]))):
+            self.assertIs(build_free_basin(x, y, self.cache.name), full)
+            self.assertEqual(download.call_count, 3)
+
+    def test_truncated_result_never_returns_when_limit_is_reached(self):
+        x, y = self.x, self.y
+        clipped = self.result(x-25, y-25, x+25, y+5000, boundary=True)
+        with patch.object(free_basin, 'discover_resolutions', return_value=[self.option]), \
+             patch.object(free_basin, 'download_dem', side_effect=lambda o,b,c,p,**kw:p) as download, \
+             patch.object(free_basin, 'analyze_dem', side_effect=self.analyze(download, itertools.repeat(clipped))), \
+             patch.object(free_basin, 'MAX_RASTER_CELLS', 400000):
+            with self.assertRaisesRegex(ValueError, 'truncada'):
+                build_free_basin(x, y, self.cache.name)
+            cells = [free_basin._cells(call.args[1], 25.) for call in download.call_args_list]
+            self.assertGreater(len(cells), 1)
+            self.assertEqual(cells, sorted(set(cells)))
+            self.assertLessEqual(max(cells), 400000)
+            self.assertGreater(max(cells), 390000)
 
     def test_cancel_before_network(self):
-        with patch('caumax_consulta.free_basin.discover_resolutions') as discover:
+        with patch.object(free_basin, 'discover_resolutions') as discover:
             with self.assertRaises(InterruptedError):
-                build_free_basin(400123,4600123,self.cache.name,cancelled=lambda:True)
+                build_free_basin(self.x, self.y, self.cache.name, cancelled=lambda: True)
             discover.assert_not_called()
 
     def test_unavailable_source(self):
-        with patch('caumax_consulta.free_basin.discover_resolutions', return_value=[]), \
-             patch('caumax_consulta.free_basin.download_dem') as download:
-            with self.assertRaisesRegex(ValueError,'MDT25'):
-                build_free_basin(400123,4600123,self.cache.name)
+        with patch.object(free_basin, 'discover_resolutions', return_value=[]), \
+             patch.object(free_basin, 'download_dem') as download:
+            with self.assertRaisesRegex(ValueError, 'MDT25'):
+                build_free_basin(self.x, self.y, self.cache.name)
             download.assert_not_called()

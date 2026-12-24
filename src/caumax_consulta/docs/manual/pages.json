@@ -2182,9 +2182,9 @@
       }
     ]
   ],
-  "pdf_sha256": "a963095ea2d4a47de97714ad38bda414764f96273a18f833e032caa795640094",
+  "pdf_sha256": "f34d8270eaae28a65457bb0f56133a4c546eadf74e6d12f17c2c65c371b338d2",
   "sources_sha256": {
-    "scripts/build_manual.py": "891e459d249d9790fdbece68a673bfb5159f53e3a807f9cb0f37fcbeca9417bb",
+    "scripts/build_manual.py": "3cf1c1f49f2deef63a64cf9a369212b4425a9db09b37c64318d35aff9ce38f71",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",

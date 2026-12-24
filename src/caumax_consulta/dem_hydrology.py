@@ -984,12 +984,14 @@ def _nearest_main_channel(counts, transform, original_x, original_y,
     return effective, diagnostic
 
 
-def _preflight_analysis(directions_path, selected, cancelled):
+def _preflight_analysis(directions_path, selected, cancelled, *, coverage_check=None):
     """Bound terrain.py's RAM demand without moving or coarsening the outlet."""
     dataset = _b._open_raster(directions_path, "direcciones")
     try:
         mask, window, count, boundary = _b._visit_upstream(
             dataset.GetRasterBand(1), selected.row, selected.col, cancelled, lambda n: None)
+        if coverage_check is not None:
+            coverage_check(mask, window, boundary, dataset.GetGeoTransform())
         del mask
         window_cells = window[2] * window[3]
         feasibility = _memory_feasibility(dataset.RasterXSize * dataset.RasterYSize, window_cells)
@@ -1008,7 +1010,7 @@ def analyze_dem(dem_path, outlet_x, outlet_y, cache_dir,
                 cancelled=lambda: False, progress=lambda n: None, *,
                 reference_area_m2=None, reference_cell_width=None, reference_cell_height=None,
                 snap_enabled=False, snap_radius_m=None, snap_minimum_fraction=0.9,
-                refinement_reference=None):
+                refinement_reference=None, coverage_check=None):
     """Return DemResult from a real, native-resolution local DEM.
 
     DEM: north-up, unrotated, metric projected grid with metre elevations.
@@ -1032,6 +1034,8 @@ def analyze_dem(dem_path, outlet_x, outlet_y, cache_dir,
     and basin.outlet is effective. Source heights are never modified.
     ``progress`` receives percentages 0..100. Cancellation raises InterruptedError;
     invalid input, unavailable engine and resource limits raise explicit ValueError.
+    An optional coverage_check may reject the upstream mask before terrain
+    statistics are computed, leaving the directions available in the cache.
     Source rasters are read-only. Cached D8 is versioned by all source file stats.
     New cache files are published only after successful generation/conversion.
     """
@@ -1169,7 +1173,8 @@ def analyze_dem(dem_path, outlet_x, outlet_y, cache_dir,
                                  'accumulation_cache_reused': accumulation_reused},
                 }))
             progress(74)
-        count, window_cells, boundary, feasibility = _preflight_analysis(directions, effective, cancelled)
+        count, window_cells, boundary, feasibility = _preflight_analysis(
+            directions, effective, cancelled, coverage_check=coverage_check)
         if snap is not None:
             expected_area = count * abs(transform[1] * transform[5])
             if snap["candidate_upstream_area_m2"] != expected_area:

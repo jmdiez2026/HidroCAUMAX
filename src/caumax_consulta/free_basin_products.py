@@ -20,6 +20,7 @@ class Watershed:
     threshold_m2: float
     segments: int
     provider: str
+    nearby_channel_distance: float | None = None
 
     @property
     def analysis(self):
@@ -151,6 +152,7 @@ def export_grid(source, destination, cancelled=lambda: False, progress=lambda va
 def redelineate(result, x, y, directory, cancelled, publish):
     """Reposition a closure using precisely the D8 and MDT shown in the picker."""
     from .dem_hydrology import _preflight_analysis, DemResult
+    from .free_basin import INITIAL_RESOLUTION, _footprint, _near_edges
     from .terrain import analyze_basin
     _check(cancelled)
     old = result.terrain
@@ -158,22 +160,31 @@ def redelineate(result, x, y, directory, cancelled, publish):
     geo = grid.GetGeoTransform()
     rows, cols = grid.RasterYSize, grid.RasterXSize
     grid = None
+    bounds = (geo[0], geo[3]+rows*geo[5], geo[0]+cols*geo[1], geo[3])
+
+    def extend(message):
+        if geo[1] == INITIAL_RESOLUTION:
+            publish('Ampliando el MDT25 para el nuevo cierre…', 0)
+            return delineate(x, y, directory, cancelled, publish)
+        raise ValueError(message + ' Desmarca «Conservar MDT» para delimitar primero a 25 m.')
+
     try:
-        selected = cell_at_point(x, y, geo[0], geo[3]+rows*geo[5], geo[0]+cols*geo[1],
-                                 geo[3], cols, rows)
-    except ValueError as exc:
-        raise ValueError('Punto fuera de la malla activa. Desmarca «Conservar MDT» '
-                         'para iniciar una delimitación a 25 m.') from exc
+        selected = cell_at_point(x, y, *bounds, cols, rows)
+    except ValueError:
+        return extend('Punto fuera de la malla activa.')
+    if geo[1] == INITIAL_RESOLUTION and any(_near_edges((x, y, x, y), bounds, geo[1])):
+        return extend('El cierre se aproxima al borde del MDT activo.')
     publish('Comprobando el nuevo cierre en la red D8…', 0)
     count, window, boundary, memory = _preflight_analysis(old.directions_path, selected, cancelled)
     if boundary:
-        raise ValueError('Esta cuenca llega al borde. Desmarca «Conservar MDT» para ampliar la zona.')
+        return extend('Esta cuenca llega al borde del MDT activo.')
     analysis = analyze_basin(old.directions_path, old.dem_path, x, y, cancelled=cancelled,
                              progress=lambda n: publish('Calculando la nueva divisoria…',
                                                         min(50, 50*n/max(count,1))))
+    if geo[1] == INITIAL_RESOLUTION and any(_near_edges(_footprint(analysis), bounds, geo[1])):
+        return extend('La cuenca se aproxima al borde del MDT activo.')
     if analysis.touches_boundary or analysis.diagnostics.get('tri_excluded_cells', 0):
-        raise ValueError('Faltan cotas alrededor de la cuenca. Desmarca «Conservar MDT» '
-                         'para iniciar una delimitación a 25 m.')
+        return extend('Faltan cotas alrededor de la cuenca.')
     details = result.analysis.diagnostics.get('dem_hydrology', {})
     metadata = {k:details[k] for k in ('engine','engine_flags','conditioning','native_resolution',
                 'output_resolution','mdt_source','elevation_source') if k in details}
@@ -189,6 +200,25 @@ def redelineate(result, x, y, directory, cancelled, publish):
     export_grid(old.dem_path, dem, cancelled, lambda n: publish('Conservando el MDT…', 50+15*n))
     export_grid(old.directions_path, d8, cancelled, lambda n: publish('Conservando la malla D8…', 65+15*n))
     return build_layers(DemResult(analysis,str(d8),str(dem),metadata),directory,cancelled,publish)
+
+
+def _nearby_channel_distance(counts, click, x, y):
+    """Flag an alternative visible on the MDT25 network without changing the outlet."""
+    if click.width != 25 or click.height != 25:
+        return None
+    radius = 350
+    n = math.ceil(radius / click.width)
+    row, col = click.row, click.col
+    top, left = max(0, row-n), max(0, col-n)
+    cells = counts[top:row+n+1, left:col+n+1]
+    threshold = max(25*int(counts[row, col]), math.ceil(5e6/(click.width*click.height)))
+    rr, cc = np.nonzero(cells >= threshold)
+    if rr.size:
+        distance = float(np.hypot(click.x-x+(cc+left-col)*click.width,
+                                  click.y-y-(rr+top-row)*click.height).min())
+        if distance <= radius:
+            return distance
+    return None
 
 
 def build_layers(terrain, directory, cancelled=lambda: False, publish=lambda text, value: None):
@@ -228,4 +258,5 @@ def build_layers(terrain, directory, cancelled=lambda: False, publish=lambda tex
         _check(cancelled)
         temporary.replace(destination)
     publish('Cuenca hidrográfica calculada', 100)
-    return Watershed(terrain, destination, threshold * cell, segments, provider)
+    distance = _nearby_channel_distance(counts, click, analysis.selected_x, analysis.selected_y)
+    return Watershed(terrain, destination, threshold * cell, segments, provider, distance)

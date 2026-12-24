@@ -230,7 +230,8 @@ class FreeBasinDialog(QDialog):
         self.keep_grid.setText(f'Conservar MDT de {result.analysis.cell_width:g} m y su red D8')
         self.keep_grid.setChecked(True)
         self.keep_grid.show()
-        self.keep_grid.setToolTip('Para salir de la malla desmarca esta opción y se descargará el MDT25.')
+        self.keep_grid.setToolTip('A 25 m, se amplía la cobertura si el nuevo cierre lo necesita. '
+            'Si usas un MDT más fino, desmarca esta opción para iniciar otra delimitación a 25 m.')
         self._set_mode(self._modes.checkedButton())
         self._references.extend(layers)
         self._refresh_layers()
