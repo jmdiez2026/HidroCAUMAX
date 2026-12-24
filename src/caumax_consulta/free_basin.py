@@ -100,18 +100,26 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
     """
     x, y = float(x), float(y)
     if reference is None and (step != INITIAL_RESOLUTION or local_paths):
-        raise ValueError('La primera delimitación necesita el MDT25 oficial.')
+        if not (standalone and step == 5 and not local_paths):
+            raise ValueError('La primera delimitación necesita el MDT25 oficial.')
     if reference is not None and (reference.selected_x, reference.selected_y) != (x, y):
         raise ValueError('La delimitación de referencia corresponde a otro cierre.')
     if reference is None:
         bounds = free_basin_bounds(x, y)
+        if step == 5:
+            # Start at the same cell budget as the 25 m calculation.
+            half = INITIAL_HALF_WIDTH * step / INITIAL_RESOLUTION
+            bounds = x-half, y-half, x+half, y+half
     else:
         left, bottom, right, top = _footprint(reference)
         margin = max(50*step, 2*reference.cell_width, .10*max(right-left, top-bottom))
         bounds = left-margin, bottom-margin, right+margin, top+margin
     bounds = _aligned_bounds(bounds, step)
     crs = osr.SpatialReference()
-    crs.ImportFromEPSG(25830)
+    if reference is None:
+        crs.ImportFromEPSG(25830)
+    else:
+        crs.ImportFromWkt(reference.crs_wkt)
     wkt = crs.ExportToWkt()
     key = hashlib.sha256(repr((x, y, step)).encode('ascii')).hexdigest()[:20]
     directory = Path(directory) / key

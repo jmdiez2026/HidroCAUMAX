@@ -9,6 +9,7 @@ from osgeo import gdal, ogr, osr
 
 from .basin import DIRECTIONS, _open_raster, _read
 from .dem_hydrology import _accumulation, _check
+from .continuous_d8_outlet import OutletSuggestion, nearby_outlet
 from .drainage_threshold import recommended_threshold
 from .grid import cell_at_point
 
@@ -21,6 +22,7 @@ class Watershed:
     segments: int
     provider: str
     nearby_channel_distance: float | None = None
+    outlet_suggestion: OutletSuggestion | None = None
 
     @property
     def analysis(self):
@@ -149,9 +151,10 @@ def export_grid(source, destination, cancelled=lambda: False, progress=lambda va
         path.replace(destination)
 
 
-def redelineate(result, x, y, directory, cancelled, publish):
+def redelineate(result, x, y, directory, cancelled, publish, *, click_epsg=None):
     """Reposition a closure using precisely the D8 and MDT shown in the picker."""
     from .dem_hydrology import _preflight_analysis, DemResult
+    from .continuous_d8 import _reference, transform_point
     from .free_basin import INITIAL_RESOLUTION, _footprint, _near_edges
     from .terrain import analyze_basin
     _check(cancelled)
@@ -159,20 +162,24 @@ def redelineate(result, x, y, directory, cancelled, publish):
     grid = _open_raster(old.directions_path, 'direcciones D8')
     geo = grid.GetGeoTransform()
     rows, cols = grid.RasterYSize, grid.RasterXSize
+    grid_crs = osr.SpatialReference(wkt=grid.GetProjectionRef())
+    if click_epsg is not None:
+        x, y = transform_point(x, y, _reference(click_epsg), grid_crs)
     grid = None
     bounds = (geo[0], geo[3]+rows*geo[5], geo[0]+cols*geo[1], geo[3])
 
     def extend(message):
-        if geo[1] == INITIAL_RESOLUTION:
-            publish('Ampliando el MDT25 para el nuevo cierre…', 0)
-            return delineate(x, y, directory, cancelled, publish)
+        if geo[1] in (5., INITIAL_RESOLUTION):
+            publish(f'Ampliando el MDT{geo[1]:g} para el nuevo cierre…', 0)
+            xx, yy = transform_point(x, y, grid_crs, _reference(25830))
+            return delineate(xx, yy, directory, cancelled, publish, step=geo[1])
         raise ValueError(message + ' Desmarca «Conservar MDT» para delimitar primero a 25 m.')
 
     try:
         selected = cell_at_point(x, y, *bounds, cols, rows)
     except ValueError:
         return extend('Punto fuera de la malla activa.')
-    if geo[1] == INITIAL_RESOLUTION and any(_near_edges((x, y, x, y), bounds, geo[1])):
+    if geo[1] in (5., INITIAL_RESOLUTION) and any(_near_edges((x, y, x, y), bounds, geo[1])):
         return extend('El cierre se aproxima al borde del MDT activo.')
     publish('Comprobando el nuevo cierre en la red D8…', 0)
     count, window, boundary, memory = _preflight_analysis(old.directions_path, selected, cancelled)
@@ -181,7 +188,7 @@ def redelineate(result, x, y, directory, cancelled, publish):
     analysis = analyze_basin(old.directions_path, old.dem_path, x, y, cancelled=cancelled,
                              progress=lambda n: publish('Calculando la nueva divisoria…',
                                                         min(50, 50*n/max(count,1))))
-    if geo[1] == INITIAL_RESOLUTION and any(_near_edges(_footprint(analysis), bounds, geo[1])):
+    if geo[1] in (5., INITIAL_RESOLUTION) and any(_near_edges(_footprint(analysis), bounds, geo[1])):
         return extend('La cuenca se aproxima al borde del MDT activo.')
     if analysis.touches_boundary or analysis.diagnostics.get('tri_excluded_cells', 0):
         return extend('Faltan cotas alrededor de la cuenca.')
@@ -259,4 +266,5 @@ def build_layers(terrain, directory, cancelled=lambda: False, publish=lambda tex
         temporary.replace(destination)
     publish('Cuenca hidrográfica calculada', 100)
     distance = _nearby_channel_distance(counts, click, analysis.selected_x, analysis.selected_y)
-    return Watershed(terrain, destination, threshold * cell, segments, provider, distance)
+    suggestion = nearby_outlet(counts, transform, analysis.selected_x, analysis.selected_y)
+    return Watershed(terrain, destination, threshold * cell, segments, provider, distance, suggestion)

@@ -7,14 +7,15 @@ import math
 from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
-                                 QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar,
+                                 QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QProgressBar,
                                  QSizePolicy, QVBoxLayout, QWidget)
-from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem,
+from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsSettings,
                        QgsCoordinateTransform, QgsDataSourceUri, QgsPointXY, QgsProject,
                        QgsRasterLayer, QgsRectangle, QgsTask, QgsVectorLayer, QgsWkbTypes)
 from qgis.gui import (QgsMapCanvas, QgsMapToolEmitPoint, QgsMapToolPan, QgsMessageBar,
                       QgsProjectionSelectionWidget, QgsVertexMarker)
 
+from .continuous_d8_outlet import OutletChoiceRequired
 from .free_basin import build_free_basin
 from .free_basin_points import PointSource, check_shp_projection, read_coordinates
 from .locality_search import LocalitySearch
@@ -29,10 +30,13 @@ BASEMAPS = (('Google Terrain', 'p'), ('Google Road', 'm'),
 class FreeBasinTask(QgsTask):
     progress_text = pyqtSignal(str, float)
 
-    def __init__(self, x, y, directory, callback, *, standalone=False, reference=None):
+    def __init__(self, x, y, directory, callback, *, standalone=False, reference=None,
+                 source='mdt25', d8_path=None, suggest_outlet=False):
         super().__init__('HidroCAUMAX · Cuenca hidrográfica', QgsTask.CanCancel)
         self.standalone = standalone
         self.reference = reference
+        self.source, self.d8_path, self.suggest_outlet = source, d8_path, suggest_outlet
+        self.choice = None
         self.x, self.y, self.directory, self.callback = x, y, directory, callback
         self.result = None
         self.error = ''
@@ -42,17 +46,28 @@ class FreeBasinTask(QgsTask):
             def progress(text, value):
                 self.setProgress(value)
                 self.progress_text.emit(text, value)
-            if self.reference is not None:
+            precomputed = self.source in ('mdd25', 'local_d8')
+            previous_grid = (self.reference is not None and not
+                self.reference.analysis.diagnostics.get('dem_hydrology', {}).get('precomputed_d8'))
+            if previous_grid:
                 from .free_basin_products import redelineate
                 self.result = redelineate(self.reference, self.x, self.y, self.directory,
-                                          self.isCanceled, progress)
+                                          self.isCanceled, progress, click_epsg=25830)
+            elif self.standalone and precomputed:
+                from .continuous_d8 import delineate
+                self.result = delineate(self.x, self.y, self.directory, self.isCanceled, progress,
+                                        d8_path=self.d8_path, suggest_outlet=self.suggest_outlet)
             elif self.standalone:
                 from .free_basin_products import delineate
-                self.result = delineate(self.x, self.y, self.directory, self.isCanceled, progress)
+                self.result = delineate(self.x, self.y, self.directory, self.isCanceled, progress,
+                                        step=5. if self.source == 'mdt5' else 25.)
             else:
                 self.result = build_free_basin(self.x, self.y, self.directory, self.isCanceled, progress)
             return not self.isCanceled()
         except InterruptedError:
+            return False
+        except OutletChoiceRequired as choice:
+            self.choice = choice
             return False
         except Exception as error:
             self.error = str(error)
@@ -175,6 +190,28 @@ class FreeBasinDialog(QDialog):
         self.instruction = QLabel(self)
         self.instruction.setWordWrap(True)
         layout.addWidget(self.instruction)
+        self.source_row = QWidget(self)
+        sources = QHBoxLayout(self.source_row)
+        sources.setContentsMargins(0, 0, 0, 0)
+        sources.addWidget(QLabel('Red de drenaje', self))
+        self.d8_source = QComboBox(self)
+        self.d8_source.setObjectName('HidroCAUMAXD8Source')
+        self.d8_source.addItem('Oficial MITECO · 25 × 25 m (España)', 'mdd25')
+        self.d8_source.addItem('Calcular desde MDT05 · 5 × 5 m', 'mdt5')
+        self.d8_source.addItem('Red D8 local · 5 × 5 m o 25 × 25 m', 'local_d8')
+        self.d8_source.addItem('Calcular desde MDT25 · 25 × 25 m', 'mdt25')
+        sources.addWidget(self.d8_source)
+        self.d8_file = QPushButton('Elegir ráster D8…', self)
+        self.d8_file.clicked.connect(self._choose_d8_file)
+        sources.addWidget(self.d8_file)
+        sources.addStretch()
+        settings = QgsSettings()
+        self._d8_path = settings.value('HidroCAUMAX/continuousD8File', '', type=str)
+        source_index = self.d8_source.findData(settings.value('HidroCAUMAX/continuousD8Mode', 'mdd25', type=str))
+        self.d8_source.setCurrentIndex(max(0, source_index))
+        self.d8_source.currentIndexChanged.connect(self._source_changed)
+        self._source_changed()
+        layout.addWidget(self.source_row)
         self.keep_grid = QCheckBox(self)
         self.keep_grid.hide()
         layout.addWidget(self.keep_grid)
@@ -227,17 +264,34 @@ class FreeBasinDialog(QDialog):
         from .watershed_layers import framed_extent, map_layers
         layers = map_layers(result)
         self._reference = result
+        precomputed = result.analysis.diagnostics.get('dem_hydrology', {}).get('precomputed_d8')
         self.keep_grid.setText(f'Conservar MDT de {result.analysis.cell_width:g} m y su red D8')
-        self.keep_grid.setChecked(True)
-        self.keep_grid.show()
-        self.keep_grid.setToolTip('A 25 m, se amplía la cobertura si el nuevo cierre lo necesita. '
-            'Si usas un MDT más fino, desmarca esta opción para iniciar otra delimitación a 25 m.')
+        self.keep_grid.setChecked(not precomputed)
+        self.keep_grid.setVisible(not precomputed)
+        self.keep_grid.setToolTip('A 25 o 5 m, se amplía la cobertura si el nuevo cierre lo necesita. '
+            'Desmarca esta opción para usar la fuente de drenaje seleccionada.')
         self._set_mode(self._modes.checkedButton())
         self._references.extend(layers)
         self._refresh_layers()
         self.canvas.setExtent(framed_extent(layers[1], self.canvas))
         self.canvas.refresh()
         self.status.setText('La red azul y la divisoria anterior sirven de referencia. Elige el nuevo cierre.')
+
+    def _choose_d8_file(self):
+        path, _ = QFileDialog.getOpenFileName(self, 'Red de direcciones Esri D8', self._d8_path,
+                                              'Ráster de direcciones (*.tif *.tiff *.vrt *.adf)')
+        if path:
+            self._d8_path = path
+            QgsSettings().setValue('HidroCAUMAX/continuousD8File', path)
+            self._source_changed()
+
+    def _source_changed(self, *_):
+        mode = self.d8_source.currentData()
+        if hasattr(self, 'keep_grid'):
+            self.keep_grid.setChecked(False)
+        QgsSettings().setValue('HidroCAUMAX/continuousD8Mode', mode)
+        self.d8_file.setVisible(mode == 'local_d8')
+        self.d8_file.setToolTip(self._d8_path or 'Direcciones Esri D8 en su malla nativa, con toda la cabecera.')
 
     def _set_pick(self, enabled):
         self._set_mode(self.pick_button if enabled else self.pan_button)
@@ -430,15 +484,19 @@ class FreeBasinDialog(QDialog):
         self.position_label.setText(f'X {point.x():.3f}   Y {point.y():.3f}   ·   EPSG:25830')
 
     def _busy(self, busy):
-        for control in (self.entry, self.methods, self.keep_grid, self.open_file):
+        for control in (self.entry, self.methods, self.keep_grid, self.open_file, self.source_row):
             control.setEnabled(not busy)
         self.cancel_button.setEnabled(busy)
         self.progress.setVisible(busy)
 
-    def _start(self, point):
+    def _start(self, point, *, suggest_outlet=True):
         x, y = float(point.x()), float(point.y())
         if not all(math.isfinite(v) for v in (x, y)) or not QgsRectangle(*PENINSULA).contains(point):
-            self.status.setText('Elige un punto de cierre en España peninsular.')
+            self.status.setText('Elige un punto de cierre en el ámbito peninsular.')
+            return
+        mode = self.d8_source.currentData()
+        if mode == 'local_d8' and not Path(self._d8_path).is_file():
+            self.status.setText('Elige primero el ráster local de direcciones D8.')
             return
         self._picked = (x, y)
         if not self.coord_button.isChecked():
@@ -449,7 +507,9 @@ class FreeBasinDialog(QDialog):
         try:
             directory = results_directory('DelineadoCuenca', uuid4().hex[:12], create=True)
             task = self._task = FreeBasinTask(x, y, directory, self._completed, standalone=True,
-                reference=self._reference if self.keep_grid.isChecked() else None)
+                reference=self._reference if self.keep_grid.isChecked() else None,
+                source=mode, d8_path=self._d8_path if mode == 'local_d8' else None,
+                suggest_outlet=suggest_outlet)
             task.progress_text.connect(self._progress)
             self.progress.setValue(0)
             self._busy(True)
@@ -477,9 +537,27 @@ class FreeBasinDialog(QDialog):
             return
         self._task = None
         self._busy(False)
-        if not success or task.isCanceled():
-            self.status.setText(task.error or 'Cálculo cancelado. Selecciona de nuevo el cierre.')
+        if task.isCanceled():
+            self.status.setText('Cálculo cancelado. Selecciona de nuevo el cierre.')
             return
+        if task.choice is not None:
+            use = self._confirm_outlet(task.choice.suggestion, task.choice.original_area_m2)
+            if use is not None:
+                point = (QgsPointXY(task.choice.suggestion.x, task.choice.suggestion.y)
+                         if use else QgsPointXY(task.x, task.y))
+                self._start(point, suggest_outlet=False)
+            return
+        if not success:
+            self.status.setText(task.error or 'No se pudo delinear la cuenca.')
+            return
+        suggestion = getattr(task.result, 'outlet_suggestion', None)
+        if task.suggest_outlet and suggestion is not None:
+            use = self._confirm_outlet(suggestion, task.result.analysis.area_m2)
+            if use is None:
+                return
+            if use:
+                self._start(QgsPointXY(suggestion.x, suggestion.y), suggest_outlet=False)
+                return
         self.progress.setValue(100)
         try:
             self.on_result(task.result)
@@ -487,6 +565,26 @@ class FreeBasinDialog(QDialog):
             self.status.setText('No se ha podido abrir el análisis: ' + str(error))
             return
         self.accept()
+
+    def _confirm_outlet(self, suggestion, original_area_m2):
+        prompt = QMessageBox(self)
+        prompt.setWindowTitle('Elegir el punto de cierre')
+        candidate = f'{suggestion.area_m2/1e6:.3f}'.replace('.', ',')
+        prompt.setText(f'La celda marcada recibe {original_area_m2:.0f} m². '
+                       f'Hay un cauce D8 a {suggestion.distance_m:.0f} m '
+                       f'con una aportación estimada de al menos {candidate} km² en la zona comprobada.')
+        exact = prompt.addButton('Conservar el clic', QMessageBox.AcceptRole)
+        channel = prompt.addButton('Usar el cauce cercano', QMessageBox.ActionRole)
+        prompt.addButton(QMessageBox.Cancel)
+        prompt.setDefaultButton(exact)
+        prompt.exec_()
+        self.status.setText('Elige un punto de cierre en el mapa.')
+        chosen = prompt.clickedButton()
+        if chosen is channel:
+            return True
+        if chosen is exact:
+            return False
+        return None
 
     def dispose(self, *_):
         if self._disposed:

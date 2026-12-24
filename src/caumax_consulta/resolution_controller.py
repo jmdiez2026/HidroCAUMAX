@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from osgeo import gdal, ogr, osr
 from qgis.PyQt.QtCore import QObject, pyqtSignal, pyqtSlot
-from qgis.core import QgsApplication, QgsTask
+from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsTask
 
 
 _STANDARD_RESOLUTIONS=(100.0,25.0,5.0,2.0,.5)
@@ -774,8 +774,13 @@ class ResolutionController(QObject):
         if self.free_basin:
             from .free_basin_products import delineate
             from .storage_layout import results_directory
-            x, y = self._query_x, self._query_y
             reference = None if key == '25' else self.variants.get('25', {}).get('analysis', self.base_analysis)
+            if reference is None:
+                from .continuous_d8 import _reference, transform_point
+                x, y = transform_point(self._query_x, self._query_y,
+                                       osr.SpatialReference(wkt=self._query_crs), _reference(25830))
+            else:
+                x, y = reference.selected_x, reference.selected_y
             paths = getattr(source, 'local_paths', ())
             directory = results_directory('DelineadoCuenca', uuid4().hex[:12])
             def operation(cancelled, publish):
@@ -1041,6 +1046,10 @@ class ResolutionController(QObject):
                 data['metadata'].update(native_resolution=25., output_resolution=100.,
                                         elevation_source='MDT25 · media 4×4', mdt_source=provider)
             query=replace(self.base_query,directions_path=data['directions_path'],dem_path=data['dem_path'])
+            if self.free_basin:
+                analysis = data['analysis']
+                query = replace(query, x=analysis.selected_x, y=analysis.selected_y,
+                                crs=QgsCoordinateReferenceSystem.fromWkt(analysis.crs_wkt))
             self._portable_grids.pop(key, None)
             self.variants[key]={'analysis':data['analysis'],'query':query,
                                 'smoothing_state':None,'metadata':data['metadata']}

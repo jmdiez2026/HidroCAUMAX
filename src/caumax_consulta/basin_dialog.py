@@ -3924,7 +3924,8 @@ class BasinDialog(QDialog):
 
     def _free_status(self):
         if self.analysis is not None:
-            text = f'Cierre · X {self.query.x:.2f}  Y {self.query.y:.2f} · ETRS89 / UTM 30N'
+            crs_name = self.query.crs.description() or self.query.crs.authid()
+            text = f'Cierre · X {self.query.x:.2f}  Y {self.query.y:.2f} · {crs_name}'
             controller = self._resolution_controller
             product = controller.watersheds.get(self._active_resolution_key) if controller else None
             distance = getattr(product, 'nearby_channel_distance', None)

@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.299'
+REVISION = '1.0.300'
 REVIEW_DATE = '24/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -841,14 +841,14 @@ class Guide(Flowable):
 
 ADDITIONS = application_pages() + hydrograph_pages() + hydraulics_pages() + siose_pages()
 ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
-    para('Pulsa <b>Cuenca hidrográfica</b> junto al logotipo. Elige un cierre en cualquier punto de la España peninsular. Para calcular la divisoria necesitas conexión al IGN y el motor de drenaje de GRASS o TauDEM.'),
+    para('Pulsa <b>Cuenca hidrográfica</b> junto al logotipo y elige un cierre peninsular. El modo de red precalculada lee las direcciones directamente. Para calcular las direcciones desde un MDT necesita GRASS o TauDEM.'),
     Image(str(FIGURES / 'cierre-libre.png'), width=365, height=365 * 680 / 960),
     para('1. Elige el punto de cierre', 'h2'),
     para('<b>Con el ratón</b> está activo al abrir. Acércate con la rueda y haz clic en el mapa para iniciar el cálculo. Usa <b>Desplazar</b> para mover el mapa sin elegir un cierre.'),
     para('En <b>Coordenadas</b>, elige el sistema de referencia (SRC) y escribe X e Y. En grados decimales, X es la longitud e Y la latitud. En <b>SHP de puntos</b>, abre un archivo con su proyección o elige una capa de QGIS y selecciona el punto. Puedes comprobarlo con <b>Localizar</b>. Pulsa <b>Delinear cuenca</b>.'),
     para('2. Comprueba el cauce y la resolución', 'h2'),
-    para('HidroCAUMAX empieza con el MDT25. Amplía la descarga hacia los bordes que alcanza la cuenca y comprueba la divisoria en una segunda extensión. Si faltan cotas o se agota el tamaño de cálculo, verás un aviso. Elige 5 o 2 m si hay cobertura o usa <b>MDT local…</b>.'),
-    para('Cada MDT usa la celda del clic. Si el área es pequeña y ves un cauce cercano con mayor aportación, utiliza <b>Nuevo punto</b> y elige el cierre sobre la red azul. Con el MDT25 activo, la cobertura se amplía de nuevo si es necesario.'),
+    para('La <b>red oficial de 25 m</b> consulta las direcciones por bloques y obtiene después elevaciones de la cuenca y su halo. Cubre España. Para una cabecera fuera de España, aporta una <b>red D8 local</b> de 5 o 25 m con toda la cuenca. Para una cuenca pequeña puedes <b>Calcular desde MDT05</b>.'),
+    para('Si el clic aporta poca superficie, puedes <b>Conservar el clic</b> o <b>Usar el cauce cercano</b>. La propuesta indica distancia y superficie aproximada. <b>Nuevo punto</b> vuelve a abrir el mapa para elegir otro cierre.'),
     para('3. Continúa con la misma divisoria', 'h2'),
     para('Revisa la lluvia y el P₀. <b>Satélite</b> selecciona la divisoria activa y <b>Hidrograma</b> utiliza la cuenca para Clark y ModClark. <b>Guardar</b> conserva el MDT activo y los datos en un <b>.hidrocuenca</b>.'),
 ]))

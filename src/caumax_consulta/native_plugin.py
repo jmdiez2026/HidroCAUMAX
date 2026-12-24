@@ -407,7 +407,7 @@ class NativeCaumaxPlugin(QObject):
         if a.touches_boundary:
             raise ValueError('No se puede publicar una divisoria truncada.')
         query = NativeQuery(None, None, a.selected_x, a.selected_y,
-            QgsCoordinateReferenceSystem('EPSG:25830'), result.terrain.directions_path,
+            QgsCoordinateReferenceSystem.fromWkt(a.crs_wkt), result.terrain.directions_path,
             result.terrain.dem_path, 'Cuenca hidrográfica · cierre libre', source_kind='free_basin')
         return self._show_free_analysis(query, result=result)
 
