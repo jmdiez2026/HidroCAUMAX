@@ -6,14 +6,17 @@ import math
 
 from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor
-from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel,
-                                 QLineEdit, QPushButton, QProgressBar, QVBoxLayout)
+from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
+                                 QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar,
+                                 QSizePolicy, QVBoxLayout, QWidget)
 from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem,
                        QgsCoordinateTransform, QgsDataSourceUri, QgsPointXY, QgsProject,
-                       QgsRasterLayer, QgsRectangle, QgsTask, QgsVectorLayer)
-from qgis.gui import QgsMapCanvas, QgsMapToolEmitPoint, QgsMapToolPan, QgsMessageBar, QgsVertexMarker
+                       QgsRasterLayer, QgsRectangle, QgsTask, QgsVectorLayer, QgsWkbTypes)
+from qgis.gui import (QgsMapCanvas, QgsMapToolEmitPoint, QgsMapToolPan, QgsMessageBar,
+                      QgsProjectionSelectionWidget, QgsVertexMarker)
 
 from .free_basin import build_free_basin
+from .free_basin_points import PointSource, check_shp_projection, read_coordinates
 from .locality_search import LocalitySearch
 from .storage_layout import results_directory
 
@@ -61,7 +64,7 @@ class FreeBasinTask(QgsTask):
 
 
 class FreeBasinDialog(QDialog):
-    """Navigation never selects an outlet; only a left click in pick mode does."""
+    """All outlet sources share the same projected coordinates and D8 task."""
 
     def __init__(self, iface, on_result, parent=None):
         super().__init__(parent or iface.mainWindow())
@@ -96,35 +99,80 @@ class FreeBasinDialog(QDialog):
         # this dialog's canvas rather than at the main QGIS project.
         adapter = SimpleNamespace(mapCanvas=lambda: self.canvas, messageBar=lambda: self.messages)
         self.locality = LocalitySearch(adapter, self)
+        self.locality.field.setFixedWidth(192)
         row.addWidget(self.locality)
-        self.open_file = QPushButton('Abrir shape o ráster…', self)
+        self.open_file = QPushButton('Añadir capa de referencia…', self)
         self.open_file.clicked.connect(self._choose_file)
         row.addWidget(self.open_file)
         row.addStretch()
         layout.addLayout(row)
-        coords = QHBoxLayout()
-        coords.addWidget(QLabel('ETRS89 / UTM 30N (EPSG:25830)'))
+        self.methods = QWidget(self)
+        modes = QHBoxLayout(self.methods)
+        modes.setContentsMargins(0, 0, 0, 0)
+        modes.addWidget(QLabel('<b>Punto de cierre</b>'))
+        self.pick_button = QPushButton('Con el ratón', self)
+        self.coord_button = QPushButton('Coordenadas', self)
+        self.point_button = QPushButton('SHP de puntos', self)
+        self.pan_button = QPushButton('Desplazar', self)
+        self._modes = QButtonGroup(self)
+        for button in (self.pick_button, self.coord_button, self.point_button, self.pan_button):
+            button.setCheckable(True)
+            button.setStyleSheet('QPushButton { padding: 5px 10px; } '
+                'QPushButton:checked { background: #126854; color: white; border-radius: 3px; }')
+            self._modes.addButton(button)
+        for button in (self.pick_button, self.coord_button, self.point_button):
+            modes.addWidget(button)
+        modes.addStretch()
+        self.position_label = QLabel('ETRS89 / UTM 30N', self)
+        self.position_label.setMinimumWidth(0)
+        self.position_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.position_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        modes.addWidget(self.position_label, 8)
+        modes.addWidget(self.pan_button)
+        layout.addWidget(self.methods)
+
+        self.entry = QWidget(self)
+        inputs = QHBoxLayout(self.entry)
+        inputs.setContentsMargins(0, 0, 0, 0)
+        self.coordinates = QWidget(self)
+        coords = QHBoxLayout(self.coordinates)
+        coords.setContentsMargins(0, 0, 0, 0)
+        coords.addWidget(QLabel('SRC'))
+        self.coord_crs = QgsProjectionSelectionWidget(self)
+        self.coord_crs.setCrs(QgsCoordinateReferenceSystem(CRS))
+        self.coord_crs.setDialogTitle('Sistema de referencia del punto de cierre')
+        self.coord_crs.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.coord_crs.setMinimumWidth(170)
+        coords.addWidget(self.coord_crs, 2)
         self.x_field, self.y_field = QLineEdit(self), QLineEdit(self)
         self.x_field.setPlaceholderText('X (m)')
         self.y_field.setPlaceholderText('Y (m)')
         for label, field in (('X', self.x_field), ('Y', self.y_field)):
-            field.setMaximumWidth(135)
+            field.setMinimumWidth(94)
+            field.setAccessibleName('Coordenada ' + label)
+            field.textChanged.connect(self._clear_preview)
             coords.addWidget(QLabel(label))
-            coords.addWidget(field)
+            coords.addWidget(field, 1)
+        self.coord_crs.crsChanged.connect(self._crs_changed)
+        self.x_field.returnPressed.connect(self.y_field.setFocus)
+        self.y_field.returnPressed.connect(self._zoom_coordinates)
+        inputs.addWidget(self.coordinates, 1)
+        self.points = PointSource(self)
+        self.points.changed.connect(self._point_changed)
+        self.points.error.connect(self._point_error)
+        inputs.addWidget(self.points, 1)
         self.zoom_button = QPushButton('Localizar', self)
-        self.zoom_button.clicked.connect(self._zoom_coordinates)
-        coords.addWidget(self.zoom_button)
-        self.pan_button = QPushButton('Desplazar', self)
-        self.pick_button = QPushButton('Seleccionar cierre', self)
-        for button in (self.pan_button, self.pick_button):
-            button.setCheckable(True)
-            coords.addWidget(button)
-        coords.addStretch()
-        layout.addLayout(coords)
+        self.zoom_button.clicked.connect(self._locate)
+        inputs.addWidget(self.zoom_button)
+        self.delineate_button = QPushButton('Delinear cuenca', self)
+        self.delineate_button.setStyleSheet('QPushButton { background:#126854; color:white; '
+            'font-weight:bold; padding:6px 12px; border-radius:3px; } '
+            'QPushButton:disabled { background:#c7d5d4; color:#4e605f; }')
+        self.delineate_button.clicked.connect(self._delineate_input)
+        inputs.addWidget(self.delineate_button)
+        layout.addWidget(self.entry)
         layout.addWidget(self.canvas, 1)
-        self.instruction = QLabel('Acércate con la rueda y haz clic en cualquier punto de cierre. '
-            'Se descargará el MDT de 25×25m del IGN y se calcularán la red D8 y la divisoria. '
-            'En Análisis de cuenca podrás cambiar de resolución, abrir Satélite o generar un hidrograma.', self)
+        self.instruction = QLabel(self)
         self.instruction.setWordWrap(True)
         layout.addWidget(self.instruction)
         self.keep_grid = QCheckBox(self)
@@ -151,8 +199,10 @@ class FreeBasinDialog(QDialog):
         self._pan_tool = QgsMapToolPan(self.canvas)
         self._pick_tool = QgsMapToolEmitPoint(self.canvas)
         self._pick_tool.canvasClicked.connect(self._click)
-        self.pan_button.clicked.connect(lambda: self._set_pick(False))
-        self.pick_button.clicked.connect(lambda: self._set_pick(True))
+        self._modes.buttonClicked.connect(self._set_mode)
+        self.canvas.xyCoordinates.connect(self._position)
+        for button in self.findChildren(QPushButton):
+            button.setAutoDefault(False)
         self.background.currentIndexChanged.connect(self._change_background)
         self._set_pick(True)
         self._change_background()
@@ -180,8 +230,8 @@ class FreeBasinDialog(QDialog):
         self.keep_grid.setText(f'Conservar MDT de {result.analysis.cell_width:g} m y su red D8')
         self.keep_grid.setChecked(True)
         self.keep_grid.show()
-        self.instruction.setText('Haz clic sobre el nuevo cierre. Para salir de la malla actual '
-                                 'desmarca «Conservar MDT». Se descargará el MDT25 para la nueva zona.')
+        self.keep_grid.setToolTip('Para salir de la malla desmarca esta opción y se descargará el MDT25.')
+        self._set_mode(self._modes.checkedButton())
         self._references.extend(layers)
         self._refresh_layers()
         self.canvas.setExtent(framed_extent(layers[1], self.canvas))
@@ -189,9 +239,75 @@ class FreeBasinDialog(QDialog):
         self.status.setText('La red azul y la divisoria anterior sirven de referencia. Elige el nuevo cierre.')
 
     def _set_pick(self, enabled):
-        self.pick_button.setChecked(bool(enabled))
-        self.pan_button.setChecked(not enabled)
-        self.canvas.setMapTool(self._pick_tool if enabled else self._pan_tool)
+        self._set_mode(self.pick_button if enabled else self.pan_button)
+
+    def _set_mode(self, button):
+        if self._disposed or self._task is not None:
+            return
+        button.setChecked(True)
+        manual, shape = button is self.coord_button, button is self.point_button
+        # Hide the previous set of controls before sizing the new row.
+        if not manual:
+            self.coordinates.hide()
+        if not shape:
+            self.points.hide()
+        if manual or shape:
+            (self.coordinates if manual else self.points).show()
+        self.entry.setVisible(manual or shape)
+        self.delineate_button.setEnabled(True)
+        self.zoom_button.setEnabled(True)
+        self.canvas.setMapTool(self._pick_tool if button is self.pick_button else self._pan_tool)
+        self._clear_preview()
+        self._refresh_layers()
+        if manual:
+            self.instruction.setText('Indica el SRC y las dos coordenadas. «Localizar» permite comprobar el punto. '
+                                     '«Delinear cuenca» usa los valores escritos sin tener que pulsar en el mapa.')
+            self.x_field.setFocus()
+        elif shape:
+            self.instruction.setText('Abre un SHP o elige una capa de QGIS. Selecciona un punto y pulsa '
+                                     '«Delinear cuenca» para usar su posición exacta.')
+            self._point_changed()
+        elif button is self.pick_button:
+            self.instruction.setText('Acércate con la rueda y haz clic en el punto de cierre. '
+                'Al terminar el cálculo D8 se abrirá Análisis de cuenca. Allí podrás cambiar el MDT '
+                'y usar la misma divisoria en Satélite e Hidrograma.')
+            self.status.setText('Esperando un clic en el mapa.')
+        else:
+            self.instruction.setText('Arrastra para desplazarte y usa la rueda para acercarte. '
+                                     'Vuelve a «Con el ratón» para elegir el cierre.')
+            self.status.setText('Desplazamiento activo.')
+
+    def _position(self, point):
+        if self._task is None and not self._disposed and not self.entry.isVisible():
+            self.position_label.setText(f'X {point.x():.2f}   Y {point.y():.2f}   ·   EPSG:25830')
+
+    def _crs_changed(self, crs):
+        self.x_field.setPlaceholderText('Longitud (°)' if crs.isGeographic() else 'X')
+        self.y_field.setPlaceholderText('Latitud (°)' if crs.isGeographic() else 'Y')
+        self._clear_preview()
+
+    def _clear_preview(self, *_):
+        if not self._disposed and self._task is None:
+            if self._marker is not None:
+                self._marker.hide()
+            self.position_label.setText('ETRS89 / UTM 30N')
+            self.status.clear()
+
+    def _point_error(self, message):
+        if not self._disposed and self._task is None:
+            self._clear_preview()
+            if self.point_button.isChecked():
+                self.delineate_button.setEnabled(False)
+                self.zoom_button.setEnabled(False)
+            self.status.setText(message)
+
+    def _point_changed(self):
+        if self._disposed or self._task is not None or not self.point_button.isChecked():
+            return
+        self._refresh_layers()
+        self._clear_preview()
+        self.delineate_button.setEnabled(self._locate())
+        self.zoom_button.setEnabled(self.delineate_button.isEnabled())
 
     def _change_background(self, *_):
         style = self.background.currentData()
@@ -213,20 +329,53 @@ class FreeBasinDialog(QDialog):
         del previous_base
 
     def _refresh_layers(self):
-        self.canvas.setLayers(self._references + ([self._base] if self._base is not None else []))
+        layer = self.points.layers.currentLayer() if self.point_button.isChecked() else None
+        self.canvas.setLayers(([layer] if layer is not None else []) +
+                              self._references + ([self._base] if self._base is not None else []))
         self.canvas.refresh()
+
+    def _coordinates(self):
+        return read_coordinates(self.x_field.text(), self.y_field.text(), self.coord_crs.crs(),
+                                self.canvas.mapSettings().destinationCrs())
+
+    def _input_point(self):
+        if self.point_button.isChecked():
+            return self.points.point(self.canvas.mapSettings().destinationCrs())
+        return self._coordinates()
+
+    def _preview(self, point):
+        if not QgsRectangle(*PENINSULA).contains(point):
+            raise ValueError('El cierre queda fuera del ámbito peninsular. Comprueba el SRC y el orden X, Y.')
+        x, y = point.x(), point.y()
+        self._mark(point)
+        self.canvas.setExtent(QgsRectangle(x-750, y-750, x+750, y+750))
+        self.canvas.refresh()
+        self.status.setText('Punto localizado. Pulsa «Delinear cuenca» para calcular la divisoria.')
+
+    def _locate(self, *_):
+        try:
+            self._preview(self._input_point())
+            return True
+        except (ValueError, RuntimeError) as error:
+            self._point_error(str(error))
+            return False
 
     def _zoom_coordinates(self, *_):
         try:
-            x, y = (float(field.text().strip().replace(',', '.')) for field in (self.x_field, self.y_field))
-            if not all(math.isfinite(v) for v in (x, y)):
-                raise ValueError
-        except ValueError:
-            self.status.setText('Introduce coordenadas X e Y válidas en EPSG:25830.')
+            self._preview(self._coordinates())
+        except (ValueError, RuntimeError) as error:
+            self._point_error(str(error))
+
+    def _delineate_input(self, *_):
+        if self._disposed or self._task is not None:
             return
-        self.canvas.setExtent(QgsRectangle(x-750, y-750, x+750, y+750))
-        self.canvas.refresh()
-        self.status.setText('Coordenadas localizadas. Haz clic en el punto exacto para calcular.')
+        try:
+            point = self._input_point()
+            self._preview(point)
+        except (ValueError, RuntimeError) as error:
+            self._point_error(str(error))
+            return
+        self._start(point)
 
     def _choose_file(self, *_):
         path, _ = QFileDialog.getOpenFileName(self, 'Cartografía de referencia', '',
@@ -239,9 +388,14 @@ class FreeBasinDialog(QDialog):
 
     def load_reference(self, path):
         name = Path(path).stem
-        layer = QgsVectorLayer(path, name, 'ogr')
+        check_shp_projection(path)
+        layer = QgsVectorLayer(str(path), name, 'ogr')
+        if layer.isValid() and layer.geometryType() == QgsWkbTypes.PointGeometry:
+            self._set_mode(self.point_button)
+            self.points.use_layer(layer)
+            return
         if not layer.isValid():
-            layer = QgsRasterLayer(path, name, 'gdal')
+            layer = QgsRasterLayer(str(path), name, 'gdal')
         if not layer.isValid() or not layer.crs().isValid():
             raise ValueError('No se puede abrir la capa o no tiene un CRS válido.')
         extent = QgsCoordinateTransform(layer.crs(), self.canvas.mapSettings().destinationCrs(),
@@ -251,6 +405,7 @@ class FreeBasinDialog(QDialog):
             extent = QgsRectangle(centre.x()-250, centre.y()-250, centre.x()+250, centre.y()+250)
         else:
             extent.scale(1.12)
+        self._set_pick(True)
         self._references.insert(0, layer)
         self._refresh_layers()
         self.canvas.setExtent(extent)
@@ -258,36 +413,51 @@ class FreeBasinDialog(QDialog):
         self.status.setText('Capa localizada. Haz clic para elegir el cierre.')
 
     def _click(self, point, button):
-        if self._disposed or self._task is not None or button != Qt.LeftButton:
+        if self._disposed or self._task is not None or button != Qt.LeftButton or not self.pick_button.isChecked():
             return
-        x, y = float(point.x()), float(point.y())
-        if not all(math.isfinite(v) for v in (x, y)):
-            return
-        self._picked = (x, y)
+        self._start(point)
+
+    def _mark(self, point):
         if self._marker is None:
             self._marker = QgsVertexMarker(self.canvas)
             self._marker.setColor(QColor('#fa341c'))
             self._marker.setIconType(QgsVertexMarker.ICON_CROSS)
             self._marker.setIconSize(17)
             self._marker.setPenWidth(3)
-        self._marker.setCenter(QgsPointXY(x, y))
-        self.x_field.setText(f'{x:.3f}')
-        self.y_field.setText(f'{y:.3f}')
+        self._marker.setCenter(QgsPointXY(point))
+        self._marker.show()
+        self.position_label.setText(f'X {point.x():.3f}   Y {point.y():.3f}   ·   EPSG:25830')
+
+    def _busy(self, busy):
+        for control in (self.entry, self.methods, self.keep_grid, self.open_file):
+            control.setEnabled(not busy)
+        self.cancel_button.setEnabled(busy)
+        self.progress.setVisible(busy)
+
+    def _start(self, point):
+        x, y = float(point.x()), float(point.y())
+        if not all(math.isfinite(v) for v in (x, y)) or not QgsRectangle(*PENINSULA).contains(point):
+            self.status.setText('Elige un punto de cierre en España peninsular.')
+            return
+        self._picked = (x, y)
+        if not self.coord_button.isChecked():
+            self.coord_crs.setCrs(QgsCoordinateReferenceSystem(CRS))
+            self.x_field.setText(repr(x))
+            self.y_field.setText(repr(y))
+        self._mark(point)
         try:
             directory = results_directory('DelineadoCuenca', uuid4().hex[:12], create=True)
             task = self._task = FreeBasinTask(x, y, directory, self._completed, standalone=True,
                 reference=self._reference if self.keep_grid.isChecked() else None)
             task.progress_text.connect(self._progress)
             self.progress.setValue(0)
-            self.progress.show()
-            self.cancel_button.setEnabled(True)
+            self._busy(True)
             self.status.setText('Delineando el punto seleccionado…')
             if not QgsApplication.taskManager().addTask(task):
                 raise RuntimeError('No se pudo iniciar el cálculo de la cuenca.')
         except Exception as error:
             self._task = None
-            self.cancel_button.setEnabled(False)
-            self.progress.hide()
+            self._busy(False)
             self.status.setText(str(error))
 
     def _progress(self, text, value):
@@ -305,9 +475,8 @@ class FreeBasinDialog(QDialog):
         if self._disposed or task is not self._task:
             return
         self._task = None
-        self.cancel_button.setEnabled(False)
+        self._busy(False)
         if not success or task.isCanceled():
-            self.progress.hide()
             self.status.setText(task.error or 'Cálculo cancelado. Selecciona de nuevo el cierre.')
             return
         self.progress.setValue(100)
@@ -329,5 +498,6 @@ class FreeBasinDialog(QDialog):
             self._task = None
         self.canvas.stopRendering()
         self.canvas.setLayers([])
+        self.points.dispose()
         self._references.clear()
         self._base = None

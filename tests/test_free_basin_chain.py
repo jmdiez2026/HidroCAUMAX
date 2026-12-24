@@ -159,6 +159,33 @@ class FreeBasinChain(unittest.TestCase):
         self.assertAlmostEqual(satellite._area.basin_km2, dialog.analysis.area_m2 / 1e6)
         self.assertIs(plugin._satellite_basin(dialog._boundary_layers.key, satellite._area), dialog)
 
+    def _check_free_tabs(self, dialog):
+        tabs = dialog.analysis_tabs
+        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())],
+                         ['Morfometría', 'Lluvias Máximas (Pd-T)', 'Umbral Po', 'Agroclimático'])
+        self.assertTrue(all(tabs.isTabVisible(i) for i in range(tabs.count())))
+        hydrology = dialog.basin_hydrology_widget
+        with patch.object(dialog._po_auto_preview, 'enter') as preview, \
+                patch.object(dialog._vector_map_link, 'clear') as clear, \
+                patch.object(dialog._agroclimate_controller, 'enter') as climate:
+            for index in (0, 1, 2, 3, 0):
+                tabs.setCurrentIndex(index)
+                self.assertEqual(dialog.morphology_group.isVisible(), index == 0)
+                self.assertEqual(hydrology.rainfall_group.isVisible(), index == 1)
+                self.assertEqual(hydrology.p0_group.isVisible(), index == 2)
+                self.assertEqual(dialog._agroclimate_controller.widget.isVisible(), index == 3)
+                self.assertFalse(dialog.rational_frequency_widget.isVisible())
+                self.assertFalse(dialog.storm_blocks_widget.isVisible())
+                for button in (dialog.free_rational_button, dialog.maximum_button,
+                               dialog.satellite_button, dialog.hydrograph_button):
+                    self.assertTrue(button.isVisible())
+                if index == 2:
+                    preview.assert_called_once()
+                    clear.reset_mock()
+                if index == 3:
+                    clear.assert_called_once()
+                    climate.assert_called_once()
+
     def test_active_grid_goes_to_both_tools_and_survives_reopen(self):
         from caumax_consulta import native_layers_view
         window = QMainWindow()
@@ -173,6 +200,8 @@ class FreeBasinChain(unittest.TestCase):
         plugin.free_basin_action = plugin.clark_action = plugin.satellite_action = QAction(window)
         held = set(self.project.mapLayers())
         for mock in (patch.object(native_layers_view, 'terrain_background'),
+                     patch('caumax_consulta.igme_hydrogeology_controller.IgmeHydrogeologyController._calculate'),
+                     patch('caumax_consulta.clc2000_controller.Clc2000Controller._calculate'),
                      patch.object(SatelliteDialog, '_reset_dates'),
                      patch('caumax_consulta.boundary_layers.storage_directory', return_value=self.directory),
                      patch('caumax_consulta.project_native_restore._native_action',
@@ -185,7 +214,7 @@ class FreeBasinChain(unittest.TestCase):
             self.assertEqual(d._active_resolution_key, '25')
             self.assertEqual(set(d.resolution_checkboxes), {'25', '5', '2', '1', '0.5'})
             self.assertIsNone(d.query.flow)
-            self.assertTrue(all(d.analysis_tabs.isTabVisible(i) for i in range(6)))
+            self._check_free_tabs(d)
             self.assertTrue(d.report_button.isVisible())
             self.assertTrue(d.open_project_button.isVisible())
             from caumax_consulta.basin_hydrology import basin_fingerprint
@@ -265,6 +294,10 @@ class FreeBasinChain(unittest.TestCase):
                 d.maximum_button.click()
                 d._maximum_dialog.view.period_spin.setValue(35)
                 d._maximum_dialog.close()
+            # Keep the existing .hidrocuenca ID for Umbral Po even though
+            # the visible position has moved from fourth to third.
+            with patch.object(d._po_auto_preview, 'enter'):
+                d.analysis_tabs.setCurrentIndex(2)
             saved = d.save_project(self.directory / 'cuenca.hidrocuenca')
             plugin._release_satellite()
             plugin._close_dialogs()
@@ -272,8 +305,21 @@ class FreeBasinChain(unittest.TestCase):
             for path in (self.source.dem_path, self.source.directions_path):
                 Path(path).rename(path+'.old')
             project = unpack_project(saved)
+            self.assertEqual(project.tab, 3)
             d = open_native_session(plugin, project.saved, project=project)
             self._wait(d)
+            self.assertEqual(d.analysis_tabs.currentIndex(), 2)
+            self.assertTrue(d.basin_hydrology_widget.p0_group.isVisible())
+            self._check_free_tabs(d)
+            # Old projects may have been saved on the discharge or storm page.
+            # Neither ID should accidentally open the new third or fourth tab.
+            from dataclasses import replace
+            with patch('caumax_consulta.portable_project.restore_map'), \
+                    patch('caumax_consulta.portable_project.restore_panels'), \
+                    patch.object(d._agroclimate_controller, 'enter'):
+                for code, position in ((2, 0), (4, 0), (5, 3), (0, 0)):
+                    replace(project, tab=code, po_previews=()).restore_view(d)
+                    self.assertEqual(d.analysis_tabs.currentIndex(), position)
             self.assertEqual((d.query.x, d.query.y), self.click)
             self.assertTrue(Path(d.query.dem_path).is_file())
             self.assertTrue(d._resolution_controller.watersheds['25'].path.is_file())

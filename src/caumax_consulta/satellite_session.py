@@ -29,7 +29,7 @@ def capture(dialog):
 def _validate(state, result, products):
     key = state['product']
     source = state['source']
-    if source not in (0, 1) or key not in products or result['product']['id'] != key:
+    if source not in (0, 1, 2) or key not in products or result['product']['id'] != key:
         raise ValueError('Producto de satélite desconocido.')
     product = products[key][1]
     if state['pixel'] not in [product['resolution'] * n for n in (1, 2, 4, 8, 16)]:

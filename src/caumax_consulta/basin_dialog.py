@@ -349,7 +349,7 @@ class BasinDialog(QDialog):
         self.analysis_tabs = QTabWidget(self)
         self.analysis_tabs.setObjectName('HidroCAUMAXAnalysisTabs')
         self.analysis_tabs.tabBar().setStyleSheet('QTabBar::tab { padding: 4px 6px; }')
-        self._tab_scroll_positions = []
+        self._tab_scroll_positions = {}
         self._active_analysis_tab = -1
         self._analysis_scroll_pending = False
         self._analysis_scroll_restore = QTimer(self)
@@ -359,12 +359,15 @@ class BasinDialog(QDialog):
                          'Caudales Máximos (Qci-n)')
         analysis_titles = ['Morfometría', 'Lluvias Máximas (Pd-T)', discharge_tab,
                            'Umbral Po', 'Aguacero Bloques', 'Agroclimático']
-        for title in analysis_titles:
+        # The six section IDs are also stored in .hidrocuenca. The free
+        # outlet keeps the flow and storm models, but has no tabs for them.
+        self.analysis_tab_ids = (0, 1, 3, 5) if is_free_basin_query(query) else tuple(range(len(analysis_titles)))
+        for section in self.analysis_tab_ids:
             page = QWidget(self.analysis_tabs)
             page_layout = QVBoxLayout(page)
             page_layout.setContentsMargins(4, 4, 4, 4)
-            self.analysis_tabs.addTab(page, title)
-            self._tab_scroll_positions.append((0, 0))
+            self.analysis_tabs.addTab(page, analysis_titles[section])
+            self._tab_scroll_positions[section] = (0, 0)
         outer.addWidget(self.analysis_tabs, 1)
         self.analysis_content = QWidget(self.analysis_tabs)
         content_layout = QVBoxLayout(self.analysis_content)
@@ -1055,9 +1058,10 @@ class BasinDialog(QDialog):
         else:
             self._restore_session(saved_session)
 
-    def _show_analysis_tab(self, index):
-        if self._disposed or index < 0:
+    def _show_analysis_tab(self, position):
+        if self._disposed or position < 0:
             return
+        index = self.analysis_tab_ids[position]
         horizontal = self.body_scroll.horizontalScrollBar()
         vertical = self.body_scroll.verticalScrollBar()
         previous = self._active_analysis_tab
@@ -1071,7 +1075,7 @@ class BasinDialog(QDialog):
         self._analysis_scroll_pending = True
         # Both views use the same live controls, including when a page
         # shows a subset of the analysis.
-        page_layout = self.analysis_tabs.widget(index).layout()
+        page_layout = self.analysis_tabs.widget(position).layout()
         page_layout.addWidget(self.analysis_content)
         self.analysis_content.show()
         tab_sections = self._analysis_sections_by_tab[index]
@@ -1547,7 +1551,7 @@ class BasinDialog(QDialog):
         if analysis is not None:
             self.context_mdt.setText('MDT activo: '+_compact_resolution(analysis.cell_width,analysis.cell_height))
         if is_free_basin_query(query):
-            help_text = ('Cada MDT usa la celda que contiene tu clic. La red azul sirve de referencia. '
+            help_text = ('Cada MDT usa la celda que contiene el punto de cierre. La red azul sirve de referencia. '
                          'Pulsa «Nuevo punto» para cambiar el cierre.')
             reference = getattr(self._resolution_controller, 'variants', {}).get('25', {}).get('analysis')
             if analysis is not None and (analysis.cell_count < 10 or

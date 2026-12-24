@@ -4,15 +4,24 @@ Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. Incluye procesamient
 
 [Manual de usuario](docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- La versión técnica del paquete es **1.0.294** y la identificación visible es **HidroCAUMAX v.1.0** -->
+<!-- La versión técnica del paquete es **1.0.298** y la identificación visible es **HidroCAUMAX v.1.0** -->
 
 ## Novedades de la versión 1.0.5
 
-- **Cuenca hidrográfica** permite marcar el cierre en Google Terrain sin usar las redes violeta o negra. Descarga el MDT de 25 m del IGN, calcula D8 y abre Análisis de cuenca. Puedes cambiar de resolución, revisar la red local y pasar a Satélite, Hidrograma o Método racional desde esa divisoria. El archivo `.hidrocuenca` conserva el MDT activo y el último cálculo IC-5.2 de esa divisoria. Revisa la tabla y la gráfica en **Caudales Máximos**. Si cambias el P₀, la lluvia o el período, pulsa **Método racional** para actualizar el caudal.
+- En una secuencia de **AEMET PPI**, pulsa **Combinar AEMET + OPERA**. Descarga las intensidades de OPERA y reparte sus láminas en una malla fina con el patrón de AEMET. Permite generar lluvia en intervalos de 10 o 15 min, revisar los huecos y exportar el resultado a HEC-DSS.
+
+- En **Satélite → Secuencia → Exportar HEC-DSS**, prepara la lluvia distribuida para ModClark en HEC-HMS. Exporta láminas en mm en un DSS-7, una ficha de mallas, un control de simulación en UTC y un informe de cobertura. Permite conservar la rejilla, alinear con un GeoTIFF o usar SHG.
+
+- En **Satélite → Lluvia radar**, elige AEMET, OPERA o EURADCLIM. Se indican la institución, la unidad, la malla y el intervalo. OPERA descarga rásteres numéricos. Para EURADCLIM importa un archivo descargado desde Copernicus CDS.
+- En **Satélite → Secuencia**, reúne de 3 a 120 imágenes. Puedes animar el mapa y la media de la cuenca, guardar los GeoTIFF y el CSV, exportar MP4 con FFmpeg y solicitar una interpretación por imagen y otra global.
+
+- **Cuenca hidrográfica** se abre en **Con el ratón** para marcar el cierre en Google Terrain, sin depender de la red violeta o negra. También puedes introducir **Coordenadas** con su SRC o elegir un registro en **SHP de puntos** y pulsar **Delinear cuenca**.
+- Tras calcular la red D8 sobre el MDT de 25 m, se abre **Análisis de cuenca** con Morfometría, Lluvias Máximas, Umbral Po y Agroclimático. Puedes elegir 5 o 2 m según cobertura. **Satélite** e **Hidrograma** utilizan esa misma cuenca. Los análisis clásicos mantienen sus seis pestañas.
+- El archivo `.hidrocuenca` conserva el MDT activo y el último cálculo IC-5.2 de esa divisoria. Si cambias el P₀, la lluvia o el período, pulsa **Método racional** para actualizar el caudal.
 - **Usar cuenca delineada** en los dos menús de la barra identifica el área y el MDT. En el Método racional, **Guardar** y **Análisis Cuenca** conservan el proyecto de origen. El ajuste de HidroMET y la consulta puntual de las capas del SNCZI se guardan por separado. **Guardar Divisoria** identifica la celda del MDT cuando se puede verificar.
 - **Satélite** permite aplicar el P₀ supervisado al análisis coincidente. **Hidrograma** recupera el episodio vinculado a la cuenca abierta y guarda los cambios del análisis junto con la simulación.
 - En **Morfometría → Morfología avanzada de la cuenca**, mide el eje y las anchuras, selecciona intervalos de altitud, pendiente y TRI en el mapa y compara la hipsometría y los órdenes de Strahler de la red D8. Puedes exportar PDF y CSV desde los tres accesos al análisis.
-- En **Lluvias Máximas**, elige el período y el escenario del CEDEX. **Aplicar Ccc al Método Racional** guarda la elección para el próximo cálculo de cierre libre. **Capas de máximos** consulta el SNCZI en las coordenadas del clic y muestra el perfil de la cuenca. Si el punto carece de dato, el cierre y el caudal IC-5.2 se conservan.
+- En **Lluvias Máximas**, elige el período y el escenario del CEDEX. **Aplicar Ccc al Método Racional** guarda la elección para el próximo cálculo de cierre libre. **Capas de máximos** consulta el SNCZI en las coordenadas del cierre y muestra el perfil de la cuenca. Si el punto carece de dato, el cierre y el caudal IC-5.2 se conservan.
 - El cierre libre admite también **1 m** donde haya datos originales disponibles y **0,5 m** si existe cobertura del servicio o se aporta un MDT local de esa resolución.
 - **MDT de 2×2 m** busca hojas del CNIG en Descargas y en la carpeta de resultados MDT02. Comprueba los servicios autonómicos según la zona. Usa cotas de 2 m en Castilla y León, Navarra y Cataluña, y la media de cuatro cotas de 1 m en Andalucía, Euskadi y la Comunitat Valenciana. Si falta cobertura, consulta el aviso de hojas MTN25 y pulsa **Abrir MDT02 del CNIG…**. Tras descargarlas, vuelve a marcar 2 m o selecciona los archivos manualmente.
 - **Nuevo punto** permite recolocar el cierre en la malla que estás viendo. Desmarca **Conservar MDT** para iniciar otra delimitación con el MDT25. **Exportar D8** guarda el terreno, las direcciones o las tres capas vectoriales en GeoPackage.
@@ -85,7 +94,7 @@ Al cambiar de fuente, la pestaña **Umbral Po** conserva en rojo y negrita las �
 
 - **Hidrograma ModClark** permite calcular Clark y ModClark, ajustar el P₀ según la humedad antecedente y exportar el pluviograma, la escorrentía y los hidrogramas a un libro XLS de tres hojas. El XLS requiere openpyxl en QGIS y Excel o LibreOffice para la conversión.
 - En **Clark y ModClark**, el botón superior **Guardar** reúne la cuenca y el episodio en un único `.hidrocuenca`. **Abrir** recupera los parámetros, la humedad antecedente, el P₀ original y el aplicado, el pluviograma, las fechas, los datos espaciales y los resultados sin repetir el cálculo. También se pueden guardar borradores y abrir los ZIP de episodios anteriores.
-- El **pluviograma manual** de Clark y ModClark conserva fechas, intervalos y cantidades. Al abrir el proyecto en **Análisis Cuenca**, la pestaña **Aguacero Bloques** mantiene su pluviograma sintético. Si vuelves a guardar la misma cuenca con el mismo MDT y P₀ de partida, el proyecto conserva también el episodio de Clark.
+- El **pluviograma manual** de Clark y ModClark conserva fechas, intervalos y cantidades. En los análisis originales de Método racional y Caudales máximos, la pestaña **Aguacero Bloques** mantiene su pluviograma sintético. Si vuelves a guardar la misma cuenca con el mismo MDT y P₀ de partida, el proyecto conserva también el episodio de Clark.
 - El recálculo automático viene activado para las consultas nuevas después del primer cálculo. Al abrir un episodio se respeta la preferencia guardada.
 - El gráfico separa la precipitación, la escorrentía y el caudal en tres escalas con el mismo eje temporal. ModClark indica la parte de la cuenca que genera escorrentía.
 - En **Pluviograma de cálculo**, pulsa **Guardar pluviograma** (nube con disquete) para guardar la lluvia sintética o manual en un XLS de dos columnas. **Abrir pluviograma** (nube con carpeta) recupera los intervalos en modo manual. La lectura del XLS requiere `xlrd` en el Python de QGIS.

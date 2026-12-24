@@ -86,6 +86,10 @@ _GUIDE = {
     's2_bsi': 'El BSI ayuda a localizar suelo expuesto. Contrasta el NDVI con la pendiente y las lluvias para evaluar el riesgo de erosión hídrica.',
     's1_ssm': 'SSM estima el porcentaje de saturación de los primeros centímetros del suelo. Comprueba la cobertura en masas forestales densas.',
     'h40b': 'La tasa estimada en mm/h corresponde al instante de observación. Contrasta el núcleo de lluvia con el radar de AEMET.',
+    'opera_rate': 'Intensidad instantánea. Para obtener mm de un intervalo estima la duración de la tasa.',
+    'opera_acrr': 'Lluvia de la hora anterior. Dos ventanas separadas por menos de una hora se solapan.',
+    'euradclim_1h': 'Acumulado horario de radar ajustado con pluviómetros.',
+    'euradclim_24h': 'Acumulado de las 24 horas anteriores ajustado con pluviómetros.',
     'aemet_ppi': 'La reflectividad se expresa en dBZ. Un eco intenso puede corresponder a precipitación fuerte o granizo.',
     'aemet_rn1': 'Precipitación estimada por radar en los 60 minutos anteriores a la hora UTC seleccionada.',
     'aemet_rnn': 'Precipitación estimada por radar en las 6 horas anteriores a la hora UTC seleccionada.',
@@ -158,11 +162,12 @@ def _change(key, stats, days):
         return 'Compara los colores con la leyenda de la NASA. Estas imágenes carecen de valores brutos para restar A y B.'
     if key == 's1_ssm':
         return 'Cambio medio de saturación de ' + _num(diff, 2, sign=True) + ' puntos porcentuales en el suelo superficial.'
-    if key == 'h40b':
+    if key == 'h40b' or key.startswith(('opera_', 'euradclim_')):
         change = basin_change(stats)
         if change:
             return _weather_summary(change, change=True) + '\nSolo se comparan los píxeles comunes.'
-        return 'Cambio medio de ' + _num(diff, 4 if 0 < abs(diff) < .1 else 2, sign=True) + ' mm/h.'
+        unit = 'mm/h' if key in ('h40b', 'opera_rate') else 'mm'
+        return 'Cambio medio de ' + _num(diff, 4 if 0 < abs(diff) < .1 else 2, sign=True) + f' {unit}.'
     text = _num(diff, 4, sign=True) + ' de media. '
     if 'threshold' in stats:
         top = max(('stable', 'gain', 'loss'), key=lambda k: stats[k + '_pct'])

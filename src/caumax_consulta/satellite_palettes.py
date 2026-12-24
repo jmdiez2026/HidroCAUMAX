@@ -20,11 +20,14 @@ RADAR_RAIN = ((.5, '001eff'), (1, '0064ff'), (2, '0087ff'), (4, '00b4ff'), (8, '
 
 
 def palette(product, difference=False):
+    rain = product.startswith(('opera_', 'euradclim_'))
     if difference:
         if product == 's2_nbr':
             return tuple((-value, color) for value, color in reversed(DELTA))
-        limit = {'h40b': 200., 's1_ssm': 100.}.get(product)
+        limit = (200. if rain else {'h40b': 200., 's1_ssm': 100.}.get(product))
         if limit:
             return tuple((limit * value / 2., color) for value, color in DELTA)
         return DELTA
+    if rain:
+        return RATE
     return {'s2_ndmi': WATER, 's2_bsi': BARE, 's1_ssm': SOIL, 'h40b': RATE}.get(product, INDEX)

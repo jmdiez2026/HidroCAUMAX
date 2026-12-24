@@ -575,6 +575,19 @@ class InterpretationRequest(QObject):
         self.status_text = text
         self.status_changed.emit(text)
 
+    def _payload(self):
+        return build_payload(self.context)
+
+    def _interpret(self, content, truncated):
+        try:
+            return _structured_analysis(content, self.context)
+        except ValueError as error:
+            if truncated:
+                raise ValueError('Respuesta incompleta: el servicio alcanzó su límite '
+                                 f'de texto antes de generar las {len(METRICS)} interpretaciones. '
+                                 'Puedes reintentar.') from error
+            raise
+
     def start(self):
         global _NEXT_REQUEST_AT
         if self._closed or self._started or self.is_finished:
@@ -596,7 +609,7 @@ class InterpretationRequest(QObject):
             return
         _NEXT_REQUEST_AT = time.monotonic() + 45
         try:
-            data = json.dumps(build_payload(self.context), ensure_ascii=False, allow_nan=False).encode('utf-8')
+            data = json.dumps(self._payload(), ensure_ascii=False, allow_nan=False).encode('utf-8')
             self.reply = QgsNetworkAccessManager.instance().post(network_request(), QByteArray(data))
             # Qt destroys the reply and aborts its connection with this request.
             self.reply.setParent(self)
@@ -659,14 +672,7 @@ class InterpretationRequest(QObject):
         if not error:
             try:
                 content, truncated = decode_response(bytes(self.raw))
-                try:
-                    rendered, interpretations = _structured_analysis(content, self.context)
-                except ValueError as exception:
-                    if truncated:
-                        raise ValueError('Respuesta incompleta: el servicio alcanzó su límite '
-                                         f'de texto antes de generar las {len(METRICS)} interpretaciones. '
-                                         'Puedes reintentar.') from exception
-                    raise
+                rendered, interpretations = self._interpret(content, truncated)
                 # A provider may flag finish_reason=length despite having sent
                 # a syntactically complete, validated JSON object.
                 # Do not discard that complete table solely on the flag.

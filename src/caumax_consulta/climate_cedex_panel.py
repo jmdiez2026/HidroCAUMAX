@@ -4,7 +4,7 @@ from uuid import uuid4
 import json
 from osgeo import gdal
 
-from qgis.PyQt.QtCore import QEvent, QSize, Qt, QTimer
+from qgis.PyQt.QtCore import QEvent, QSize, Qt, QTimer, pyqtSlot
 from qgis.PyQt.QtGui import QColor, QIcon, QPainter
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QBoxLayout, QCheckBox, QDialog, QFileDialog, QGridLayout, QGroupBox,
@@ -563,7 +563,9 @@ class ClimateCedexPanel(QGroupBox):
             self._task = task = ClimateAlternativesTask(
                 analysis, period, alternatives, results_directory('CEDEX_Ccc', 'Fuentes'),
                 results_directory('CccCapas'), self._calculated)
-            task.progressChanged.connect(lambda value: self._progress(value, task))
+            # Bind to the panel itself so Qt drops queued updates when the
+            # dialog is destroyed, even if the manager still owns the task.
+            task.progressChanged.connect(self._progress, Qt.QueuedConnection)
             self.progress.setValue(0)
             self.progress.show()
             self._set_status('Calculando las alternativas con las capas CEDEX incluidas…')
@@ -576,8 +578,9 @@ class ClimateCedexPanel(QGroupBox):
             self._set_status(error)
             self._controls()
 
-    def _progress(self, value, task):
-        if not self._disposed and task is self._task:
+    @pyqtSlot(float)
+    def _progress(self, value):
+        if not self._disposed and self._task is not None and self.sender() is self._task:
             self.progress.setValue(round(value))
 
     def _calculated(self, task, success):

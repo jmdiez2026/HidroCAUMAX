@@ -534,6 +534,40 @@ class ClimateCedexTests(unittest.TestCase):
             self.assertEqual(len(tasks), 5)
             self.assertEqual(applied, [])
 
+    def test_queued_progress_is_bound_to_the_current_task_and_panel_lifetime(self):
+        from qgis.PyQt import sip
+        manager = SimpleNamespace(addTask=lambda task: 1)
+        with patch.object(QgsApplication, 'taskManager', return_value=manager), \
+                patch('caumax_consulta.climate_cedex_panel.results_directory', return_value=self.folder):
+            owner = QDialog()
+            owner.analysis = self.basin()
+            owner.query = SimpleNamespace(period=100, rational_context=None)
+            owner._surface_valid = True
+            panel = ClimateCedexPanel(owner, owner)
+            panel.set_link(lambda: owner.query.period, lambda record: None, lambda: None)
+            panel._calculate()
+            old = panel._task
+            old.progressChanged.emit(60.)
+            owner.query.period = 25
+            panel._calculate()
+            current = panel._task
+            self.assertIsNot(old, current)
+            current.progressChanged.emit(38.)
+            old.progressChanged.emit(95.)
+            self.app.processEvents()
+            self.assertEqual(panel.progress.value(), 38)
+            # A queued notification may outlive both the calculation and its
+            # parent dialog. The task manager can still own the QgsTask.
+            current.progressChanged.emit(99.)
+            panel.dispose()
+            sip.delete(owner)
+            self.assertTrue(sip.isdeleted(panel))
+            for task in (old, current):
+                self.assertEqual(task.receivers(task.progressChanged), 0)
+                task.progressChanged.emit(100.)
+                task.finished(False)
+            self.app.processEvents()
+
     def test_automatic_results_stable_empty_selection_and_compact_native_layout(self):
         from caumax_consulta.basin_dialog import BLUE_BUTTON_STYLE
         from qgis.PyQt.QtGui import QFont

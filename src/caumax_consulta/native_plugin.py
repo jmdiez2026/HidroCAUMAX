@@ -172,7 +172,8 @@ class NativeCaumaxPlugin(QObject):
                                          'Cuenca hidrográfica', self.iface.mainWindow())
         self.free_basin_action.setObjectName('HidroCAUMAXFreeBasin')
         self.free_basin_action.setToolTip(
-            'Marcar un cierre libre en Google Terrain y obtener la divisoria y la red D8 desde el MDT25')
+            'Elegir el cierre en el mapa, por coordenadas o desde una capa de puntos. '
+            'Calcular la divisoria y la red D8 con el MDT25.')
         self.free_basin_action.setStatusTip(self.free_basin_action.toolTip())
         self._command_crs.bind(self.free_basin_action.triggered, self._open_free_basin)
         self.iface.addPluginToMenu(self.MENU, self.free_basin_action)

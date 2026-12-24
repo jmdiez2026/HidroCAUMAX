@@ -133,6 +133,20 @@ class DialogTests(unittest.TestCase):
         self.assertEqual(d.refresh.icon().pixmap(32, 32).toImage(),
                          QIcon(str(assets / 'refresh_basin_b.svg')).pixmap(32, 32).toImage())
 
+    def test_rain_radar_scope_shows_both_icons_and_native_units(self):
+        d = self.d
+        d.source.setCurrentIndex(2)
+        self.assertEqual(d.source.currentText(), 'Lluvia radar')
+        self.assertEqual(d.product.count(), 7)
+        for key, resolution, unit in (('aemet_ppi', '0,005°', 'dBZ'),
+                                      ('opera_rate', '2×2 km', 'mm/h'),
+                                      ('euradclim_1h', '2×2 km', 'mm')):
+            i = d.product.findData(key)
+            self.assertGreaterEqual(i, 0)
+            self.assertIn(resolution, d.product.itemText(i))
+            self.assertTrue(d.product.itemText(i).endswith(' · ' + unit))
+            self.assertEqual(d.product.itemIcon(i).pixmap(130, 23).width(), 130)
+
     def test_product_labels_keep_base_resolution_when_output_pixel_changes(self):
         d = self.d
         scopes = (
@@ -744,7 +758,7 @@ class DialogTests(unittest.TestCase):
         from caumax_consulta import satellite_interpretation as panel
         d = self.d
         d.load_map.setChecked(True)
-        self.assertEqual(len(ui._PRODUCTS), 16)
+        self.assertEqual(len(ui._PRODUCTS), 20)
         d.source.setCurrentIndex(1)
         for key in ('aemet_ppi', 'aemet_rn1', 'aemet_rnn'):
             d.product.setCurrentIndex(d.product.findData(key))

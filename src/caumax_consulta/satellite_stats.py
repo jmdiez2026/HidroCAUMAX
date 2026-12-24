@@ -55,8 +55,8 @@ def weather_observation(product, image, valid, basin, coarse):
     count = int(np.count_nonzero(covered))
     result = dict(cells=cells, covered_cells=count, coarse=coarse,
                   mean=None, min=None, max=None)
-    if product == 'h40b':
-        result['unit'] = 'mm/h'
+    if product == 'h40b' or product.startswith(('opera_', 'euradclim_')):
+        result['unit'] = 'mm/h' if product in ('h40b', 'opera_rate') else 'mm'
         if count:
             data = image[covered]
             result.update(mean=float(data.mean(dtype=np.float64)),

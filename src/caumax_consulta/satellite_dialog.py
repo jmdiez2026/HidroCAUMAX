@@ -8,13 +8,13 @@ from qgis.PyQt.QtCore import QDate, QLocale, QSignalBlocker, Qt, QTimer, QUrl, Q
 from qgis.PyQt.QtGui import QColor, QDesktopServices, QIcon
 from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QDialog, QDoubleSpinBox,
     QFileDialog, QFrame, QHBoxLayout, QInputDialog, QMessageBox, QLabel, QLineEdit, QProgressBar,
-    QScrollArea, QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
+    QScrollArea, QSizePolicy, QSpinBox, QVBoxLayout, QWidget, QMenu, QToolButton)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry, QgsProject,
                        QgsTask, QgsWkbTypes)
 from qgis.gui import QgsMapCanvas, QgsRubberBand
 
 from . import (satellite_gibs, satellite_output, satellite_radar, satellite_rainfall,
-               satellite_sentinel, satellite_ssm, satellite_stats)
+               satellite_sentinel, satellite_ssm, satellite_stats, satellite_opera, satellite_euradclim)
 from .satellite_area import boundaries, freeze_area
 from .satellite_session import ARCHIVED
 from .satellite_compare import SatelliteCompare
@@ -24,7 +24,9 @@ from .satellite_burn_dialog import BurnReviewDialog
 from .storage_layout import results_directory
 
 
-_SOURCES = ((satellite_sentinel, satellite_ssm), (satellite_gibs, satellite_rainfall, satellite_radar))
+_SOURCES = ((satellite_sentinel, satellite_ssm), (satellite_gibs, satellite_rainfall, satellite_radar),
+            (satellite_radar, satellite_opera, satellite_euradclim))
+_WEATHER = _SOURCES[1] + _SOURCES[2][1:]
 _PRODUCTS = {item['id']: (provider, item) for modules in _SOURCES
              for provider in modules for item in provider.PRODUCTS}
 _BASIN_PROJECT = '__hidrocaumax_basin_project__'
@@ -60,7 +62,8 @@ def _windows(first, last, radius, today):
 class SatelliteTask(QgsTask):
     def __init__(self, mode, provider, params, callback, access=None):
         title = {'search': 'Fechas disponibles', 'download': 'Descargar imágenes',
-                 'archive_save': 'Guardar consulta', 'archive_open': 'Abrir consulta'}[mode]
+                 'archive_save': 'Guardar consulta', 'archive_open': 'Abrir consulta',
+                 'sequence': 'Preparar secuencia'}[mode]
         super().__init__('HidroCAUMAX · Satélite · ' + title, QgsTask.CanCancel)
         self.mode, self.provider, self.params, self.callback = mode, provider, params, callback
         self.error, self.result = '', None
@@ -82,6 +85,10 @@ class SatelliteTask(QgsTask):
                     groups.append(sorted(days, key=lambda x: x['date']))
                     self.setProgress(100. * (i + 1) / len(windows))
                 self.result = groups
+            elif self.mode == 'sequence':
+                from .satellite_sequence import download
+                self.result = download(self.provider, *self.params, self.isCanceled,
+                                       self.setProgress, **self.access)
             else:
                 self.result = satellite_output.download(self.provider, *self.params,
                                                         self.isCanceled, self.setProgress, **self.access)
@@ -194,7 +201,7 @@ class SatelliteDialog(QDialog):
         g.addWidget(self.buffer, 0, 7)
         g.addWidget(self.area_info, 1, 0, 1, 8)
         self.source = QComboBox()
-        self.source.addItems(['Forestal', 'Meteorología'])
+        self.source.addItems(['Forestal', 'Meteorología', 'Lluvia radar'])
         self.product = _combo()
         self.product.setIconSize(QSize(18,18))
         self.resolution = QComboBox()
@@ -326,6 +333,14 @@ class SatelliteDialog(QDialog):
         controls.addWidget(self.save_satellite)
         controls.addWidget(self.burn_review)
         controls.addWidget(self.expand_view)
+        self.sequence = QToolButton(self)
+        self.sequence.setText('Secuencia')
+        self.sequence.setPopupMode(QToolButton.InstantPopup)
+        sequence_menu = QMenu(self.sequence)
+        self.make_sequence = sequence_menu.addAction('Preparar con las fechas disponibles', self._sequence)
+        sequence_menu.addAction('Abrir secuencia guardada…', self._open_sequence)
+        self.sequence.setMenu(sequence_menu)
+        controls.addWidget(self.sequence)
         controls.addStretch()
         form.addLayout(controls)
         details = QHBoxLayout()
@@ -386,12 +401,27 @@ class SatelliteDialog(QDialog):
             self.product.clear()
             source_index = self.source.currentIndex()
             model = 'a' if source_index == 0 else 'c'
+            self.product.setIconSize(QSize(130, 23) if source_index == 2 else QSize(18, 18))
             for provider in _SOURCES[source_index]:
                 for item in provider.PRODUCTS:
                     icon = Path(__file__).parent / 'assets' / 'satellite_products' / f"{item['id']}_{model}.svg"
                     metres = item['resolution']
                     label = f"{item['label']} · {metres}×{metres}m"
-                    self.product.addItem(QIcon(str(icon)) if icon.is_file() else QIcon(), label, item['id'])
+                    if source_index == 2:
+                        from .satellite_radar_icons import product_icon
+                        if provider is satellite_radar:
+                            unit, cadence = {'aemet_ppi': ('dBZ', 'cada 10 min'),
+                                             'aemet_rn1': ('mm', 'acumulado 1 h'),
+                                             'aemet_rnn': ('mm', 'acumulado 6 h')}[item['id']]
+                            logo, mesh = 'aemet', '0,005°'
+                        else:
+                            unit, cadence = item['unit'], item['cadence']
+                            logo, mesh = item['radar_institution'], '2×2 km'
+                        self.product.addItem(product_icon(logo, unit),
+                                             f"{item['label'].removesuffix(' · ' + unit)} · {mesh} · {cadence} · {unit}",
+                                             item['id'])
+                    else:
+                        self.product.addItem(QIcon(str(icon)) if icon.is_file() else QIcon(), label, item['id'])
             # Keep the suffix visible in a narrow dialog without widening the form.
             popup = self.product.view()
             popup.setMinimumWidth(popup.sizeHintForColumn(0) + 2 * popup.frameWidth())
@@ -406,7 +436,8 @@ class SatelliteDialog(QDialog):
         for widget in (self.cloud_label, self.cloud, self.mask):
             widget.setVisible(provider is satellite_sentinel)
         self.legend.setText({satellite_rainfall: 'H40B ↗', satellite_radar: 'AEMET ↗',
-                             satellite_ssm: 'Acceso ↗'}.get(provider, 'Leyenda NASA ↗'))
+                             satellite_ssm: 'Acceso ↗', satellite_opera: 'OPERA ↗',
+                             satellite_euradclim: 'Descargar en CDS ↗'}.get(provider, 'Leyenda NASA ↗'))
         self.legend.setVisible(bool(product.get('legend')) or provider is satellite_ssm)
         with QSignalBlocker(self.resolution):
             self.resolution.clear()
@@ -574,7 +605,11 @@ class SatelliteDialog(QDialog):
         self.date_b.setEnabled(has_b and pair)
         self.pair.setEnabled(has_a and has_b and not same_day)
         self.swap.setEnabled(has_a and has_b and pair)
-        self.save.setText('Descargar y comparar' if pair else 'Descargar imagen')
+        self.make_sequence.setEnabled(len({s['date'] for group in self._dates for s in group}) >= 3)
+        if self._provider() is satellite_euradclim:
+            self.save.setText('Importar y comparar' if pair else 'Importar ráster CDS')
+        else:
+            self.save.setText('Descargar y comparar' if pair else 'Descargar imagen')
         distinct = self.date_a.currentData() != self.date_b.currentData()
         self.save.setEnabled(self._grid is not None and has_a and (not pair or (has_b and distinct)))
         for combo in (self.date_a, self.date_b):
@@ -587,7 +622,9 @@ class SatelliteDialog(QDialog):
                           str(len(self._dates[0])) if self._dates[0] is self._dates[1] else
                           f'{len(self._dates[0])} para Escenario A y {len(self._dates[1])} para Escenario B')
                 text = 'Fechas disponibles en el catálogo · ' + counts + '. '
-                if self._provider() in (satellite_radar, satellite_rainfall):
+                if self._provider() is satellite_euradclim:
+                    text = 'Horas UTC del catálogo CDS. Selecciona la fecha del archivo que vas a importar.'
+                elif self._provider() in (satellite_radar, satellite_rainfall, satellite_opera):
                     latest = max(days[-1]['date'] for days in self._dates if days)
                     text += 'Última disponible en la consulta · ' + _day(latest)
                     if self._provider() is satellite_radar:
@@ -656,7 +693,7 @@ class SatelliteDialog(QDialog):
         with QSignalBlocker(self.pair):
             self.pair.setChecked(pair)
         a, b = 0, len(second) - 1
-        if len(groups) == 1 and self._provider() in (satellite_radar, satellite_rainfall):
+        if len(groups) == 1 and self._provider() in (satellite_radar, satellite_rainfall, satellite_opera):
             a = max(0, b - 1)
         if len(groups) == 2 and pair:
             # Choose the closest actual acquisition in each independent window.
@@ -813,13 +850,57 @@ class SatelliteDialog(QDialog):
         scenes = [self._dates[0][self.date_a.currentIndex()]]
         if self.pair.isChecked():
             scenes.append(self._dates[1][self.date_b.currentIndex()])
+        self._start_images('download', scenes, folder, old)
+
+    def _start_images(self, mode, scenes, folder, area):
         access = {}
-        if self._provider() is satellite_ssm and not satellite_ssm.available_credentials():
+        if self._provider() is satellite_euradclim:
+            paths = []
+            for scene in scenes:
+                path, _ = QFileDialog.getOpenFileName(self, 'EURADCLIM · Archivo para ' + scene['date'],
+                                                       '', 'Lluvia (*.h5 *.hdf5 *.tif *.tiff)')
+                if not path or self._disposed or self._task is not None or self._area != area:
+                    return
+                paths.append(path)
+            access = {'local_files': paths}
+        elif self._provider() is satellite_ssm and not satellite_ssm.available_credentials():
             access = self._choose_ssm_access(scenes)
-            if not access or self._disposed or self._task is not None or self._area != old:
+            if not access or self._disposed or self._task is not None or self._area != area:
                 return
-        self._start('download', (self._product(), scenes, self._area, self._grid, folder,
-                                 self.mask.isChecked() and self._provider() is satellite_sentinel), access)
+        self._start(mode, (self._product(), scenes, area, self._grid, folder,
+                           self.mask.isChecked() and self._provider() is satellite_sentinel), access)
+
+    def _sequence(self):
+        if self._task is not None or not self._grid:
+            return
+        from .satellite_sequence import choose
+        area = self._area
+        self._area_changed()
+        if area != self._area or not self._grid:
+            return
+        folder = Path(self.folder.text().strip()).expanduser()
+        if not folder.is_absolute() or (folder.exists() and not folder.is_dir()):
+            self.status.setText('Elige una carpeta de salida válida.')
+            return
+        dates = {s['date']: s for group in self._dates for s in group}
+        product = self.product.currentData()
+        scenes = choose(self, [dates[day] for day in sorted(dates)])
+        if scenes and not self._disposed and self._task is None and self._area == area and product == self.product.currentData():
+            self._start_images('sequence', scenes, folder, area)
+
+    def _open_sequence(self):
+        file, _ = QFileDialog.getOpenFileName(self, 'Abrir secuencia de Satélite', self.folder.text(),
+                                             'Secuencia (secuencia.json)')
+        if file:
+            try:
+                self._show_sequence(file)
+            except (ValueError, KeyError, TypeError, OSError) as error:
+                self.status.setText(str(error))
+
+    def _show_sequence(self, file, outline=()):
+        from .satellite_sequence import SequenceDialog
+        player = SequenceDialog(file, self, outline)
+        player.show()
 
     def _choose_ssm_access(self, scenes):
         box = QMessageBox(self)
@@ -858,6 +939,7 @@ class SatelliteDialog(QDialog):
         for card in (self.settings, self.search_box):
             card.setEnabled(not editing and (not busy or searching))
         self.pair_box.setEnabled(not editing and not busy)
+        self.sequence.setEnabled(not editing and not busy)
         self.save.setEnabled(not editing and not busy and bool(self._dates[0]) and self._grid is not None and
                              (not self.pair.isChecked() or (bool(self._dates[1]) and
                               self.date_a.currentData() != self.date_b.currentData())))
@@ -869,13 +951,14 @@ class SatelliteDialog(QDialog):
         self.progress.setVisible(busy)
 
     def _start(self, mode, params, access=None):
-        if mode in ('search', 'download'):
+        if mode in ('search', 'download', 'sequence'):
             self._clear_view()
         self._busy(True, searching=mode == 'search')
         self.progress.setRange(0, 0 if mode == 'search' else 100)
         self.progress.setValue(0)
         self.status.setText({'search': 'Buscando fechas disponibles…',
                              'download': 'Descargando y recortando las imágenes en la misma malla…',
+                             'sequence': 'Preparando las imágenes y las medias de la cuenca…',
                              'archive_open': 'Abriendo consulta de satélite…',
                              'archive_save': 'Guardando consulta de satélite…'}[mode])
         task = self._task = SatelliteTask(mode, self._provider(), params, self._finished, access)
@@ -930,6 +1013,12 @@ class SatelliteDialog(QDialog):
                 if state.get('review'):
                     self.status.setText('Reclasificación recuperada · ' + self._satellite_path.name)
                 return
+            if task.mode == 'sequence':
+                _, _, area, grid, *_ = task.params
+                self._show_sequence(task.result, area.outline(grid))
+                self._offer_folder(Path(task.result).parent)
+                self.status.setText('Secuencia guardada con GeoTIFF y medias de cuenca en CSV.')
+                return
             if self._area != self._read_area():
                 self._area_changed()
                 self.status.setText('La divisoria cambió durante la consulta. Actualizando las fechas…')
@@ -977,7 +1066,7 @@ class SatelliteDialog(QDialog):
         self.credit.setVisible(bool(credit))
         if product['kind'] in ('index', 'rate', 'soil'):
             scale = dict(ramp=satellite_output.palette(key), difference_ramp=satellite_output.palette(key, True),
-                         units={'s1_ssm': 'SSM (%)', 'h40b': 'mm/h'}.get(key, key.split('_')[-1].upper()))
+                         units=product.get('unit') or {'s1_ssm': 'SSM (%)', 'h40b': 'mm/h'}.get(key, key.split('_')[-1].upper()))
         from .satellite_difference import label as difference_label
         scale['difference_label'] = difference_label(result['stats'], 'B − A')
         self.compare.set_images(previews[0], previews[1] if len(days) > 1 else None,
@@ -1152,14 +1241,15 @@ class SatelliteDialog(QDialog):
         coverage = stats['valid_pct']
         percent = ('>99,9' if 99.95 <= coverage < 100 else
                    '<0,1' if 0 < coverage < .05 else _number(coverage))
-        if self._provider() in _SOURCES[1]:
+        if self._provider() in _WEATHER:
             prefix += ' en la cuenca'
         parts = [f'{prefix} {percent} %']
         from .satellite_difference import label as difference_label
         for key, label in (('mean_a', 'Media A'), ('mean_b', 'Media B'), ('change', difference_label(stats))):
             if stats.get(key) is not None:
                 units = {'s1_ssm': ' p. p.' if key == 'change' else ' %', 'h40b': ' mm/h'}
-                unit = units.get(self.product.currentData(), '')
+                unit = (' ' + self._product()['unit'] if self._product().get('unit') else
+                        units.get(self.product.currentData(), ''))
                 tiny = self.product.currentData() == 'h40b' and 0 < abs(stats[key]) < .1
                 parts.append(label + ' ' + _number(stats[key], 2 if unit and not tiny else 4) + unit)
         if not stats['valid_cells']:

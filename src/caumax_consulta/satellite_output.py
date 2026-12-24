@@ -182,9 +182,11 @@ def _stamp(value):
 def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel, progress,
              *, token=None, local_files=None):
     """Write all products in staging. Never overwrite an earlier observation."""
-    from . import satellite_sentinel, satellite_gibs, satellite_ssm, satellite_rainfall, satellite_radar
+    from . import (satellite_sentinel, satellite_gibs, satellite_ssm, satellite_rainfall,
+                   satellite_radar, satellite_opera, satellite_euradclim)
     key = product['id']
-    providers = (satellite_sentinel, satellite_gibs, satellite_ssm, satellite_rainfall, satellite_radar)
+    providers = (satellite_sentinel, satellite_gibs, satellite_ssm, satellite_rainfall,
+                 satellite_radar, satellite_opera, satellite_euradclim)
     if key not in {p['id'] for module in providers for p in module.PRODUCTS}:
         raise ValueError('Producto de satélite desconocido.')
     days = [_stamp(scene['date']) for scene in scenes]
@@ -193,13 +195,17 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
         raise ValueError('Selecciona una fecha o dos fechas diferentes.')
     index = product['kind'] == 'index'
     numeric = index or product['kind'] in ('soil', 'rate')
-    limits = {'soil': (0, 100), 'rate': (0, 200)}.get(product['kind'], (-1, 1))
+    numeric_rain = key.startswith(('opera_', 'euradclim_'))
+    limits = ((0, float('inf')) if numeric_rain else
+              {'soil': (0, 100), 'rate': (0, 200)}.get(product['kind'], (-1, 1)))
     variable = {'soil': 'SSM (%)', 'rate': 'H40B (mm/h)'}.get(
         product['kind'], key.split('_', 1)[-1].upper() if index else 'RGBA')
+    if numeric_rain:
+        variable = f"{product['label']} ({product['unit']})"
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     mask, coarse = _mask(area.polygon, grid)
-    weather = key == 'h40b' or key.startswith(('gibs_', 'aemet_'))
+    weather = numeric_rain or key == 'h40b' or key.startswith(('gibs_', 'aemet_'))
     basin = mask
     if weather and area.buffer_m:
         basin, coarse = _mask(area.basin_polygon, grid)
@@ -231,7 +237,7 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
             def report(p):
                 progress((i * 100 + p * (.4 if fire_pair else 1.)) * .9 / len(scenes))
 
-            if key == 's1_ssm' and local_files:
+            if local_files and (key == 's1_ssm' or provider is satellite_euradclim):
                 image = provider.fetch_local(key, scene, grid, local_files[i], cancel, report)
             elif key == 's1_ssm' and token:
                 image = provider.fetch(key, scene, grid, mask_clouds, cancel, report, token=token)
@@ -302,7 +308,7 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
         convention = satellite_difference.metadata(key, days)
         direction = satellite_difference.direction(key, days)
         stats.update(convention)
-        if key == 'h40b':
+        if key == 'h40b' or numeric_rain:
             for row in rows:
                 label = row['label'].lower()
                 if row['basin']['valid_cells']:
@@ -319,7 +325,7 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
             if common_cells:
                 differences = delta[paired]
                 stats['change'] = float(differences.mean(dtype=np.float64))
-                if key == 'h40b':
+                if key == 'h40b' or numeric_rain:
                     stats.update(min_change=float(differences.min()), max_change=float(differences.max()))
                 del differences
             tag = 'dNBR' if convention else 'B-A'

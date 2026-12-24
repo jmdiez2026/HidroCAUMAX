@@ -44,12 +44,21 @@ def _retained_episode(dialog, session):
     return directory
 
 
+def _project_tabs(dialog):
+    """Translate visible positions to stable tab IDs across different workflows."""
+    tabs = getattr(dialog, 'analysis_tabs', None)
+    if tabs is None:
+        return None, ()
+    return tabs, getattr(dialog, 'analysis_tab_ids', range(tabs.count()))
+
+
 def _save(dialog, destination, session, staging):
     settings = settings_api.capture_settings()
-    tabs = getattr(dialog, 'analysis_tabs', None)
+    tabs, ids = _project_tabs(dialog)
+    position = tabs.currentIndex() if tabs is not None else -1
     payload = dict(settings=settings, session=session, panels=capture_panels(dialog),
                    map=capture_map(QgsProject.instance(), staging, dialog),
-                   tab=tabs.currentIndex() if tabs is not None else -1)
+                   tab=ids[position] if position >= 0 else -1)
     validate_panels(payload['panels'])
     episode = _retained_episode(dialog, session)
     saved = write_archive(destination, payload, episode_dir=episode)
@@ -229,9 +238,9 @@ class PortableProject:
             from .po_clip import track_portable_po_crops
             track_portable_po_crops(dialog, self, layers, project)
         restore_panels(dialog, self.panels)
-        tabs = getattr(dialog, 'analysis_tabs', None)
-        if tabs is not None and 0 <= self.tab < tabs.count():
-            tabs.setCurrentIndex(self.tab)
+        tabs, ids = _project_tabs(dialog)
+        if self.tab in ids:
+            tabs.setCurrentIndex(ids.index(self.tab))
         episode = self.folder / 'episodio'
         dialog._portable_project_path = self.source_path
         dialog._clark_episode_cache = None
