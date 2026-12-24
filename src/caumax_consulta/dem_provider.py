@@ -477,24 +477,27 @@ def _aggregate_project(path, grid, output, cols, rows, cancelled, progress):
 
 def _copy_previous_extent(path, band, aligned, cols, rows, step, fingerprint_for,
                           target, cancelled, allow_partial):
-    """Copy the exact aligned overlap from a validated, nested download."""
+    """Copy the exact aligned overlap from a validated download, including a crop."""
     previous = _open_raster(path)
     width, height = previous.RasterXSize, previous.RasterYSize
     gt = previous.GetGeoTransform()
     left, top = gt[0], gt[3]
     bounds = (left, top-height*step, left+width*step, top)
     col, row = round((left-aligned[0])/step), round((aligned[3]-top)/step)
-    if (col < 0 or row < 0 or col+width > cols or row+height > rows
+    if (col >= cols or row >= rows or col+width <= 0 or row+height <= 0
             or not math.isclose(left, aligned[0]+col*step, abs_tol=1e-7, rel_tol=0)
             or not math.isclose(top, aligned[3]-row*step, abs_tol=1e-7, rel_tol=0)):
-        raise ValueError('El MDT anterior debe estar alineado y dentro de la ampliación.')
+        raise ValueError('El MDT anterior debe estar alineado y solaparse con la nueva extensión.')
     _validate_output(path, target, bounds, width, height, step, fingerprint_for(bounds),
                      cancelled, allow_partial=allow_partial)
+    offset_x, offset_y = max(0, -col), max(0, -row)
+    col, row = max(0, col), max(0, row)
+    width, height = min(width-offset_x, cols-col), min(height-offset_y, rows-row)
     old_band = previous.GetRasterBand(1)
     valid = 0
     for top_row in range(0, height, 128):
         _check(cancelled)
-        array = old_band.ReadAsArray(0, top_row, width, min(128, height-top_row))
+        array = old_band.ReadAsArray(offset_x, offset_y+top_row, width, min(128, height-top_row))
         band.WriteArray(array, col, row+top_row)
         if allow_partial:
             valid += int(_valid_values(array, NODATA).sum())

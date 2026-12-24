@@ -781,18 +781,35 @@ class ResolutionController(QObject):
                                        osr.SpatialReference(wkt=self._query_crs), _reference(25830))
             else:
                 x, y = reference.selected_x, reference.selected_y
+            from .supervised_outlet import ReviewSession
+            session = None
+            if kind == 'select' and key in ('5', '2', '1', '0.5'):
+                active = self.variants[self.active_key]['analysis']
+                if active.diagnostics.get('supervised_outlet') and float(key) < active.cell_width:
+                    reference = active
+                    x, y = active.selected_x, active.selected_y
+                if reference is not None:
+                    session = ReviewSession(reference.area_m2)
             paths = getattr(source, 'local_paths', ())
             directory = results_directory('DelineadoCuenca', uuid4().hex[:12])
             def operation(cancelled, publish):
                 directory.mkdir(parents=True, exist_ok=True)
                 result = delineate(x, y, directory, cancelled, publish,
-                                   reference=reference, step=float(key), local_paths=paths)
+                                   reference=reference, step=float(key), local_paths=paths,
+                                   review_session=session)
                 terrain = result.terrain
                 return dict(analysis=result.analysis, dem_path=terrain.dem_path,
                             directions_path=terrain.directions_path, metadata=dict(terrain.metadata),
                             watershed=result)
             self._on_status('Calculando la cuenca en el punto elegido…')
-            self._start('Cuenca hidrográfica · MDT ' + key + ' m', operation, kind, key)
+            def reviewed_operation(cancelled, publish):
+                from .supervised_outlet import ReviewNeeded
+                try:
+                    return operation(cancelled, publish)
+                except ReviewNeeded as request:
+                    return dict(network=request.network, session=session)
+
+            self._start('Cuenca hidrográfica · MDT ' + key + ' m', reviewed_operation, kind, key)
             return
         option=self._source_option(key) if source is None else source
         if key == '100' and '25' in self.variants and self._base_key != '25':
@@ -1010,6 +1027,18 @@ class ResolutionController(QObject):
         mdt2_source = getattr(task, 'mdt2_source', None)
         if success:
             data=task.payload
+            if self.free_basin and 'network' in data:
+                from .supervised_outlet_dialog import choose_outlet
+                point = choose_outlet(data['network'], self.parent())
+                if self._disposed or task.generation != self._generation:
+                    return
+                if point is None:
+                    self.requested_key = None
+                    self._on_error('Ajuste del cierre cancelado.')
+                    return
+                data['session'].chosen = point
+                self._start('Cuenca hidrográfica · MDT ' + key + ' m', task.operation, task.kind, key)
+                return
             confirm=getattr(task,'confirm_different',None)
             if (confirm is not None and self._rational_25m_refinement(key)
                     and self._is_reference_override(data['analysis'])):

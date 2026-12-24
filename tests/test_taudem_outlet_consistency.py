@@ -275,7 +275,10 @@ class TauDEMOutletConsistencyTests(unittest.TestCase):
             lambda text: self.fail(text))
         self.addCleanup(controller.dispose)
         query = SimpleNamespace(dem_path=str(self.dem))
-        product = lambda *args, **kwargs: SimpleNamespace(dem_path=str(self.dem), analysis=kwargs['outlet_analysis'])
+        def product(*args, **kwargs):
+            return SimpleNamespace(dem_path=str(self.dem), analysis=kwargs['outlet_analysis'],
+                                   tau_d8_path=str(self.directions), caumax_d8_path=str(self.directions))
+
         def finish():
             task = tasks[-1]
             success = task.run()

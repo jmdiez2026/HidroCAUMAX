@@ -1,0 +1,112 @@
+"""Supervised D8 picker: no tiny basins or jumps between branches."""
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+from qgis.core import QgsApplication, QgsCoordinateReferenceSystem
+from qgis.gui import QgsMapCanvas
+from qgis.PyQt.QtWidgets import QMainWindow
+
+from caumax_consulta.supervised_outlet import network_at, validate_basin
+from caumax_consulta.supervised_outlet_dialog import OutletReviewDialog
+
+
+class SupervisedOutletTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QgsApplication.instance() or QgsApplication([], False)
+        cls.wkt = QgsCoordinateReferenceSystem('EPSG:25830').toWkt()
+
+    def setUp(self):
+        self.counts = np.zeros((10, 10), np.uint32)
+        self.codes = np.zeros_like(self.counts)
+        self.counts[3, 3:6] = 60, 130, 55
+        self.codes[3, 3:6] = 1, 4, 16
+        self.counts[4:7, 4] = 131, 135, 140
+        self.codes[4:6, 4] = 4
+        self.click = (400112.5, 4600000-3.5*25)
+
+    def network(self, previous=0):
+        return network_at(self.counts, self.codes, (400000, 4600000), 25,
+                          self.click, previous, self.wkt)
+
+    def test_four_cells_and_collapsed_refinement_never_open(self):
+        with self.assertRaisesRegex(ValueError, '4 celdas'):
+            validate_basin(SimpleNamespace(cell_count=4, area_m2=2500))
+        with self.assertRaisesRegex(ValueError, 'área'):
+            validate_basin(SimpleNamespace(cell_count=100, area_m2=2500), 100000)
+        self.counts[:] = 4
+        with self.assertRaisesRegex(ValueError, 'tramo D8'):
+            self.network()
+
+    def test_choose_branch_and_return_to_junction(self):
+        net = self.network()
+        self.assertEqual(net.proposed, self.click)
+        self.assertEqual(len(net.upstream(net.proposed)), 2)
+        window = QMainWindow()
+        window.canvas = QgsMapCanvas(window)
+        self.addCleanup(window.close)
+        dialog = OutletReviewDialog(net, window)
+        self.addCleanup(dialog.close)
+        dialog.show()
+        self.app.processEvents()
+        self.assertTrue(dialog.branch.isVisible())
+        dialog.branch.setCurrentIndex(1)
+        dialog.up.click()
+        self.assertEqual(dialog.point, (self.click[0]+25, self.click[1]))
+        self.assertFalse(dialog.up.isEnabled())
+        dialog.down.click()
+        self.assertEqual(dialog.point, self.click)
+        dialog.down.click()
+        self.assertEqual(dialog.point[1], self.click[1]-25)
+        dialog.reset.click()
+        self.assertEqual(dialog.point, self.click)
+        self.assertTrue(dialog.confirm.isEnabled())
+
+    def test_parallel_stream_cannot_capture_the_proposal_by_distance_alone(self):
+        self.counts[3:5, 6] = 800, 801
+        self.codes[3, 6] = 4
+        net = self.network(800*625)
+        self.assertEqual(net.proposed[0], self.click[0]+50)
+        self.assertFalse(net.valid(self.click))
+        self.assertTrue(net.valid(net.proposed))
+
+    def test_cancel_during_probe_propagates(self):
+        from caumax_consulta.supervised_outlet import automatic_mdt2
+        a = SimpleNamespace(selected_x=400000, selected_y=4600000, cell_width=25, crs_wkt=self.wkt)
+        with patch('caumax_consulta.free_basin._footprint', return_value=(399900,4599900,400100,4600100)), \
+                patch('caumax_consulta.dem_provider.discover_resolutions', side_effect=InterruptedError):
+            with self.assertRaises(InterruptedError):
+                automatic_mdt2(a, lambda: True)
+
+    def test_equal_areas_on_different_branches_are_rejected(self):
+        from osgeo import ogr
+        def basin(x):
+            square = ogr.CreateGeometryFromWkt(
+                f'POLYGON (({x} 0,{x+100} 0,{x+100} 100,{x} 100,{x} 0))')
+            return SimpleNamespace(geometry_wkb=square.ExportToWkb(), cell_width=25,
+                                   cell_count=16, area_m2=10000)
+        validate_basin(basin(40), 10000, basin(0))
+        with self.assertRaisesRegex(ValueError, 'comparte'):
+            validate_basin(basin(60), 10000, basin(0))
+
+    def test_preliminary_grid_uses_complete_blocks_only(self):
+        from osgeo import gdal
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from caumax_consulta.supervised_outlet import preliminary_grid
+        from caumax_consulta.dem_provider import NODATA
+        with TemporaryDirectory() as root:
+            out = Path(root)/'preview.tif'
+            native = Path(root)/'origin.tif'
+            with gdal.GetDriverByName('GTiff').Create(str(native), 8, 4, 1, gdal.GDT_Float32) as ds:
+                ds.SetProjection(self.wkt)
+                data = np.arange(32, dtype=np.float32).reshape(4,8)
+                data[1,6] = NODATA
+                ds.GetRasterBand(1).WriteArray(data)
+            with patch('caumax_consulta.dem_provider.download_dem', return_value=native):
+                preliminary_grid(None, (0,0,200,100), self.wkt, out, lambda: False, lambda n: None, None)
+            with gdal.Open(str(out)) as ds:
+                self.assertEqual(ds.GetGeoTransform()[1], 100.)
+                self.assertEqual(ds.ReadAsArray().tolist(), [[13.5, NODATA]])

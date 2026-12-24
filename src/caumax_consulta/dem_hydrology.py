@@ -1027,7 +1027,8 @@ def analyze_dem(dem_path, outlet_x, outlet_y, cache_dir,
                 cancelled=lambda: False, progress=lambda n: None, *,
                 reference_area_m2=None, reference_cell_width=None, reference_cell_height=None,
                 snap_enabled=False, snap_radius_m=None, snap_minimum_fraction=0.9,
-                refinement_reference=None, coverage_check=None, require_direction_halo=False):
+                refinement_reference=None, coverage_check=None, require_direction_halo=False,
+                review_session=None, prefer_taudem=False):
     """Return DemResult from a real, native-resolution local DEM.
 
     DEM: north-up, unrotated, metric projected grid with metre elevations.
@@ -1061,6 +1062,8 @@ def analyze_dem(dem_path, outlet_x, outlet_y, cache_dir,
     if not isinstance(snap_enabled, bool):
         raise ValueError("La activación del ajuste debe ser booleana.")
     refinement_enabled = refinement_reference is not None
+    if review_session is not None and (refinement_enabled or snap_enabled):
+        raise ValueError('El cierre supervisado requiere un único ajuste.')
     if refinement_enabled and snap_enabled:
         raise ValueError('El refinamiento espacial y el ajuste legacy no se activan simultáneamente.')
     snap_parameters = (_snap_parameters(reference_area_m2, reference_cell_width,
@@ -1103,6 +1106,14 @@ def analyze_dem(dem_path, outlet_x, outlet_y, cache_dir,
         directions = cache / ("d8_" + key[:32] + ".tif")
         reused = _valid_cache(directions, dataset, key)
         engine = availability_engine()
+        if prefer_taudem and engine.get('kind') == 'taudem':
+            reused = False  # Let TauDEM validate its own D8 cache.
+        elif prefer_taudem:
+            from .taudem_engine import probe_taudem
+            tau = probe_taudem(required_tools=('pitremove', 'd8flowdir'))
+            if tau['available']:
+                engine = dict(available=True, kind='taudem', path=tau.get('bin_dir', ''))
+                reused = False
         routing = {'engine': 'GRASS r.watershed', 'engine_flags': '-s -m',
                    'engine_path': engine.get('path', '') if engine.get('kind', 'grass') == 'grass' else '',
                    'conditioning': 'least-cost drainage of depressions and flats',
@@ -1152,6 +1163,12 @@ def analyze_dem(dem_path, outlet_x, outlet_y, cache_dir,
         accumulation_path = None
         accumulation_reused = False
         effective = selected
+        if review_session is not None:
+            original = (outlet_x, outlet_y)
+            outlet_x, outlet_y = review_session.select(
+                directions, selected, original, cancelled, lambda f: progress(65+9*f))
+            effective = cell_at_point(outlet_x, outlet_y, transform[0],
+                transform[3]+rows*transform[5], transform[0]+cols*transform[1], transform[3], cols, rows)
         if snap_enabled or refinement_enabled:
             counts, accumulation_path, accumulation_reused = _accumulation(
                 directions, cancelled, lambda fraction: progress(65 + min(8, int(fraction * 8))))
@@ -1225,12 +1242,19 @@ def analyze_dem(dem_path, outlet_x, outlet_y, cache_dir,
                              cancelled=cancelled, upstream_only=False,
                              progress=lambda n: progress(75 + min(24, int(24 * n / max(count, 1)))))
     diagnostic = dict(analysis.diagnostics)
+    if review_session is not None:
+        metadata['outlet_snapped_to_channel'] = True
+        diagnostic['supervised_outlet'] = {
+            'original': list(original), 'chosen': [outlet_x, outlet_y],
+            'distance_m': math.dist(original, (outlet_x, outlet_y)),
+            'previous_area_m2': review_session.previous_area,
+        }
     diagnostic["dem_hydrology"] = metadata
     if snap is not None:
         diagnostic["outlet_snap"] = snap
     if routing['engine'] == 'TauDEM':
         routing_note = ('Direcciones Esri-D8 calculadas con PitRemove y D8FlowDir, a resolución original, '
-            'al no disponer de GRASS. El MDT rellenado se usa exclusivamente para dirigir el flujo; '
+            'con TauDEM. El MDT rellenado se usa exclusivamente para dirigir el flujo; '
             'las cotas, el TRI y la pendiente local se calculan sobre el MDT original. '
             'Esta delimitación no ejecuta Threshold ni StreamNet.')
     else:

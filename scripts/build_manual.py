@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.301'
+REVISION = '1.0.302'
 REVIEW_DATE = '24/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -767,6 +767,8 @@ class Contents(Flowable):
             canvas.setFillColor(BLUE)
             canvas.setFont('HCMbold', 9)
             canvas.drawString(x + 5, y + step / 2 - 3, f'{i + 3:02d}')
+            if title == 'Erosividad de la lluvia: Factor R - USLE (INES, 25x25m)':
+                title = 'Erosividad de la lluvia · Factor R (INES)'
             line = Paragraph(escape(title).replace('P₀', 'P<sub rise="2">0</sub>'), style)
             _, h = line.wrap(210, step)
             if h > step:
@@ -841,16 +843,15 @@ class Guide(Flowable):
 
 ADDITIONS = application_pages() + hydrograph_pages() + hydraulics_pages() + siose_pages()
 ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
-    para('Pulsa <b>Cuenca hidrográfica</b> junto al logotipo y elige un cierre peninsular. La red precalculada ya contiene el D8. Desde un MDT, el motor prepara sumideros y calcula D8. La acumulación y la red de cauces se obtienen sin usar su umbral para recortar la divisoria.'),
-    Image(str(FIGURES / 'cierre-libre.png'), width=365, height=365 * 680 / 960),
-    para('1. Elige el punto de cierre', 'h2'),
-    para('<b>Con el ratón</b> está activo al abrir. Acércate con la rueda y haz clic en el mapa para iniciar el cálculo. Usa <b>Desplazar</b> para mover el mapa sin elegir un cierre.'),
-    para('En <b>Coordenadas</b>, elige el sistema de referencia (SRC) y escribe X e Y. En grados decimales, X es la longitud e Y la latitud. En <b>SHP de puntos</b>, abre un archivo con su proyección o elige una capa de QGIS y selecciona el punto. Puedes comprobarlo con <b>Localizar</b>. Pulsa <b>Delinear cuenca</b>.'),
-    para('2. Comprueba el cauce y la resolución', 'h2'),
-    para('La <b>red oficial de 25 m</b> consulta las direcciones por bloques y obtiene después elevaciones de la cuenca y su halo. Cubre España. Para una cabecera fuera de España, aporta una <b>red D8 local</b> de 5 o 25 m con toda la cuenca. Para una cuenca pequeña puedes <b>Calcular desde MDT05</b>.'),
-    para('La cruz roja marca el clic y el círculo azul el cauce sugerido. Compara la distancia y el área y pulsa <b>Conservar el clic</b> o <b>Usar el cauce cercano</b>. Si faltan direcciones aguas arriba, el complemento identifica el corte y detiene el delineado.'),
-    para('3. Continúa con la misma divisoria', 'h2'),
-    para('Parte de 25 m. En Análisis de cuenca, pulsa <b>Afinar MDT…</b> para probar 5 m, 2 m o una malla más fina donde haya datos. <b>Satélite</b> e <b>Hidrograma</b> utilizan la divisoria activa. <b>Guardar</b> la conserva en el <b>.hidrocuenca</b>.'),
+    para('En <b>Cuenca hidrográfica</b>, elige <b>Supervisado · 100 → 25 m</b>. La primera malla usa medias de 4 × 4 cotas del MDT25. La segunda reutiliza esas cotas, amplía el terreno si hace falta y calcula el drenaje D8.'),
+    para('1. Marca el punto de cierre', 'h2'),
+    para('Elige <b>Con el ratón</b> y haz clic en el mapa. También puedes usar <b>Coordenadas</b> con su SRC o <b>SHP de puntos</b> y pulsar <b>Delinear cuenca</b>.'),
+    Image(str(FIGURES / 'cierre-libre.png'), width=360, height=270),
+    para('2. Revisa el cauce y confirma', 'h2'),
+    para('La cruz roja señala el punto inicial. El círculo naranja propone un cierre sobre la red azul. Usa <b>Aguas arriba</b> o <b>Aguas abajo</b> para avanzar una celda. En una confluencia, elige el ramal por orientación y área. Pulsa <b>Aceptar cierre</b> o cancela para elegir otro punto. El área es provisional hasta verificar la cabecera.'),
+    para('3. Afina la divisoria', 'h2'),
+    para('En <b>Afinar MDT…</b>, elige 5 m o 2 m si hay descarga comprobada en el cierre. Revisa el nuevo ajuste. Si falta cobertura o cancelas, se conserva la cuenca anterior. El análisis descarta cuencas de menos de ocho celdas. Al afinar, bloquea áreas inferiores a la mitad o superiores al doble y exige un solape mínimo del 50 % de la cuenca menor.'),
+    para('En <b>Red de drenaje</b> también puedes elegir el D8 oficial del MITECO para España o una red local continua de 5 o 25 m para cabeceras transfronterizas.'),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('En el ejemplo de Artana, comprueba el área del MDT25 en <b>Morfometría</b>. Elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. La cuarta pestaña es <b>Agroclimático</b>. Abre <b>Método racional</b> desde esta ventana para calcular el caudal.'),

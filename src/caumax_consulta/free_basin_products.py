@@ -151,7 +151,7 @@ def export_grid(source, destination, cancelled=lambda: False, progress=lambda va
         path.replace(destination)
 
 
-def redelineate(result, x, y, directory, cancelled, publish, *, click_epsg=None):
+def redelineate(result, x, y, directory, cancelled, publish, *, click_epsg=None, review_session=None):
     """Reposition a closure using precisely the D8 and MDT shown in the picker."""
     from .dem_hydrology import _preflight_analysis, DemResult
     from .continuous_d8 import _reference, transform_point
@@ -169,10 +169,24 @@ def redelineate(result, x, y, directory, cancelled, publish, *, click_epsg=None)
     grid = None
     bounds = (geo[0], geo[3]+rows*geo[5], geo[0]+cols*geo[1], geo[3])
 
+    original = x, y
+
+    def restart():
+        return delineate(*review_session.extended_point, directory, cancelled, publish,
+                         step=geo[1], review_session=review_session)
+
+    if review_session and review_session.extended_point:
+        return restart()
+
     def extend(message):
         if geo[1] in (5., INITIAL_RESOLUTION):
             publish(f'Ampliando el MDT{geo[1]:g} para el nuevo cierre…', 0)
             xx, yy = transform_point(x, y, grid_crs, _reference(25830))
+            if review_session is not None:
+                # A different grid must be reviewed again, even at the same scale.
+                review_session.extended_point = xx, yy
+                review_session.chosen = None
+                return restart()
             return delineate(xx, yy, directory, cancelled, publish, step=geo[1])
         raise ValueError(message + ' Desmarca «Conservar MDT» para delimitar primero a 25 m.')
 
@@ -182,6 +196,10 @@ def redelineate(result, x, y, directory, cancelled, publish, *, click_epsg=None)
         return extend('Punto fuera de la malla activa.')
     if geo[1] in (5., INITIAL_RESOLUTION) and any(_near_edges((x, y, x, y), bounds, geo[1])):
         return extend('El cierre se aproxima al borde del MDT activo.')
+    if review_session is not None:
+        x, y = review_session.select(old.directions_path, selected, original, cancelled,
+                                     lambda f: publish('Leyendo red D8…', 20*f))
+        selected = cell_at_point(x, y, *bounds, cols, rows)
     publish('Comprobando el nuevo cierre en la red D8…', 0)
     try:
         count, window, boundary, memory = _preflight_analysis(
@@ -205,6 +223,13 @@ def redelineate(result, x, y, directory, cancelled, publish, *, click_epsg=None)
                     outlet_snapped_to_channel=False, outlet_reference_checked=False)
     analysis = replace(analysis, diagnostics=dict(analysis.diagnostics, dem_hydrology=metadata),
                        notes=(*analysis.notes, f'Cierre elegido sobre la red D8 activa. {result.provider}.'))
+    if review_session is not None:
+        from .supervised_outlet import automatic_mdt2, validate_basin
+        validate_basin(analysis)
+        metadata['outlet_snapped_to_channel'] = True
+        analysis = replace(analysis, diagnostics=dict(analysis.diagnostics, supervised_outlet={
+            'original': list(original), 'chosen': [x,y], 'distance_m': math.dist(original, (x,y)),
+            'previous_area_m2': 0, 'automatic_mdt2': (geo[1] > 2 and automatic_mdt2(analysis, cancelled))}))
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     # A previous project can own temporary files. Its dialog closes on success.

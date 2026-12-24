@@ -3957,7 +3957,11 @@ class BasinDialog(QDialog):
             return []
         current = min(self.analysis.cell_width, self.analysis.cell_height)
         offered = {option['key'] for option in controller.options if option.get('available')}
-        return [key for key in ('5', '2', '1', '0.5') if float(key) < current
+        review = getattr(self.analysis, 'diagnostics', {}).get('supervised_outlet')
+        keys = ('5', '2', '1', '0.5')
+        if review:
+            keys = ('5', '2') if review.get('automatic_mdt2') or '2' in controller.variants else ('5',)
+        return [key for key in keys if float(key) < current
                 and key in offered and key in self.resolution_checkboxes
                 and self.resolution_checkboxes[key].isEnabled()]
 
@@ -4109,6 +4113,12 @@ class BasinDialog(QDialog):
         self._refresh_basin_hydrology_controls()
         if was_pending:
             self._resume_pending_po_reference()
+        if request is not None and is_free_basin_query(self.query):
+            if (str(text) == 'Ajuste del cierre cancelado.' or
+                    self.analysis.diagnostics.get('supervised_outlet')):
+                # A rejected closure or a failed coverage check leaves the
+                # active basin in place. Local sheets have their own button.
+                return
         if request is not None:
             reason = str(text) + '\nSe conserva la cuenca y el MDT anteriores.'
             key, automatic = request

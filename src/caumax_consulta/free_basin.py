@@ -92,16 +92,29 @@ class _ExtendCoverage(Exception):
 
 
 def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda text, percent: None,
-                     *, reference=None, step=INITIAL_RESOLUTION, local_paths=(), standalone=False):
+                     *, reference=None, step=INITIAL_RESOLUTION, local_paths=(), standalone=False,
+                     review_session=None, preview_session=None):
     """Use 25 m terrain and enlarge until the contributing basin is entirely covered.
 
-    No snapping to a CAUMAX river or an accumulation maximum is performed.
+    Optional supervised mode first estimates an envelope at 100 m. Only
+    the user-approved D8 centre determines the final contributing cells.
     The original point and effective containing-cell centre remain distinct.
     A truncated watershed is never returned, even after the last retry.
     """
     x, y = float(x), float(y)
+    if preview_session is not None and (step != 100 or reference is not None or not standalone):
+        raise ValueError('La malla preliminar debe ser de 100 m.')
+    if review_session is not None and reference is None and step == 25:
+        if review_session.preview is None:
+            preview = build_free_basin(x, y, directory, cancelled,
+                lambda text, value: publish('Preliminar · '+text, value*.25),
+                step=100., standalone=True, preview_session=review_session)
+            review_session.preview = preview.analysis
+        reference = review_session.preview
+        if reference.cell_count >= 40:
+            review_session.previous_area = reference.area_m2
     if reference is None and (step != INITIAL_RESOLUTION or local_paths):
-        if not (standalone and step == 5 and not local_paths):
+        if not (standalone and (step == 5 or preview_session is not None) and not local_paths):
             raise ValueError('La primera delimitación necesita el MDT25 oficial.')
     if reference is not None and (reference.selected_x, reference.selected_y) != (x, y):
         raise ValueError('La delimitación de referencia corresponde a otro cierre.')
@@ -133,7 +146,11 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
     check()
     label = f'MDT{step:g}'.replace('.', ',')
     option = regional = None
-    if not local_paths:
+    session = preview_session or review_session
+    native_step = 25. if step == 100 else step
+    if session and session.option is not None:
+        option, regional = session.option
+    elif not local_paths:
         message = f'Comprobando cobertura oficial del {label}…'
         publish(message, 0)
         # Probe at the actual outlet, including when a coastal basin's bounding
@@ -144,18 +161,21 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             regional = _Mdt2Source(cache_tag='peninsula', resolution_m=step)
         try:
             options = discover_resolutions(probe, wkt, cancelled=cancelled,
-                progress=lambda p: publish(message, p * .05), resolutions=(step,))
+                progress=lambda p: publish(message, p * .05), resolutions=(native_step,))
         except (ConnectionError, ValueError):
             if regional is None:
                 raise
             options = []
-        option = next((o for o in options if o.resolution_m == step and o.available), None)
+        option = next((o for o in options if o.resolution_m == native_step and o.available), None)
         if option is None and regional is None:
-            reason = next((o.status for o in options if o.resolution_m == step), '')
+            reason = next((o.status for o in options if o.resolution_m == native_step), '')
             if step < 25:
                 reason += ' Puedes abrir hojas GeoTIFF con «MDT local…».'
             raise ValueError(f'No se ha podido obtener el {label} oficial. ' + reason)
-    previous_signature = previous_dem = None
+        if session:
+            session.option = option, regional
+    previous_signature = None
+    previous_dem = session.native if session and step == 25 else None
     previous_gap = None
     attempt = 0
     while True:
@@ -174,7 +194,15 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
         def progress(p):
             publish(tag + (' · leyendo hojas' if local_paths else ' · descargando'), 5 + .40 * p)
 
-        if local_paths:
+        if review_session and attempt == 1 and review_session.dem is not None:
+            dem = previous_dem = review_session.dem
+        elif preview_session is not None:
+            from .supervised_outlet import preliminary_grid
+            previous_dem = preliminary_grid(option, bounds, wkt, destination,
+                                            cancelled, progress, previous_dem)
+            preview_session.native = previous_dem
+            dem = destination
+        elif local_paths:
             from .local_mdt2 import prepare_local_mdt2
             dem = prepare_local_mdt2(local_paths, bounds, wkt, destination,
                                      cancelled=cancelled, progress=progress, step=step)
@@ -185,6 +213,8 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             dem = download_dem(option, bounds, wkt, destination, cancelled=cancelled,
                                progress=progress, allow_partial=standalone, reuse_from=previous_dem)
             previous_dem = dem
+        if review_session and attempt == 1:
+            review_session.dem = dem
         check()
         def verify_coverage(mask, window, boundary, grid):
             col, row, width, height = window
@@ -200,7 +230,8 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
         try:
             result = analyze_dem(dem, x, y, local / 'hidrologia', cancelled=cancelled,
                 progress=lambda p: publish(tag + ' · calculando D8 y divisoria', 45 + .54 * p),
-                snap_enabled=False, coverage_check=verify_coverage, require_direction_halo=standalone)
+                snap_enabled=False, coverage_check=verify_coverage, require_direction_halo=standalone,
+                review_session=review_session, prefer_taudem=session is not None)
         except _ExtendCoverage as retry:
             edges, previous_signature = retry.edges, retry.signature
         except IncompleteD8Coverage as gap:
@@ -217,6 +248,14 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             if standalone and result.analysis.diagnostics.get('tri_excluded_cells', 0):
                 raise ValueError('La divisoria limita con una zona sin cotas del MDT. '
                                  'No se puede comprobar que la cuenca esté completa.')
+            if review_session:
+                from .supervised_outlet import validate_basin
+                validate_basin(result.analysis, review_session.previous_area, reference)
+                if step in (25, 5):
+                    from .supervised_outlet import automatic_mdt2
+                    publish('Comprobando descarga automática de 2 m en el cierre…', 99)
+                    result.analysis.diagnostics['supervised_outlet']['automatic_mdt2'] = (
+                        automatic_mdt2(result.analysis, cancelled))
             publish('Divisoria verificada en dos extensiones del MDT', 100)
             return result
         check()

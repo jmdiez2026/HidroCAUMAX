@@ -409,7 +409,12 @@ class NativeCaumaxPlugin(QObject):
         query = NativeQuery(None, None, a.selected_x, a.selected_y,
             QgsCoordinateReferenceSystem.fromWkt(a.crs_wkt), result.terrain.directions_path,
             result.terrain.dem_path, 'Cuenca hidrográfica · cierre libre', source_kind='free_basin')
-        return self._show_free_analysis(query, result=result)
+        from .supervised_outlet import validate_basin
+        validate_basin(a)
+        dialog = self._show_free_analysis(query, result=result)
+        if a.diagnostics.get('supervised_outlet') and a.cell_width > 2:
+            QTimer.singleShot(0, dialog._offer_finer_mdt)
+        return dialog
 
     def _show_free_analysis(self, query, *, result=None, saved=None, project=None):
         """One live BasinDialog provides the active resolution to both tools."""
