@@ -1,0 +1,5 @@
+Malla regional de demostración para **Cuenca hidrográfica → Red D8 local · 5 × 5 m o 25 × 25 m** en HidroCAUMAX 1.0.300. Selecciona el GeoTIFF y escribe **X 847837,5 e Y 4651412,5** en EPSG:25830 para probar el cierre en el Segre, aguas abajo de Rialb. La prueba de trazado obtuvo **3.325,999 km²** e incluyó cabeceras en Francia y Andorra. El complemento obtiene las cotas del área vertiente después de leer la red.
+
+El archivo cubre un recorte regional. Si un cierre necesita direcciones aguas arriba fuera del recorte, el complemento avisa de que la delimitación puede quedar incompleta.
+
+**Fuente y tratamiento.** Datos derivados y modificados a partir de EU-DEM v1.1 (2016), Copernicus Land Monitoring Service y Agencia Europea de Medio Ambiente, distribuidos por GeoCubes Europe y FGI (2023). GeoCubes distribuye el original de 25 m en una malla intermedia de 10 m. HidroCAUMAX reproyectó las cotas a ETRS89 / UTM 30N en celdas de 25 m, calculó el drenaje de flujo único con GRASS `r.watershed` y codificó las direcciones como Esri D8. Producto experimental de HidroCAUMAX. [Datos y condiciones de reutilización](https://b2share.eudat.eu/records/yf8g0-pcq10)
