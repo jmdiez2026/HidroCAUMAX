@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- **Cuenca hidrográfica** amplía el MDT de 25 m hacia los bordes que alcanza la cuenca, reutiliza el terreno descargado y comprueba la divisoria con una extensión mayor. **Nuevo punto** amplía también la cobertura cuando el MDT25 está activo. El análisis avisa si faltan cotas que impiden verificar la cuenca completa.
+
 - En una secuencia de **AEMET PPI**, pulsa **Combinar AEMET + OPERA**. Descarga las intensidades de OPERA y reparte sus láminas en una malla fina con el patrón de AEMET. Permite generar lluvia en intervalos de 10 o 15 min, revisar los huecos y exportar el resultado a HEC-DSS.
 
 - En **Satélite → Secuencia → Exportar HEC-DSS**, prepara la lluvia distribuida para ModClark en HEC-HMS. Exporta láminas en mm en un DSS-7, una ficha de mallas, un control de simulación en UTC y un informe de cobertura. Permite conservar la rejilla, alinear con un GeoTIFF o usar SHG.

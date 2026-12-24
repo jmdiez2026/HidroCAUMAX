@@ -11,3 +11,7 @@
 
 - Cuando cambies una función, un control o el contenido de un proyecto, actualiza en el mismo cambio los pasos y ejemplos afectados en `scripts/build_manual.py` o `scripts/manual_*.py`. Revisa las capturas de `scripts/manual_assets/` y la edición, revisión y fecha de la portada.
 - Genera la ayuda con `python scripts/build_manual.py`. Comprueba las páginas modificadas, el índice y los enlaces del visor con `tests/test_manual_dialog.py` en QGIS. Antes de distribuir el complemento, verifica que el PDF, las vistas PNG y `pages.json` corresponden a esa generación.
+
+## Publicación en GitHub
+
+- Publica los cambios solicitados para HidroCAUMAX en el repositorio `jmdiez2026/HidroCAUMAX` cuando estén validados. Si el cambio se instala en QGIS, usa la publicación del complemento y comprueba el índice que consulta «Actualizar». Sigue cualquier excepción que indique el usuario.
