@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Morfología avanzada de la cuenca**, usa la rueda y arrastra el mapa. **Encajar** recupera la vista completa. Elige **Google Satellite**, **Relieve MDT** o **Altimetría 3D** y gira la perspectiva. **Ver en QGIS** crea una capa cartográfica en planta que sigue la fila seleccionada y permanece al cerrar el visor.
+
 - En **Cuenca hidrográfica → Supervisado**, marca el punto. La malla preliminar de 100 m usa la media de bloques de 4 × 4 cotas del MDT25. Revisa la red de 25 m, desplaza el círculo naranja con **Aguas arriba** o **Aguas abajo** y pulsa **Aceptar cierre**. En una confluencia, selecciona el ramal antes de subir. **Afinar MDT…** permite volver a revisar el cierre a 5 m y a 2 m donde se comprueba la descarga. Si se cancela o se detecta una divisoria incoherente, se conserva la cuenca activa.
 
 - **Cuenca hidrográfica** muestra el clic y el cauce propuesto antes de mover el cierre. Si faltan direcciones aguas arriba, identifica el hueco y evita abrir una divisoria truncada. **Afinar MDT…** ofrece las resoluciones disponibles por debajo de la malla activa.

@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.302",
+  "revision": "1.0.303",
   "titles": [
     "Portada",
     "Índice",
@@ -2182,9 +2182,9 @@
       }
     ]
   ],
-  "pdf_sha256": "51563a024717c1c3defd33d778fb7e874c3b5f2d4249fa24a1cd3603f19e583e",
+  "pdf_sha256": "ad88a42ab0efed777f12f0679e69a88690ab713484342346e0debade715b9404",
   "sources_sha256": {
-    "scripts/build_manual.py": "38466ee733c1abfaaff563a56694ecea722ace1acf49137b140dfa1caa97fc70",
+    "scripts/build_manual.py": "29dc171e1e9fb2c6b47632798f8ef0c5da4b0da21f3463599b22d2cdfe6060d2",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",
@@ -2216,7 +2216,7 @@
     "scripts/manual_assets/mdt-06-pendientes.png": "b00221b70776bb9e39d279da0a0999b8ec4be35c3b6e43cf474e2a251bd6c17b",
     "scripts/manual_assets/mdt-07-relieve.png": "ca83d56c2398008a4954f87723fafe6c66941c23199b4788afe4c47e38abd3dd",
     "scripts/manual_assets/mdt-08-capaspord8.png": "5d79c1202b9d69aca4f97457968bd5e14b859e074a90bd77345e60c8d4a128a0",
-    "scripts/manual_assets/morfologia-avanzada.png": "d8934112c2aff7a9f69079302944c103adae85c179771fa78afe44eccad2c5c2",
+    "scripts/manual_assets/morfologia-avanzada.png": "c0d99f0e5bc191f0bbbd16510ee0c4d94ac50cbe3b590321b4ff88a0f5829821",
     "scripts/manual_assets/po-02-clases.png": "1a0a337bd10e9d9bbf8a36640044604bf3268015e6b53e3ff54862c224c02704",
     "scripts/manual_assets/po-03-interpretacion.png": "c2937df0cfc00c79d4b71839e7e0dc76dfe2fb44643bf6aa8a62a3fdd6cfde79",
     "scripts/manual_assets/po-04-selector.png": "a4ad37c52be4de4e6253ebe91592a7256bbf117d5e9e1c1516a734d4b71dd4dc",

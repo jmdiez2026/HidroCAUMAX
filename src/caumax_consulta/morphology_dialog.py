@@ -10,7 +10,8 @@ from qgis.PyQt.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialo
 
 from .basin_morphology import calculate
 from .drainage_threshold import recommended_threshold
-from .morphology_charts import draw_map, draw_plot, export, fmt
+from .morphology_charts import draw_plot, export, fmt
+from .morphology_map import BasinMap
 
 
 class _Compute(QgsTask):
@@ -34,12 +35,11 @@ class _Compute(QgsTask):
             self.callback(self,success)
 
 
-class _View(QWidget):
-    def __init__(self,dialog,chart=False):
+class _Chart(QWidget):
+    def __init__(self,dialog):
         super().__init__(dialog)
         self.dialog = dialog
-        self.chart = chart
-        self.setMinimumSize(310,158 if chart else 185)
+        self.setMinimumSize(310,158)
 
     def paintEvent(self, event):
         d = self.dialog
@@ -49,18 +49,13 @@ class _View(QWidget):
         try:
             mode = d.mode.currentText()
             rect = QRectF(self.rect())
-            if self.chart:
-                draw_plot(painter,rect,d.data,d.analysis,mode,d.field,d.selected,d.relative.isChecked())
-            else:
-                draw_map(painter,rect,d.data,d.field,dimensions=mode=='Dimensiones',
-                         network=mode=='Red D8',selected=d.selected,
-                         section=d.selected if mode=='Dimensiones' and d.selected>=0 else None)
+            draw_plot(painter,rect,d.data,d.analysis,mode,d.field,d.selected,d.relative.isChecked())
         finally:
             painter.end()
 
     def mousePressEvent(self,event):
         d = self.dialog
-        if not self.chart or not d.data or d.mode.currentText()=='Hipsometría':
+        if not d.data or d.mode.currentText()=='Hipsometría':
             return
         fraction = min(1.,max(0.,(event.pos().x()-52)/max(1,self.width()-73)))
         if d.mode.currentText()=='Dimensiones':
@@ -108,14 +103,54 @@ class MorphologyDialog(QDialog):
         left = QWidget(self.split)
         stack = QVBoxLayout(left)
         stack.setContentsMargins(0,0,0,0)
-        self.map = _View(self)
-        self.chart = _View(self,chart=True)
+        self.background = QComboBox(self)
+        self.background.setAccessibleName('Fondo del mapa')
+        for label,key in [('Sin fondo','plain'),('Google Satellite','satellite'),
+                          ('Relieve MDT','relief'),('Altimetría 3D','3d')]:
+            self.background.addItem(label,key)
+        self.map = BasinMap(self)
+        self.chart = _Chart(self)
+        tools = QHBoxLayout()
+        tools.setSpacing(4)
+        tools.addWidget(self.background,1)
+        self.rotate = QPushButton('Girar',self)
+        self.rotate.setToolTip('Girar la perspectiva 45°')
+        self.rotate.setAutoDefault(False)
+        self.rotate.clicked.connect(self.map.orbit)
+        self.rotate.hide()
+        tools.addWidget(self.rotate)
+        self.background.currentIndexChanged.connect(
+            lambda *_: self.rotate.setVisible(self.background.currentData()=='3d'))
+        self.background.currentIndexChanged.connect(self.map.refresh)
+        self.background.currentIndexChanged.connect(lambda *_: self.link and self.link.schedule())
+        for label,help_text,callback in (
+                ('−','Alejar',lambda: self.map.zoom_by(-1)),
+                ('+','Acercar',lambda: self.map.zoom_by(1)),
+                ('Encajar','Volver a la cuenca completa',self.map.fit)):
+            button = QPushButton(label,self)
+            button.setAccessibleName(help_text)
+            button.setToolTip(help_text)
+            button.setAutoDefault(False)
+            button.setFixedWidth(30 if len(label)==1 else button.sizeHint().width())
+            button.clicked.connect(callback)
+            tools.addWidget(button)
+        stack.addLayout(tools)
+        self.link = None
         self.legend = QLabel(self)
         self.legend.setWordWrap(True)
         self.legend.setStyleSheet('color:#21455c; padding:3px;')
-        stack.addWidget(self.map,5)
-        stack.addWidget(self.legend)
-        stack.addWidget(self.chart,4)
+        panels = QSplitter(Qt.Vertical,left)
+        panels.setChildrenCollapsible(False)
+        panels.setHandleWidth(7)
+        panels.setStyleSheet('QSplitter::handle:vertical {background:#ccdce0; border:2px solid #eef4f5;}')
+        upper = QWidget(panels)
+        group = QVBoxLayout(upper)
+        group.setContentsMargins(0,0,0,0)
+        group.addWidget(self.map,1)
+        group.addWidget(self.legend)
+        panels.addWidget(self.chart)
+        panels.setSizes([340,215])
+        stack.addWidget(panels)
         self.table = QTableWidget(self.split)
         self.table.setMinimumWidth(280)
         self.table.setAlternatingRowColors(True)
@@ -136,6 +171,11 @@ class MorphologyDialog(QDialog):
         self.reset = QPushButton('Mostrar todo',self)
         self.reset.clicked.connect(self.clear_highlight)
         actions.addWidget(self.reset)
+        self.qgis = QPushButton('Ver en QGIS',self)
+        self.qgis.setToolTip('Crea una capa en planta y vincula la selección. La perspectiva se muestra solo aquí.')
+        self.qgis.clicked.connect(self.show_qgis)
+        self.qgis.setEnabled(False)
+        actions.addWidget(self.qgis)
         actions.addStretch()
         self.csv = QPushButton('Exportar CSV',self)
         self.pdf = QPushButton('Informe morfológico (PDF)',self)
@@ -149,7 +189,20 @@ class MorphologyDialog(QDialog):
         root.addLayout(actions)
         self.finished.connect(self.stop)
 
+    def show_qgis(self):
+        if not self.data:
+            return
+        from .morphology_layer import MorphologyLayer
+        try:
+            if self.link is None:
+                self.link = MorphologyLayer(self)
+            self.link.show()
+        except (RuntimeError, ValueError, OSError) as exc:
+            self.link = None
+            self.status.setText('No se pudo mostrar la capa. '+str(exc))
+
     def stop(self,*_):
+        self.map.stop()
         if self.task is not None:
             self.task.callback = None
             self.task.cancel()
@@ -166,6 +219,8 @@ class MorphologyDialog(QDialog):
             return
         if self.analysis is basin.analysis and (self.data is not None or self.task is not None):
             return
+        self.link = None
+        self.map.fit()
         a = self.analysis = basin.analysis
         self.title.setText(f'Morfología    ·    {fmt(a.area_m2/1e6,6)} km²    ·    MDT {fmt(a.cell_width)} m'
                            f'    ·    X {fmt(a.outlet_x)}    Y {fmt(a.outlet_y)}')
@@ -177,6 +232,12 @@ class MorphologyDialog(QDialog):
 
     def _busy(self,message):
         self.data = None
+        if not self.analysis:
+            self.link = None
+        self.map.mesh = self.map.base = self.map.cache = self.map.photo = None
+        self.qgis.setEnabled(False)
+        if not self.link:
+            self.qgis.setText('Ver en QGIS')
         self.status.setText(message)
         self.table.setRowCount(0)
         for control in (self.mode,self.reset,self.csv,self.pdf,self.relative,self.apply,self.threshold):
@@ -210,6 +271,14 @@ class MorphologyDialog(QDialog):
             self.status.setText(task.error or 'Cálculo cancelado.')
             return
         self.data = task.result
+        if self.link:
+            self.link.new_grid()
+        self.qgis.setEnabled(True)
+        for index in (2,3):
+            self.background.model().item(index).setEnabled(self.data.terrain is not None)
+        if self.data.terrain is None and self.background.currentIndex() in (2,3):
+            self.background.setCurrentIndex(0)
+        self.map.refresh()
         for control in (self.mode,self.reset,self.csv,self.pdf,self.relative):
             control.setEnabled(True)
         previous=self.mode.currentText()
@@ -282,6 +351,8 @@ class MorphologyDialog(QDialog):
         self.table.blockSignals(False)
         self.map.update()
         self.chart.update()
+        if self.link and self.data:
+            self.link.schedule()
 
     def clear_highlight(self):
         self.render_data()
@@ -297,6 +368,8 @@ class MorphologyDialog(QDialog):
             self.legend.setText(f'Sección a {fmt(s,2)} m del origen del eje. Anchura continua de {fmt(width,2)} m.')
         self.map.update()
         self.chart.update()
+        if self.link and self.data:
+            self.link.schedule()
 
     def save(self,suffix):
         if self.data is None:

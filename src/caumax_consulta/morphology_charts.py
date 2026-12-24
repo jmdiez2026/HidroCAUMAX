@@ -61,6 +61,22 @@ def draw_map(p, box, data, field=None, *, dimensions=False, network=False, selec
         return
     rect = QRectF(box.center().x()-width*scale/2,box.center().y()-height*scale/2,
                   width*scale,height*scale)
+    paint_layers(p,rect,data,field,dimensions,network,selected,section)
+    map_key(p,box,data,field,network,scale)
+    p.restore()
+
+
+def mapped_rect(bounds, frame, scale, center):
+    west,south,east,north = bounds
+    return QRectF(frame.center().x()+(west-center[0])*scale,
+                  frame.center().y()+(center[1]-north)*scale,(east-west)*scale,(north-south)*scale)
+
+
+def paint_layers(p,rect,data,field,dimensions,network,selected,section,backdrop=False):
+    p.save()
+    p.setRenderHint(QPainter.Antialiasing)
+    west,south,east,north = data.extent
+    scale = rect.width()/(east-west)
     def xy(pt):
         return QPointF(rect.left()+scale*(pt[0]-west),rect.top()+scale*(north-pt[1]))
     def path(points, color, size, style=Qt.SolidLine):
@@ -71,14 +87,20 @@ def draw_map(p, box, data, field=None, *, dimensions=False, network=False, selec
         p.drawPolyline(QPolygonF([xy(a) for a in points]))
     field = field or data.distributions[0]
     colors = _ramp(len(field.area),False)
-    p.setOpacity(.34 if network else .8 if dimensions else 1.)
+    opacity = (.18 if dimensions or network else .42) if backdrop else (.34 if network else .8 if dimensions else 1.)
+    p.setOpacity(opacity)
     p.drawImage(rect,_raster(field.image,colors,-1 if network or dimensions else selected))
     p.setOpacity(1.)
+    if backdrop and not network and not dimensions and selected >= 0:
+        masked = np.where(field.image==selected+1,field.image,0).astype(np.uint8)
+        p.drawImage(rect,_raster(masked,colors))
     if network and data.orders:
         colors = _ramp(len(data.orders),True)
         p.drawImage(rect,_raster(data.network,colors,selected))
     for ring in data.outline:
-        path(ring,_INK,1.3)
+        if backdrop:
+            path(ring,'#ffffff',3.2)
+        path(ring,_INK,1.5 if backdrop else 1.3)
     if dimensions:
         path(data.course,'#ffffff',3.6)
         path(data.course,'#0064bf',2.2)
@@ -95,19 +117,39 @@ def draw_map(p, box, data, field=None, *, dimensions=False, network=False, selec
     p.setPen(QPen(QColor('white'),1.7))
     p.setBrush(QColor('#ed501c'))
     p.drawEllipse(xy(data.outlet),5.,5.)
+    p.restore()
+
+
+def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle=0):
+    field = field or data.distributions[0]
+    colors = _ramp(len(data.orders),True) if network else _ramp(len(field.area),False)
+    if backdrop:
+        p.fillRect(QRectF(box.right()-36,box.top()+4,30,46),QColor(255,255,255,215))
+        p.fillRect(QRectF(box.left(),box.bottom()-40,box.width(),40),QColor(255,255,255,225))
     _font(p,12,True)
     p.drawText(QRectF(box.right()-34,box.top()+6,26,19),Qt.AlignCenter,'N')
     p.setPen(QPen(QColor(_INK),2))
     nx,ny = box.right()-21,box.top()+24
+    p.save()
+    if perspective is not None:
+        a = math.radians(angle)
+        p.translate(nx,ny+10)
+        p.rotate(math.degrees(math.atan2(math.sin(a),.65*math.cos(a))))
+        p.translate(-nx,-ny-10)
     p.drawLine(QPointF(nx,ny),QPointF(nx,ny+20))
     p.setBrush(QColor(_INK))
     p.drawPolygon(QPolygonF([QPointF(nx,ny),QPointF(nx-3,ny+7),QPointF(nx+3,ny+7)]))
-    target = box.width()*.21/scale
-    unit = 10**math.floor(math.log10(target))
-    dist = max(x*unit for x in (1,2,5) if x*unit<=target)
+    p.restore()
     x,y = box.left()+12,box.bottom()-18
-    p.drawLine(QPointF(x,y),QPointF(x+dist*scale,y))
-    p.drawText(QRectF(x,y-20,110,17),Qt.AlignLeft,fmt(dist)+' m')
+    if perspective is not None:
+        p.drawText(QRectF(x,y-15,box.width()*.5,22),Qt.AlignLeft,
+                   'MDT 3D · Z × '+fmt(perspective,2))
+    else:
+        target = box.width()*.21/scale
+        unit = 10**math.floor(math.log10(target))
+        dist = max(x*unit for x in (1,2,5) if x*unit<=target)
+        p.drawLine(QPointF(x,y),QPointF(x+dist*scale,y))
+        p.drawText(QRectF(x,y-20,110,17),Qt.AlignLeft,fmt(dist)+' m')
     if not network or data.orders:
         start = box.right()-box.width()*.42
         step = box.width()*.38/len(colors)
@@ -118,7 +160,7 @@ def draw_map(p, box, data, field=None, *, dimensions=False, network=False, selec
                     (fmt(field.edges[0],2),fmt(field.edges[-1],2)+' '+field.unit))
         p.drawText(QRectF(start,y,84,17),Qt.AlignLeft,low)
         p.drawText(QRectF(start,y,step*len(colors),17),Qt.AlignRight,high)
-    p.restore()
+
 
 
 def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False):

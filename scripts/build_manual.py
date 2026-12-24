@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.302'
+REVISION = '1.0.303'
 REVIEW_DATE = '24/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -861,14 +861,14 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('Pulsa <b>Capas de máximos</b> para consultar el SNCZI en el punto marcado y recorrer el perfil del cauce. Puede faltar el dato oficial o representar otra superficie aportante. El cálculo IC-5.2 se mantiene separado.'),
 ]))
 ADDITIONS.append(('Morfología avanzada de la cuenca', [
-    para('En <b>Morfometría</b>, pulsa <b>Morfología avanzada de la cuenca</b>. El visor funciona en cierre libre, Método racional y Caudales máximos. Al cambiar de MDT o suavizar la divisoria, comprueba el área que aparece arriba.'),
-    Image(str(FIGURES / 'morfologia-avanzada.png'), width=412, height=412 * 730 / 1060),
-    para('Dimensiones y relieve', 'h2'),
-    para('El eje une la celda de cota mínima con el vértice más lejano. Compara su longitud con la medida desde el cierre y con la del curso principal. Pulsa sobre la curva de anchuras para localizar una sección. La mayor anchura es una estimación a partir de cortes perpendiculares continuos que excluyen los huecos.'),
-    para('Frecuencias e hipsometría', 'h2'),
-    para('Elige <b>Altitud</b>, <b>Pendiente D8</b> o <b>TRI de Riley</b>. Pulsa una barra o una fila para destacar esa franja en el mapa. Los porcentajes se refieren a la superficie válida. El TRI resume los desniveles con las ocho celdas vecinas y depende del tamaño de píxel. En <b>Hipsometría</b>, activa <b>Adimensional</b> para comparar cuencas de distinto relieve.'),
-    para('Red de drenaje y resultados', 'h2'),
-    para('En <b>Red D8</b>, ajusta la superficie de inicio de cauce en m² y pulsa <b>Recalcular red</b>. Revisa los órdenes de Strahler, las longitudes y la densidad de drenaje. Esta elección solo afecta al análisis de la red. Puedes guardar las tablas en CSV y el informe en PDF.'),
+    para('Abre <b>Morfometría → Morfología avanzada de la cuenca</b> desde cierre libre, Método racional o Caudales máximos. La vista usa la divisoria activa.'),
+    Image(str(FIGURES / 'morfologia-avanzada.png'), width=390, height=390 * 730 / 1060),
+    para('Acerca la cuenca y elige el fondo', 'h2'),
+    para('Usa la rueda o <b>+</b> y <b>−</b>. Arrastra el mapa para desplazarlo y la separación con el gráfico para ganar altura. Pulsa <b>Encajar</b> o haz doble clic para volver. <b>Google Satellite</b> requiere internet. <b>Relieve MDT</b> y <b>Altimetría 3D</b> usan las cotas del terreno. <b>Girar</b> cambia el ángulo 45°. Z indica el factor vertical de la vista.'),
+    para('Compara las franjas en QGIS', 'h2'),
+    para('Elige <b>Altitud</b>, <b>Pendiente D8</b> o <b>TRI de Riley</b> y pulsa una barra o una fila. <b>Ver en QGIS</b> centra una capa gráfica en planta que sigue la selección. Al cerrar, conserva la última vista. El GeoTIFF guarda la representación en color. La tabla y el CSV mantienen los datos originales.'),
+    para('Dimensiones, hipsometría y drenaje', 'h2'),
+    para('En <b>Dimensiones</b>, pulsa la curva para situar una sección perpendicular al eje entre el mínimo y el vértice más lejano. En <b>Hipsometría</b>, activa <b>Adimensional</b> para comparar cuencas. En <b>Red D8</b>, ajusta el inicio de cauce en m² y pulsa <b>Recalcular red</b> para revisar los órdenes de Strahler. Exporta el informe en PDF o las tablas en CSV.'),
 ]))
 ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('Usa la divisoria activa para comparar la lluvia histórica y los escenarios de cambio climático antes de abrir el Método racional.'),

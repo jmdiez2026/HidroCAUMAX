@@ -49,6 +49,7 @@ class Morphology:
     area: float
     network: np.ndarray
     note: str
+    terrain: object = None
 
 
 def _rings(geometry):
@@ -243,6 +244,8 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
     del halo,z,valid,sums,slopes,complete,tri_ok,slope_ok
     progress(51)
     directions, valid = _band_data(d8.GetRasterBand(1),window)
+    from .morphology_relief import sample
+    terrain = sample(dem, window)
     d8 = dem = None
     orders,network,connected = _network(directions,valid & inside,outlet,dx,dy,weights,
                                        threshold,stride,cancelled)
@@ -298,4 +301,4 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
     progress(100)
     return Morphology((x0,y0-height*dy,x0+width*dx,y0),rings,course,origin,far,high,
                       (analysis.outlet_x,analysis.outlet_y),sections,widest,dims,fields,orders,
-                      threshold,connected,area,network,note)
+                      threshold,connected,area,network,note,terrain)
