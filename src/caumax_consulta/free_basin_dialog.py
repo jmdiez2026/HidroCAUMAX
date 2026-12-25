@@ -6,8 +6,8 @@ from uuid import uuid4
 import math
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QSignalBlocker, Qt, pyqtSignal
-from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtCore import QPoint, QSignalBlocker, QSize, Qt, QTimer, pyqtSignal
+from qgis.PyQt.QtGui import QColor, QIcon
 from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
                                  QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar,
                                  QSizePolicy, QVBoxLayout, QWidget)
@@ -23,12 +23,22 @@ from .supervised_outlet import ReviewNeeded, ReviewSession
 from .free_basin_points import PointSource, check_shp_projection, read_coordinates, to_map_point
 from .free_basin_project_map import ProjectOutletTool, ProjectPickerLayers, google_basemap
 from .locality_search import LocalitySearch
+from .outlet_cartography import CLASSIFICATION_OPTIONS, RELIEF_SOURCES
 from .storage_layout import results_directory
 
 CRS = 'EPSG:25830'
 PENINSULA = (-90000, 3930000, 1090000, 4900000)
 BASEMAPS = (('Google Terrain', 'p'), ('Google Road', 'm'),
             ('Google Hybrid', 'y'), ('Google Satellite', 's'), ('Sin fondo', ''))
+
+PROJECT_BASEMAPS = (('Capas de GIS', None), ('Google Satellite', 's'), ('Google Terrain', 'p'),
+                    ('Google Hybrid', 'y'), ('Google Road', 'm'),
+                    *((label, key) for key, (label, _) in RELIEF_SOURCES.items()))
+ICON_DIR = Path(__file__).parent / 'assets' / 'outlet'
+
+
+def picker_icon(name):
+    return QIcon(str(ICON_DIR / (name + '.svg')))
 
 
 class FreeBasinTask(QgsTask):
@@ -98,8 +108,8 @@ class FreeBasinDialog(QDialog):
         self.project_canvas = project_canvas
         self.working_crs = QgsCoordinateReferenceSystem(CRS)
         self.setObjectName('HidroCAUMAXDelineadoCuenca')
-        self.setWindowTitle('HidroCAUMAX · Cuenca hidrográfica' +
-                            (' en QGIS' if project_canvas else ''))
+        self.setWindowTitle('HidroCAUMAX · Cuenca delineado' if project_canvas
+                            else 'HidroCAUMAX · Cuenca hidrográfica')
         self.setAttribute(Qt.WA_DeleteOnClose)
         if not project_canvas:
             self.resize(960, 680)
@@ -115,20 +125,38 @@ class FreeBasinDialog(QDialog):
         self._supervised_review = None
         self._comparison = ()
         self._previous_tool = None
+        self._classification_generation = 0
+        self._classification_ready = False
         layout = QVBoxLayout(self)
+        if project_canvas:
+            layout.setContentsMargins(10,8,10,8)
+            layout.setSpacing(5)
         self.messages = QgsMessageBar(self)
         layout.addWidget(self.messages)
+        if project_canvas:
+            step = QLabel('Paso 1: localiza en el mapa principal de QGIS el sector de estudio '
+                          'haciendo uso si lo necesitas de las herramientas de abajo', self)
+            step.setWordWrap(True)
+            layout.addWidget(step)
         row = QHBoxLayout()
         row.addWidget(QLabel('Fondo'))
         self.background = QComboBox(self)
-        if project_canvas:
-            self.background.addItem('Capas de QGIS', None)
-        for label, style in BASEMAPS:
+        for label, style in PROJECT_BASEMAPS if project_canvas else BASEMAPS:
             self.background.addItem(label, style)
         row.addWidget(self.background)
         peninsula = QPushButton('Península', self)
         peninsula.clicked.connect(self._overview)
-        row.addWidget(peninsula)
+        if project_canvas:
+            self.classification = QComboBox(self)
+            self.classification.setAccessibleName('Clasificación Cuencas')
+            self.classification.setToolTip('Clasificación oficial Pfafstetter modificada · WMS del MITECO')
+            for label, keys in CLASSIFICATION_OPTIONS:
+                self.classification.addItem(label, keys)
+            self._add_label_icon(row, 'espana', 'Clasificación Cuencas', 17)
+            row.addWidget(self.classification)
+            self.classification.currentIndexChanged.connect(self._queue_classification)
+        else:
+            row.addWidget(peninsula)
         self.canvas = iface.mapCanvas() if project_canvas else QgsMapCanvas(self)
         self._project_map = ProjectPickerLayers(self.canvas) if project_canvas else None
         if not project_canvas:
@@ -137,17 +165,30 @@ class FreeBasinDialog(QDialog):
         # CartoCiudad navigates on the same canvas where the outlet is picked.
         adapter = SimpleNamespace(mapCanvas=lambda: self.canvas, messageBar=lambda: self.messages)
         self.locality = LocalitySearch(adapter, self)
-        self.locality.field.setFixedWidth(192)
+        self.locality.field.setFixedWidth(96 if project_canvas else 192)
         row.addWidget(self.locality)
-        self.open_file = QPushButton('Añadir capa de referencia…', self)
-        self.open_file.clicked.connect(self._choose_file)
-        row.addWidget(self.open_file)
+        self.open_file = None
+        if project_canvas:
+            row.addWidget(QLabel('EPSG:25830-ETRS89/UTM30N', self))
+        else:
+            self.open_file = QPushButton('Añadir capa de referencia…', self)
+            self.open_file.clicked.connect(self._choose_file)
+            row.addWidget(self.open_file)
         row.addStretch()
         layout.addLayout(row)
+        if project_canvas:
+            self.step_two = QLabel('Paso 2: localiza el punto de cierre clicando con el ratón directamente, '
+                                   'indicando las coordenadas del punto o cargando un shape de punto. Al terminar el '
+                                   'delineado se abrirá el Análisis de cuenca, donde podrás cambiar la resolución del MDT', self)
+            self.step_two.setWordWrap(True)
+            layout.addWidget(self.step_two)
         self.methods = QWidget(self)
         modes = QHBoxLayout(self.methods)
         modes.setContentsMargins(0, 0, 0, 0)
-        modes.addWidget(QLabel('<b>Punto de cierre</b>'))
+        if project_canvas:
+            self._add_label_icon(modes, 'cierre', '<b>Punto de cierre</b>', 21, icon_first=False)
+        else:
+            modes.addWidget(QLabel('<b>Punto de cierre</b>'))
         self.pick_button = QPushButton('Con el ratón', self)
         self.coord_button = QPushButton('Coordenadas', self)
         self.point_button = QPushButton('SHP de puntos', self)
@@ -160,14 +201,34 @@ class FreeBasinDialog(QDialog):
             self._modes.addButton(button)
         for button in (self.pick_button, self.coord_button, self.point_button):
             modes.addWidget(button)
-        modes.addStretch()
-        self.position_label = QLabel('ETRS89 / UTM 30N', self)
-        self.position_label.setMinimumWidth(0)
-        self.position_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.position_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        modes.addWidget(self.position_label, 8)
-        modes.addWidget(self.pan_button)
-        layout.addWidget(self.methods)
+        self.position_label = QLabel('X —  Y —' if project_canvas else 'ETRS89 / UTM 30N', self)
+        if project_canvas:
+            for button, icon in ((self.pick_button, 'raton'), (self.coord_button, 'coord'),
+                                 (self.point_button, 'shp'), (self.pan_button, 'mano')):
+                button.setIcon(picker_icon(icon))
+                button.setIconSize(QSize(18,18))
+                button.setStyleSheet('QPushButton { padding: 5px 8px; } '
+                    'QPushButton:checked { background: #d7eee8; color: #155e54; border-radius: 3px; }')
+            self.pan_button.setToolTip('Desplazar el mapa principal (Esc)')
+            self.position_label.setFixedWidth(self.fontMetrics().horizontalAdvance('X 8888888,88  Y 8888888,88')+8)
+            modes.addWidget(self.position_label)
+            modes.addStretch()
+            layout.addWidget(self.methods)
+            navigation = QHBoxLayout()
+            navigation.setContentsMargins(0,0,0,0)
+            navigation.addSpacing(modes.itemAt(0).sizeHint().width()+modes.itemAt(1).sizeHint().width()+2*modes.spacing())
+            navigation.addWidget(self.pan_button)
+            navigation.addWidget(peninsula)
+            navigation.addStretch()
+            layout.addLayout(navigation)
+        else:
+            modes.addStretch()
+            self.position_label.setMinimumWidth(0)
+            self.position_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            self.position_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            modes.addWidget(self.position_label, 8)
+            modes.addWidget(self.pan_button)
+            layout.addWidget(self.methods)
 
         self.entry = QWidget(self)
         inputs = QHBoxLayout(self.entry)
@@ -213,6 +274,7 @@ class FreeBasinDialog(QDialog):
             layout.addWidget(self.canvas, 1)
         self.instruction = QLabel(self)
         self.instruction.setWordWrap(True)
+        self.instruction.setVisible(not project_canvas)
         layout.addWidget(self.instruction)
         self.review_panel = QWidget(self)
         review = QVBoxLayout(self.review_panel)
@@ -255,7 +317,8 @@ class FreeBasinDialog(QDialog):
         self.d8_source.setCurrentIndex(max(0, source_index))
         self.d8_source.currentIndexChanged.connect(self._source_changed)
         self._source_changed()
-        layout.addWidget(self.source_row)
+        if not project_canvas:
+            layout.addWidget(self.source_row)
         self.keep_grid = QCheckBox(self)
         self.keep_grid.hide()
         layout.addWidget(self.keep_grid)
@@ -264,11 +327,18 @@ class FreeBasinDialog(QDialog):
         bottom = QHBoxLayout()
         self.status = QLabel('Esperando un clic en el mapa.', self)
         self.status.setWordWrap(True)
-        bottom.addWidget(self.status, 1)
         self.progress = QProgressBar(self)
         self.progress.setRange(0, 100)
         self.progress.hide()
-        bottom.addWidget(self.progress)
+        if project_canvas:
+            progress_row = QHBoxLayout()
+            progress_row.addWidget(self.status, 1)
+            progress_row.addWidget(self.progress)
+            layout.addLayout(progress_row)
+            bottom.addWidget(self.source_row, 1)
+        else:
+            bottom.addWidget(self.status, 1)
+            bottom.addWidget(self.progress)
         self.cancel_button = QPushButton('Cancelar cálculo', self)
         self.cancel_button.setEnabled(False)
         self.cancel_button.clicked.connect(self._cancel)
@@ -286,16 +356,85 @@ class FreeBasinDialog(QDialog):
             button.setAutoDefault(False)
         self.background.currentIndexChanged.connect(self._change_background)
         if project_canvas:
+            self._pick_tool.escape_pressed.connect(self._escape_to_pan)
             self.canvas.mapToolSet.connect(self._tool_changed)
             self.canvas.destinationCrsChanged.connect(self._redraw_markers)
             QgsProject.instance().aboutToBeCleared.connect(self.reject)
-        self._set_pick(True)
+        self._set_pick(not project_canvas)
         self._change_background()
         if not project_canvas:
             self._initial_extent()
         else:
             self.resize(max(750, self.sizeHint().width()), self.sizeHint().height())
         self.finished.connect(self.dispose)
+
+    def _add_label_icon(self, layout, icon, text, size, *, icon_first=True):
+        label = QLabel(text,self)
+        glyph = QLabel(self)
+        glyph.setPixmap(picker_icon(icon).pixmap(QSize(size,size)))
+        for widget in (glyph,label) if icon_first else (label,glyph):
+            layout.addWidget(widget)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.project_canvas:
+            QTimer.singleShot(0,self._align_project_dialog)
+            if not self._classification_ready:
+                self._classification_ready = True
+                self._queue_classification()
+
+    def _align_project_dialog(self):
+        if self._disposed or not self.isVisible():
+            return
+        window = self.iface.mainWindow()
+        viewport = self.canvas.viewport()
+        top = viewport.mapToGlobal(QPoint()).y()
+        left = window.mapToGlobal(QPoint()).x()
+        right = window.mapToGlobal(window.rect().topRight()).x()+1
+        screen = window.screen()
+        if screen is not None:
+            available = screen.availableGeometry()
+            left = max(left,available.left())
+            right = min(right,available.right()+1)
+            top = max(top,available.top())
+        frame_width = self.frameGeometry().width()-self.width()
+        layout = self.layout()
+        margins = layout.contentsMargins()
+        text_width = self.step_two.fontMetrics().horizontalAdvance(self.step_two.text())
+        width = min(right-left-frame_width,max(layout.minimumSize().width(),
+                    text_width+margins.left()+margins.right()+6))
+        width = max(layout.minimumSize().width(),width)
+        height = max(layout.minimumSize().height(),layout.totalHeightForWidth(width))
+        self.resize(width,height)
+        self.move(right-self.frameGeometry().width(),top)
+
+    def _queue_classification(self, *_):
+        self._classification_generation += 1
+        generation = self._classification_generation
+        QTimer.singleShot(0,lambda: self._apply_classification(generation))
+
+    def _apply_classification(self, generation):
+        def cancelled():
+            return self._disposed or generation != self._classification_generation
+        if cancelled():
+            return
+        keys = self.classification.currentData()
+        try:
+            self._project_map.set_classification(keys,cancelled)
+        except ValueError as error:
+            if not cancelled():
+                self.messages.pushWarning('Clasificación Cuencas',str(error))
+
+    def keyPressEvent(self,event):
+        if self.project_canvas and event.key()==Qt.Key_Escape:
+            self._escape_to_pan()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
+    def _escape_to_pan(self):
+        if not self.busy:
+            self._set_pick(False)
 
     @property
     def busy(self):
@@ -383,6 +522,8 @@ class FreeBasinDialog(QDialog):
         self._set_tool(self._pick_tool if button is self.pick_button else self._pan_tool)
         self._clear_preview()
         self._refresh_layers()
+        if self.project_canvas:
+            self.instruction.setVisible(manual or shape)
         if manual:
             self.instruction.setText('Indica el SRC y las dos coordenadas. «Localizar» permite comprobar el punto. '
                                      '«Delinear cuenca» usa los valores escritos sin tener que pulsar en el mapa.')
@@ -401,7 +542,8 @@ class FreeBasinDialog(QDialog):
         else:
             self.instruction.setText('Arrastra para desplazarte y usa la rueda para acercarte. '
                                      'Vuelve a «Con el ratón» para elegir el cierre.')
-            self.status.setText('Desplazamiento activo.')
+            self.status.setText('Desplazamiento activo. Pulsa «Con el ratón» para marcar el cierre.'
+                                if self.project_canvas else 'Desplazamiento activo.')
 
     def _set_tool(self, tool):
         current = self.canvas.mapTool()
@@ -428,7 +570,7 @@ class FreeBasinDialog(QDialog):
                 point = self._from_canvas(point)
             except ValueError:
                 return
-        self.position_label.setText(f'X {point.x():.2f}   Y {point.y():.2f}   ·   EPSG:25830')
+        self._display_position(point,2)
 
     def _crs_changed(self, crs):
         self.x_field.setPlaceholderText('Longitud (°)' if crs.isGeographic() else 'X')
@@ -440,7 +582,7 @@ class FreeBasinDialog(QDialog):
             if self._marker is not None:
                 self._marker.hide()
             self._marked_point = None
-            self.position_label.setText('ETRS89 / UTM 30N')
+            self.position_label.setText('X —  Y —' if self.project_canvas else 'ETRS89 / UTM 30N')
             self.status.clear()
 
     def _point_error(self, message):
@@ -470,7 +612,10 @@ class FreeBasinDialog(QDialog):
                 self._project_map.change_background(self.background.currentText(), None)
                 self.status.setText(str(error))
                 style = None
-            text = 'Mapas © Google y sus proveedores' if style else 'Cartografía de las capas de QGIS'
+            if style in RELIEF_SOURCES:
+                text = 'Relieve © ' + RELIEF_SOURCES[style][1]
+            else:
+                text = 'Mapas © Google y sus proveedores' if style else 'Cartografía de las capas de QGIS'
             self.attribution.setText(text + ' · Búsqueda CartoCiudad (IGN)')
             return
         previous_base = self._base
@@ -605,7 +750,14 @@ class FreeBasinDialog(QDialog):
         self._marked_point = QgsPointXY(point)
         self._marker.setCenter(centre)
         self._marker.show()
-        self.position_label.setText(f'X {point.x():.3f}   Y {point.y():.3f}   ·   EPSG:25830')
+        self._display_position(point,3)
+
+    def _display_position(self,point,decimals):
+        if self.project_canvas:
+            self.position_label.setText(f'X {point.x():.2f}  Y {point.y():.2f}')
+        else:
+            self.position_label.setText(
+                f'X {point.x():.{decimals}f}   Y {point.y():.{decimals}f}   ·   EPSG:25830')
 
     def _redraw_markers(self):
         try:
@@ -622,7 +774,8 @@ class FreeBasinDialog(QDialog):
 
     def _busy(self, busy):
         for control in (self.entry, self.methods, self.keep_grid, self.open_file, self.source_row):
-            control.setEnabled(not busy and self._review is None and self._supervised_review is None)
+            if control is not None:
+                control.setEnabled(not busy and self._review is None and self._supervised_review is None)
         self.cancel_button.setEnabled(busy)
         self.progress.setVisible(busy)
 
@@ -760,18 +913,17 @@ class FreeBasinDialog(QDialog):
 
     def _open_result(self, result):
         self.progress.setValue(100)
-        if self.project_canvas:
-            # Publishing may reuse a project basemap. Detach the temporary one first.
-            with QSignalBlocker(self.background):
-                self.background.setCurrentIndex(0)
-            self._project_map.restore_background()
         try:
             self.on_result(result)
         except Exception as error:
             self._resume_project_click()
             self.status.setText('No se ha podido abrir el análisis: ' + str(error))
             return
-        self.accept()
+        if self.project_canvas:
+            self._set_pick(False)
+            self.status.setText('Cuenca delineada. El mapa está en modo Desplazar.')
+        else:
+            self.accept()
 
     def _show_review(self, task, suggestion, original_area_m2):
         self._review = (task, suggestion, original_area_m2)

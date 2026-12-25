@@ -4,9 +4,9 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
-from qgis.core import QgsApplication, QgsCoordinateReferenceSystem
+from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsPointXY
 from qgis.gui import QgsMapCanvas
-from qgis.PyQt.QtWidgets import QMainWindow
+from qgis.PyQt.QtWidgets import QDialog, QMainWindow
 
 from caumax_consulta.supervised_outlet import network_at, validate_basin
 from caumax_consulta.supervised_outlet_dialog import OutletReviewDialog
@@ -71,6 +71,40 @@ class SupervisedOutletTests(unittest.TestCase):
         self.assertEqual(net.proposed[0], self.click[0]+50)
         self.assertFalse(net.valid(self.click))
         self.assertTrue(net.valid(net.proposed))
+
+    def test_project_review_updates_and_removes_the_displacement(self):
+        crs = QgsCoordinateReferenceSystem('EPSG:25830')
+        window = QMainWindow()
+        canvas = QgsMapCanvas(window)
+        canvas.setDestinationCrs(crs)
+        self.addCleanup(window.close)
+        dialog = OutletReviewDialog(self.network(80000), window, project_map=canvas)
+        self.addCleanup(dialog.close)
+        dialog.show()
+        self.app.processEvents()
+        self.assertFalse(dialog.displacement.isVisible())
+        self.assertIn('Área de referencia previa 0,0800 km²', dialog.info.text())
+        self.assertIn('0,0375 km²', dialog.branch.itemText(0))
+
+        dialog.down.click()
+        self.assertIn('25,0 m', dialog.info.text())
+        self.assertIn('Área estimada 0,0819 km²', dialog.info.text())
+        self.assertTrue(dialog.displacement.isVisible())
+        self.assertEqual(dialog.displacement.asGeometry().asPolyline(),
+                         [QgsPointXY(*self.click), QgsPointXY(*dialog.point)])
+        dialog.reset.click()
+        self.assertFalse(dialog.displacement.isVisible())
+        dialog.down.click()
+
+        layout = dialog.layout()
+        row = layout.itemAt(layout.count()-1).layout()
+        buttons = [row.itemAt(index).widget() for index in range(1, row.count())]
+        self.assertEqual([button.text() for button in buttons],
+                         ['Aguas arriba', 'Aguas abajo', 'Volver a la propuesta', 'Aceptar cierre', 'Cancelar'])
+        self.assertTrue(all(not button.icon().isNull() for button in buttons))
+        buttons[-1].click()
+        self.assertEqual(dialog.result(), QDialog.Rejected)
+        self.assertIsNone(dialog.displacement.scene())
 
     def test_cancel_during_probe_propagates(self):
         from caumax_consulta.supervised_outlet import automatic_mdt2

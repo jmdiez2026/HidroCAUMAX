@@ -45,8 +45,9 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.iface = SimpleNamespace(mainWindow=lambda: self.main, mapCanvas=lambda: self.canvas)
         self.dialog = picker.FreeBasinDialog(self.iface, Mock(), project_canvas=True)
         self.dialog.d8_source.setCurrentIndex(self.dialog.d8_source.findData('supervised'))
-        self.dialog.show()
-        self.app.processEvents()
+        with patch.object(picker.ProjectPickerLayers,'set_classification'):
+            self.dialog.show()
+            self.app.processEvents()
 
     def tearDown(self):
         if not self.dialog._disposed:
@@ -63,6 +64,8 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.assertFalse(d.isModal())
         self.assertEqual(self.project.crs(), self.previous_crs)
         self.assertEqual(self.canvas.mapSettings().destinationCrs(), self.viewport)
+        self.assertIs(self.canvas.mapTool(),d._pan_tool)
+        d.pick_button.click()
         pos = d._pick_tool.toCanvasCoordinates(self.to_view.transform(self.outlet))
         exact = QgsCoordinateTransform(self.viewport, self.working, self.project).transform(
             d._pick_tool.toMapCoordinates(pos))
@@ -91,6 +94,7 @@ class ProjectMapPickerTests(unittest.TestCase):
 
     def test_keeps_qgis_tool_selected_by_user_and_can_rearm(self):
         d = self.dialog
+        d.pick_button.click()
         current = QgsMapToolPan(self.canvas)
         self.canvas.setMapTool(current)
         self.assertIn('Con el ratón', d.status.text())
@@ -100,6 +104,49 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.assertIs(self.canvas.mapTool(), d._pick_tool)
         d.close()
         self.assertIs(self.canvas.mapTool(), current)
+
+    def test_project_controls_and_escape_from_dialog_and_map(self):
+        d = self.dialog
+        self.assertEqual([d.background.itemText(i) for i in range(d.background.count())][:5],
+                         ['Capas de GIS','Google Satellite','Google Terrain','Google Hybrid','Google Road'])
+        self.assertEqual(d.background.count(),7)
+        self.assertEqual(d.classification.currentText(),'Tramos de ríos')
+        self.assertEqual(d.locality.field.width(),96)
+        self.assertIsNone(d.open_file)
+        self.assertEqual(d.frameGeometry().top(),self.canvas.viewport().mapToGlobal(QPoint()).y())
+        d.pick_button.click()
+        QTest.keyClick(d,Qt.Key_Escape)
+        self.assertIs(self.canvas.mapTool(),d._pan_tool)
+        self.assertTrue(d.isVisible())
+        d.pick_button.click()
+        QTest.keyClick(self.canvas.viewport(),Qt.Key_Escape)
+        self.assertIs(self.canvas.mapTool(),d._pan_tool)
+        self.assertTrue(d.isVisible())
+
+    def test_classification_visibility_retains_project_layers(self):
+        d = self.dialog
+        root = self.project.layerTreeRoot()
+        def layer(key):
+            return QgsVectorLayer('LineString?crs=EPSG:25830',key,'memory')
+        with patch('caumax_consulta.free_basin_project_map.classification_layer',side_effect=layer):
+            d._project_map.set_classification(('basins','rivers'))
+            group = root.findGroup('HidroCAUMAX · Clasificación Cuencas')
+            self.addCleanup(self.project.removeMapLayers,[n.layerId() for n in group.findLayers()])
+            self.assertEqual([n.name() for n in group.findLayers()],['rivers','basins'])
+            d._project_map.set_classification(('basins',))
+            self.assertEqual([n.name() for n in group.findLayers() if n.isVisible()],['basins'])
+            d._project_map.set_classification(())
+            self.assertFalse(any(n.isVisible() for n in group.findLayers()))
+
+    def test_publishing_a_catchment_preserves_the_picker_and_pan_mode(self):
+        d = self.dialog
+        d.pick_button.click()
+        result = Mock()
+        d._open_result(result)
+        d.on_result.assert_called_once_with(result)
+        self.assertIs(self.canvas.mapTool(),d._pan_tool)
+        self.assertTrue(d.isVisible())
+        self.assertFalse(d._disposed)
 
     def test_manual_coordinates_use_working_crs_and_locate_in_qgis(self):
         d = self.dialog
@@ -183,7 +230,9 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.assertTrue(root.findLayer(terrain_id).isVisible())
         # Keep the test local while checking the QgsProject visibility and ownership.
         d._project_map.add_reference(ref)
-        d.background.setCurrentIndex(d.background.findData(''))
+        with patch('caumax_consulta.free_basin_project_map.relief_layer',
+                   return_value=QgsVectorLayer('Point?crs=EPSG:25830','Relieve','memory')):
+            d.background.setCurrentIndex(d.background.findData('ign_elevation'))
         self.assertFalse(root.findLayer(terrain_id).isVisible())
         self.assertTrue(root.findLayer(user_id).isVisible())
         d.close()

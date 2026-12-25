@@ -169,7 +169,7 @@ class NativeCaumaxPlugin(QObject):
         self._command_crs.bind(self.weather_refresh_action.triggered, self._map_services.refresh_weather)
         self.iface.addPluginToMenu(self.MENU, self.weather_refresh_action)
         self.free_basin_action = QAction(QIcon(str(Path(__file__).parent / 'assets' / 'free_basin_1.svg')),
-                                         'Cuenca hidrográfica', self.iface.mainWindow())
+                                         'Cuenca delineado', self.iface.mainWindow())
         self.free_basin_action.setObjectName('HidroCAUMAXFreeBasin')
         self.free_basin_action.setToolTip(
             'Elegir el cierre en el mapa, por coordenadas o desde una capa de puntos. '
@@ -177,12 +177,6 @@ class NativeCaumaxPlugin(QObject):
         self.free_basin_action.setStatusTip(self.free_basin_action.toolTip())
         self._command_crs.bind(self.free_basin_action.triggered, self._open_free_basin)
         self.iface.addPluginToMenu(self.MENU, self.free_basin_action)
-        self.free_basin_qgis_action = QAction('Cuenca hidrográfica en QGIS…', self.iface.mainWindow())
-        self.free_basin_qgis_action.setObjectName('HidroCAUMAXFreeBasinQgis')
-        self.free_basin_qgis_action.setToolTip('Elegir y revisar el cierre en el mapa principal de QGIS.')
-        self._command_crs.bind(self.free_basin_qgis_action.triggered,
-                               lambda: self._open_free_basin(project_canvas=True))
-        self.iface.addPluginToMenu(self.MENU, self.free_basin_qgis_action)
         self.clark_action = QAction('Hidrograma ModClark…', self.iface.mainWindow())
         self._command_crs.bind(self.clark_action.triggered, lambda: self._toolbar_tool('clark'))
         self.iface.addPluginToMenu(self.MENU, self.clark_action)
@@ -310,12 +304,6 @@ class NativeCaumaxPlugin(QObject):
         # Reuse the official actions, including their enabled state and slots.
         if hasattr(self, 'free_basin_action'):
             self._toolbar.insertAction(self.clark_action, self.free_basin_action)
-            picker_button = self._toolbar.widgetForAction(self.free_basin_action)
-            picker_modes = QMenu(picker_button)
-            picker_modes.addAction(self.free_basin_action)
-            picker_modes.addAction(self.free_basin_qgis_action)
-            picker_button.setMenu(picker_modes)
-            picker_button.setPopupMode(QToolButton.MenuButtonPopup)
         assets = Path(__file__).parent / 'assets'
         self._max_flow_menu = CaumaxMenuShortcut(
             self.iface, 'Cuenca > 50 km²', 'Mapa de caudales máximos',
@@ -392,28 +380,17 @@ class NativeCaumaxPlugin(QObject):
             toolbar.deleteLater()
 
 
-    def _open_free_basin(self, *_, reference=None, project_canvas=False):
+    def _open_free_basin(self, *_, reference=None):
         if not self._enabled:
             return False
-        picker = self._free_basin_picker
-        if picker is not None and picker.project_canvas != project_canvas:
-            if picker.busy:
-                picker.show()
-                picker.raise_()
-                picker.messages.pushMessage('HidroCAUMAX',
-                    'Termina o cancela la selección para abrir el otro modo de delineado.', duration=5)
-                return False
-            picker.close()
         if self._free_basin_picker is None:
             from .free_basin_dialog import FreeBasinDialog
-            picker = FreeBasinDialog(self.iface,
-                lambda result: self._free_basin_ready(result, project_canvas=project_canvas),
-                project_canvas=project_canvas)
+            picker = FreeBasinDialog(self.iface, self._free_basin_ready, project_canvas=True)
             picker.setWindowIcon(self.free_basin_action.icon())
-            if reference is not None and reference.path.is_file():
-                picker.show_reference(reference)
             self._free_basin_picker = picker
             picker.finished.connect(lambda *_: self._forget_free_picker(picker))
+        if reference is not None and reference.path.is_file() and not self._free_basin_picker.busy:
+            self._free_basin_picker.show_reference(reference)
         self._free_basin_picker.show()
         self._free_basin_picker.raise_()
         self._free_basin_picker.activateWindow()
@@ -423,7 +400,7 @@ class NativeCaumaxPlugin(QObject):
         if self._free_basin_picker is picker:
             self._free_basin_picker = None
 
-    def _free_basin_ready(self, result, *, project_canvas=False):
+    def _free_basin_ready(self, result):
         from qgis.core import QgsCoordinateReferenceSystem
         from .caumax_bridge import NativeQuery
         a = result.analysis
@@ -434,13 +411,13 @@ class NativeCaumaxPlugin(QObject):
             result.terrain.dem_path, 'Cuenca hidrográfica · cierre libre', source_kind='free_basin')
         from .supervised_outlet import validate_basin
         validate_basin(a)
-        dialog = self._show_free_analysis(query, result=result, project_canvas=project_canvas)
+        dialog = self._show_free_analysis(query, result=result, picker_background=True)
         if a.diagnostics.get('supervised_outlet') and a.cell_width > 2:
             QTimer.singleShot(0, dialog._offer_finer_mdt)
         return dialog
 
     def _show_free_analysis(self, query, *, result=None, saved=None, project=None,
-                            project_canvas=False):
+                            picker_background=False):
         """One live BasinDialog provides the active resolution to both tools."""
         from qgis.core import QgsProject
         from .native_layers_view import terrain_background
@@ -452,9 +429,9 @@ class NativeCaumaxPlugin(QObject):
         try:
             dialog.setWindowIcon(self.free_basin_action.icon())
             dialog.set_new_selection_handler(lambda: self._open_free_basin(
-                reference=dialog._resolution_controller.watersheds.get(dialog._active_resolution_key),
-                project_canvas=project_canvas))
-            terrain_background(QgsProject.instance())
+                reference=dialog._resolution_controller.watersheds.get(dialog._active_resolution_key)))
+            if not picker_background:
+                terrain_background(QgsProject.instance())
             if result is not None:
                 dialog._resolution_controller.watersheds[dialog._active_resolution_key] = result
                 dialog._publish_free_layers(result)
@@ -998,8 +975,6 @@ class NativeCaumaxPlugin(QObject):
         self._enabled = enabled
         if hasattr(self, 'free_basin_action'):
             self.free_basin_action.setEnabled(enabled)
-        if hasattr(self, 'free_basin_qgis_action'):
-            self.free_basin_qgis_action.setEnabled(enabled)
         if not enabled:
             self._layer_hover.stop()
         # The CAUMAX-loader shortcut is independent of HidroCAUMAX's enabled
@@ -1219,7 +1194,6 @@ class NativeCaumaxPlugin(QObject):
             except (RuntimeError, TypeError):
                 pass
         for attribute in ('action', 'restore_action', 'open_action', 'migrate_action', 'free_basin_action',
-                          'free_basin_qgis_action',
                           'update_action', 'clear_layers_action', 'reference_action', 'satellite_action', 'open_satellite_action', 'clark_action', 'hydraulics_action', 'weather_refresh_action',
                           'lucas_texture_action', 'hysogs_original_action'):
             action = getattr(self, attribute, None)

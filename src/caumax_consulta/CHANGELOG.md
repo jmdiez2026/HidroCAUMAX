@@ -1,6 +1,8 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
-- La flecha de **Cuenca hidrográfica** abre **Cuenca hidrográfica en QGIS…**. Marca el cierre en el lienzo principal, con Google Terrain o las capas de tu proyecto. El diálogo compacto conserva las coordenadas, las capas de puntos, las fuentes D8 y la revisión del ajuste.
+- **Cuenca delineado** abre el diálogo en la esquina superior derecha del mapa principal de QGIS. Empieza en **Desplazar**. Pulsa **Con el ratón** para marcar el cierre y **Esc** para volver a la mano. **Clasificación Cuencas** muestra los tramos en cian y las subcuencas en rosa desde el WMS del MITECO. El fondo admite las capas del proyecto, Google y los relieves del IGN y Esri.
+
+- **Revisar cierre** muestra los símbolos del mapa en la leyenda. Una línea amarilla discontinua une el clic con el cierre propuesto y se actualiza al recorrer el cauce. Las áreas y el desplazamiento usan coma decimal. Los cinco botones llevan iconos y **Cancelar** queda a la derecha.
 
 - En **Morfología avanzada de la cuenca → Geomorphons**, explora diez formas del relieve con áreas y porcentajes en una gráfica y una tabla vinculadas al mapa 2D o 3D. Pulsa **Ver en QGIS** y activa **Seleccionar en QGIS** para seleccionar también desde la capa.
 
@@ -10,7 +12,7 @@
 
 - En **Morfología avanzada de la cuenca**, usa la rueda y arrastra el mapa. **Encajar** recupera la vista completa. Elige **Google Satellite**, **Relieve MDT** o **Altimetría 3D** y gira la perspectiva. **Ver en QGIS** crea una capa cartográfica en planta que sigue la fila seleccionada y permanece al cerrar el visor.
 
-- En **Cuenca hidrográfica → Supervisado**, marca el punto. La malla preliminar de 100 m usa la media de bloques de 4 × 4 cotas del MDT25. Revisa la red de 25 m, desplaza el círculo naranja con **Aguas arriba** o **Aguas abajo** y pulsa **Aceptar cierre**. En una confluencia, selecciona el ramal antes de subir. **Afinar MDT…** permite volver a revisar el cierre a 5 m y a 2 m donde se comprueba la descarga. Si se cancela o se detecta una divisoria incoherente, se conserva la cuenca activa.
+- En **Cuenca delineado → Supervisado**, marca el punto. La malla preliminar de 100 m usa la media de bloques de 4 × 4 cotas del MDT25. Revisa la red de 25 m, desplaza el círculo naranja con **Aguas arriba** o **Aguas abajo** y pulsa **Aceptar cierre**. En una confluencia, selecciona el ramal antes de subir. **Afinar MDT…** permite volver a revisar el cierre a 5 m y a 2 m donde se comprueba la descarga. Si se cancela o se detecta una divisoria incoherente, se conserva la cuenca activa.
 
 - **Cuenca hidrográfica** muestra el clic y el cauce propuesto antes de mover el cierre. Si faltan direcciones aguas arriba, identifica el hueco y evita abrir una divisoria truncada. **Afinar MDT…** ofrece las resoluciones disponibles por debajo de la malla activa.
 
@@ -25,7 +27,7 @@
 - En **Satélite → Lluvia radar**, elige AEMET, OPERA o EURADCLIM. Se indican la institución, la unidad, la malla y el intervalo. OPERA descarga rásteres numéricos. Para EURADCLIM importa un archivo descargado desde Copernicus CDS.
 - En **Satélite → Secuencia**, reúne de 3 a 120 imágenes. Puedes animar el mapa y la media de la cuenca, guardar los GeoTIFF y el CSV, exportar MP4 con FFmpeg y solicitar una interpretación por imagen y otra global.
 
-- **Cuenca hidrográfica** se abre en **Con el ratón** para marcar el cierre en Google Terrain, sin depender de la red violeta o negra. También puedes introducir **Coordenadas** con su SRC o elegir un registro en **SHP de puntos** y pulsar **Delinear cuenca**.
+- En **Cuenca delineado**, puedes usar **Con el ratón**, introducir **Coordenadas** con su SRC o elegir un registro en **SHP de puntos** y pulsar **Delinear cuenca**.
 - Tras calcular la red D8 sobre el MDT de 25 m, se abre **Análisis de cuenca** con Morfometría, Lluvias Máximas, Umbral Po y Agroclimático. Puedes elegir 5 o 2 m según cobertura. **Satélite** e **Hidrograma** utilizan esa misma cuenca. Los análisis clásicos mantienen sus seis pestañas.
 - El archivo `.hidrocuenca` conserva el MDT activo y el último cálculo IC-5.2 de esa divisoria. Si cambias el P₀, la lluvia o el período, pulsa **Método racional** para actualizar el caudal.
 - **Usar cuenca delineada** en los dos menús de la barra identifica el área y el MDT. En el Método racional, **Guardar** y **Análisis Cuenca** conservan el proyecto de origen. El ajuste de HidroMET y la consulta puntual de las capas del SNCZI se guardan por separado. **Guardar Divisoria** identifica la celda del MDT cuando se puede verificar.

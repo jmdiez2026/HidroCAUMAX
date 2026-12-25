@@ -2,14 +2,19 @@
 from urllib.parse import parse_qs, urlsplit
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtWidgets import QApplication
 from qgis.core import QgsDataSourceUri, QgsProject, QgsRasterLayer
 from qgis.gui import QgsMapToolEmitPoint
 
+from .outlet_cartography import RELIEF_SOURCES, classification_layer, relief_layer
+
+CLASSIFICATION_PROPERTY = 'HidroCAUMAX/outlet_pfafstetter'
 
 class ProjectOutletTool(QgsMapToolEmitPoint):
     """Use the original map coordinate on release and ignore a dragged click."""
+
+    escape_pressed = pyqtSignal()
 
     def __init__(self, canvas):
         super().__init__(canvas)
@@ -33,6 +38,13 @@ class ProjectOutletTool(QgsMapToolEmitPoint):
     def deactivate(self):
         self._pressed = None
         super().deactivate()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            event.accept()
+            self.escape_pressed.emit()
+        else:
+            super().keyPressEvent(event)
 
 
 def google_basemap(label, style):
@@ -111,7 +123,7 @@ class ProjectPickerLayers:
 
     def change_background(self, label, style):
         if self.canvas.theme() and style is not None:
-            raise ValueError('El lienzo sigue un tema de mapa. Usa «Capas de QGIS» o cambia el tema en QGIS.')
+            raise ValueError('El lienzo sigue un tema de mapa. Usa «Capas de GIS» o cambia el tema en QGIS.')
         self.restore_background()
         if style is None:
             return
@@ -120,7 +132,7 @@ class ProjectPickerLayers:
                    if node.isVisible()]
         matching = any(code == style for _, code in visible)
         if style and not matching:
-            layer = google_basemap(label, style)
+            layer = relief_layer(style) if style in RELIEF_SOURCES else google_basemap(label, style)
             if not layer.isValid():
                 raise ValueError('No se pudo cargar el fondo. Revisa las capas de QGIS.')
             self.project.addMapLayer(layer, False)
@@ -132,6 +144,52 @@ class ProjectPickerLayers:
         for node, code in visible:
             if code and code != style:
                 self.hidden_bases.add(node.layerId())
+                node.setItemVisibilityChecked(False)
+
+    def set_classification(self, keys, cancelled=lambda: False):
+        if self.canvas.theme():
+            raise ValueError('El lienzo sigue un tema de mapa. Desactiva el tema para mostrar la clasificación.')
+        root = self.project.layerTreeRoot()
+        existing = {node.layer().customProperty(CLASSIFICATION_PROPERTY): node
+                    for node in root.findLayers() if node.layer() and
+                    node.layer().customProperty(CLASSIFICATION_PROPERTY)}
+        missing = {}
+        for key in keys:
+            if key not in existing:
+                layer = classification_layer(key)
+                if cancelled():
+                    return
+                if not layer.isValid():
+                    raise ValueError('El WMS del MITECO no ha podido cargar «' + layer.name() + '».')
+                layer.setCustomProperty(CLASSIFICATION_PROPERTY, key)
+                missing[key] = layer
+        if missing:
+            group = root.findGroup('HidroCAUMAX · Clasificación Cuencas')
+            if group is None:
+                group = root.insertGroup(0, 'HidroCAUMAX · Clasificación Cuencas')
+                group.setExpanded(False)
+            group.setItemVisibilityChecked(True)
+            for key, layer in missing.items():
+                self.project.addMapLayer(layer, False)
+                existing[key] = group.insertLayer(0, layer) if key == 'rivers' else group.addLayer(layer)
+            if root.hasCustomLayerOrder():
+                overlays = [existing[key].layer() for key in ('rivers','basins') if key in existing]
+                order = [layer for layer in root.customLayerOrder() if layer not in overlays]
+                root.setCustomLayerOrder([*overlays, *order])
+        for node in root.findLayers():
+            layer = node.layer()
+            if layer is None or layer.providerType() != 'wms' or not node.isVisible() or node in existing.values():
+                continue
+            uri = QgsDataSourceUri()
+            uri.setEncodedUri(layer.source())
+            host = urlsplit(uri.param('url')).hostname
+            if host == 'gis.miteco.gob.es' and uri.param('layers').split(':')[-1] in (
+                    'rios_pfaf_cx','subcuencas_pfaf_cx'):
+                node.setItemVisibilityChecked(False)
+        for key, node in existing.items():
+            if key in keys:
+                node.setItemVisibilityCheckedParentRecursive(True)
+            else:
                 node.setItemVisibilityChecked(False)
 
     def _remove(self, layer_id):

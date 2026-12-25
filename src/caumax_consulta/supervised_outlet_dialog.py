@@ -1,12 +1,23 @@
 """Review a D8 proposal on the GUI thread after the terrain worker has stopped."""
 import math
+from pathlib import Path
 
 from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException,
                        QgsGeometry, QgsPointXY, QgsProject, QgsRectangle, QgsWkbTypes)
 from qgis.gui import QgsMapCanvas, QgsMapToolPan, QgsRubberBand, QgsVertexMarker
-from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtCore import QSize, Qt
+from qgis.PyQt.QtGui import QColor, QIcon
 from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel,
                                  QPushButton, QVBoxLayout)
+
+from .native_decimal import format_decimal
+
+ICONS = Path(__file__).parent / 'assets' / 'outlet'
+
+
+def _legend_symbol(name, width=16):
+    url = (ICONS / f'legend-{name}.svg').as_uri()
+    return f'<img src="{url}" width="{width}" height="16" align="middle">'
 
 
 class OutletReviewDialog(QDialog):
@@ -16,10 +27,11 @@ class OutletReviewDialog(QDialog):
         self.crs = QgsCoordinateReferenceSystem.fromWkt(network.wkt)
         self._owns_canvas = project_map is None
         self._disposed = False
-        self.setWindowTitle(f'HidroCAUMAX · Revisar cierre · MDT {network.step:g} m')
+        self.setWindowTitle(f'HidroCAUMAX · Revisar cierre · MDT {format_decimal(network.step)} m')
         layout = QVBoxLayout(self)
-        key = QLabel('Cruz roja · Punto de partida      Línea azul · Red D8      '
-                     'Círculo naranja · Cierre propuesto', self)
+        key = QLabel(f'Cruz roja {_legend_symbol("start")} · Punto de partida&nbsp;&nbsp;&nbsp;&nbsp;'
+                     f'Línea azul {_legend_symbol("streams", 21)} · Red D8&nbsp;&nbsp;&nbsp;&nbsp;'
+                     f'Círculo naranja {_legend_symbol("outlet")} · Cierre propuesto', self)
         key.setWordWrap(True)
         layout.addWidget(key)
         if self._owns_canvas:
@@ -40,10 +52,17 @@ class OutletReviewDialog(QDialog):
         self.streams.setWidth(3)
         lines = [[QgsPointXY(*a), QgsPointXY(*b)] for a, b in network.downstream.items()]
         self.network_geometry = QgsGeometry.fromMultiPolylineXY(lines)
+        self.displacement = QgsRubberBand(self.canvas, QgsWkbTypes.LineGeometry)
+        self.displacement.setColor(QColor('#ffeb29'))
+        self.displacement.setSecondaryStrokeColor(QColor('#4c3a04'))
+        self.displacement.setLineStyle(Qt.DashLine)
+        self.displacement.setWidth(4)
         self.start = self.marker('#b21b29', QgsVertexMarker.ICON_CROSS, 15)
         self.marker_outlet = self.marker('#ef7000', QgsVertexMarker.ICON_CIRCLE, 19)
         self.info = QLabel(self)
-        self.info.setWordWrap(True)
+        if network.previous_area:
+            self.info.setToolTip('El área de referencia previa se compara con la superficie '
+                                 'que drena hacia el cierre propuesto.')
         layout.addWidget(self.info)
         row = QHBoxLayout()
         layout.addLayout(row)
@@ -54,7 +73,10 @@ class OutletReviewDialog(QDialog):
         self.reset = QPushButton('Volver a la propuesta', self)
         self.confirm = QPushButton('Aceptar cierre', self)
         cancel = QPushButton('Cancelar', self)
-        for button in (self.up, self.down, self.reset, cancel, self.confirm):
+        for button, icon in ((self.up, 'up'), (self.down, 'down'), (self.reset, 'reset'),
+                             (self.confirm, 'accept'), (cancel, 'cancel')):
+            button.setIcon(QIcon(str(ICONS / f'review-{icon}.svg')))
+            button.setIconSize(QSize(16, 16))
             button.setAutoDefault(False)
             row.addWidget(button)
         self.up.clicked.connect(lambda: self.move_to(self.branch.currentData()))
@@ -64,7 +86,11 @@ class OutletReviewDialog(QDialog):
         cancel.clicked.connect(self.reject)
         self.point = network.proposed
         self._redraw()
+        natural_width = self.sizeHint().width()
+        self.info.setWordWrap(True)
         if not self._owns_canvas:
+            width = min(natural_width, self.screen().availableGeometry().width() - 24)
+            self.resize(width, layout.totalHeightForWidth(width))
             self.canvas.destinationCrsChanged.connect(self._redraw)
         self.finished.connect(self.dispose)
 
@@ -84,22 +110,32 @@ class OutletReviewDialog(QDialog):
             dx, dy = p[0]-point[0], p[1]-point[1]
             direction = ('N' if dy > 0 else 'S' if dy < 0 else '') + (
                 'E' if dx > 0 else 'O' if dx < 0 else '')
-            self.branch.addItem(f'{direction} · {net.areas[p]/1e6:.4f} km²', p)
+            self.branch.addItem(f'{direction} · {format_decimal(net.areas[p]/1e6, ".4f")} km²', p)
         self.branch.setVisible(self.branch.count() > 1)
         self.up.setEnabled(self.branch.count() > 0)
         self.down.setEnabled(point in net.downstream)
         self.confirm.setEnabled(net.valid(point))
         area = net.areas[point]
-        text = (f'Desplazamiento {math.dist(net.original, point):.1f} m · '
-                f'Aportación estimada {area/1e6:.4f} km² · {round(area/net.step**2)} celdas')
+        distance = format_decimal(math.dist(net.original, point), '.1f')
+        estimated = format_decimal(area/1e6, '.4f')
+        text = (f'{_legend_symbol("outlet-on-stream", 19)} Desplazamiento '
+                f'{_legend_symbol("displacement", 29)} {distance} m · '
+                f'Área estimada {estimated} km² · {round(area/net.step**2)} celdas')
         if net.previous_area:
-            text += f' · Referencia {net.previous_area/1e6:.4f} km²'
+            text += f' · Área de referencia previa {format_decimal(net.previous_area/1e6, ".4f")} km²'
         if not net.valid(point):
-            text += '\nCambio de área excesivo. Revisa el ramal o cancela y elige otro punto.'
+            text += '<br>Cambio de área excesivo. Revisa el ramal o cancela y elige otro punto.'
         self.info.setText(text)
         try:
             transform = self._transform()
-            self.marker_outlet.setCenter(transform.transform(QgsPointXY(*point)))
+            original = transform.transform(QgsPointXY(*net.original))
+            outlet = transform.transform(QgsPointXY(*point))
+            if original == outlet:
+                self.displacement.hide()
+            else:
+                self.displacement.setToGeometry(QgsGeometry.fromPolylineXY([original, outlet]), None)
+                self.displacement.show()
+            self.marker_outlet.setCenter(outlet)
             self.marker_outlet.show()
             box = QgsRectangle(QgsPointXY(*net.original), QgsPointXY(*point))
             box.grow(max(40., 5*net.step))
@@ -125,7 +161,7 @@ class OutletReviewDialog(QDialog):
             self._projection_error()
 
     def _projection_error(self):
-        for item in (self.streams, self.start, self.marker_outlet):
+        for item in (self.streams, self.displacement, self.start, self.marker_outlet):
             item.hide()
         self.confirm.setEnabled(False)
         self.info.setText('No se pudo proyectar la propuesta en el SRC del mapa.')
@@ -138,7 +174,7 @@ class OutletReviewDialog(QDialog):
             self.canvas.setLayers([])
         else:
             self.canvas.destinationCrsChanged.disconnect(self._redraw)
-        for item in (self.streams, self.start, self.marker_outlet):
+        for item in (self.streams, self.displacement, self.start, self.marker_outlet):
             self.canvas.scene().removeItem(item)
 
 

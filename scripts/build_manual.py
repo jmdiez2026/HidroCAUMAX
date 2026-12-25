@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.307'
+REVISION = '1.0.308'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -79,7 +79,7 @@ CHAPTERS = [
  ]),
  ('Primeros pasos en QGIS', [
    ('Sistema de coordenadas del trabajo', 'Al ejecutar un comando de <b>CAUMAX</b> o <b>HidroCAUMAX</b>, el proyecto y el lienzo principal se ajustan a <b>EPSG:25830 (ETRS89 / UTM zona 30N)</b> si usan otro sistema. QGIS conserva la zona visible y dibuja cada capa a partir de su CRS original.'),
-   ('Delimitar desde el terreno', 'Abre <b>Cuenca hidrográfica</b> y haz clic en el punto de salida. Para trabajar sobre el lienzo principal, usa la flecha del botón y elige <b>Cuenca hidrográfica en QGIS…</b>. El análisis se abre al completar la cuenca.'),
+   ('Delimitar desde el terreno', 'Abre <b>Cuenca delineado</b> en la barra y elige <b>Con el ratón</b> para marcar la salida en QGIS. <b>Esc</b> recupera la mano. El análisis se abre al completar la cuenca.'),
    ('Analizar una consulta de caudales máximos', 'Carga la cartografía de CAUMAX. Abre <b>Consulta de capas de caudales máximos</b>, elige un período y sitúa el punto mediante sus coordenadas o sobre el mapa. Pulsa <b>Consultar</b> y abre <b>SNZI-Análisis Cuenca</b>. Allí puedes revisar el cierre, delinear y obtener los productos de cuenca.'),
    ('Analizar una aplicación IC-5.2', 'Abre <b>Método Racional</b> y elige el periodo. Para una sección de cierre fuera de la red negra, marca <b>Cuenca pequeña · MDT25</b> (pág. 9). Pulsa <b>Seleccionar en mapa</b> y señala el cierre. El programa calcula las variables intermedias, aplica el corrector regional medio de P₀ y obtiene el caudal punta. Comprueba la divisoria en <b>IC-5.2 Análisis Cuenca</b>.'),
    ('Trabajar con las ventanas y el mapa', 'Las consultas de Máximos y Método racional se abren a la derecha de QGIS, a la altura del borde superior del mapa. La ventana de <b>Análisis Cuenca</b> se sitúa justo debajo del título de la consulta. Puedes moverla y cambiar su tamaño. Si minimizas una ventana, usa la chincheta para fijar su barra y haz doble clic en el título para restaurarla.'),
@@ -92,7 +92,7 @@ CHAPTERS = [
    ('Barra principal', 'Para abrir el asistente de un tramo fluvial, ve a <b>Complementos → HidroCAUMAX → 13. Hidráulica…</b>.'),
    ('Acciones de la barra', None),
  ], [
-   ('Cuenca hidrográfica', 'Basta un clic en el mapa del diálogo. Abre el desplegable para usar el lienzo de QGIS. Desde el análisis abre Satélite, Hidrograma o Método racional.'),
+   ('Cuenca delineado', 'Marca la salida en el lienzo de QGIS. Desde el análisis abre Satélite, Hidrograma o Método racional.'),
    ('Cuenca', 'Abre el mapa de caudales máximos para más de 50 km². El Método Racional de CAUMAX 3.0 requiere un área inferior a 50 km².'),
    ('Hidrograma ModClark', 'Abre una cuenca, elige lluvia sintética o manual y guarda el episodio de Clark, ModClark o ambos en el mismo archivo .hidrocuenca.'),
    ('Satélite', 'Pulsa «Indicar con ratón (500x500m)» o «Abrir proyecto». Puedes trabajar sin abrir Análisis Cuenca.'),
@@ -843,17 +843,13 @@ class Guide(Flowable):
 
 ADDITIONS = application_pages() + hydrograph_pages() + hydraulics_pages() + siose_pages()
 ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
-    para('En <b>Cuenca hidrográfica</b>, elige <b>Supervisado · 100 → 25 m</b>. La primera malla usa medias de 4 × 4 cotas del MDT25. La segunda reutiliza esas cotas, amplía el terreno si hace falta y calcula el drenaje D8.'),
+    para('En <b>Cuenca delineado</b>, elige <b>Supervisado · 100 → 25 m</b>. La primera malla usa medias de 4 × 4 cotas del MDT25. La segunda reutiliza esas cotas, amplía el terreno si hace falta y calcula el drenaje D8.'),
     para('1. Marca el punto de cierre', 'h2'),
-    para('Pulsa <b>Cuenca hidrográfica</b> para utilizar el mapa integrado. En la flecha del botón, elige <b>Cuenca hidrográfica en QGIS…</b> para marcar el cierre en el mapa principal. En ambos modos, <b>Con el ratón</b> activa el clic, y <b>Coordenadas</b> o <b>SHP de puntos</b> definen el cierre antes de pulsar <b>Delinear cuenca</b>.'),
-    para('En el diálogo compacto, <b>Capas de QGIS</b> usa la cartografía visible. Puedes elegir <b>Google Terrain</b> en <b>Fondo</b>. <b>Península</b> y el buscador centran el mapa principal.'),
-    Table([
-        [para('<b>Mapa integrado</b>', 'small'), para('<b>Mapa principal de QGIS</b>', 'small')],
-        [Image(str(FIGURES / 'cierre-libre.png'), width=232, height=174),
-         Image(str(FIGURES / 'cierre-libre-qgis.png'), width=232, height=232*970/1550)],
-    ], colWidths=(246,246), style=[('VALIGN',(0,0),(-1,-1),'TOP')]),
+    para('El diálogo <b>Cuenca delineado</b> abre arriba a la derecha, en modo <b>Desplazar</b>. Elige <b>Con el ratón</b> para marcar la salida, o usa <b>Coordenadas</b> o <b>SHP de puntos</b>. Pulsa <b>Esc</b> para volver a la mano y <b>Cerrar</b> para salir.'),
+    para('En <b>Fondo</b> puedes usar <b>Capas de GIS</b>, Google o dos relieves. <b>Clasificación Cuencas</b> abre los tramos oficiales en cian y los límites de subcuencas en rosa. Elige <b>Ríos y Cuencas</b> para ver ambas capas o <b>No</b> para ocultarlas.'),
+    Image(str(FIGURES / 'cierre-libre-qgis.png'), width=365, height=365*904/1536),
     para('2. Revisa el cauce y confirma', 'h2'),
-    para('La cruz roja señala el clic. En el modo QGIS, la red azul y el círculo naranja se dibujan en su lienzo principal. Usa <b>Aguas arriba</b> o <b>Aguas abajo</b> para avanzar una celda. En una confluencia, elige el ramal por orientación y área. Pulsa <b>Aceptar cierre</b> o cancela para elegir otro punto. El área es provisional hasta verificar la cabecera.'),
+    para('La línea amarilla discontinua une la cruz del clic con el círculo del cierre. Compara <b>Área estimada</b> con <b>Área de referencia previa</b>. Usa <b>Aguas arriba</b> o <b>Aguas abajo</b> para recorrer el cauce. En una confluencia, elige el ramal. Pulsa <b>Aceptar cierre</b> o <b>Cancelar</b>.'),
     para('3. Afina la divisoria', 'h2'),
     para('En <b>Afinar MDT…</b>, elige 5 m o 2 m si hay descarga comprobada en el cierre. Revisa el nuevo ajuste. Si falta cobertura o cancelas, se conserva la cuenca anterior. El análisis descarta cuencas de menos de ocho celdas. Al afinar, bloquea áreas inferiores a la mitad o superiores al doble y exige un solape mínimo del 50 % de la cuenca menor.'),
     para('En <b>Red de drenaje</b> también puedes elegir el D8 oficial del MITECO para España o una red local continua de 5 o 25 m para cabeceras transfronterizas.'),
@@ -891,7 +887,7 @@ ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('El proyecto <b>.hidrocuenca</b> conserva la selección para el siguiente cálculo y el último caudal calculado con sus datos de partida. Si cambias la selección, vuelve a calcular para actualizar el caudal.'),
 ]))
 ADDITIONS.append(('Un proyecto desde la divisoria hasta el hidrograma', [
-    para('Con <b>Cuenca hidrográfica</b>, marca un punto de cierre. Espera a que termine el cálculo. En Análisis de cuenca comprueba el área, el MDT, las pendientes, el curso principal y la lluvia. Mantén abierto este análisis mientras trabajas.'),
+    para('Con <b>Cuenca delineado</b>, marca un punto de cierre. Espera a que termine el cálculo. En Análisis de cuenca comprueba el área, el MDT, las pendientes, el curso principal y la lluvia. Mantén abierto este análisis mientras trabajas.'),
     para('Accesos desde la barra de QGIS', 'h2'),
     para('En los menús de cuenca, pulsa <b>Usar cuenca delineada</b>. El área y la resolución te ayudan a reconocer la divisoria. Las opciones originales de CAUMAX siguen disponibles. Para el Método racional se requiere un área inferior a 50 km² y la divisoria de las celdas D8.'),
     para('Lluvia y cálculo del caudal', 'h2'),
