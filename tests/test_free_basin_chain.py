@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import numpy as np
-from osgeo import gdal, ogr
+from osgeo import gdal, ogr, osr
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsFeature, QgsGeometry, QgsPointXY,
                        QgsProject, QgsRectangle, QgsVectorLayer)
 from qgis.gui import QgsMapCanvas, QgsMessageBar
@@ -252,6 +252,83 @@ class FreeBasinChain(unittest.TestCase):
         with patch.object(dialog, '_new_selection_handler', return_value=True):
             dialog.new_selection_button.click()
         self.assertTrue(dialog.resolution_status.isHidden())
+
+    def test_legacy_outlet_references_are_removed_from_a_reopened_qgis_project(self):
+        from caumax_consulta.free_basin_cleanup import remove_legacy_outlet_references
+        from caumax_consulta.watershed_layers import map_layers
+
+        project = QgsProject()
+        self.addCleanup(project.clear)
+        project.setCrs(self.crs)
+        results = self.directory / 'results'
+        job = results / 'DelineadoCuenca' / 'a1234a1234a1'
+        job.mkdir(parents=True)
+        product = free_basin_products.build_layers(self.source, job)
+        group_name = 'HidroCAUMAX · Referencias del cierre'
+        root = project.layerTreeRoot()
+        old = root.addGroup(group_name)
+        old.setItemVisibilityChecked(False)
+        for layer in map_layers(product):
+            project.addMapLayer(layer, False)
+            old.addLayer(layer)
+        generated_ids = {node.layerId() for node in old.findLayers()}
+
+        def private_point(name):
+            path = self.directory / (name + '.shp')
+            srs = osr.SpatialReference(wkt=self.crs.toWkt())
+            dataset = ogr.GetDriverByName('ESRI Shapefile').CreateDataSource(str(path))
+            points = dataset.CreateLayer(name, srs, ogr.wkbPoint)
+            points.CreateField(ogr.FieldDefn('label', ogr.OFTString))
+            feature = ogr.Feature(points.GetLayerDefn())
+            feature.SetField('label', 'original')
+            geometry = ogr.Geometry(ogr.wkbPoint)
+            geometry.AddPoint_2D(*self.click)
+            feature.SetGeometry(geometry)
+            self.assertEqual(points.CreateFeature(feature), ogr.OGRERR_NONE)
+            feature = points = dataset = None
+            layer = project.addMapLayer(QgsVectorLayer(str(path), path.stem, 'ogr'), False)
+            old.addLayer(layer)
+            return layer.id()
+
+        private_id = private_point('Cierre privado')
+        edited_id = private_point('Cierre editado')
+        shared_id = private_point('Cierre compartido')
+        user = project.addMapLayer(QgsVectorLayer('LineString', 'Cauce del usuario', 'memory'), False)
+        user_id = user.id()
+        old.addLayer(user)
+        root.addGroup('Referencias del cierre del usuario')
+        old.addGroup('Subgrupo del usuario')
+        archive = self.directory / 'legacy.qgz'
+        self.assertTrue(project.write(str(archive)))
+        project.clear()
+        self.assertTrue(project.read(str(archive)))
+        root = project.layerTreeRoot()
+        edited = project.mapLayer(edited_id)
+        self.assertTrue(edited.startEditing())
+        feature = next(edited.getFeatures())
+        self.assertTrue(edited.changeAttributeValue(feature.id(), 0, 'pendiente'))
+        registry = project.layerTreeRegistryBridge()
+        registry.setEnabled(False)
+        root.addLayer(project.mapLayer(shared_id))
+        registry.setEnabled(True)
+        sources = {path: path.read_bytes() for path in (*self.directory.glob('*.shp'), product.path)}
+
+        with patch('caumax_consulta.storage_layout.results_root', return_value=results):
+            self.assertEqual(remove_legacy_outlet_references(project), 1)
+            self.assertEqual(remove_legacy_outlet_references(project), 0)
+        self.app.processEvents()
+        self.assertIsNone(root.findGroup(group_name))
+        self.assertIsNotNone(root.findGroup('Referencias del cierre del usuario'))
+        self.assertIsNotNone(root.findGroup('Subgrupo del usuario'))
+        self.assertFalse(root.findLayer(user_id).isVisible())
+        self.assertIsNone(project.mapLayer(private_id))
+        self.assertFalse(generated_ids.intersection(project.mapLayers()))
+        self.assertTrue(root.findLayer(shared_id).isVisible())
+        self.assertEqual(sum(node.layerId() == shared_id for node in root.findLayers()), 1)
+        self.assertEqual(edited.getFeature(feature.id())['label'], 'pendiente')
+        self.assertTrue(edited.isModified())
+        self.assertEqual({path: path.read_bytes() for path in sources}, sources)
+        edited.rollBack()
 
     def test_clear_and_new_outlet_remove_the_free_basin_work_and_keep_the_map(self):
         from caumax_consulta.basin_dialog import BasinDialog

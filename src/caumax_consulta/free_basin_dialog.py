@@ -490,10 +490,6 @@ class FreeBasinDialog(QDialog):
     def busy(self):
         return self._task is not None or self._review is not None or self._supervised_review is not None
 
-    @property
-    def delineation_reference_ids(self):
-        return frozenset(self._project_map.delineation_ids) if self.project_canvas else frozenset()
-
     def _request_clear(self):
         if not self._disposed and not self.busy and callable(self.on_clear):
             self.on_clear()
@@ -517,9 +513,7 @@ class FreeBasinDialog(QDialog):
         self.x_field.clear()
         self.y_field.clear()
         self.coord_crs.setCrs(self.working_crs)
-        # A normal mode change removes a temporary copy of the input SHP.
-        self._set_mode(self.pan_button, refresh_layers=False)
-        self._project_map.clear_delineation_references()
+        self._set_mode(self.pan_button)
         return True
 
     def _initial_extent(self):
@@ -547,8 +541,6 @@ class FreeBasinDialog(QDialog):
         self.canvas.refresh()
 
     def show_reference(self, result):
-        from .watershed_layers import map_layers
-        layers = map_layers(result)
         self._reference = result
         can_keep_grid = self._can_keep_reference_grid()
         self.keep_grid.setText(f'Conservar MDT de {result.analysis.cell_width:g} m y su red D8')
@@ -558,10 +550,10 @@ class FreeBasinDialog(QDialog):
                                   'La cobertura se amplía si el nuevo cierre lo necesita y hay datos.')
         self._set_mode(self._modes.checkedButton())
         if self.project_canvas:
-            for layer in layers:
-                self._project_map.add_reference(layer, delineation=True)
-        else:
-            self._references.extend(layers)
+            self.status.setText('Elige el nuevo punto de cierre.')
+            return
+        from .watershed_layers import map_layers
+        self._references.extend(map_layers(result))
         self._refresh_layers()
         self.status.setText('La red azul y la divisoria anterior sirven de referencia. Elige el nuevo cierre.')
 
@@ -604,7 +596,7 @@ class FreeBasinDialog(QDialog):
     def _set_pick(self, enabled):
         self._set_mode(self.pick_button if enabled else self.pan_button)
 
-    def _set_mode(self, button, *, refresh_layers=True):
+    def _set_mode(self, button):
         if self._disposed or self.busy:
             return
         button.setChecked(True)
@@ -621,8 +613,7 @@ class FreeBasinDialog(QDialog):
         self.zoom_button.setEnabled(True)
         self._set_tool(self._pick_tool if button is self.pick_button else self._pan_tool)
         self._clear_preview()
-        if refresh_layers:
-            self._refresh_layers()
+        self._refresh_layers()
         if self.project_canvas:
             self.instruction.setVisible(manual or shape)
         if manual:
@@ -699,7 +690,7 @@ class FreeBasinDialog(QDialog):
             return
         self._refresh_layers()
         self._clear_preview()
-        self.delineate_button.setEnabled(self._locate())
+        self.delineate_button.setEnabled(self._locate(reframe=not self.project_canvas))
         self.zoom_button.setEnabled(self.delineate_button.isEnabled())
 
     def _change_background(self, *_):
@@ -733,10 +724,9 @@ class FreeBasinDialog(QDialog):
         del previous_base
 
     def _refresh_layers(self):
-        layer = self.points.layers.currentLayer() if self.point_button.isChecked() else None
         if self.project_canvas:
-            self._project_map.show_point_layer(layer)
             return
+        layer = self.points.layers.currentLayer() if self.point_button.isChecked() else None
         self.canvas.setLayers(([layer] if layer is not None else []) +
                               self._references + ([self._base] if self._base is not None else []))
         self.canvas.refresh()
@@ -758,17 +748,18 @@ class FreeBasinDialog(QDialog):
             return self.points.point(self.working_crs)
         return self._coordinates()
 
-    def _preview(self, point):
+    def _preview(self, point, *, reframe):
         if not QgsRectangle(*PENINSULA).contains(point):
             raise ValueError('El cierre queda fuera del ámbito peninsular. Comprueba el SRC y el orden X, Y.')
-        x, y = point.x(), point.y()
         self._mark(point)
-        self._frame(QgsRectangle(x-750, y-750, x+750, y+750), self.working_crs)
+        if reframe:
+            x, y = point.x(), point.y()
+            self._frame(QgsRectangle(x-750, y-750, x+750, y+750), self.working_crs)
         self.status.setText('Punto localizado. Pulsa «Delinear cuenca» para calcular la divisoria.')
 
-    def _locate(self, *_):
+    def _locate(self, *_, reframe=True):
         try:
-            self._preview(self._input_point())
+            self._preview(self._input_point(), reframe=reframe)
             return True
         except (ValueError, RuntimeError, QgsCsException) as error:
             self._point_error(str(error))
@@ -776,7 +767,7 @@ class FreeBasinDialog(QDialog):
 
     def _zoom_coordinates(self, *_):
         try:
-            self._preview(self._coordinates())
+            self._preview(self._coordinates(), reframe=True)
         except (ValueError, RuntimeError, QgsCsException) as error:
             self._point_error(str(error))
 
@@ -785,7 +776,7 @@ class FreeBasinDialog(QDialog):
             return
         try:
             point = self._input_point()
-            self._preview(point)
+            self._preview(point, reframe=not self.project_canvas)
         except (ValueError, RuntimeError, QgsCsException) as error:
             self._point_error(str(error))
             return
@@ -808,15 +799,14 @@ class FreeBasinDialog(QDialog):
             self._set_mode(self.point_button)
             self.points.use_layer(layer)
             return
+        if self.project_canvas:
+            raise ValueError('Usa las capas del proyecto de QGIS para consultar la cartografía de referencia.')
         if not layer.isValid():
             layer = QgsRasterLayer(str(path), name, 'gdal')
         if not layer.isValid() or not layer.crs().isValid():
             raise ValueError('No se puede abrir la capa o no tiene un CRS válido.')
         self._set_pick(True)
-        if self.project_canvas:
-            self._project_map.add_reference(layer)
-        else:
-            self._references.insert(0, layer)
+        self._references.insert(0, layer)
         self._refresh_layers()
         self.status.setText('Capa de referencia cargada. Haz clic para elegir el cierre.')
 

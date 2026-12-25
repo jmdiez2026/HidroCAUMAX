@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.323'
+REVISION = '1.0.324'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -843,17 +843,18 @@ class Guide(Flowable):
 
 ADDITIONS = application_pages() + hydrograph_pages() + hydraulics_pages() + siose_pages()
 ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
-    para('En <b>Cuenca delineado</b>, elige <b>Supervisado · Resolución adaptativa</b>. La exploración parte de 100 m y pasa a 200 o 500 m cuando el coste de la siguiente ventana lo requiere. Hasta 50 km² propone el cierre a 25 m. Para cuencas mayores propone la malla explorada.'),
+    para('El modo <b>Supervisado · Resolución adaptativa</b> explora a 100 m y pasa a 200 o 500 m según el coste de la siguiente ventana. Hasta 50 km² propone el cierre a 25 m. En cuencas mayores usa la malla explorada.'),
     para('1. Marca el punto de cierre', 'h2'),
-    para('<b>Cuenca delineado</b> abre en la esquina superior derecha de QGIS. <b>Vista inicial</b> encuadra España peninsular. Indica el cierre <b>Con el ratón</b>, por <b>Coordenadas</b> o con un <b>SHP de puntos</b>. Pulsa <b>Esc</b> para volver a <b>Desplazar</b>. <b>Borrar delineado</b> deja el mapa listo para otro cierre.'),
-    para('En <b>Fondo</b>, si fallan las teselas de <b>Google Terrain</b>, se activa <b>Relieve sombreado · Topónimos IGN</b>. El lienzo usa <b>EPSG:25830</b> y conserva el centro geográfico y la escala. <b>Clasificación Cuencas</b> permite ver los tramos en cian y las subcuencas en rosa.'),
+    para('<b>Cuenca delineado</b> abre arriba a la derecha de QGIS. <b>Vista inicial</b> encuadra la Península. Indica el cierre <b>Con el ratón</b>, por <b>Coordenadas</b> o con un <b>SHP de puntos</b>. <b>Esc</b> vuelve a <b>Desplazar</b> y <b>Borrar delineado</b> prepara el mapa para otro cierre.'),
+    para('<b>SHP de puntos</b> se abre en el selector y marca el cierre temporalmente en el mapa, sin añadir capas. Al abrir un proyecto, se retiran los grupos antiguos de referencia del selector y se conservan los archivos.'),
+    para('Si falla <b>Google Terrain</b>, se activa <b>Relieve sombreado · Topónimos IGN</b> en <b>EPSG:25830</b> con el mismo centro y escala. <b>Clasificación Cuencas</b> muestra tramos en cian y subcuencas en rosa.'),
     Image(str(FIGURES / 'cierre-libre-qgis.png'), width=295, height=295*904/1536),
     para('2. Revisa el cauce y confirma', 'h2'),
-    para('Si el clic cae en una celda lateral, la exploración comprueba si su D8 desemboca cerca en un cauce con mayor aporte. La línea amarilla une el clic y el cierre. Mueve el punto con <b>Aguas arriba</b> o <b>Aguas abajo</b> y pulsa <b>Aceptar cierre</b>.'),
+    para('Si el clic cae en una celda lateral, el D8 busca un cauce cercano con mayor aporte. La línea amarilla une el clic y el cierre. Ajusta con <b>Aguas arriba</b> o <b>Aguas abajo</b> y pulsa <b>Aceptar cierre</b>.'),
     para('3. Cambia la resolución en Análisis de cuenca', 'h2'),
-    para('En <b>Resolución MDT</b>, desde MDT500 puedes elegir MDT200 antes de intentar 25 m. Para cuencas menores elige 25 m, 5 m, 2 m o 1 m según la cobertura. La cuenca activa se conserva hasta validar la nueva. Se descartan cuencas de menos de ocho celdas. En un refinamiento grande a 25 m, si ambas divisorias comparten al menos el 90 % de cada superficie y hay cobertura completa, basta una ventana fina.'),
-    para('Pulsa <b>i</b> en <b>Red de drenaje</b> para comparar los tres procedimientos.'),
-    para('QGIS muestra el relieve y la altitud del MDT activo mediante un VRT que enlaza al terreno en caché. Al cambiar de resolución se borra el archivo de visualización anterior. El grupo <b>D8</b> queda desmarcado en penúltimo lugar. Márcalo para verlo.'),
+    para('En <b>Resolución MDT</b>, puedes pasar de 500 a 200 m antes de probar 25 m. En cuencas menores, elige 25, 5, 2 o 1 m según cobertura. La cuenca activa se conserva hasta validar la nueva y se descartan resultados de menos de ocho celdas. Para refinar a 25 m una cuenca grande, basta una ventana fina si hay cobertura completa y el solape alcanza el 90 % de ambas divisorias.'),
+    para('Pulsa <b>i</b> en <b>Red de drenaje</b> para comparar los métodos. En QGIS, activa el grupo <b>D8</b> desmarcado en penúltimo lugar para verlo.'),
+    para('El relieve y la altitud usan un VRT que enlaza al MDT en caché. Al cambiar de resolución se retira el archivo de visualización anterior.'),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('En <b>Cuenca delineado → Análisis de cuenca</b>, ajusta la transparencia junto a <b>Ver Malla</b>. <b>Guardar cierre</b> y <b>Guardar divisoria</b> están junto a <b>Exportar D8</b>. <b>Suavizado divisoria</b> está debajo de esos botones, antes de la zona de progreso.'),

@@ -4,7 +4,7 @@ Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. Incluye procesamient
 
 [Manual de usuario](docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- La versión técnica del paquete es **1.0.323** y la identificación visible es **HidroCAUMAX v.1.0** -->
+<!-- La versión técnica del paquete es **1.0.324** y la identificación visible es **HidroCAUMAX v.1.0** -->
 
 ## Novedades de la versión 1.0.5
 
@@ -34,6 +34,7 @@ Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. Incluye procesamient
 - En **Satélite → Secuencia**, reúne de 3 a 120 imágenes. Puedes animar el mapa y la media de la cuenca, guardar los GeoTIFF y el CSV, exportar MP4 con FFmpeg y solicitar una interpretación por imagen y otra global.
 
 - En **Cuenca delineado**, puedes usar **Con el ratón**, introducir **Coordenadas** con su SRC o elegir un registro en **SHP de puntos** y pulsar **Delinear cuenca**.
+- En **Cuenca delineado**, **SHP de puntos** se abre dentro del selector. El cierre elegido se muestra con un marcador temporal en el mapa, sin incorporar capas ni grupos de referencia. Al abrir proyectos QGIS, se retiran los grupos antiguos **HidroCAUMAX · Referencias del cierre** creados por el selector y se conservan los archivos de origen.
 - En el modo oficial MITECO, el mapa distingue el clic exacto con una cruz roja y el cauce D8 cercano con un círculo azul. Puedes conservar el clic o aceptar la propuesta. En **Análisis de cuenca → Resolución MDT**, elige una malla más fina según la cobertura.
 - **Oficial MITECO** consulta por bloques el [D8 oficial de MITECO y CEDEX](https://www.miteco.gob.es/es/cartografia-y-sig/ide/descargas/agua/mdd-25x25.html) a 25 m y obtiene después las cotas de la cuenca y un halo de una celda. La cobertura pública D8 se limita a territorio español. Si el clic tiene poca aportación, puedes conservarlo o probar un cauce cercano.
 - **Calcular desde MDT05** calcula la red a 5 m con cotas nativas del IGN/CNIG para una cuenca pequeña. Amplía el terreno si la divisoria alcanza un borde. Pulsa la **i** de **Red de drenaje** para comparar los tres procedimientos.
@@ -261,11 +262,11 @@ El runtime empaquetado es para Windows de 64 bits. Linux/macOS pueden utilizar m
 2. Abre QGIS y comprueba en **Complementos → Administrar e instalar complementos → Instalados** que estén activos **HidroCAUMAX** y el complemento oficial **CAUMAX 3.0**, que se instala por separado.
 3. Para quitar HidroCAUMAX, cierra QGIS y entra en **Configuración de Windows → Aplicaciones → Aplicaciones instaladas**. Busca **HidroCAUMAX 1.0 · QGIS 3 · default** y elige **Desinstalar**. Se conservan los proyectos y resultados de `C:\HidroCAUMAX`, las copias anteriores y el complemento oficial CAUMAX.
 
-Pulsa **Actualizar** en la barra de HidroCAUMAX o instala el complemento desde la [publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.323).
+Pulsa **Actualizar** en la barra de HidroCAUMAX o instala el complemento desde la [publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.324).
 
 En Windows, cierra QGIS y ejecuta el EXE para instalar HidroCAUMAX en el perfil `default`. Para otro perfil, utiliza el ZIP desde QGIS. Si ya tenías CAUMAX, se conservan su carpeta y su estado de activación.
 
-1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala [el ZIP de HidroCAUMAX](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.323/HidroCAUMAX_v1_0_323.zip), sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
+1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala [el ZIP de HidroCAUMAX](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.324/HidroCAUMAX_v1_0_324.zip), sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
 2. Activa CAUMAX e HidroCAUMAX en el administrador de complementos. Carga las capas de CAUMAX y abre **Mapa de caudales máximos → Consulta de capas de caudales máximos**. Selecciona periodo y punto y pulsa **Consultar**.
 3. Una consulta válida habilita **Cuenca hidrográfica**, a la izquierda del informe nativo. Su texto conserva el **110 %** del tamaño de los botones de la derecha. La anchura reserva espacio para el texto completo y el logotipo **GEA-UVa**.
 4. Pulsa el botón para calcular la cuenca. El diálogo se alinea con el borde derecho de QGIS, usa toda su altura y aproximadamente el **36 %** de su anchura. Sigue los cambios de posición y tamaño de QGIS. **Morfología de la Cuenca** presenta la tabla blanca de 19 parámetros: **Parámetro, Valor, Unidad e Interpretación**, con anchuras orientativas **40/13/9/38 %** y espacio mínimo para leer la cabecera Unidad. Valor y Unidad se centran. Interpretación se rellena automáticamente al terminar el cálculo; cada texto ocupa como máximo tres líneas y se conserva completo, con su criterio y referencia, en la ayuda de la celda. Las observaciones técnicas se conservan en los resultados y el informe; se retira su recuadro bajo la tabla.

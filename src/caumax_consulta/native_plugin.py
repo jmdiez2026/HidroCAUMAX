@@ -108,6 +108,8 @@ class NativeCaumaxPlugin(QObject):
         remove_native_terrain()
 
     def _prepare_project_layers(self):
+        from .free_basin_cleanup import remove_legacy_outlet_references
+        remove_legacy_outlet_references()
         self._tidy_legacy_layers()
         self._map_services.add_bundled_po500_to_existing_group()
         self._map_services.upgrade_reference_catalogue()
@@ -411,8 +413,7 @@ class NativeCaumaxPlugin(QObject):
             messages.pushWarning('Borrar delineado', 'Termina o cancela el cálculo o el guardado en curso.')
             return False
 
-        references = picker.delineation_reference_ids if picker is not None else ()
-        removed, kept, groups, jobs, keys = select_delineations(project, dialog, references)
+        removed, kept, groups, jobs, keys = select_delineations(project, dialog)
         if any(layer.isEditable() and layer.isModified() for layer in removed):
             messages.pushWarning('Borrar delineado', 'Guarda o descarta las ediciones pendientes de la divisoria.')
             return False
@@ -484,6 +485,8 @@ class NativeCaumaxPlugin(QObject):
                 dialog.basin_hydrology_widget.set_po_source('miteco500')
             elif project is not None:
                 project.restore_view(dialog)
+                from .free_basin_cleanup import remove_legacy_outlet_references
+                remove_legacy_outlet_references()
                 from .watershed_layers import restored_product
                 restored = restored_product(project, dialog)
                 if restored is not None:

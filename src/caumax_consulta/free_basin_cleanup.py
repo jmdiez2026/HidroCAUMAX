@@ -5,11 +5,12 @@ from pathlib import Path
 import re
 
 from qgis.PyQt import sip
-from qgis.core import QgsApplication, QgsProject, QgsTask
+from qgis.core import QgsApplication, QgsProject, QgsTask, QgsVectorLayer, QgsWkbTypes
 
 from .boundary_layers import OWNER_PROPERTY as BOUNDARY, boundary_key
 from .dem_display import SOURCE_PROPERTY
 from .delineation_cleanup import refresh_canvas
+from .layer_order import ungroup_retired_result
 from .storage_layout import results_directory
 from .watershed_layers import OWNER as WATERSHED
 
@@ -20,6 +21,8 @@ TERRAIN = 'HidroCAUMAX/terrain_owner'
 DRAINAGE = 'HidroCAUMAX/drainage_owner'
 PROJECT_ENTRY = 'delineado/directorios'
 PENDING_BOUNDARIES = 'delineado/divisorias-pendientes'
+_REFERENCE_GROUP = 'HidroCAUMAX · Referencias del cierre'
+_REFERENCE_TABLES = {'layername=cierre', 'layername=divisoria', 'layername=red_d8'}
 
 
 def working_directory(source):
@@ -64,24 +67,74 @@ def tag_layer(layer, query):
             group.parent().setCustomProperty(RESULT, True)
 
 
+def _watershed_reference(layer, watershed_sources):
+    if not isinstance(layer, QgsVectorLayer) or layer.providerType() != 'ogr':
+        return False
+    source, *options = layer.source().split('|')
+    path = Path(source)
+    return (path.name == 'cuenca.gpkg' and bool(_REFERENCE_TABLES.intersection(options))
+            and (source in watershed_sources or working_directory(source) == path.parent))
+
+
+def _private_point_reference(layer):
+    if (not isinstance(layer, QgsVectorLayer) or layer.providerType() != 'ogr'
+            or layer.geometryType() != QgsWkbTypes.PointGeometry):
+        return False
+    source, *options = layer.source().split('|')
+    path = Path(source)
+    return not options and path.is_absolute() and path.suffix.casefold() == '.shp' and layer.name() == path.stem
+
+
 def _saved_references(groups, watershed_sources):
     """Recognize project copies of the old picker's three generated references."""
     for group in groups:
-        if group.name() != 'HidroCAUMAX · Referencias del cierre':
+        if group.name() != _REFERENCE_GROUP:
             continue
         for node in group.findLayers():
             layer = node.layer()
-            if layer is None or layer.providerType() != 'ogr':
-                continue
-            source, *options = layer.source().split('|')
-            if (Path(source).name == 'cuenca.gpkg'
-                    and (source in watershed_sources or working_directory(source) is not None)
-                    and any(option in ('layername=cierre', 'layername=divisoria', 'layername=red_d8')
-                            for option in options)):
+            if _watershed_reference(layer, watershed_sources):
                 yield layer.id()
 
 
-def select_delineations(project, dialog=None, reference_ids=()):
+def remove_legacy_outlet_references(project=None):
+    """Remove the former picker's reserved group without changing the map view."""
+    project = QgsProject.instance() if project is None else project
+    root = project.layerTreeRoot()
+    groups = [group for group in root.findGroups(recursive=True) if group.name() == _REFERENCE_GROUP]
+    if not groups:
+        return 0
+    watershed_sources = {layer.source().split('|', 1)[0] for layer in project.mapLayers().values()
+                         if layer.customProperty(WATERSHED, '')}
+    nodes = root.findLayers()
+    references = set()
+    for node in nodes:
+        if node.parent() not in groups:
+            continue  # The old picker only added direct children.
+        layer = node.layer()
+        if (layer is None or layer.isEditable() or layer.customProperty(WATERSHED, '')
+                or layer.customProperty(RESULT, False)):
+            continue
+        if _watershed_reference(layer, watershed_sources) or _private_point_reference(layer):
+            references.add(node)
+
+    # A layer-tree node and its provider registration have different lifetimes.
+    # If the layer also has a user node, remove just its old picker membership.
+    kept_ids = {node.layerId() for node in nodes if node not in references}
+    remove_ids = set()
+    for node in references:
+        layer_id = node.layerId()
+        if layer_id in kept_ids:
+            node.parent().removeChildNode(node)
+        else:
+            remove_ids.add(layer_id)
+    if remove_ids:
+        project.removeMapLayers(list(remove_ids))
+    for group in reversed(groups):
+        ungroup_retired_result(group)
+    return len(groups)
+
+
+def select_delineations(project, dialog=None):
     layers = list(project.mapLayers().values())
     groups = project.layerTreeRoot().findGroups(recursive=True)
     owners = defaultdict(set)
@@ -90,7 +143,7 @@ def select_delineations(project, dialog=None, reference_ids=()):
     jobs = working_directories(project)
     watershed_sources = {layer.source().split('|', 1)[0] for layer in layers
                          if layer.customProperty(WATERSHED, '')}
-    reference_ids = set(reference_ids) | set(_saved_references(groups, watershed_sources))
+    reference_ids = set(_saved_references(groups, watershed_sources))
     for item in (*layers, *groups):
         if item.customProperty(WATERSHED, ''):
             owners[BOUNDARY].add(item.customProperty(WATERSHED))
@@ -139,7 +192,7 @@ def select_delineations(project, dialog=None, reference_ids=()):
             kept.append(layer)
     group_ids = {layer.id() for layer in removed}
     affected_groups = [group for group in groups if owned(group) or (
-        (group.customProperty(TERRAIN, '') or group.name() == 'HidroCAUMAX · Referencias del cierre')
+        (group.customProperty(TERRAIN, '') or group.name() == _REFERENCE_GROUP)
         and any(node.layerId() in group_ids for node in group.findLayers()))]
     return removed, kept, affected_groups, jobs, owners[BOUNDARY]
 

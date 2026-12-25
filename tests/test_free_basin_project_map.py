@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from osgeo import ogr, osr
 from qgis.PyQt.QtCore import QEvent, QPoint, Qt
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QLabel, QMainWindow, QPushButton, QTextBrowser
@@ -164,8 +165,7 @@ class ProjectMapPickerTests(unittest.TestCase):
         basin = SimpleNamespace(analysis=SimpleNamespace(
             cell_width=5., cell_height=5., diagnostics={'dem_hydrology': {}}))
         original = self.canvas.extent()
-        with (patch('caumax_consulta.watershed_layers.map_layers', return_value=(object(), object())),
-              patch.object(d._project_map, 'add_reference')):
+        with patch('caumax_consulta.watershed_layers.map_layers') as reference_layers:
             d.show_reference(basin)
             self.assertEqual(self.canvas.extent(), original)
             self.assertFalse(d.keep_grid.isVisible())
@@ -186,7 +186,44 @@ class ProjectMapPickerTests(unittest.TestCase):
             basin.analysis.cell_width = basin.analysis.cell_height = 25.
             d.show_reference(basin)
             self.assertFalse(d.keep_grid.isVisible())
+        reference_layers.assert_not_called()
 
+    def test_external_shp_marks_the_outlet_without_registering_layers_or_moving_the_map(self):
+        d = self.dialog
+        previous_layers = set(self.project.mapLayers())
+        original_extent = self.canvas.extent()
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'cierres.shp'
+            dataset = ogr.GetDriverByName('ESRI Shapefile').CreateDataSource(str(path))
+            crs = osr.SpatialReference()
+            crs.ImportFromEPSG(25830)
+            points = dataset.CreateLayer(path.stem, crs, ogr.wkbPoint)
+            feature = ogr.Feature(points.GetLayerDefn())
+            feature.SetGeometry(ogr.CreateGeometryFromWkt('POINT (400500 4600500)'))
+            self.assertEqual(points.CreateFeature(feature), ogr.OGRERR_NONE)
+            dataset = None
+
+            d.point_button.click()
+            with patch.object(picker.QFileDialog, 'getOpenFileName', return_value=(str(path), '')):
+                d.points.open_file.click()
+            for _ in range(80):
+                if d.delineate_button.isEnabled():
+                    break
+                QTest.qWait(30)
+            self.assertTrue(d.delineate_button.isEnabled(), d.status.text())
+            self.assertTrue(d._marker.isVisible())
+            self.assertEqual(d._marker.center(), self.to_view.transform(self.outlet))
+            self.assertEqual(self.canvas.extent(), original_extent)
+            self.assertEqual(set(self.project.mapLayers()), previous_layers)
+            self.assertIsNone(self.project.layerTreeRoot().findGroup('HidroCAUMAX · Referencias del cierre'))
+            with patch.object(d, '_start') as start:
+                d.delineate_button.click()
+            start.assert_called_once_with(self.outlet)
+            self.assertEqual(self.canvas.extent(), original_extent)
+            d.close()
+            self.assertIsNone(d._marker)
+            self.assertTrue(path.is_file())
+            self.assertEqual(set(self.project.mapLayers()), previous_layers)
     def test_classification_visibility_retains_project_layers(self):
         d = self.dialog
         root = self.project.layerTreeRoot()
@@ -282,20 +319,17 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.assertIsNone(marker.scene())
         self.assertIsNone(line.scene())
 
-    def test_dialog_detaches_only_its_references_and_reuses_visible_google_terrain(self):
+    def test_dialog_keeps_user_layers_and_reuses_visible_google_terrain(self):
         d = self.dialog
         root = self.project.layerTreeRoot()
         terrain = google_basemap('Google Terrain', 'p')
         user_layer = QgsVectorLayer('LineString?crs=EPSG:25830', 'Mis capas', 'memory')
-        ref = QgsVectorLayer('Point?crs=EPSG:25830', 'Cierres de referencia', 'memory')
-        terrain_id, user_id, ref_id = terrain.id(), user_layer.id(), ref.id()
+        terrain_id, user_id = terrain.id(), user_layer.id()
         self.project.addMapLayers([terrain, user_layer])
         self.addCleanup(self.project.removeMapLayers, [terrain_id, user_id])
         d.background.setCurrentIndex(d.background.findData('p'))
         self.assertIsNone(d._project_map.basemap_id)
         self.assertTrue(root.findLayer(terrain_id).isVisible())
-        # Keep the test local while checking the QgsProject visibility and ownership.
-        d._project_map.add_reference(ref)
         with patch('caumax_consulta.free_basin_project_map.relief_layer',
                    return_value=QgsVectorLayer('Point?crs=EPSG:25830','Relieve','memory')):
             d.background.setCurrentIndex(d.background.findData('ign_hillshade'))
@@ -304,8 +338,6 @@ class ProjectMapPickerTests(unittest.TestCase):
         d.close()
         self.assertTrue(root.findLayer(terrain_id).isVisible())
         self.assertIs(self.project.mapLayer(user_id), user_layer)
-        self.assertIsNone(self.project.mapLayer(ref_id))
-        self.assertIsNone(root.findGroup('HidroCAUMAX · Referencias del cierre'))
 
     def test_temporary_terrain_fallback_displays_relief_and_restores_project_choices(self):
         dialog = self.dialog

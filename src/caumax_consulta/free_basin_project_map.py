@@ -1,7 +1,6 @@
 """Maps and map tools used by the free outlet picker on QGIS's main canvas."""
 from urllib.parse import urlsplit
 
-from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtWidgets import QApplication
 from qgis.core import QgsDataSourceUri, QgsProject, QgsRasterLayer
@@ -74,52 +73,16 @@ def _google_style(layer):
 
 
 class ProjectPickerLayers:
-    """Temporary references and basemap choice scoped to one picker session."""
+    """Basemap and official cartography controls for the QGIS canvas."""
 
     def __init__(self, canvas, terrain_status):
         self.canvas = canvas
         self.project = QgsProject.instance()
-        self.reference_ids = set()
-        self.delineation_ids = set()
-        self.points_id = None
-        self.points_source = None
         self.basemap_id = None
         self.terrain_id = None
         self.hidden_bases = set()
-        self.group = None
         self.terrain_status = terrain_status
         self.terrain_watch = TerrainFallback(canvas, self._active_terrain, self._use_relief, self._find_relief)
-
-    def add_reference(self, layer, *, delineation=False):
-        root = self.project.layerTreeRoot()
-        if any(node.isVisible() and node.layer() and
-               (node.layer().providerType(), node.layer().source()) == (layer.providerType(), layer.source())
-               for node in root.findLayers()):
-            return
-        if self.group is None or sip.isdeleted(self.group):
-            self.group = root.insertGroup(0, 'HidroCAUMAX · Referencias del cierre')
-            self.group.setExpanded(False)
-        register_layer(self.project, layer, False)
-        self.group.addLayer(layer)
-        self.reference_ids.add(layer.id())
-        if delineation:
-            self.delineation_ids.add(layer.id())
-        if root.hasCustomLayerOrder():
-            order = [other for other in root.customLayerOrder() if other.id() != layer.id()]
-            root.setCustomLayerOrder([layer, *order])
-
-    def show_point_layer(self, layer):
-        if layer is self.points_source:
-            return
-        self._remove(self.points_id)
-        self.points_id = None
-        self.points_source = layer
-        # A registered point layer already has its own visibility in QGIS.
-        if layer is not None and self.project.mapLayer(layer.id()) is None:
-            copy = layer.clone()
-            self.add_reference(copy)
-            if copy.id() in self.reference_ids:
-                self.points_id = copy.id()
 
     def change_background(self, label, style):
         if self.canvas.theme() and style is not None:
@@ -238,20 +201,6 @@ class ProjectPickerLayers:
     def _remove(self, layer_id):
         if layer_id and self.project.mapLayer(layer_id):
             self.project.removeMapLayer(layer_id)
-        self.reference_ids.discard(layer_id)
-        self.delineation_ids.discard(layer_id)
-
-    def _remove_empty_group(self):
-        group = self.group
-        if group is not None and not sip.isdeleted(group) and group.parent() and not group.children():
-            group.parent().removeChildNode(group)
-            self.group = None
-
-    def clear_delineation_references(self):
-        """Only layers added by show_reference belong to the previous basin."""
-        for layer_id in tuple(self.delineation_ids):
-            self._remove(layer_id)
-        self._remove_empty_group()
 
     def restore_background(self):
         self.terrain_id = None
@@ -268,7 +217,3 @@ class ProjectPickerLayers:
     def dispose(self):
         self.restore_background()
         self.terrain_watch.deleteLater()
-        for layer_id in tuple(self.reference_ids):
-            self._remove(layer_id)
-        self._remove_empty_group()
-        self.group = self.points_source = self.points_id = None

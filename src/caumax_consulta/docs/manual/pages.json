@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.323",
+  "revision": "1.0.324",
   "titles": [
     "Portada",
     "Índice",
@@ -2182,9 +2182,9 @@
       }
     ]
   ],
-  "pdf_sha256": "5b18749d9e8f30af19529be6e7510b184f9846df4b9b0a935e3a0c397fc14841",
+  "pdf_sha256": "08a22fe1d7adeeea259f4049f398c890e878b0c07697b4ca630b7f0975d95604",
   "sources_sha256": {
-    "scripts/build_manual.py": "5e62c8f5e05b99272dd1f41d1dce5d4e52f0b3f294838339dbdc0adad43ab81e",
+    "scripts/build_manual.py": "378c3218dc0888bffd6c38d4f758351560b4b36cab34cd631017f0dc8efad4d8",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",
