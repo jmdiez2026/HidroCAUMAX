@@ -277,7 +277,7 @@ class MorphologyDialog(QDialog):
         self.reset.clicked.connect(self.clear_highlight)
         actions.addWidget(self.reset)
         self.qgis = QPushButton('Ver en QGIS',self)
-        self.qgis.setToolTip('Crea una capa en planta y vincula la selección. La perspectiva se muestra solo aquí.')
+        self.qgis.setToolTip('Muestra u oculta la capa vinculada en el mapa de QGIS.')
         self.qgis.clicked.connect(self.show_qgis)
         self.qgis.setEnabled(False)
         actions.addWidget(self.qgis)
@@ -442,6 +442,14 @@ class MorphologyDialog(QDialog):
                 self.link.stop_picking()
 
     def show_qgis(self):
+        if self.link and self.link.visible:
+            self.link.hide()
+        else:
+            self._show_qgis()
+            if self.link and self.link.resume_picking:
+                self.link.start_picking()
+
+    def _show_qgis(self):
         if not self.data:
             return
         from .morphology_layer import MorphologyLayer
@@ -460,9 +468,11 @@ class MorphologyDialog(QDialog):
     def _start_free_map_link(self):
         if not is_free_basin_query(self.basin.query):
             return
-        self.show_qgis()
-        if self.link:
+        if self.link is None:
+            self._show_qgis()
+        if self.link and self.link.visible:
             self.link.start_picking()
+            self.link.schedule()
 
     def showEvent(self,event):
         super().showEvent(event)

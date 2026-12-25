@@ -5,8 +5,8 @@ from unittest.mock import patch
 import unittest
 
 from qgis.core import QgsProject, QgsPointXY
-from qgis.PyQt.QtCore import Qt, QPoint
 from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QPushButton
 
 import test_drainage_dialog as fixture
 
@@ -43,7 +43,9 @@ class MorphologyMapTests(unittest.TestCase):
                 area = d.data.area
                 d.map.zoom_by(2)
                 self.assertGreater(d.map.zoom,1.)
-                QTest.mouseDClick(d.map,Qt.LeftButton,pos=QPoint(50,50))
+                fit = next(button for button in d.findChildren(QPushButton)
+                           if button.accessibleName() == 'Volver a la cuenca completa')
+                fit.click()
                 self.assertEqual(d.map.zoom,1.)
                 d.background.setCurrentIndex(d.background.findData('relief'))
                 self.assertFalse(d.map.grab().isNull())

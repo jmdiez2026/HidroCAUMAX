@@ -1,0 +1,72 @@
+"""Check relief image filtering and picking across perspective densities."""
+import unittest
+
+import numpy as np
+from qgis.PyQt.QtGui import QImage
+
+from caumax_consulta.morphology_relief import Perspective, Terrain, image, shade
+
+
+def pixels(raster):
+    rgba = raster.convertToFormat(QImage.Format_RGBA8888)
+    buffer = rgba.constBits()
+    buffer.setsize(rgba.width()*rgba.height()*4)
+    return np.frombuffer(buffer, np.uint8).reshape(rgba.height(), rgba.width(), 4).copy()
+
+
+class MorphologyPerspectiveTests(unittest.TestCase):
+    def setUp(self):
+        rows, cols = np.indices((24, 32), dtype=np.float32)
+        heights = rows*1.5+cols*.25
+        bounds = (400000., 4600000., 400320., 4600240.)
+        self.terrain = Terrain(bounds, heights, shade(heights, 10, 10))
+
+    def test_texture_edge_filters_color_and_preserves_transparency(self):
+        mesh = Perspective(self.terrain, self.terrain.extent, 15, resolution=420)
+        left, top, width, height = mesh.clip
+        surface = mesh.dest[0]-top, mesh.dest[1]-left
+        opaque = np.array([[[0, 0, 0, 255], [255, 255, 255, 255]]]*2, dtype=np.uint8)
+        result = pixels(mesh.render(image(opaque)))
+        self.assertEqual(result.shape, (height, width, 4))
+        red = result[surface][:, 0]
+        self.assertTrue(np.any(red == 0))
+        self.assertTrue(np.any(red == 255))
+        self.assertGreater(np.count_nonzero((red > 32) & (red < 223)), 20)
+
+        color = np.array([29, 105, 173])
+        transparent = np.array([[[29, 105, 173, 255], [255, 0, 255, 0]]]*2, dtype=np.uint8)
+        surface_colors = pixels(mesh.render(image(transparent)))[surface]
+        alpha = surface_colors[:, 3]
+        transition = (alpha >= 64) & (alpha <= 191)
+        self.assertGreater(np.count_nonzero(transition), 20)
+        # The partly transparent surface keeps the color of the opaque texel.
+        # Account for rounding during Qt's conversion from premultiplied RGBA.
+        self.assertLessEqual(np.abs(surface_colors[transition, :3].astype(int)-color).max(), 3)
+
+    def test_picking_preserves_ground_coordinates_at_different_densities(self):
+        texture = image(self.terrain.pixels)
+        sizes = []
+        for resolution in (270, 640):
+            with self.subTest(resolution=resolution):
+                mesh = Perspective(self.terrain, self.terrain.extent, 26, resolution=resolution)
+                left, top, width, height = mesh.clip
+                sizes.append(width)
+                target = (.45, .55)
+                distance = (mesh.uv[0]-target[0])**2+(mesh.uv[1]-target[1])**2
+                nearest = np.argmin(distance)
+                row, col = mesh.dest[0][nearest]-top, mesh.dest[1][nearest]-left
+                point = mesh.locate(float(col)+.5, float(row)+.5)
+                self.assertIsNotNone(point)
+                np.testing.assert_allclose(point, target, atol=.02)
+                rendered = pixels(mesh.render(texture))
+                self.assertEqual(mesh.locate(float(col)+.5, float(row)+.5), point)
+                self.assertIsNone(mesh.locate(-1, 0))
+                self.assertIsNone(mesh.locate(width, height))
+
+                ground = np.zeros((height, width), dtype=bool)
+                ground[mesh.dest[0]-top, mesh.dest[1]-left] = True
+                wall = np.argwhere(~ground & (rendered[:, :, 3] == 255))
+                self.assertGreater(len(wall), 0)
+                y, x = wall[len(wall)//2]
+                self.assertIsNone(mesh.locate(float(x)+.5, float(y)+.5))
+        self.assertGreater(sizes[1], 2*sizes[0])

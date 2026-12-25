@@ -1,5 +1,9 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Morfología avanzada de la cuenca → Altimetría 3D**, la perspectiva ajusta el detalle a la escala de pantalla y al zoom. La divisoria y los cauces se ven más definidos, el sombreado realza las laderas y el canto del terreno es más discreto. Las mediciones conservan la malla original y la selección sigue vinculada.
+
+- En cierre libre, **SNCZI** e **IC-5.2**, **Ver en QGIS** muestra u oculta la capa de morfología sin eliminarla. Al ocultarla se pausa la selección en QGIS y se conserva la del visor.
+
 - En **Cuenca delineado → Morfología avanzada de la cuenca**, el enlace con QGIS se activa al abrir el visor. Un clic en el mapa de QGIS, la vista 2D o 3D, la gráfica o la tabla actualiza la misma selección y conserva el encuadre. Pulsa **Esc** en el mapa de QGIS o desmarca **Seleccionar en QGIS** para recuperar la herramienta anterior. En **SNCZI** e **IC-5.2**, pulsa **Ver en QGIS** y luego **Seleccionar en QGIS**. Se retiran del mapa los recuadros del perfil y de la hipsometría.
 
 - En **Cuenca delineado → Análisis de cuenca**, el selector ofrece **500, 100, 25, 5 y 2 m**, además de **200 m** cuando el delineado parte de MDT500. El MDT500 es nativo del IGN y el de 100 m promedia bloques de **4 × 4 celdas del MDT25**. Los proyectos anteriores recuperan su resolución guardada, incluidas las mallas de 1 y 0,5 m.

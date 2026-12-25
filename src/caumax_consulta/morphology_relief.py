@@ -19,7 +19,7 @@ def sample(dem, window):
     left,top = max(0,x-pad),max(0,y-pad)
     width = min(dem.RasterXSize,x+w+pad)-left
     height = min(dem.RasterYSize,y+h+pad)-top
-    ratio = min(1.,1024/max(width,height))
+    ratio = min(1.,1280/max(width,height))
     cols,rows = max(1,round(width*ratio)),max(1,round(height*ratio))
     band = dem.GetRasterBand(1)
     args = dict(buf_xsize=cols,buf_ysize=rows)
@@ -39,36 +39,41 @@ def sample(dem, window):
 
 
 def shade(z,dx,dy):
-    """Hypsometric tints with diffuse skylight and a directional NW light."""
+    """Hypsometric tints with directional light and diffuse sky fill."""
     valid = np.isfinite(z)
-    low,high = np.percentile(z[valid],(1,99))
+    low,high = map(float,np.percentile(z[valid],(1,99)))
     span = max(.01,high-low)
     a = np.where(valid,z,low)
     level = np.clip((a-low)/span,0,1)
-    ramp = np.array([[34,93,85],[62,123,88],[116,153,95],[176,184,113],
-                     [206,180,118],[177,132,90],[159,132,117],[218,209,193],[252,251,242]])
-    rgb = np.stack([np.interp(level,np.linspace(0,1,len(ramp)),c) for c in ramp.T],axis=2)
     padded = np.pad(z,1,mode='edge')
     def neighbour(v):
         return np.where(np.isfinite(v),v,a)
     gx = (neighbour(padded[1:-1,2:])-neighbour(padded[1:-1,:-2]))/(2*dx)
     gy = (neighbour(padded[2:,1:-1])-neighbour(padded[:-2,1:-1]))/(2*dy)
-    gain = min(7.,.65/max(.01,float(np.percentile(np.hypot(gx,gy)[valid],95))))
+    gain = min(6.,.68/max(.01,float(np.percentile(np.hypot(gx,gy)[valid],95))))
     gx *= gain
     gy *= gain
     norm = np.sqrt(1+gx*gx+gy*gy)
-    sun = np.clip((.65*gx+.48*gy+.59)/norm,0,1)
-    light = .39+.19/norm+.72*sun
+    light = .33+.12/norm
+    light += .63*np.clip((.65*gx+.48*gy+.59)/norm,0,1)
+    light += .23*np.clip((-.48*gx+.40*gy+.77)/norm,0,1)
+    ramp = np.array([[42,79,67],[66,108,76],[105,133,85],[144,152,98],
+                     [173,151,108],[163,126,97],[170,145,124],[202,189,168],[232,225,209]])
+    stops = np.linspace(0,1,len(ramp))
     rgba = np.empty(z.shape+(4,),np.uint8)
-    rgba[:,:,:3] = np.clip(rgb*light[:,:,None],0,255)
+    for channel,tints in enumerate(ramp.T):
+        tone = np.interp(level,stops,tints)
+        tone *= light
+        rgba[:,:,channel] = tone.clip(0,255,out=tone)
     rgba[:,:,3] = valid*255
     return rgba
 
 
-def image(pixels):
+def image(pixels, *, premultiplied=False):
     from qgis.PyQt.QtGui import QImage
     a = np.ascontiguousarray(pixels)
-    return QImage(a.data,a.shape[1],a.shape[0],a.strides[0],QImage.Format_RGBA8888).copy()
+    fmt = QImage.Format_RGBA8888_Premultiplied if premultiplied else QImage.Format_RGBA8888
+    return QImage(a.data,a.shape[1],a.shape[0],a.strides[0],fmt).copy()
 
 
 class Perspective:
@@ -78,63 +83,68 @@ class Perspective:
     above the silhouette of nearer ground are visible. Reuse this lookup when
     the user selects another interval or section.
     """
-    def __init__(self, terrain, extent, angle):
+    def __init__(self, terrain, extent, angle, *, resolution=900):
         west,south,east,north = terrain.extent
         z = terrain.heights
         h,w = z.shape
         left,bottom,right,top = extent
         cx,cy = (left+right)/2,(top+bottom)/2
         span = max(right-left,top-bottom)
-        self.gain = min(3.,.46*span/max(.01,float(np.nanmax(z)-np.nanmin(z))))
-        n = 900
+        finite = np.isfinite(z)
+        if span <= 0 or east <= west or north <= south or not finite.any():
+            raise ValueError('No hay superficie del MDT visible.')
+        low, high = map(float,np.percentile(z[finite],(1,99)))
+        base = (low+high)/2
+        self.gain = min(3.,.44*span/max(.01,float(high-low)))
+        terrain_z = np.where(finite,z-base,0).astype(np.float32)
+        n = self.resolution = min(2048,max(64,int(resolution)))
         axis = np.linspace(-1.22,1.22,n,dtype=np.float32)*span
         depth = axis[:,None]
         factor = 1-depth/(4*span)
-        horizontal = axis[None,:]*factor
         a = np.radians(angle)
         cosine,sine = float(np.cos(a)),float(np.sin(a))
-        x = horizontal*cosine+depth*sine
-        y = depth*cosine-horizontal*sine
-        u = (x+(cx-west))/(east-west)
-        v = (y+(north-cy))/(north-south)
-        valid = ((np.abs(x)<(right-left)/2+.14*span)&(np.abs(y)<(top-bottom)/2+.14*span)
-                 &(u>=0)&(u<1)&(v>=0)&(v<1))
-        u = (u*w-.5).clip(0,w-1)
-        v = (v*h-.5).clip(0,h-1)
-        i,j = u.astype(np.int32),v.astype(np.int32)
-        i1,j1 = np.minimum(i+1,w-1),np.minimum(j+1,h-1)
-        base = float(np.nanmedian(z))
-        dz = np.where(np.isfinite(z),z-base,0)
-        tx,ty = u-i.astype(np.float32),v-j.astype(np.float32)
-        altitude = ((dz[j,i]*(1-tx)+dz[j,i1]*tx)*(1-ty)
-                    +(dz[j1,i]*(1-tx)+dz[j1,i1]*tx)*ty)
-        valid &= np.isfinite(z[np.rint(v).astype(int),np.rint(u).astype(int)])
-        ys = (depth*.65-altitude*.76*self.gain)/factor
-        floor = (depth*.65-(float(np.nanmin(z))-base)*.76*self.gain+.045*span)/factor
         self.back = np.zeros((n,n,4),np.uint8)
-        row = np.full((n,n),-1,np.int32)
-        for c in range(n):
-            idx = np.flatnonzero(valid[:,c])
-            if not idx.size:
-                continue
-            heights = ys[idx,c]
-            visible = idx[heights <= np.minimum.accumulate(heights[::-1])[::-1]]
-            rr = np.rint(np.interp(axis,ys[visible,c],visible,left=-1,right=-1)).astype(int)
-            row[:,c] = np.where(valid[rr,c],rr,-1)
-            near = idx[-1]
-            wall = (axis>ys[near,c])&(axis<=floor[near,0])
-            dim = .78 if abs(x[near,c])>(right-left)/2+.13*span else 1.
-            shade = np.clip(1-(axis[wall]-ys[near,c])/span,.45,1)
-            self.back[wall,c,:3] = (shade*dim)[:,None]*[120,98,77]
-            self.back[wall,c,3] = 255
-        r,c = np.nonzero(row>=0)
-        if not len(r):
+        screen_u = np.full((n,n),-1,np.float32)
+        screen_v = np.empty((n,n),np.float32)
+        for start in range(0,n,96):
+            horizontal = axis[None,start:start+96]*factor
+            x = horizontal*cosine+depth*sine
+            y = depth*cosine-horizontal*sine
+            u = (x+(cx-west))/(east-west)
+            v = (y+(north-cy))/(north-south)
+            valid = ((np.abs(x)<(right-left)/2+.14*span)&(np.abs(y)<(top-bottom)/2+.14*span)
+                     &(u>=0)&(u<1)&(v>=0)&(v<1))
+            u = (u*w-.5).clip(0,w-1)
+            v = (v*h-.5).clip(0,h-1)
+            altitude = _terrain_height(terrain_z,finite,u,v)
+            nearest_i = np.rint(u).astype(np.int32)
+            nearest_j = np.rint(v).astype(np.int32)
+            valid &= finite[nearest_j,nearest_i]
+            profile = (depth*.65-altitude*.76*self.gain)/factor
+            for c in range(horizontal.shape[1]):
+                idx = np.flatnonzero(valid[:,c])
+                if not idx.size:
+                    continue
+                projected = profile[idx,c]
+                visible = idx[projected <= np.minimum.accumulate(projected[::-1])[::-1]]
+                rows, far, near, mix = _screen_rows(axis,profile[visible,c],visible,valid[:,c])
+                column = start+c
+                screen_u[rows,column] = (u[far,c]+mix*(u[near,c]-u[far,c])+.5)/w
+                screen_v[rows,column] = (v[far,c]+mix*(v[near,c]-v[far,c])+.5)/h
+
+                front = idx[-1]
+                color = terrain.pixels[nearest_j[front,c],nearest_i[front,c],:3]
+                _draw_edge(self.back[:,column],axis,profile[front,c],.038*span/factor[front,0],color)
+        ground = screen_u >= 0
+        r,c = np.nonzero(ground)
+        if not r.size:
             raise ValueError('No hay superficie del MDT visible.')
         self.dest = r.astype(np.int32),c.astype(np.int32)
         self.visible = r*n+c
-        self.uv = (u[row[r,c],c]+.5)/w,(v[row[r,c],c]+.5)/h
-        rr,cc = np.nonzero(self.back[:,:,3]|(row>=0))
-        self.clip = int(cc.min()),int(rr.min()),int(cc.max()-cc.min()+1),int(rr.max()-rr.min()+1)
+        self.uv = screen_u[self.dest],screen_v[self.dest]
+        coverage = ground | (self.back[:,:,3] > 0)
+        rr,cc = np.flatnonzero(coverage.any(axis=1)),np.flatnonzero(coverage.any(axis=0))
+        self.clip = int(cc[0]),int(rr[0]),int(cc[-1]-cc[0]+1),int(rr[-1]-rr[0]+1)
 
     def locate(self, x, y):
         """Invert the visible-pixel lookup, excluding the side walls and sky."""
@@ -148,11 +158,78 @@ class Perspective:
 
     def render(self, texture):
         from qgis.PyQt.QtGui import QImage
-        rgba = texture.convertToFormat(QImage.Format_RGBA8888)
+        if texture.isNull():
+            raise ValueError('No hay textura de relieve visible.')
+        # Associated alpha lets all four channels use the same filter. Qt
+        # performs any needed format conversion before the sampled lookup.
+        fmt = QImage.Format_RGBA8888_Premultiplied
+        rgba = texture if texture.format() == fmt else texture.convertToFormat(fmt)
         w,h = rgba.width(),rgba.height()
+        stride = rgba.bytesPerLine()
         buf = rgba.constBits()
-        buf.setsize(w*h*4)
-        colors = np.frombuffer(buf,np.uint8).reshape(h,w,4)
+        buf.setsize(h*stride)
+        colors = np.frombuffer(buf,np.uint8).reshape(h,stride)[:,:4*w].reshape(-1,4)
         u,v = self.uv
-        self.back[self.dest] = colors[(v*h).astype(int),(u*w).astype(int)]
-        return image(self.back).copy(*self.clip)
+        for start in range(0,u.size,65536):
+            region = slice(start,start+65536)
+            dest = self.dest[0][region],self.dest[1][region]
+            self.back[dest] = _texture_pixels(colors,w,h,u[region],v[region])
+        left,top,w,h = self.clip
+        return image(self.back[top:top+h,left:left+w],premultiplied=True)
+
+
+def _neighbours(x,y,w,h):
+    i,j = x.astype(np.int32),y.astype(np.int32)
+    i1,j1 = np.minimum(i+1,w-1),np.minimum(j+1,h-1)
+    tx,ty = x-i.astype(np.float32),y-j.astype(np.float32)
+    return ((j,i,(1-tx)*(1-ty)),(j,i1,tx*(1-ty)),(j1,i,(1-tx)*ty),(j1,i1,tx*ty))
+
+
+def _terrain_height(z,valid,x,y):
+    h,w = z.shape
+    height,weight = np.zeros_like(x),np.zeros_like(x)
+    for row,col,portion in _neighbours(x,y,w,h):
+        height += z[row,col] * portion
+        weight += valid[row,col] * portion
+    # Invalid neighbours must not pull the display mesh to sea level.
+    return np.divide(height,weight,out=height,where=weight>0)
+
+
+def _screen_rows(axis,profile,visible,valid):
+    start = np.searchsorted(axis,profile[0])
+    end = np.searchsorted(axis,profile[-1],side='right')
+    rows = np.arange(start,end)
+    values = axis[rows]
+    before = np.searchsorted(profile,values,side='right')-1
+    after = np.minimum(before+1,visible.size-1)
+    delta = profile[after]-profile[before]
+    mix = np.divide(values-profile[before],delta,out=np.zeros_like(values),where=delta>0)
+    far,near = visible[before],visible[after]
+    gap = near-far
+    # A distant second sample is normally across an occluded slope or a gap.
+    # Pick the closer visible sample there, without stretching hidden ground.
+    mix = np.where(gap>3,mix>=.5,mix)
+    shown = valid[np.rint(far+mix*gap).astype(np.int32)]
+    return rows[shown],far[shown],near[shown],mix[shown]
+
+
+def _draw_edge(target,axis,front,depth,color):
+    spacing = axis[1]-axis[0]
+    first = np.searchsorted(axis,front,side='right')
+    last = np.searchsorted(axis,front+depth+spacing*.5)
+    if first >= last:
+        return
+    offset = axis[first:last]-front
+    material = .34*color+.66*np.array([112,95,76])
+    shade = 1-.24*np.clip(offset/depth,0,1)
+    alpha = np.clip((depth-offset)/spacing+.5,0,1)
+    target[first:last,:3] = np.rint(material*(shade*alpha)[:,None])
+    target[first:last,3] = np.rint(255*alpha)
+
+
+def _texture_pixels(colors,w,h,u,v):
+    x,y = (u*w-.5).clip(0,w-1),(v*h-.5).clip(0,h-1)
+    mixed = np.zeros((u.size,4),np.float32)
+    for row,col,portion in _neighbours(x,y,w,h):
+        mixed += colors.take(row*w+col,axis=0)*portion[:,None]
+    return np.rint(mixed).astype(np.uint8)

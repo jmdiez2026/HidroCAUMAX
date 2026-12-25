@@ -1,8 +1,10 @@
 """Interactive basin preview; the navigation state never changes the analysis."""
+from math import ceil
+
 from qgis.core import (QgsCoordinateReferenceSystem, QgsMapRendererParallelJob,
                        QgsMapSettings, QgsRasterLayer, QgsRectangle)
 from qgis.PyQt.QtCore import QPointF, QRectF, Qt, QTimer
-from qgis.PyQt.QtGui import QColor, QPainter
+from qgis.PyQt.QtGui import QColor, QImage, QPainter
 from qgis.PyQt.QtWidgets import QWidget
 
 from .map_services import GOOGLE_SERVICE, build_xyz_uri
@@ -224,23 +226,31 @@ class BasinMap(QWidget):
         self.update()
 
     def scene(self, data, args):
+        screen_pixels = max(self.width(), self.height()) * self.devicePixelRatioF()
+        # The projected basin occupies only part of the square raster. Keep
+        # detail on large/HiDPI views and reuse the projection after zoom out.
+        resolution = min(2048, max(1280, 256 * ceil(2.8 * screen_pixels * max(1., self.zoom) / 256)))
+        if self.mesh is None or self.mesh.resolution < resolution:
+            self.mesh = Perspective(data.terrain, data.extent, self.angle, resolution=resolution)
+            self.cache = None
         contours = self.dialog.contours
         key = (self.dialog.mode.currentIndex(),args[3],contours.interval if contours else None)
         if not self.cache or self.cache[0]!=key:
-            t = data.terrain
-            west,south,east,north = t.extent
-            factor = 1500/max(east-west,north-south)
+            west,south,east,north = data.terrain.extent
+            left,bottom,right,top = data.extent
+            span = max(right-left,top-bottom)
+            factor = min(4096/max(east-west,north-south), .62*self.mesh.resolution/span)
             texture = self.base.scaled(max(2,round((east-west)*factor)),
                                        max(2,round((north-south)*factor)),Qt.IgnoreAspectRatio,Qt.SmoothTransformation)
             painter = QPainter(texture)
             try:
-                painter.scale(2.5,2.5)
-                rect = mapped_rect(data.extent,QRectF(0,0,texture.width()/2.5,texture.height()/2.5),factor/2.5,((west+east)/2,(south+north)/2))
+                stroke = max(1., factor*span/520)
+                painter.scale(stroke,stroke)
+                frame = QRectF(0,0,texture.width()/stroke,texture.height()/stroke)
+                rect = mapped_rect(data.extent,frame,factor/stroke,((west+east)/2,(south+north)/2))
                 paint_layers(painter,rect,data,*args,backdrop=True,contours=contours,perspective=True)
             finally:
                 painter.end()
-            if self.mesh is None:
-                self.mesh = Perspective(t,data.extent,self.angle)
             self.cache = key,self.mesh.render(texture)
         return self.cache[1]
 
@@ -264,7 +274,7 @@ class BasinMap(QWidget):
                 p.drawImage(place(self.photo[1]),self.photo[0])
             if mode in ('relief','3d') and data.terrain:
                 if self.base is None:
-                    self.base = image(data.terrain.pixels)
+                    self.base = image(data.terrain.pixels).convertToFormat(QImage.Format_RGBA8888_Premultiplied)
                 if mode=='3d':
                     try:
                         photo = self.scene(data,args)

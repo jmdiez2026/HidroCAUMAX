@@ -113,7 +113,7 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
     field = field or data.distributions[0]
     colors = ([QColor(c) for c in LANDFORM_COLORS] if field.name==GEOMORPHONS
               else _ramp(len(field.area),False))
-    opacity = (.18 if dimensions or network else (.86 if perspective else .56)) if backdrop else (
+    opacity = (.18 if dimensions or network else (.43 if perspective else .56)) if backdrop else (
         .34 if network else .8 if dimensions else 1.)
     if network:
         result = data.official

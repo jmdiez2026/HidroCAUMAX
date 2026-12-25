@@ -135,6 +135,7 @@ class MorphologyLayer:
         self.new_grid()
         self.layer_id = self.satellite_id = None
         self.picker = self.previous_tool = None
+        self.resume_picking = False
         self.timer = QTimer(dialog)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.update)
@@ -166,12 +167,34 @@ class MorphologyLayer:
     def new_grid(self):
         self.folder = results_directory('Morfologia',uuid4().hex[:12])
 
+    @property
+    def visible(self):
+        root = QgsProject.instance().layerTreeRoot()
+        node = root.findLayer(self.layer_id) if self.layer_id else None
+        return node is not None and node.isVisible()
+
+    def hide(self):
+        self.timer.stop()
+        self.resume_picking = self.dialog.pick.isChecked()
+        self.stop_picking()
+        iface = self.dialog.basin.iface
+        root = QgsProject.instance().layerTreeRoot()
+        with preserve_view(iface):
+            for layer_id in (self.layer_id, self.satellite_id):
+                node = root.findLayer(layer_id) if layer_id else None
+                if node is not None:
+                    node.setItemVisibilityChecked(False)
+        self.dialog.qgis.setText('Ver en QGIS')
+        self.dialog.pick.setEnabled(False)
+        iface.mapCanvas().refresh()
+
     def schedule(self):
-        self.timer.start(160)
+        if self.visible:
+            self.timer.start(160)
 
     def update(self):
         d = self.dialog
-        if d.link is self and d.data and QgsProject.instance().mapLayer(self.layer_id):
+        if d.link is self and d.data and self.visible:
             try:
                 self.show(False)
             except (RuntimeError, ValueError, OSError) as exc:
@@ -235,7 +258,6 @@ class MorphologyLayer:
             base = parent.insertLayer(parent.children().index(node)+1,xyz)
             self.satellite_id = xyz.id()
         if base:
-            base.setItemVisibilityChecked(mode=='satellite')
+            base.setItemVisibilityChecked(mode=='satellite' and self.visible)
         if activate:
             d.qgis.setText('Ver en QGIS ✓')
-            d.qgis.setToolTip('Capa en planta vinculada a la selección de morfología.')

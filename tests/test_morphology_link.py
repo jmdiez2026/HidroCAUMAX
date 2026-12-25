@@ -424,6 +424,61 @@ class MorphologyLinkTests(unittest.TestCase):
         d.close()
         self.assertIs(canvas.mapTool(), previous_tool)
 
+    def test_qgis_visibility_toggle_restores_latest_selection_in_each_method(self):
+        f = self.fixture
+        f.query = replace(f.query, flow=None, period=None, source_kind='free_basin')
+        canvas = f.canvas
+        canvas.resize(540, 420)
+        canvas.setExtent(QgsRectangle(f.query.x-190, f.query.y-120,
+                                      f.query.x+160, f.query.y+130))
+        canvas.setRotation(13)
+        canvas.show()
+        tree = f.project.layerTreeRoot()
+
+        def qgis_view():
+            return (QgsRectangle(canvas.extent()), QgsPointXY(canvas.center()),
+                    canvas.scale(), canvas.rotation(), canvas.mapSettings().destinationCrs())
+
+        for basin in (*self.dialogs, f.make_dialog()):
+            with self.subTest(method=basin.query.source_kind):
+                original_view = qgis_view()
+                d = self.open_viewer(basin)
+                d.interval.setValue(2.)
+                self.wait(d)
+                if basin.query.source_kind != 'free_basin':
+                    d.qgis.click()
+                self.assertIsNotNone(d.link, d.status.text())
+                layer_id = d.link.layer_id
+                layer = f.project.mapLayer(layer_id)
+                node = tree.findLayer(layer_id)
+                self.assertTrue(node.isVisible())
+                was_picking = d.pick.isChecked()
+                self.click_cell(d, 0, 0)
+                self.wait(d)
+                self.assertIn(d.table.item(0, 0).text(), layer.name())
+                self.assertEqual(qgis_view(), original_view)
+
+                d.qgis.click()
+                self.assertFalse(node.isVisible())
+                self.assertFalse(d.pick.isChecked())
+                self.assertEqual(qgis_view(), original_view)
+                d.chart.grab()
+                QTest.mouseClick(d.chart, Qt.LeftButton, pos=d.chart.hit.points[5].toPoint())
+                self.wait(d)
+                self.assertEqual(d.selected, 5)
+                self.assertFalse(node.isVisible())
+
+                d.qgis.click()
+                self.wait(d)
+                self.assertTrue(node.isVisible())
+                self.assertEqual(d.pick.isChecked(), was_picking)
+                self.assertEqual(d.link.layer_id, layer_id)
+                self.assertIs(f.project.mapLayer(layer_id), layer)
+                self.assertIn(d.table.item(5, 0).text(), layer.name())
+                self.assertEqual(qgis_view(), original_view)
+                d.close()
+                basin.close()
+
     def test_width_errors_keep_the_active_selection_and_valid_contours(self):
         d = self.open_viewer(self.dialogs[0])
         d.table.selectRow(0)
