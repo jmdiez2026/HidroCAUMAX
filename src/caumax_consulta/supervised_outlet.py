@@ -14,7 +14,7 @@ MIN_AREA_RATIO = .5
 MAX_AREA_RATIO = 2.
 
 
-def validate_basin(analysis, previous_area=0, reference=None):
+def validate_basin(analysis, previous_area=0, reference=None, *, verify_coarse=False):
     if analysis.cell_count < MIN_CELLS:
         raise ValueError(f'El cierre solo recoge {analysis.cell_count} celdas. '
                          'Acerca el mapa y marca un punto sobre el cauce. '
@@ -22,7 +22,7 @@ def validate_basin(analysis, previous_area=0, reference=None):
     if previous_area and not MIN_AREA_RATIO <= analysis.area_m2 / previous_area <= MAX_AREA_RATIO:
         raise ValueError(f'El área cambia de {previous_area/1e6:.4f} a {analysis.area_m2/1e6:.4f} km². '
                          'Comprueba el cierre y el afluente antes de afinar.')
-    if previous_area and reference is not None and reference.cell_width <= 25:
+    if previous_area and reference is not None and (reference.cell_width <= 25 or verify_coarse):
         from osgeo import ogr
         old = ogr.CreateGeometryFromWkb(bytes(reference.geometry_wkb))
         new = ogr.CreateGeometryFromWkb(bytes(analysis.geometry_wkb))

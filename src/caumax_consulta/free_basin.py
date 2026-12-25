@@ -4,6 +4,7 @@ from pathlib import Path
 import math
 import hashlib
 
+import numpy as np
 from osgeo import gdal, ogr, osr
 
 from .dem_provider import EXPLORATION_RESOLUTIONS, discover_resolutions, download_dem
@@ -15,6 +16,9 @@ INITIAL_HALF_WIDTH = 5000.0
 EDGE_GUARD_CELLS = 2
 PREVIEW_RESOLUTIONS = (100., *EXPLORATION_RESOLUTIONS)
 PREVIEW_CELL_BUDGET = 1_000_000
+PREVIEW_MDT25_DOWNLOAD_CELLS = 2_000_000
+SUPERVISED_FINE_AREA_M2 = 50_000_000.
+LARGE_REFINEMENT_CELLS = 2_000_000
 
 
 def free_basin_bounds(x, y):
@@ -58,7 +62,8 @@ def _cells(bounds, step):
 def _preview_resolution(bounds, current):
     """Only coarsen the exploration, selecting the finest grid within its budget."""
     return next((step for step in PREVIEW_RESOLUTIONS if step >= current
-                 and _cells(_aligned_bounds(bounds, step), step) <= PREVIEW_CELL_BUDGET),
+                 and _cells(_aligned_bounds(bounds, step), step) <= (
+                     PREVIEW_MDT25_DOWNLOAD_CELLS // 16 if step == 100 else PREVIEW_CELL_BUDGET)),
                 PREVIEW_RESOLUTIONS[-1])
 
 
@@ -99,6 +104,83 @@ def _confirmation_bounds(footprint, step):
     return _aligned_bounds((left - margin, bottom - margin, right + margin, top + margin), step)
 
 
+def _refinement_margin(footprint, reference, step):
+    left, bottom, right, top = footprint
+    width, height = right - left, top - bottom
+    long_side = max(width, height)
+    if step == 25 and reference.cell_width >= 100 and width * height / step**2 >= LARGE_REFINEMENT_CELLS:
+        return max(50 * step, 6 * reference.cell_width, .03 * min(width, height))
+    return max(50 * step, 2 * reference.cell_width, .10 * long_side)
+
+
+def _matches_preliminary(mask, reference, transform):
+    """Check both surfaces, so similar areas on different branches cannot pass."""
+    area = abs(transform[1] * transform[5])
+    candidate = int(np.count_nonzero(mask)) * area
+    if not .90 <= candidate / reference.area_m2 <= 1.10:
+        return False
+    from .crop_buffer_view import _rasterize_basin_mask
+    height, width = mask.shape
+    prior = gdal.GetDriverByName('MEM').Create('', width, height, 1, gdal.GDT_Byte)
+    prior.SetGeoTransform(transform)
+    prior.SetProjection(reference.crs_wkt)
+    try:
+        _rasterize_basin_mask(prior, reference.geometry_wkb, reference.crs_wkt)
+    except (RuntimeError, ValueError):
+        return False  # The independent extent check remains available.
+    intersection = np.count_nonzero((prior.ReadAsArray() != 0) & (mask != 0)) * area
+    return intersection >= .90 * max(candidate, reference.area_m2)
+
+
+def _accept_preliminary(terrain, original, session, cancelled, publish):
+    """Review the verified coarse result without calculating another D8 grid."""
+    from .basin import _open_raster
+    from .dem_hydrology import _preflight_analysis
+    from .grid import cell_at_point
+    from .supervised_outlet import ReviewNeeded, review_network, validate_basin
+    from .terrain import analyze_basin
+
+    baseline = terrain.analysis
+    dataset = _open_raster(terrain.directions_path, 'direcciones preliminares')
+    gt = dataset.GetGeoTransform()
+    cols, rows = dataset.RasterXSize, dataset.RasterYSize
+    bounds = (gt[0], gt[3] + rows * gt[5], gt[0] + cols * gt[1], gt[3])
+    dataset = None
+    proposed = (baseline.outlet_x, baseline.outlet_y)
+    session.previous_area, session.previous_step = baseline.area_m2, baseline.cell_width
+    if session.chosen is None:
+        selected = cell_at_point(*original, *bounds, cols, rows)
+        network = review_network(terrain.directions_path, selected, original, session.previous_area,
+                                 cancelled, lambda fraction: publish('Preparando la revisión del cierre…', 85 + 10 * fraction))
+        if network.valid(proposed):
+            network.proposed = proposed
+        network.previous_step = session.previous_step
+        raise ReviewNeeded(network)
+
+    chosen = session.chosen
+    metadata = dict(terrain.metadata, outlet_snapped_to_channel=True)
+    if chosen == proposed:
+        analysis = baseline
+    else:
+        selected = cell_at_point(*chosen, *bounds, cols, rows)
+        count, window_cells, edge, feasibility = _preflight_analysis(
+            terrain.directions_path, selected, cancelled, require_direction_halo=True)
+        analysis = analyze_basin(terrain.directions_path, terrain.dem_path, *chosen, cancelled=cancelled)
+        if (edge or any(_near_edges(_footprint(analysis), bounds, baseline.cell_width))
+                or analysis.diagnostics.get('tri_excluded_cells', 0)):
+            raise ValueError('El cierre desplazado requiere ampliar la cobertura. Marca ese punto en el mapa para volver a explorarlo.')
+        metadata.update(basin_cells=count, analysis_window_cells=window_cells, memory_feasibility=feasibility)
+    validate_basin(analysis, session.previous_area, baseline)
+    diagnostics = dict(analysis.diagnostics, dem_hydrology=metadata, supervised_outlet={
+        'original': list(original), 'chosen': list(chosen), 'distance_m': math.dist(original, chosen),
+        'previous_area_m2': session.previous_area,
+    })
+    notes = baseline.notes if chosen == proposed else (*analysis.notes, 'Direcciones D8 reutilizadas de la exploración supervisada.')
+    analysis = replace(analysis, diagnostics=diagnostics, notes=notes, selected_x=chosen[0], selected_y=chosen[1])
+    publish(f'Divisoria comprobada con el MDT{analysis.cell_width:g}', 100)
+    return replace(terrain, analysis=analysis, metadata=metadata)
+
+
 def _expand(bounds, edges, step, *, confirmation_fraction):
     left, bottom, right, top = bounds
     width, height = right-left, top-bottom
@@ -136,8 +218,8 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
                      review_session=None, preview_session=None):
     """Use 25 m terrain and enlarge until the contributing basin is entirely covered.
 
-    Optional supervised mode first estimates an envelope at 100, 200 or 500 m. Only
-    the user-approved D8 centre determines the final contributing cells.
+    Supervised mode first verifies a basin at 100, 200 or 500 m. It retains that
+    grid for large basins and uses 25 m for basins up to 50 km².
     The original point and effective containing-cell centre remain distinct.
     A truncated watershed is never returned, even after the last retry.
     """
@@ -146,11 +228,12 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
         raise ValueError('La malla preliminar debe ser de 100 m.')
     if review_session is not None and reference is None and step == 25:
         if review_session.preview is None:
-            preview = build_free_basin(x, y, directory, cancelled,
+            review_session.preview = build_free_basin(x, y, directory, cancelled,
                 lambda text, value: publish('Preliminar · '+text, value*.25),
                 step=100., standalone=True, preview_session=review_session)
-            review_session.preview = preview.analysis
-        reference = review_session.preview
+        reference = review_session.preview.analysis
+        if reference.area_m2 > SUPERVISED_FINE_AREA_M2 and reference.cell_count >= 40:
+            return _accept_preliminary(review_session.preview, (x, y), review_session, cancelled, publish)
         if reference.cell_count >= 40:
             review_session.previous_area = reference.area_m2
     if reference is None and (step != INITIAL_RESOLUTION or local_paths):
@@ -167,8 +250,9 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             half = INITIAL_HALF_WIDTH * step / INITIAL_RESOLUTION
             bounds = x-half, y-half, x+half, y+half
     else:
-        left, bottom, right, top = _footprint(reference)
-        margin = max(50*step, 2*reference.cell_width, .10*max(right-left, top-bottom))
+        footprint = _footprint(reference)
+        left, bottom, right, top = footprint
+        margin = _refinement_margin(footprint, reference, step)
         bounds = left-margin, bottom-margin, right+margin, top+margin
     bounds = _aligned_bounds(bounds, step)
     crs = osr.SpatialReference()
@@ -195,6 +279,7 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
     preview_outlet = None
     observed_area = 0.
     tested_windows = set()
+    cross_checked = False
     while True:
         check()
         if preview_session is not None and previous_signature is None:
@@ -250,7 +335,8 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             review_session.dem = dem
         check()
         def verify_coverage(mask, window, boundary, grid):
-            nonlocal observed_area
+            nonlocal cross_checked, observed_area
+            cross_checked = False
             if preview_session is not None:
                 observed_area = max(observed_area, float(mask.sum()) * step**2)
             col, row, width, height = window
@@ -259,6 +345,12 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             edges = _near_edges(footprint, bounds, step)
             if boundary or any(edges):
                 raise _ExtendCoverage(edges)
+            if (review_session is not None and reference is not None and step == 25
+                    and reference.cell_width >= 100 and cells >= LARGE_REFINEMENT_CELLS):
+                local_grid = (footprint[0], grid[1], 0., footprint[3], 0., grid[5])
+                if _matches_preliminary(mask, reference, local_grid):
+                    cross_checked = True
+                    return
             signature = footprint, hashlib.sha256(mask).digest()
             if signature != previous_signature:
                 raise _ExtendCoverage(edges, signature)
@@ -286,10 +378,14 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
                                  'No se puede comprobar que la cuenca esté completa.')
             if review_session:
                 from .supervised_outlet import validate_basin
-                validate_basin(result.analysis, review_session.previous_area, reference)
+                validate_basin(result.analysis, review_session.previous_area, reference,
+                               verify_coarse=review_session.preview is None and not cross_checked)
             if preview_outlet is not None:
                 result = replace(result, analysis=replace(result.analysis, selected_x=x, selected_y=y))
-            publish('Divisoria verificada en dos extensiones del MDT', 100)
+            if cross_checked:
+                publish(f'Divisoria contrastada con el MDT{reference.cell_width:g} de referencia', 100)
+            else:
+                publish('Divisoria verificada en dos extensiones del MDT', 100)
             return result
         check()
         enlarged = _expand(bounds, edges, step,

@@ -35,7 +35,7 @@ PROJECT_BASEMAPS = (('Capas de GIS', None), ('Google Satellite', 's'), ('Google 
                     ('Google Hybrid', 'y'), ('Google Road', 'm'),
                     *((label, key) for key, (label, _) in RELIEF_SOURCES.items()))
 D8_CHOICES = (
-    ('Supervisado · 100/200/500 → 25 m', 'supervised'),
+    ('Supervisado · Resolución adaptativa', 'supervised'),
     ('Oficial MITECO · 25 × 25 m (España)', 'mdd25'),
     ('Calcular desde MDT05 · 5 × 5 m', 'mdt5'),
 )

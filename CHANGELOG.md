@@ -1,6 +1,9 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
-- En **Cuenca delineado → Supervisado**, la exploración pasa de 100 m a las mallas nativas del IGN de 200 o 500 m cuando crece la extensión. El ajuste conserva un tramo compatible con la superficie ya explorada. La revisión del cierre y el delineado final se hacen a 25 m.
+- En **Cuenca delineado → Supervisado**, la exploración pasa de 100 m a las mallas nativas del IGN de 200 o 500 m según la extensión y el coste de descarga. Hasta 50 km² propone un cierre a 25 m. Para cuencas mayores permite confirmar la malla explorada y elegir después 25 m u otra malla disponible en **Análisis de cuenca → Resolución MDT**.
+- En **Satélite → Lluvia radar → Línea temporal**, cada hora UTC distingue lluvia o eco, ausencia de señal detectable y datos insuficientes. Pulsa una observación para ver su imagen.
+- **13. Hidráulica** abre con la divisoria, el MDT, la red D8 y el cierre en **Módulos HidroCAUMAX**. El menú **13. Hidráulica…** permite abrir una cuenca guardada.
+- El visor web de la cuenca alterna entre planta **2D** y relieve **3D**, con escala vertical de **1,5×** y **2×** entre las opciones.
 
 - Las selecciones vinculadas, los diálogos y la carga de resultados conservan el encuadre y el SRC del mapa de QGIS. **Vista inicial**, **Buscar localidad** y los controles de navegación permiten cambiar la vista.
 - El P₀ interno se identifica en QGIS como **CLC-IGME**, **CLC-HYSOGs**, **SIOSE-IGME** o **SIOSE-HYSOGs**. El resultado SIOSE se muestra como GeoTIFF en milímetros. **Editar** abre el editor de celdas y **Rampa → Escala común de P₀…** fija la misma paleta y los mismos límites para comparar las fuentes.

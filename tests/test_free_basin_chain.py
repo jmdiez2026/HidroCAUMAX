@@ -187,7 +187,7 @@ class FreeBasinChain(unittest.TestCase):
                 self.assertFalse(dialog.rational_frequency_widget.isVisible())
                 self.assertFalse(dialog.storm_blocks_widget.isVisible())
                 for button in (dialog.free_rational_button, dialog.maximum_button,
-                               dialog.satellite_button, dialog.hydrograph_button):
+                               dialog.satellite_button, dialog.hydrograph_button, dialog.hydraulics_button):
                     self.assertTrue(button.isVisible())
                 if index == 2:
                     preview.assert_called_once()
@@ -261,6 +261,7 @@ class FreeBasinChain(unittest.TestCase):
         plugin = NativeCaumaxPlugin(iface)
         plugin._enabled = True
         plugin.free_basin_action = plugin.clark_action = plugin.satellite_action = QAction(window)
+        plugin.hydraulics_action = QAction(window)
         held = set(self.project.mapLayers())
         for mock in (patch.object(native_layers_view, 'terrain_background'),
                      patch('caumax_consulta.caumax_network.installed_network', return_value=None),
@@ -283,6 +284,10 @@ class FreeBasinChain(unittest.TestCase):
             self._check_free_controls(d)
             self.assertFalse(d.maximum_button.isEnabled())
             self.assertFalse(d.free_rational_button.isEnabled())
+            self.assertTrue(d.hydraulics_button.isEnabled())
+            with patch.object(plugin, '_show_hydraulics') as hydraulics:
+                d.hydraulics_button.click()
+                hydraulics.assert_called_once_with(preferred=d)
             x, y = d.analysis.outlet_x, d.analysis.outlet_y
             line = f'{x - 100} {y},{x + 100} {y}'
             black = self.project.addMapLayer(self._caumax_network((1, line)), False)

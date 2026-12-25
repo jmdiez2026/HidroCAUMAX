@@ -5,8 +5,10 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+import numpy as np
+from osgeo import gdal, ogr
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsFeature,
-                       QgsGeometry, QgsPointXY, QgsProject, QgsVectorLayer)
+                       QgsGeometry, QgsPointXY, QgsProject, QgsRectangle, QgsVectorLayer)
 from qgis.gui import QgsMapCanvas, QgsMapToolPan
 from qgis.PyQt.QtCore import QEvent, Qt
 from qgis.PyQt.QtTest import QTest
@@ -91,6 +93,55 @@ class ReachDialogTests(unittest.TestCase):
         viewer._execute_run(automatic=True)
         self.assertTrue(viewer.last_results, viewer._auto_last_error)
         self.assertEqual(len(viewer.last_results['sections']), 5)
+
+    def test_linked_h13_uses_native_d8_and_a_saved_or_active_basin_without_reframing(self):
+        from caumax_consulta import session_store, terrain
+
+        directions = self.valley.folder / 'existing-d8.tif'
+        dem = gdal.Open(str(self.valley.dem))
+        flow = gdal.GetDriverByName('GTiff').Create(str(directions), 201, 201, 1, gdal.GDT_Byte)
+        flow.SetGeoTransform(dem.GetGeoTransform())
+        flow.SetProjection(dem.GetProjection())
+        grid = np.zeros((201, 201), dtype=np.uint8)
+        grid[100, 65:100] = 1  # east towards the existing closure
+        grid[92:100, 85] = 4   # a tributary towards the main line
+        flow.GetRasterBand(1).WriteArray(grid)
+        flow = dem = None
+        analysis = terrain.analyze_basin(directions, self.valley.dem, *self.valley.start)
+        query = SimpleNamespace(dem_path=str(self.valley.dem), directions_path=str(directions))
+        owner = QMainWindow(self.window)
+        owner.analysis, owner.query = analysis, query
+        owner._flow_animation_available = lambda: True
+        self.canvas.setExtent(QgsRectangle(500400, 4600400, 500700, 4600600))
+        before = self.canvas.extent()
+        for saved in (False, True):
+            with self.subTest(saved=saved), patch.object(session_store, 'load_session',
+                    return_value=SimpleNamespace(analysis=analysis, query=query)) as load, \
+                    patch('caumax_consulta.taudem_engine.prepare_d8', side_effect=AssertionError('D8 must be reused')):
+                self.dialog.open_basin(saved_path='test.hidrocuenca') if saved else self.dialog.open_basin(owner)
+                deadline = time.monotonic() + 10
+                while self.dialog._task is not None and time.monotonic() < deadline:
+                    QTest.qWait(20)
+                self.assertIsNone(self.dialog._task)
+                self.assertEqual(len(self.dialog._windows), 1)
+                viewer = self.dialog._windows[0]
+                self.assertEqual(Path(viewer.dem_path.text()), self.valley.dem)
+                self.assertEqual((viewer._closure_point.x(), viewer._closure_point.y()), self.valley.start)
+                self.assertEqual(viewer.discharge.value(), 0)
+                self.assertEqual(self.canvas.extent(), before)
+                network = ogr.Open(viewer.network_path.text())
+                layer = network.GetLayer(0)
+                self.assertEqual(layer.GetFeatureCount(), 2)
+                feature = layer.GetNextFeature()
+                self.assertEqual(feature['principal'], 1)
+                self.assertEqual(feature.GetGeometryRef().GetPoints()[-1], self.valley.start)
+                feature = layer = network = None
+                if saved:
+                    load.assert_called_once_with('test.hidrocuenca')
+                else:
+                    load.assert_not_called()
+                viewer.close()
+                self.app.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def test_pick_endpoint_and_replay_transient(self):
         d = self.dialog

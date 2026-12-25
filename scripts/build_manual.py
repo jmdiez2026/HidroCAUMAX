@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.315'
+REVISION = '1.0.316'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -843,15 +843,15 @@ class Guide(Flowable):
 
 ADDITIONS = application_pages() + hydrograph_pages() + hydraulics_pages() + siose_pages()
 ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
-    para('En <b>Cuenca delineado</b>, elige <b>Supervisado · 100/200/500 → 25 m</b>. La exploración empieza a 100 m. Si necesita una extensión grande, pasa automáticamente al MDT nativo del IGN de 200 o 500 m. El delineado que confirmas se calcula a 25 m.'),
+    para('En <b>Cuenca delineado</b>, elige <b>Supervisado · Resolución adaptativa</b>. La exploración parte de 100 m y pasa a 200 o 500 m cuando el coste de la siguiente ventana lo requiere. Hasta 50 km² propone el cierre a 25 m. Para cuencas mayores propone la malla explorada.'),
     para('1. Marca el punto de cierre', 'h2'),
     para('<b>Cuenca delineado</b> abre en la esquina superior derecha de QGIS. <b>Vista inicial</b> encuadra España peninsular. Indica el cierre <b>Con el ratón</b>, por <b>Coordenadas</b> o con un <b>SHP de puntos</b>. Pulsa <b>Esc</b> para volver a <b>Desplazar</b>.'),
     para('El <b>Relieve sombreado</b> del IGN muestra topónimos, vías y ríos. <b>Clasificación Cuencas</b> ofrece los tramos en cian y las subcuencas en rosa. Con <b>Ríos y Cuencas</b> ves las dos capas.'),
     Image(str(FIGURES / 'cierre-libre-qgis.png'), width=365, height=365*904/1536),
     para('2. Revisa el cauce y confirma', 'h2'),
-    para('La línea amarilla discontinua une la cruz del clic con el círculo del cierre. Compara el <b>Área MDT25</b> con el área de la malla preliminar indicada. Usa <b>Aguas arriba</b> o <b>Aguas abajo</b> para recorrer el cauce. En una confluencia, elige el ramal. Confirma con el botón verde <b>Aceptar cierre</b>.'),
+    para('La línea amarilla discontinua une la cruz del clic con el círculo del cierre. Consulta el área del MDT activo y, si figura, la referencia. Mueve el cierre con <b>Aguas arriba</b> o <b>Aguas abajo</b>. En una confluencia, elige el ramal. Pulsa <b>Aceptar cierre</b>.'),
     para('3. Cambia la resolución en Análisis de cuenca', 'h2'),
-    para('En <b>Resolución MDT</b>, marca 5 m o 2 m según la cobertura. Revisa el nuevo cierre. La cuenca activa se conserva hasta que se valida la nueva. Se descartan cuencas de menos de ocho celdas. Al afinar, el área debe quedar entre la mitad y el doble de la anterior y el solape debe cubrir al menos el 50 % de la cuenca menor.'),
+    para('En <b>Resolución MDT</b>, marca 25 m, 5 m o 2 m según la malla activa y la cobertura. Revisa el cierre. La cuenca activa se conserva hasta validar la nueva. Se descartan cuencas de menos de ocho celdas. Para acelerar la comprobación a 25 m en cuencas grandes, ambas divisorias deben compartir al menos el 90 % de cada superficie. Si difieren, se verifica otra extensión.'),
     para('Pulsa <b>i</b> en <b>Red de drenaje</b> para comparar los tres procedimientos. La casilla para conservar el MDT aparece al elegir <b>Calcular desde MDT05</b> cuando ya tienes una malla de 5 m reutilizable.'),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [

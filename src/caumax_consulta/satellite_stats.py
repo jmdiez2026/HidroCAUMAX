@@ -48,6 +48,13 @@ def _intervals(image, covered, classes):
     return total, limits
 
 
+def radar_observation(cells, observed, detected):
+    # A positive observation is conclusive even with partial coverage. A dry
+    # observation requires the whole basin to be interpretable.
+    state = 'wet' if detected else 'dry' if cells and observed == cells else 'unknown'
+    return dict(state=state, observed_pct=100 * observed / cells if cells else 0.)
+
+
 def weather_observation(product, image, valid, basin, coarse):
     """Use one date's valid basin pixels, independently of any paired coverage."""
     cells = int(np.count_nonzero(basin))
@@ -61,9 +68,16 @@ def weather_observation(product, image, valid, basin, coarse):
             data = image[covered]
             result.update(mean=float(data.mean(dtype=np.float64)),
                           min=float(data.min()), max=float(data.max()))
+        if product != 'h40b':
+            result['radar'] = radar_observation(cells, count, int(np.count_nonzero(image[covered] > 0)))
     else:
         result['unit'], classes = _weather_classes(product)
         count, result['intervals'] = _intervals(image, covered, classes)
+        if product.startswith('aemet_'):
+            # AEMET's projected alpha 100 is an observed pixel without a
+            # displayed echo. Unknown colours and areas beyond the radar are not.
+            quiet = int(np.count_nonzero(covered & (image[3] == 100)))
+            result['radar'] = radar_observation(cells, count + quiet, count)
         # E.g. MODIS cloud fraction is encoded as discrete percentages.
         for key, (low, high) in result['intervals'].items():
             if low == high:

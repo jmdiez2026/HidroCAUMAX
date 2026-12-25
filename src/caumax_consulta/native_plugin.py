@@ -441,10 +441,11 @@ class NativeCaumaxPlugin(QObject):
                     dialog._resolution_controller.watersheds[dialog._active_resolution_key] = restored
             for button, action, tool in ((dialog.satellite_button, self.satellite_action, 'satellite'),
                                          (dialog.hydrograph_button, self.clark_action, 'clark'),
+                                         (dialog.hydraulics_button, self.hydraulics_action, 'hydraulics'),
                                          (dialog.free_rational_button, getattr(self, 'rational_menu_action', None), 'rational')):
                 if action is not None and not action.icon().isNull():
                     button.setIcon(action.icon())
-                if tool != 'rational':
+                if tool in ('satellite', 'clark'):
                     button.setEnabled(True)
                 button.clicked.connect(lambda checked=False, name=tool: self._open_free_tool(dialog, name))
             dialog._refresh_caumax_modules()
@@ -507,6 +508,8 @@ class NativeCaumaxPlugin(QObject):
         if tool == 'maximum':
             dialog._open_free_maximum()
             return
+        if tool == 'hydraulics':
+            return self._show_hydraulics(preferred=dialog)
         if tool in ('clark', 'rational'):
             if dialog._basin_hydrology_busy() or dialog._internal_po_controller.busy:
                 dialog._set_resolution_status_text('Espera a que finalice el cálculo de las variables de la cuenca.')
@@ -622,13 +625,14 @@ class NativeCaumaxPlugin(QObject):
             dialog.dispose()
             dialog.deleteLater()
 
-    def _show_hydraulics(self, *_):
+    def _show_hydraulics(self, *_, preferred=None):
         from .reach_dialog import ReachDialog
         if self._reach_dialog is None:
             self._reach_dialog = ReachDialog(self)
             self._reach_dialog.setWindowIcon(self.hydraulics_action.icon())
-        else:
-            self._reach_dialog.refresh()
+        if preferred is not None:
+            return self._reach_dialog.open_basin(preferred)
+        self._reach_dialog.refresh()
         self._reach_dialog.showNormal()
         self._reach_dialog.raise_()
         self._reach_dialog.activateWindow()

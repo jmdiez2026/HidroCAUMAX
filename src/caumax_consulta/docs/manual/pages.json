@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.315",
+  "revision": "1.0.316",
   "titles": [
     "Portada",
     "Índice",
@@ -80,7 +80,7 @@
     "Escorrentía, balance y tiempo–área",
     "Animar ModClark en QGIS",
     "Guardar, exportar y comparar",
-    "13. Hidráulica · tramo aguas abajo",
+    "13. Hidráulica · cuenca y tramo aguas abajo",
     "Anejo · SIOSE a CLC · zonas artificiales",
     "Anejo · SIOSE a CLC · cultivos",
     "Anejo · SIOSE a CLC · medio natural y agua",
@@ -2182,9 +2182,9 @@
       }
     ]
   ],
-  "pdf_sha256": "2785c45c7a8fb412c98433ef875478ae54b054e635e44c2a3c6978cc489a93f8",
+  "pdf_sha256": "19e0be2c32d952556b65f65609218af4424d82991c859707b26f88057e0331ed",
   "sources_sha256": {
-    "scripts/build_manual.py": "57ca753eb5cf73899319093879eb2b0a0adeff50317db110408931a485d4edc0",
+    "scripts/build_manual.py": "6ae10abf79dc057a422eb7c63caef2a968dc971e8c5cc2859d675779e8e6c333",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",
@@ -2237,7 +2237,7 @@
     "scripts/manual_assets/supervision.png": "267b55ca272cfb398956b0323994782f2d6a12ad89e0c578d2917d3f2768d1ef"
   },
   "chapter_sources_sha256": {
-    "scripts/manual_changes.py": "398b8ec590c07c3b544208dc479a9dad5d31b13aebc36d12b1cd2ff05eff6b99",
+    "scripts/manual_changes.py": "03b29348f6ae8a426ee7eb6ca2c4770a929b0549bb9672114bb70870d76bc853",
     "scripts/manual_clark.py": "40c0459b4977e63dc63102edac83e5810fc5a9917742802789193fcd3dba0ab7",
     "scripts/manual_siose.py": "2da4863fe6e8c9d7db501356872812772b90736a7a84f2202cc2e025b23229bf",
     "scripts/siose_rows.py": "84104fed38b7fa47d0968080ba9ac5ec244e8302f51225a0842391dde4480aae",

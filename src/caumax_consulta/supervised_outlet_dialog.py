@@ -60,7 +60,7 @@ class OutletReviewDialog(QDialog):
         self.start = self.marker('#b21b29', QgsVertexMarker.ICON_CROSS, 15)
         self.marker_outlet = self.marker('#ef7000', QgsVertexMarker.ICON_CIRCLE, 19)
         self.info = QLabel(self)
-        if network.previous_area:
+        if network.previous_area and network.previous_step != network.step:
             self.info.setToolTip('La primera área corresponde al cierre propuesto con el MDT activo. '
                                  'La segunda procede de la delimitación de referencia.')
         layout.addWidget(self.info)
@@ -133,7 +133,7 @@ class OutletReviewDialog(QDialog):
         text = (f'{_legend_symbol("outlet-on-stream", 19)} Desplazamiento '
                 f'{_legend_symbol("displacement", 29)} {distance} m · '
                 f'Área MDT{format_decimal(net.step)} {estimated} km² · {round(area/net.step**2)} celdas')
-        if net.previous_area:
+        if net.previous_area and net.previous_step != net.step:
             label = (f'Área MDT{format_decimal(net.previous_step)}'
                      if net.previous_step is not None else 'Área de referencia')
             text += f' · {label} {format_decimal(net.previous_area/1e6, ".4f")} km²'

@@ -35,6 +35,7 @@ button[aria-pressed=true]{color:#102b32;background:var(--mint);font-weight:600}
 .pane{background:var(--panel);box-shadow:0 7px 26px #020f1830;border:1px solid var(--line);border-radius:13px}
 #rail{position:absolute;right:calc(var(--edge) + 17px);top:48%;transform:translateY(-50%);display:flex;flex-direction:column;gap:3px;padding:5px}
 #rail button{width:38px;height:38px;padding:0}
+#plan{font-weight:700}
 #rail button svg{width:20px;height:20px}
 #rail hr{border:0;border-top:1px solid var(--line);width:76%;margin:3px auto}
 #legend{position:absolute;left:var(--pad);bottom:128px;width:200px;pointer-events:none;color:#edf5f1;font-size:13px;text-shadow:0 1px 4px #102127}
@@ -193,7 +194,7 @@ button:disabled{opacity:.42;cursor:not-allowed}
 <div id="actions"><button id="waterBtn" data-i="water" title="Hidrología y curva hipsométrica" aria-label="Hidrología y curva hipsométrica"><span>Hidrología</span></button><button id="capture" data-i="camera" title="Guardar imagen PNG"></button><button id="full" data-i="expand" title="Pantalla completa"></button><button id="help" data-i="help" title="Ayuda y datos de la cuenca"></button></div>
 <div id="rail" class="pane">
 <button id="plus" data-i="plus" title="Acercar (+)"></button><button id="minus" data-i="minus" title="Alejar (−)"></button><hr>
-<button id="focus" data-i="focus" title="Encuadrar la cuenca (C)"></button><button id="plan" data-i="plan" title="Vista cenital (P)"></button><button id="reset" data-i="home" title="Restablecer vista (Inicio)"></button></div>
+<button id="focus" data-i="focus" title="Encuadrar la cuenca (C)"></button><button id="plan" aria-label="Vista en 2D" aria-pressed="false" title="Ver en 2D (P)">2D</button><button id="reset" data-i="home" title="Restablecer vista (Inicio)"></button></div>
 <aside id="legend"><b id="legtitle">Cota del terreno (m)</b><i id="ramp"></i><div id="ticks"></div><p id="photoKey" class="photoKey" hidden></p>
 <p id="satTip" aria-live="polite"></p><section id="changeKey" hidden></section></aside>
 <div id="swipe" hidden><div id="divider"></div><button id="handle" data-i="compare" title="Arrastra para comparar ambas fechas o usa las flechas"></button><div class="date0">Fecha A</div><div class="date1">Fecha B</div></div>
@@ -232,7 +233,7 @@ button:disabled{opacity:.42;cursor:not-allowed}
 <nav class="pane" aria-label="Herramientas del terreno">
 <div id="surface" class="group"><button id="relief" data-i="relief" aria-pressed="true">Relieve</button><button id="aerial" data-i="aerial" aria-pressed="false">Ortofoto</button><button id="slope" data-i="slope" aria-pressed="false">Pendiente</button><button id="satellite" data-i="leaf" aria-pressed="false" title="Lluvia, humedad del suelo y vegetación">Satélite</button></div>
 <div id="layers" class="group"><button id="divide" data-i="divide" aria-pressed="true" title="Divisoria y punto de cierre">Divisoria</button><button id="drain" data-i="drain" aria-pressed="true" title="Red de drenaje modelizada sobre el MDT nativo">Drenaje D8</button><button id="original" data-i="drain" aria-pressed="false" title="Red original en rosa. Los perfiles y el flujo D8 siguen el MDT de la vista" hidden>Red original</button><button id="contours" data-i="contours" aria-pressed="false" title="Curvas de nivel cada 10 m">Curvas</button></div>
-<div id="measure" class="group"><label id="height" title="Exageración vertical"><span>Escala vertical</span><select id="exag" aria-label="Escala vertical"><option value="1" selected>1× real</option><option value="3">3×</option><option value="5">5×</option><option value="7">7×</option><option value="10">10×</option></select></label></div>
+<div id="measure" class="group"><label id="height" title="Exageración vertical"><span>Escala vertical</span><select id="exag" aria-label="Escala vertical"><option value="1" selected>1× real</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="3">3×</option><option value="5">5×</option><option value="7">7×</option><option value="10">10×</option></select></label></div>
 <div class="group"><button id="openProfile" data-i="profile" aria-pressed="false" title="Perfil longitudinal y mediciones (M)">Perfil</button></div>
 </nav>
 <div id="status"><p id="readout"></p></div></div>
@@ -242,7 +243,7 @@ button:disabled{opacity:.42;cursor:not-allowed}
 <dialog id="info"><div class="row"><h2>HidroCAUMAX · Vista 3D</h2><button id="dismiss" data-i="close" title="Cerrar ayuda"></button></div>
 <h3>Explorar el terreno</h3>
 <p>Arrastra para girar e inclinar. Usa la rueda para ampliar sobre el puntero. Desplaza con Mayús y arrastre o con el botón derecho. En pantalla táctil usa dos dedos para desplazar y ampliar.</p>
-<p>El puntero indica la cota, la pendiente local y las coordenadas del centro de la celda. La vista cenital incluye una escala gráfica en pantallas grandes. Pulsa <b>C</b> para encuadrar la cuenca, <b>P</b> para verla en planta e <b>Inicio</b> para volver a la vista inicial. La brújula orienta al norte.</p>
+<p>El puntero indica la cota, la pendiente local y las coordenadas del centro de la celda. Pulsa <b>2D</b> o <b>P</b> para ver la planta con norte arriba y arrastra para desplazarla. Pulsa <b>3D</b> o <b>P</b> para volver al relieve. <b>C</b> encuadra la cuenca e <b>Inicio</b> restaura la vista inicial.</p>
 <h3>Medir distancias y desniveles</h3>
 <p>Abre <b>Perfil</b> para seguir el recorrido más largo de la red D8. En <b>Trazar</b>, marca dos o más puntos sobre el terreno. Recorre el gráfico para localizar cada cota. <b>CSV</b> guarda las muestras en coordenadas UTM. La escala vertical solo afecta al dibujo.</p>
 <p>En <b>Flujo D8</b>, elige un punto de la cuenca. El sombreado violeta marca su área vertiente y la línea blanca, su recorrido hasta el cierre. El primer punto es un ejemplo sobre el cauce. Con <b>Ajustar</b> activo y el drenaje visible, se elige la celda de cauce más cercana a un máximo de 24 m. Desactívalo para seleccionar la celda exacta.</p>
@@ -682,6 +683,7 @@ const pressed=(id,b)=>$(id).setAttribute('aria-pressed',String(b));
 const state={divide:true,drain:true,contours:false,original:false};
 const initialVerticalScale=1;
 let yaw,pitch,v=initialVerticalScale,z=1,dx=0,dy=0,mode=0,frame,timer,quick=false,camera,automatic=true,framing=false;
+let planView=false,reliefCamera=null;
 let profiling=false,custom=false,vertices=[],samples=[],cursor=-1,pinned=null;
 const planar=(x,y)=>[(x-midX)*cellKm,(midY-y)*cellKm];
 const alt=i=>(elev(i)-base)*v*.001;
@@ -725,7 +727,7 @@ function adjustCanvas(el,W,H,px){
  if(el.width!=Math.round(W*px)||el.height!=Math.round(H*px)){el.width=Math.round(W*px);el.height=Math.round(H*px)}
 }
 function draw(light=false){
- const [s,c,p,q]=[Math.sin(yaw*rad),Math.cos(yaw*rad),Math.sin(pitch*rad),Math.cos(pitch*rad)];
+ const [s,c,p,q]=planView?[0,1,1,0]:[Math.sin(yaw*rad),Math.cos(yaw*rad),Math.sin(pitch*rad),Math.cos(pitch*rad)];
  const px=Math.min(devicePixelRatio||1,2),W=innerWidth,H=innerHeight;
  adjustCanvas(canvas,W,H,px);adjustCanvas(marks,W,H,px);
  gl.viewport(0,0,canvas.width,canvas.height);
@@ -752,8 +754,8 @@ function draw(light=false){
  gl.bufferData(gl.ARRAY_BUFFER,tiles,gl.DYNAMIC_DRAW);
  gl.uniform1i(grid,step);gl.uniform1i(face,0);
  gl.drawElementsInstanced(gl.TRIANGLE_STRIP,k,gl.UNSIGNED_SHORT,0,count/2);
- for(let i=1;i<=4;i++){gl.uniform1i(face,i);gl.drawArrays(gl.TRIANGLE_STRIP,0,2*(Math.ceil(((i%2?w:h)-1)/step)+1))}
- $('north').setAttribute('transform','rotate('+yaw+')');$('degrees').textContent=pitch===90?'Cenital':'Elevación '+Math.round(pitch)+'°';
+ if(!planView)for(let i=1;i<=4;i++){gl.uniform1i(face,i);gl.drawArrays(gl.TRIANGLE_STRIP,0,2*(Math.ceil(((i%2?w:h)-1)/step)+1))}
+ $('north').setAttribute('transform','rotate('+(planView?0:yaw)+')');$('degrees').textContent=planView?'Planta 2D':pitch===90?'Cenital':'Elevación '+Math.round(pitch)+'°';
  drawMarks(light);canvas.dataset.ready=light?'moving':'yes';
 }
 function render(light=false){
@@ -764,6 +766,11 @@ function render(light=false){
 function hit(X,Y){
  if(!camera)return;
  const {s,c,p,q,scale,ox,oy}=camera,rx=(X-ox)/scale,ry=(oy-Y)/scale;
+ if(planView){
+  const x=rx/cellKm+midX,y=midY-ry/cellKm;
+  if(x>=0&&x<=w-1&&y>=0&&y<=h-1)return [Math.round(x),Math.round(y)];
+  return
+ }
  const e0=rx*c-ry*p*s,n0=rx*s+ry*p*c,z0=ry*q;
  const de=e0*q/far-s*q,dn=n0*q/far+c*q,dz=z0*q/far-p;
  let lo=-far,hi=far;
@@ -783,7 +790,7 @@ function hit(X,Y){
  }
 }
 function hint(){
- const text=profiling&&isFlow?'Pulsa en la cuenca · '+(wasSnapped?'Ajuste al cauce · ':'')+'X '+(x0+flowPoint[0]*cell)+'   Y '+(y0-flowPoint[1]*cell):profiling&&custom?'Marca dos o más puntos en el terreno. Arrastra para girar.':innerWidth<=720?'Arrastra para girar · Usa dos dedos para ampliar y desplazar':'Arrastra para girar e inclinar   ·   Rueda para acercar   ·   Mayús y arrastre para desplazar';
+ const text=profiling&&isFlow?'Pulsa en la cuenca · '+(wasSnapped?'Ajuste al cauce · ':'')+'X '+(x0+flowPoint[0]*cell)+'   Y '+(y0-flowPoint[1]*cell):profiling&&custom?'Marca dos o más puntos en el terreno.':planView?'Arrastra para desplazar · Rueda o dos dedos para ampliar':innerWidth<=720?'Arrastra para girar · Usa dos dedos para ampliar y desplazar':'Arrastra para girar e inclinar   ·   Rueda para acercar   ·   Mayús y arrastre para desplazar';
  $('readout').textContent=text;$('readout').classList.remove('live');
 }
 function readout(at){
@@ -811,7 +818,14 @@ function homeAngles(){
  const tall=innerWidth/innerHeight<.92;
  yaw=tall?77:25;pitch=tall?38:33;
 }
+function projectionControls(){
+ pressed('plan',planView);
+ $('plan').textContent=planView?'3D':'2D';
+ $('plan').title=planView?'Volver al relieve 3D (P)':'Ver en 2D (P)';
+ $('exag').disabled=planView;
+}
 function reset(){
+ planView=false;reliefCamera=null;projectionControls();
  automatic=true;homeAngles();z=1;dx=0;dy=0;framing=false;pressed('focus',false);period=0;choice=firstChoice;threshold=.5;v=initialVerticalScale;$('exag').value=String(v);pinned=null;
  Object.assign(state,{drain:true,divide:true,contours:false,original:false});
  for(const a in state)pressed(a,state[a]);
@@ -824,12 +838,20 @@ function zoom(f,x,y){
  dy=dy*u+((y??camera.oy-dy)-(camera.oy-dy))*(1-u);
  z=next;render(true)
 }
-function turn(x,y){automatic=false;yaw=(yaw+x+360)%360;pitch=clamp(pitch+y,8,90);render(true)}
+function turn(x,y){
+ if(planView){dx-=x*7;dy+=y*7}
+ else{automatic=false;yaw=(yaw+x+360)%360;pitch=clamp(pitch+y,8,90)}
+ render(true)
+}
 for(const a in state)$(a).onclick=()=>{state[a]=!state[a];pressed(a,state[a]);render()};
 ['relief','aerial','slope'].forEach((a,i)=>$(a).onclick=()=>setMode(i));
 $('minus').onclick=()=>zoom(1/1.3);$('plus').onclick=()=>zoom(1.3);$('reset').onclick=reset;
 $('exag').onchange=()=>{v=+$('exag').value;$('exag').blur();render()};
-$('plan').onclick=()=>{automatic=false;yaw=0;pitch=90;dx=dy=0;z=1;render()};
+$('plan').onclick=()=>{
+ if(!planView){reliefCamera={yaw,pitch,automatic};automatic=false;yaw=0;pitch=90}
+ else{({yaw,pitch,automatic}=reliefCamera);reliefCamera=null}
+ planView=!planView;projectionControls();hint();render()
+};
 $('focus').onclick=()=>{framing=!framing;z=1;dx=dy=0;pressed('focus',framing);render()};
 $('compass').onclick=()=>{automatic=false;yaw=0;render()};
 $('full').onclick=async()=>{try{document.fullscreenElement?await document.exitFullscreen():await document.documentElement.requestFullscreen()}catch{$('readout').textContent='Usa F11 para pantalla completa.'}};
@@ -1011,7 +1033,7 @@ $('capture').onclick=()=>{
   b.drawImage(graph,start+r.x,96+r.top,r.width,r.height)
  }
  b.fillStyle='#fff9ed';b.font='34px Georgia';b.fillText(title,30,44,ww-160);
- b.font='15px Segoe UI';b.fillText('HidroCAUMAX   ·   MDT '+cell+' × '+cell+' m   ·   ETRS89 / UTM 30N   ·   Escala vertical '+v+'×',31,72);
+ b.font='15px Segoe UI';b.fillText('HidroCAUMAX   ·   MDT '+cell+' × '+cell+' m   ·   ETRS89 / UTM 30N   ·   Escala vertical '+String(v).replace('.',',')+'×',31,72);
  b.font='14px Segoe UI';b.fillText(['Relieve','Ortofoto PNOA','Pendiente (%)',(choice<0?'Relieve':period===3?satIds[choice].toUpperCase()+' · B − A · '+dateNames[2]:satLabels[choice]+' · '+dateNames[period])][mode]+(state.divide?'    /    Divisoria de '+num(area,3)+' km²':'')+(state.drain?'    /    Drenaje D8':'')+(state.original?'    /    Red original':'')+(state.contours?'    /    Curvas cada 10 m':''),31,hh-58,ww-(period===3&&mode===3?470:305));
   b.font='12px Segoe UI';b.fillStyle='#b2cacf';b.fillText(source+(mode===1?' · '+pnoaCredit:mode===3&&choice>=0?' · '+activeCredit():''),31,hh-24,ww-300);
  if(mode===3&&period===3){
@@ -1101,7 +1123,7 @@ canvas.onpointermove=e=>{
  const f=fingers.get(e.pointerId),mx=e.clientX-f.x,my=e.clientY-f.y,prev=fingers.size==2?dist():0;
  f.x=e.clientX;f.y=e.clientY;if(Math.hypot(f.x-f.a,f.y-f.b)>3)f.move=true;
  if(!f.move)return;
- if(fingers.size>1||e.buttons&2||e.shiftKey){
+ if(planView||fingers.size>1||e.buttons&2||e.shiftKey){
   dx+=mx/fingers.size;dy+=my/fingers.size;
   if(prev){const [a,b]=[...fingers.values()];zoom(dist()/prev,(a.x+b.x)/2,(a.y+b.y)/2)}else render(true)
  }else turn(mx*.32,my*.23)

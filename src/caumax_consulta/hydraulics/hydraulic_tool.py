@@ -2356,6 +2356,7 @@ class HydraulicDialog(QDialog):
         self._profile_sections = []
         self._profile_section_index = 0
         self._profile_crs = None
+        self._basin_network = ''
         self._qgis_flow_timer = None
         self._qgis_flow_bands = []
         self._qgis_flow_path = []
@@ -3987,6 +3988,8 @@ class HydraulicDialog(QDialog):
             return False, "Seleccione un MDT externo válido."
         if not network_path or not self._usable_drainage_dataset(network_path):
             return False, "Seleccione una red de drenaje o genere una nueva con el MDT."
+        if self.hydraulic_prediction_mode.currentIndex() == 0 and self.discharge.value() <= 0:
+            return False, "Indique un caudal positivo o seleccione el cálculo a partir de la cota del agua."
         if self._outlet_uses_map_pick():
             if self._closure_point is None:
                 return False, "Seleccione en QGIS el punto de estudio sobre la red."
@@ -5075,7 +5078,7 @@ class HydraulicDialog(QDialog):
         return (math.degrees(math.atan2(float(vector[0]), float(vector[1]))) + 360.0) % 360.0
 
     @classmethod
-    def _flow_aligned_orientation(cls, dem, source_crs, line_geom, chainage, fallback_tangent):
+    def _flow_aligned_orientation(cls, dem, source_crs, line_geom, chainage, fallback_tangent, *, directed_d8=False):
         """Return downstream flow tangent and its exact transverse normal.
 
         The local channel axis is sampled on both sides of the closure point.  DEM
@@ -5084,6 +5087,8 @@ class HydraulicDialog(QDialog):
         DEM values are unavailable or effectively level, the geometric local
         tangent is retained; the section remains exactly orthogonal in every case.
         """
+        if directed_d8:
+            return fallback_tangent, (-fallback_tangent[1], fallback_tangent[0]), "Sentido aguas abajo de la red D8 de la cuenca."
         length = float(line_geom.length())
         if length <= 1e-9:
             raise HydraulicComputationError("No se pudo determinar la dirección local del flujo.")
@@ -6162,6 +6167,7 @@ class HydraulicDialog(QDialog):
         count,
         station_spacing,
         manning_by_id=None,
+        directed_d8=False,
     ):
         downstream_sign = cls._downstream_chainage_sign(base_flow_tangent, base_geometric_tangent)
         cls._validate_station_extent(line_geom, base_chainage, downstream_sign, direction_text, count, station_spacing)
@@ -6174,7 +6180,7 @@ class HydraulicDialog(QDialog):
             center = QgsPointXY(line_geom.interpolate(station_chainage).asPoint())
             geometric_tangent = cls._local_geometric_tangent(line_geom, station_chainage)
             flow_tangent, normal, flow_note = cls._flow_aligned_orientation(
-                dem, network_crs, line_geom, station_chainage, geometric_tangent
+                dem, network_crs, line_geom, station_chainage, geometric_tangent, directed_d8=directed_d8
             )
             profile, map_points = cls._profile(dem, network_crs, center, normal, width, sample_spacing)
             if manual_slope is not None:
@@ -7234,6 +7240,7 @@ function renderAll(){renderTr();renderLong();render3()}window.addEventListener('
         discharge,
         boundary_water_level=None,
         automatic=False,
+        directed_d8=False,
     ):
         direction = self.multi_direction.currentText()
         count = int(self.multi_count.value())
@@ -7257,6 +7264,7 @@ function renderAll(){renderTr();renderLong();render3()}window.addEventListener('
             count=count,
             station_spacing=station_spacing,
             manning_by_id=manning_by_id,
+            directed_d8=directed_d8,
         )
         boundary_index = None
         if boundary_water_level is not None:
@@ -7491,8 +7499,10 @@ function renderAll(){renderTr();renderLong();render3()}window.addEventListener('
                 )
             point = self._resolve_closure_point(network)
             line_geom, chainage, center, geometric_tangent, _geometric_normal = self._nearest_line_part(network, point)
+            directed_d8 = bool(self._basin_network and self._normalized_local_path(self.network_path.text())
+                               == self._normalized_local_path(self._basin_network))
             flow_tangent, normal, flow_direction_note = self._flow_aligned_orientation(
-                dem, network.crs(), line_geom, chainage, geometric_tangent
+                dem, network.crs(), line_geom, chainage, geometric_tangent, directed_d8=directed_d8
             )
             flow_azimuth = self._azimuth_deg(flow_tangent)
             section_azimuth = self._azimuth_deg(normal)
@@ -7539,7 +7549,7 @@ function renderAll(){renderTr();renderLong();render3()}window.addEventListener('
             if self.calculation_mode.currentIndex() == 1:
                 self._run_multiple_calculation(
                     dem, network, line_geom, chainage, geometric_tangent, flow_tangent,
-                    flow_direction_note, discharge, boundary_water_level, automatic
+                    flow_direction_note, discharge, boundary_water_level, automatic, directed_d8=directed_d8
                 )
                 # Ensure the multiple-ST summary knows which hydraulic mode generated Q.
                 if self.last_results is not None:

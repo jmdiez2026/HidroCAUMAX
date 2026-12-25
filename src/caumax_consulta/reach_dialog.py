@@ -6,7 +6,7 @@ import tempfile
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
-    QFormLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSpinBox,
+    QFormLayout, QHBoxLayout, QLabel, QProgressBar, QProgressDialog, QPushButton, QSpinBox,
     QStyle, QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
     QgsFeatureRequest, QgsPointXY, QgsProject, QgsVectorLayer, QgsWkbTypes)
@@ -74,6 +74,23 @@ def _configure_steady(dialog, run):
     dialog._show_closure_marker(dialog._closure_point, dialog._closure_point_crs)
 
 
+def _configure_basin(dialog, analysis, dem, network):
+    dialog.output_directory.setText(str(network.parent))
+    dialog.dem_path.setText(str(dem))
+    dialog.network_path.setText(str(network))
+    dialog._basin_network = str(network)
+    dialog.outlet_mode.setCurrentIndex(dialog.outlet_mode.findData('map'))
+    dialog._closure_point = QgsPointXY(analysis.outlet_x, analysis.outlet_y)
+    dialog._closure_point_crs = QgsCoordinateReferenceSystem.fromWkt(analysis.crs_wkt)
+    dialog.picked_outlet_label.setText('Cierre D8 de la cuenca · ' + _xy((analysis.outlet_x, analysis.outlet_y)))
+    dialog._show_closure_marker(dialog._closure_point, dialog._closure_point_crs)
+    dialog.discharge.setMinimum(0.)
+    dialog.discharge.setSpecialValueText('Indica un caudal')
+    dialog.discharge.setValue(0.)
+    step = f'{analysis.cell_width:g}'.replace('.', ',')
+    dialog._set_drainage_generation_status(f'Cuenca delineada · MDT {step} m · Red de la divisoria activa.')
+
+
 class _PointPicker(QgsMapToolEmitPoint):
     """Let Escape abort the pick without losing the previous tool or selection."""
     def keyPressEvent(self, event):
@@ -94,6 +111,7 @@ class ReachDialog(QDialog):
         self.resize(665, 565)
         self._task = self._tool = self._previous = None
         self._manual_start = self._end = None
+        self._linked_progress = None
         self._windows = []
         self._disposed = False
         layout = QVBoxLayout(self)
@@ -187,6 +205,8 @@ class ReachDialog(QDialog):
         actions = QHBoxLayout()
         self.single = QPushButton('Sección independiente')
         self.single.clicked.connect(lambda: self._steady(None))
+        self.saved_basin = QPushButton('Abrir cuenca guardada…')
+        self.saved_basin.clicked.connect(self._pick_saved_basin)
         self.run = QPushButton('Preparar tramo')
         self.run.setStyleSheet('QPushButton:enabled{background:#13745f;color:white;font-weight:bold;padding:6px 12px;border-radius:4px;}')
         self.run.clicked.connect(self._prepare)
@@ -196,6 +216,7 @@ class ReachDialog(QDialog):
         self.close_button = QPushButton('Cerrar')
         self.close_button.clicked.connect(self.close)
         actions.addWidget(self.single)
+        actions.addWidget(self.saved_basin)
         actions.addStretch()
         for button in (self.run, self.stop, self.close_button):
             actions.addWidget(button)
@@ -386,7 +407,7 @@ class ReachDialog(QDialog):
             self.progress.setValue(round(percent))
 
     def _busy(self, busy):
-        for widget in (self.form, self.single, self.run):
+        for widget in (self.form, self.single, self.saved_basin, self.run):
             widget.setEnabled(not busy)
         self.progress.setValue(0)
         self.progress.setVisible(busy)
@@ -415,6 +436,83 @@ class ReachDialog(QDialog):
         if run is not None:
             viewer._schedule_auto_recalculation()
 
+    def _pick_saved_basin(self):
+        file, _ = QFileDialog.getOpenFileName(self, 'Abrir cuenca HidroCAUMAX', '',
+                                             'Proyectos HidroCAUMAX (*.hidrocuenca *.json)')
+        if file:
+            self.open_basin(saved_path=file)
+
+    def open_basin(self, owner=None, *, saved_path=None):
+        if self._disposed or self._task is not None:
+            return
+        if owner is not None and not owner._flow_animation_available():
+            owner._set_resolution_status_text('Espera a que termine el cálculo de la divisoria y el D8.')
+            return
+        initial = (owner.analysis, owner.query) if owner is not None else None
+
+        def work(task):
+            from .hydraulics.basin_drainage import build_network
+            if initial is None:
+                from .session_store import load_session
+                saved = load_session(saved_path)
+                analysis, query = saved.analysis, saved.query
+            else:
+                analysis, query = initial
+            dem = Path(str(query.dem_path or '').split('|', 1)[0])
+            directions = Path(str(query.directions_path or '').split('|', 1)[0])
+            if not dem.is_file() or not directions.is_file():
+                raise ValueError('El proyecto debe incluir el MDT y las direcciones D8 de la divisoria.')
+            root = results_directory('Hidraulica', create=True)
+            folder = Path(tempfile.mkdtemp(prefix='Cuenca_', dir=root))
+            try:
+                network = build_network(analysis, dem, directions, folder, task.isCanceled, task.setProgress)
+                return analysis, dem, network
+            except Exception:
+                try:
+                    folder.rmdir()
+                except OSError:
+                    pass
+                raise
+
+        def done(error, result=None):
+            if self._disposed or self._task is not job:
+                return
+            self._task = None
+            self._linked_progress = None
+            indicator.canceled.disconnect(job.cancel)
+            indicator.close()
+            indicator.deleteLater()
+            self._busy(False)
+            if job.isCanceled():
+                return
+            if owner is not None and (sip.isdeleted(owner) or not owner._flow_animation_available()
+                                      or owner.analysis is not initial[0] or owner.query is not initial[1]):
+                self.iface.messageBar().pushWarning('13. Hidráulica', 'La cuenca cambió. Abre Hidráulica de nuevo.')
+                return
+            if error or result is None:
+                self.iface.messageBar().pushWarning('13. Hidráulica', str(error or 'Falta la red D8.'))
+                return
+            from .hydraulics import HydraulicDialog
+            viewer = HydraulicDialog(self.iface, self.iface.mainWindow())
+            _configure_basin(viewer, *result)
+            self._track(viewer)
+
+        indicator = self._linked_progress = QProgressDialog(
+            'Preparando el cauce y la red D8 de la cuenca…', 'Cancelar', 0, 100, self.iface.mainWindow())
+        indicator.setWindowTitle('HidroCAUMAX · 13. Hidráulica')
+        indicator.setAutoClose(False)
+        job = self._task = _Job('HidroCAUMAX · Red D8 de la cuenca para Hidráulica', work, done)
+        indicator.canceled.connect(job.cancel)
+        def display_progress(value):
+            if self._linked_progress is indicator:
+                indicator.setValue(round(value))
+        job.progressChanged.connect(display_progress)
+        self._busy(True)
+        if not QgsApplication.taskManager().addTask(job):
+            done('QGIS no pudo iniciar la preparación.')
+            return
+        indicator.show()
+
     def _display(self, run):
         sections = run['sections']
         info = (f'{len(sections)} secciones · {sections[-1].station:.1f} m · '
@@ -441,6 +539,10 @@ class ReachDialog(QDialog):
         self._disposed = True
         self._cancel()
         self._restore_map()
+        if self._linked_progress is not None:
+            self._linked_progress.close()
+            self._linked_progress.deleteLater()
+            self._linked_progress = None
         for window in list(self._windows):
             if not sip.isdeleted(window):
                 window.close()

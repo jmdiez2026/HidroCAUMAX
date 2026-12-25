@@ -135,8 +135,10 @@ class DialogTests(unittest.TestCase):
 
     def test_rain_radar_scope_shows_both_icons_and_native_units(self):
         d = self.d
+        self.assertTrue(d.radar_timeline.isHidden())
         d.source.setCurrentIndex(2)
         self.assertEqual(d.source.currentText(), 'Lluvia radar')
+        self.assertFalse(d.radar_timeline.isHidden())
         self.assertEqual(d.product.count(), 7)
         for key, resolution, unit in (('aemet_ppi', '0,005°', 'dBZ'),
                                       ('opera_rate', '2×2 km', 'mm/h'),

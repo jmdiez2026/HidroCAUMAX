@@ -155,7 +155,8 @@ class ProjectMapPickerTests(unittest.TestCase):
         document = opened[0].findChild(QTextBrowser)
         for label in ('Supervisado', 'Oficial MITECO', 'Calcular desde MDT05', 'Resolución MDT'):
             self.assertIn(label, document.toPlainText())
-        self.assertIn('guia-red-de-drenaje.png', document.toHtml())
+        self.assertIn('<table', document.toHtml())
+        self.assertIn('Hasta 50 km²', document.toPlainText())
         self.assertEqual(d.d8_source.currentData(), 'supervised')
 
     def test_retaining_the_grid_requires_the_mdt05_mode_and_a_calculated_five_metre_grid(self):

@@ -740,6 +740,8 @@ class BasinDialog(QDialog):
             self.satellite_button = QPushButton('Satélite', modules)
             self.hydrograph_button = QPushButton('Hidrograma', modules)
             self.hydrograph_button.setToolTip('Clark y ModClark con la divisoria activa.')
+            self.hydraulics_button = QPushButton('13. Hidráulica', modules)
+            self.hydraulics_button.setToolTip('Abrir la hidráulica de cauces con el cierre, el MDT y el D8 de la cuenca activa.')
             self.free_rational_button = QPushButton('Método racional', modules)
             self.free_rational_button.setToolTip(
                 'Cierre en la red negra CAUMAX de 10 a 50 km². '
@@ -750,6 +752,7 @@ class BasinDialog(QDialog):
                 'Consulta Qci-n del SNCZI en el cierre y a lo largo del curso principal.')
             self.maximum_button.clicked.connect(self._open_free_maximum)
             actions = ((self.satellite_button, 'satellite.svg'), (self.hydrograph_button, 'free_basin_1.svg'),
+                       (self.hydraulics_button, '../hydraulics/tool_20.svg'),
                        (self.free_rational_button, 'rational_shortcut.svg'),
                        (self.maximum_button, 'free_basin_1.svg'))
             self._module_buttons = tuple(button for button, _ in actions)
@@ -4284,7 +4287,9 @@ class BasinDialog(QDialog):
         if self._disposed or not hasattr(self, 'maximum_button'):
             return
         category = None
-        if self._flow_animation_available():
+        ready = self._flow_animation_available()
+        self.hydraulics_button.setEnabled(ready)
+        if ready:
             from .caumax_network import installed_network, outlet_class, project_network
 
             project = QgsProject.instance()

@@ -333,6 +333,9 @@ class SatelliteDialog(QDialog):
         controls.addWidget(self.save_satellite)
         controls.addWidget(self.burn_review)
         controls.addWidget(self.expand_view)
+        self.radar_timeline = _button('Línea temporal', lambda: self._sequence(radar_timeline=True))
+        self.radar_timeline.setToolTip('Consulta los intervalos con lluvia, sin detección y sin datos sobre la cuenca.')
+        controls.addWidget(self.radar_timeline)
         self.sequence = QToolButton(self)
         self.sequence.setText('Secuencia')
         self.sequence.setPopupMode(QToolButton.InstantPopup)
@@ -400,6 +403,7 @@ class SatelliteDialog(QDialog):
         with QSignalBlocker(self.product):
             self.product.clear()
             source_index = self.source.currentIndex()
+            self.radar_timeline.setVisible(source_index == 2)
             model = 'a' if source_index == 0 else 'c'
             self.product.setIconSize(QSize(130, 23) if source_index == 2 else QSize(18, 18))
             for provider in _SOURCES[source_index]:
@@ -606,6 +610,7 @@ class SatelliteDialog(QDialog):
         self.pair.setEnabled(has_a and has_b and not same_day)
         self.swap.setEnabled(has_a and has_b and pair)
         self.make_sequence.setEnabled(len({s['date'] for group in self._dates for s in group}) >= 3)
+        self.radar_timeline.setEnabled(self._grid is not None and (has_a or has_b))
         if self._provider() is satellite_euradclim:
             self.save.setText('Importar y comparar' if pair else 'Importar ráster CDS')
         else:
@@ -852,7 +857,7 @@ class SatelliteDialog(QDialog):
             scenes.append(self._dates[1][self.date_b.currentIndex()])
         self._start_images('download', scenes, folder, old)
 
-    def _start_images(self, mode, scenes, folder, area):
+    def _start_images(self, mode, scenes, folder, area, *, radar_timeline=False):
         access = {}
         if self._provider() is satellite_euradclim:
             paths = []
@@ -867,10 +872,12 @@ class SatelliteDialog(QDialog):
             access = self._choose_ssm_access(scenes)
             if not access or self._disposed or self._task is not None or self._area != area:
                 return
+        if radar_timeline:
+            access['radar_timeline'] = True
         self._start(mode, (self._product(), scenes, area, self._grid, folder,
                            self.mask.isChecked() and self._provider() is satellite_sentinel), access)
 
-    def _sequence(self):
+    def _sequence(self, *, radar_timeline=False):
         if self._task is not None or not self._grid:
             return
         from .satellite_sequence import choose
@@ -884,9 +891,9 @@ class SatelliteDialog(QDialog):
             return
         dates = {s['date']: s for group in self._dates for s in group}
         product = self.product.currentData()
-        scenes = choose(self, [dates[day] for day in sorted(dates)])
+        scenes = choose(self, [dates[day] for day in sorted(dates)], radar_timeline=radar_timeline)
         if scenes and not self._disposed and self._task is None and self._area == area and product == self.product.currentData():
-            self._start_images('sequence', scenes, folder, area)
+            self._start_images('sequence', scenes, folder, area, radar_timeline=radar_timeline)
 
     def _open_sequence(self):
         file, _ = QFileDialog.getOpenFileName(self, 'Abrir secuencia de Satélite', self.folder.text(),
@@ -940,6 +947,7 @@ class SatelliteDialog(QDialog):
             card.setEnabled(not editing and (not busy or searching))
         self.pair_box.setEnabled(not editing and not busy)
         self.sequence.setEnabled(not editing and not busy)
+        self.radar_timeline.setEnabled(not editing and not busy and self._grid is not None and any(self._dates))
         self.save.setEnabled(not editing and not busy and bool(self._dates[0]) and self._grid is not None and
                              (not self.pair.isChecked() or (bool(self._dates[1]) and
                               self.date_a.currentData() != self.date_b.currentData())))
@@ -958,7 +966,8 @@ class SatelliteDialog(QDialog):
         self.progress.setValue(0)
         self.status.setText({'search': 'Buscando fechas disponibles…',
                              'download': 'Descargando y recortando las imágenes en la misma malla…',
-                             'sequence': 'Preparando las imágenes y las medias de la cuenca…',
+                             'sequence': ('Preparando la línea temporal del radar…' if (access or {}).get('radar_timeline')
+                                          else 'Preparando las imágenes y las medias de la cuenca…'),
                              'archive_open': 'Abriendo consulta de satélite…',
                              'archive_save': 'Guardando consulta de satélite…'}[mode])
         task = self._task = SatelliteTask(mode, self._provider(), params, self._finished, access)
@@ -1017,7 +1026,7 @@ class SatelliteDialog(QDialog):
                 _, _, area, grid, *_ = task.params
                 self._show_sequence(task.result, area.outline(grid))
                 self._offer_folder(Path(task.result).parent)
-                self.status.setText('Secuencia guardada con GeoTIFF y medias de cuenca en CSV.')
+                self.status.setText('Secuencia guardada. Consulta las observaciones en Medias_cuenca.csv.')
                 return
             if self._area != self._read_area():
                 self._area_changed()

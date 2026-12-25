@@ -777,6 +777,9 @@ class ResolutionController(QObject):
             from .free_basin_products import delineate
             from .storage_layout import results_directory
             reference = None if key == '25' else self.variants.get('25', {}).get('analysis', self.base_analysis)
+            active = self.variants[self.active_key]['analysis']
+            if key == '25' and active.cell_width > 25 and active.diagnostics.get('supervised_outlet'):
+                reference = active
             if reference is None:
                 from .continuous_d8 import _reference, transform_point
                 x, y = transform_point(self._query_x, self._query_y,
@@ -785,8 +788,7 @@ class ResolutionController(QObject):
                 x, y = reference.selected_x, reference.selected_y
             from .supervised_outlet import ReviewSession
             session = None
-            if kind == 'select' and key in ('5', '2', '1', '0.5'):
-                active = self.variants[self.active_key]['analysis']
+            if kind == 'select' and (key in ('5', '2', '1', '0.5') or (key == '25' and reference is not None)):
                 if active.diagnostics.get('supervised_outlet') and float(key) < active.cell_width:
                     reference = active
                     x, y = active.selected_x, active.selected_y

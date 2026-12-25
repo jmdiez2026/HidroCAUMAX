@@ -31,6 +31,14 @@ class WeatherStatsTests(unittest.TestCase):
         self.assertEqual(no_echo['intervals'], {})
         self.assertIsNone(no_echo['mean'])
 
+    def test_radar_separates_quiet_pixels_from_partial_coverage(self):
+        quiet = self.observe('aemet_ppi', 'dce8f164', 'dce8f164')
+        partial = self.observe('aemet_ppi', 'dce8f164', '00000000')
+        wet = self.observe('aemet_ppi', '0000fcff', 'feedbcff')
+        self.assertEqual(quiet['radar'], {'state': 'dry', 'observed_pct': 100.})
+        self.assertEqual(partial['radar'], {'state': 'unknown', 'observed_pct': 50.})
+        self.assertEqual(wet['radar'], {'state': 'wet', 'observed_pct': 50.})
+
     def test_top_class_preserves_open_maximum_and_mean(self):
         stats = self.observe('aemet_ppi', '0000fcff', 'c8005aff')
         self.assertEqual(stats['intervals'], {'min': [12, 18], 'max': [72, None], 'mean': [42, None]})

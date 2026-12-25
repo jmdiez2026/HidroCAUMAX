@@ -100,6 +100,7 @@ def pages():
 
             p('Los acumulados horarios de OPERA publicados cada 15 min comparten parte de la lluvia. Para obtener un total horario, utiliza ventanas consecutivas sin solapamiento. Las tasas instantáneas solo permiten aproximar la lámina del intervalo.'),
             h('Prepara y reproduce la colección'),
+            p('Pulsa <b>Línea temporal</b> y selecciona horas UTC. Azul indica señal sobre la cuenca, verde ausencia de detección con cobertura completa y gris falta de datos concluyentes. Pulsa una observación para ver su imagen. En PPI se indica eco de radar.'),
             p('Elige el intervalo de búsqueda. Para un periodo continuo, desmarca <b>Buscar alrededor de cada fecha</b>. Pulsa <b>Secuencia → Preparar con las fechas disponibles</b> y selecciona de 3 a 120 imágenes. Puedes seleccionar varias con Ctrl o Mayús.'),
             p('Mueve el cursor temporal o pulsa <b>Reproducir</b>. Elige el tramo, la velocidad, el sentido y el bucle. La gráfica sincronizada muestra la media de la cuenca para cada fecha, junto con el rango cuando los datos solo permiten acotarla. Los huecos quedan registrados.'),
             h('Conserva la colección y exporta el vídeo'),
@@ -252,7 +253,7 @@ def pages():
             h('Cómo recuperar una ventana minimizada en Windows'),
             p('Al minimizar la consulta o el análisis, arrastra la barra por el título. Usa la chincheta para fijarla o soltarla. Haz doble clic en el título para restaurar la ventana.'),
             h('Vista 3D y cálculo hidráulico'),
-            p('<b>Inicio</b> restaura la escala vertical 1×. En <b>Hidrología → Consultar Pfafstetter</b>, el WMS del MITECO identifica el cierre. Regenera los HTML antiguos.'),
+            p('Pulsa <b>2D</b> para ir a la planta y <b>3D</b> para volver al relieve. <b>Escala vertical</b> ofrece 1,5× y 2× junto a los demás factores. <b>Inicio</b> vuelve a 1×. Regenera los HTML antiguos.'),
             p('Antes de cambiar de cuenca guarda el episodio desde <b>Hidrograma ModClark</b>. Para <b>13. Hidráulica</b>, conserva el MDT del tramo, la red de drenaje, las condiciones de contorno y la entrada del modelo. El Método Racional usa Qp. Clark y ModClark transfieren Q(t).'),
             h('Cómo actualizar el complemento'),
             p('Guarda el proyecto y espera a que terminen las tareas. Pulsa <b>Actualizar</b>. Tras verificar e instalar la descarga, el complemento limpia las capas y vuelve a abrirse. Consulta la guía local en <b>Ayuda → Manual de Usuario</b>.'),
@@ -262,10 +263,12 @@ def pages():
 
 def hydraulics_pages():
     return [
-        ('13. Hidráulica · tramo aguas abajo', [
-            p('En QGIS abre <b>Complementos → HidroCAUMAX → 13. Hidráulica…</b>. El asistente parte del cierre '
-              'y del cálculo seleccionado. Para trabajar directamente en el diálogo de la UVa, '
-              'elige <b>Sección independiente</b>.'),
+        ('13. Hidráulica · cuenca y tramo aguas abajo', [
+            p('En <b>Análisis de cuenca → Módulos HidroCAUMAX → 13. Hidráulica</b>, usa el cierre activo, el MDT '
+              'y la red D8 dentro de la divisoria. Indica el caudal o la cota del agua. Desde '
+              '<b>Complementos → HidroCAUMAX → 13. Hidráulica…</b> también puedes <b>Abrir cuenca guardada…</b>.'),
+            p('En el mismo complemento, el asistente de tramo aguas abajo parte del cierre y del caudal o '
+              'hidrograma seleccionado. <b>Sección independiente</b> permite elegir los archivos por separado.'),
             h('1. Elige la entrada y comprueba el régimen de cálculo'),
             table((130, 352),
                   ('Entrada', 'Cálculo hidráulico'),

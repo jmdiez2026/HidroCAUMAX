@@ -1,6 +1,4 @@
 """Illustrated guide opened from the QGIS outlet picker's drainage selector."""
-from pathlib import Path
-
 from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QTextBrowser, QVBoxLayout
 
 
@@ -16,16 +14,25 @@ class DrainageHelpDialog(QDialog):
         layout = QVBoxLayout(self)
         body = QTextBrowser(self)
         body.document().setDocumentMargin(12)
-        figure = Path(__file__).parent / 'assets' / 'outlet' / 'guia-red-de-drenaje.png'
-        figure_width = width - 72
-        body.setHtml(f'''
+        body.setHtml('''
             <p>HidroCAUMAX sigue las direcciones de flujo D8 aguas arriba desde la celda de
             cierre. Las celdas que aportan a ese punto forman la cuenca.</p>
-            <p align="center"><img src="{figure.as_uri()}" width="{figure_width}"
-            alt="Esquema de los procedimientos de Supervisado, Oficial MITECO y MDT05"></p>
-            <p><b>Supervisado.</b> Úsalo si quieres confirmar el ramal antes de aceptar.
-            La exploración comienza a 100 m. En extensiones grandes pasa a las mallas nativas de
-            200 o 500 m del IGN. La red de 25 m propone el cierre que puedes mover aguas arriba o abajo.</p>
+            <table width="100%" cellspacing="6" cellpadding="9">
+              <tr><td bgcolor="#d9efe8"><b>Supervisado</b></td><td bgcolor="#dbeaf8"><b>Oficial MITECO</b></td>
+                  <td bgcolor="#faead6"><b>Calcular desde MDT05</b></td></tr>
+              <tr><td bgcolor="#eff8f5">Explora con MDT100, MDT200 o MDT500</td>
+                  <td bgcolor="#f1f6fc">Lee el D8 oficial de 25 m</td>
+                  <td bgcolor="#fbf5eb">Descarga el MDT de 5 m</td></tr>
+              <tr><td bgcolor="#eff8f5">↓ Hasta 50 km², calcula el D8 a 25 m<br>↓ Por encima, conserva la malla explorada</td>
+                  <td bgcolor="#f1f6fc">↓ Sigue el D8 aguas arriba</td>
+                  <td bgcolor="#fbf5eb">↓ Calcula las direcciones a 5 m</td></tr>
+              <tr><td bgcolor="#eff8f5">↓ Revisa y acepta el cierre</td>
+                  <td bgcolor="#f1f6fc">↓ Descarga el MDT para analizar la cuenca</td>
+                  <td bgcolor="#fbf5eb">↓ Delimita desde la celda marcada</td></tr>
+            </table>
+            <p><b>Supervisado.</b> La exploración empieza a 100 m y amplía la ventana si la cuenca toca
+            los bordes. Pasa a las mallas nativas de 200 o 500 m del IGN cuando crece la descarga. Puedes
+            mover el cierre por el cauce y elegir un MDT más fino en <b>Análisis de cuenca</b>.</p>
             <p><b>Oficial MITECO.</b> Usa la red D8 oficial de España a 25 m como
             referencia común para comparar divisorias. Descarga las cotas después
             de delimitar la cuenca.</p>

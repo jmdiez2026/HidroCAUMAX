@@ -105,6 +105,34 @@ class FreeBasinTests(unittest.TestCase):
         preview.assert_called_once()
         self.assertEqual(free_basin._preview_resolution(windows[1], 100), 500)
 
+    def test_download_budget_counts_the_native_cells_at_100_m(self):
+        self.assertEqual(free_basin._preview_resolution((0, 0, 35000, 35000), 100), 100)
+        self.assertEqual(free_basin._preview_resolution((0, 0, 36000, 36000), 100), 200)
+        self.assertEqual(free_basin._preview_resolution((0, 0, 210000, 210000), 200), 500)
+
+    def test_large_verified_result_opens_review_without_downloading_a_fine_grid(self):
+        session = ReviewSession()
+        session.preview = SimpleNamespace(analysis=SimpleNamespace(area_m2=51e6, cell_count=5100))
+        with patch.object(free_basin, 'download_dem') as download, \
+                patch.object(free_basin, '_accept_preliminary', return_value=session.preview) as accept:
+            self.assertIs(build_free_basin(self.x, self.y, self.cache.name, review_session=session), session.preview)
+        download.assert_not_called()
+        self.assertEqual(accept.call_args.args[:3], (session.preview, (self.x, self.y), session))
+
+    def test_equal_areas_at_refinement_are_insufficient_if_the_outlines_differ(self):
+        from osgeo import ogr, osr
+
+        crs = osr.SpatialReference()
+        crs.ImportFromEPSG(25830)
+        def reference(left):
+            right = left + 100
+            geometry = ogr.CreateGeometryFromWkt(f'POLYGON (({left} 0,{right} 0,{right} 100,{left} 100,{left} 0))')
+            return SimpleNamespace(area_m2=10000., geometry_wkb=geometry.ExportToWkb(), crs_wkt=crs.ExportToWkt())
+        mask = np.ones((4, 4), dtype=np.uint8)
+        grid = (400000., 25., 0., 100., 0., -25.)
+        self.assertTrue(free_basin._matches_preliminary(mask, reference(400000), grid))
+        self.assertFalse(free_basin._matches_preliminary(mask, reference(400075), grid))
+
     def test_truncated_result_never_returns_when_limit_is_reached(self):
         x, y = self.x, self.y
         clipped = self.result(x-25, y-25, x+25, y+5000, boundary=True)

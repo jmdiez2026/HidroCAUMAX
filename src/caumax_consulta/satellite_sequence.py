@@ -21,15 +21,17 @@ from qgis.core import QgsApplication
 
 from . import satellite_output
 from .satellite_compare import SatelliteCompare
+from .satellite_radar_timeline import CADENCE_MINUTES, RadarTimeline, radar_label, radar_status
 
 MAX_FRAMES = 120
 
 
-def choose(parent, scenes):
+def choose(parent, scenes, *, radar_timeline=False):
     dialog = QDialog(parent)
-    dialog.setWindowTitle('Seleccionar imágenes de la secuencia')
+    dialog.setWindowTitle('Seleccionar horas del radar' if radar_timeline else 'Seleccionar imágenes de la secuencia')
     layout = QVBoxLayout(dialog)
-    count = QLabel(f'Selecciona de 3 a {MAX_FRAMES} fechas u horas UTC.')
+    minimum = 1 if radar_timeline else 3
+    count = QLabel(f'Selecciona de {minimum} a {MAX_FRAMES} fechas u horas UTC.')
     layout.addWidget(count)
     entries = QListWidget()
     entries.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -43,7 +45,7 @@ def choose(parent, scenes):
     all_items = QPushButton('Seleccionar todas')
     all_items.setEnabled(len(scenes) <= MAX_FRAMES)
     all_items.clicked.connect(entries.selectAll)
-    start = QPushButton('Preparar secuencia')
+    start = QPushButton('Ver línea temporal' if radar_timeline else 'Preparar secuencia')
     start.setEnabled(False)
     start.clicked.connect(dialog.accept)
     close = QPushButton('Cancelar')
@@ -54,8 +56,8 @@ def choose(parent, scenes):
 
     def update():
         n = len(entries.selectedItems())
-        start.setEnabled(3 <= n <= MAX_FRAMES)
-        count.setText(f'{n} seleccionadas · De 3 a {MAX_FRAMES} imágenes')
+        start.setEnabled(minimum <= n <= MAX_FRAMES)
+        count.setText(f'{n} seleccionadas · De {minimum} a {MAX_FRAMES} imágenes')
 
     entries.itemSelectionChanged.connect(update)
     if len(scenes) <= MAX_FRAMES:
@@ -65,11 +67,13 @@ def choose(parent, scenes):
             if dialog.exec_() else [])
 
 
-def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel, progress, **access):
+def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel, progress, *,
+             radar_timeline=False, **access):
     """Reuse the single-scene output and retain ordered frames with explicit gaps."""
     n = len(scenes)
-    if not 3 <= n <= MAX_FRAMES or len({scene['date'] for scene in scenes}) != n:
-        raise ValueError(f'Elige de 3 a {MAX_FRAMES} fechas distintas.')
+    minimum = 1 if radar_timeline and product['id'] in CADENCE_MINUTES else 3
+    if not minimum <= n <= MAX_FRAMES or len({scene['date'] for scene in scenes}) != n:
+        raise ValueError(f'Elige de {minimum} a {MAX_FRAMES} fechas distintas.')
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     mask, _ = satellite_output._mask(area.basin_polygon, grid)
@@ -99,6 +103,8 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
                     values = observation['basin']
                     row.update(mean=values['mean'], coverage=values['valid_pct'], unit=values['unit'])
                     row['low'], row['high'] = values.get('intervals', {}).get('mean', (None, None))
+                    if 'radar' in values:
+                        row['radar'] = values['radar']
                 elif product['kind'] in ('index', 'soil', 'rate'):
                     ds = gdal.Open(str(raster))
                     vals = ds.ReadAsArray()
@@ -114,7 +120,7 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
                 row.update(image=dest.name, raster=raster.relative_to(stage).as_posix())
             entries.append(row)
             report(100)
-        if not any(row.get('image') for row in entries):
+        if minimum == 3 and not any(row.get('image') for row in entries):
             raise ValueError(entries[0]['error'] or 'Ninguna fecha contiene datos.')
         manifest = dict(version=1, product=product['label'], product_id=product['id'], credit=product.get('credit', ''),
                         cadence=product.get('cadence', ''), area_km2=area.basin_km2,
@@ -132,10 +138,19 @@ def write_manifest(stage, manifest):
                                          encoding='utf-8')
     with (stage / 'Medias_cuenca.csv').open('w', encoding='utf-8-sig', newline='') as stream:
         fields = ('day', 'mean', 'low', 'high', 'unit', 'coverage', 'raster', 'error')
+        headers = ('Fecha UTC', 'Media', 'Límite inferior', 'Límite superior',
+                   'Unidad', 'Cobertura (%)', 'Ráster', 'Incidencia')
+        product = manifest.get('product_id')
+        radar = product in CADENCE_MINUTES
+        if radar:
+            fields += ('radar_label', 'radar_coverage')
+            headers += ('Señal radar', 'Cuenca interpretable (%)')
         writer = csv.DictWriter(stream, fieldnames=fields, delimiter=';', extrasaction='ignore')
-        writer.writerow(dict(zip(fields, ('Fecha UTC', 'Media', 'Límite inferior', 'Límite superior',
-                                          'Unidad', 'Cobertura (%)', 'Ráster', 'Incidencia'))))
+        writer.writerow(dict(zip(fields, headers)))
         for row in entries:
+            if radar:
+                state, observed = radar_status(row, product)
+                row = dict(row, radar_label=radar_label(state, product), radar_coverage=observed)
             writer.writerow({k: str(v).replace('.', ',') if isinstance(v, float) else v for k, v in row.items()})
 
 
@@ -222,7 +237,9 @@ class SequenceDialog(QDialog):
         if not outline and 'basin' in manifest:
             from .satellite_area import image_outline
             outline = image_outline(bytes.fromhex(manifest['basin']), manifest['grid'])
-        if (manifest.get('version') != 1 or not (2 if manifest.get('fusion') else 3) <= len(frames) <= MAX_FRAMES or
+        product = manifest.get('product_id')
+        minimum = 2 if manifest.get('fusion') else 1 if product in CADENCE_MINUTES else 3
+        if (manifest.get('version') != 1 or not minimum <= len(frames) <= MAX_FRAMES or
                 any(r.get('image') and r['image'] != f'{i + 1:03d}.png' for i, r in enumerate(frames))):
             raise ValueError('Colección de Satélite no válida.')
         times = [observation_time(r['day']) for r in frames]
@@ -242,6 +259,10 @@ class SequenceDialog(QDialog):
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(0, len(frames) - 1)
         self.slider.valueChanged.connect(self._display)
+        self.timeline = RadarTimeline(frames, times, product, self) if product in CADENCE_MINUTES else None
+        if self.timeline is not None:
+            self.timeline.selected.connect(self.slider.setValue)
+            layout.addWidget(self.timeline)
         layout.addWidget(self.slider)
         settings = QHBoxLayout()
         self.start = QSpinBox()
@@ -581,6 +602,9 @@ class SequenceDialog(QDialog):
             text += ' · Media sin datos'
         if row['coverage'] is not None:
             text += f' · Cobertura cuantificable {row["coverage"]:.1f} %'
+        if self.timeline is not None:
+            self.timeline.select_frame(i)
+            text += ' · ' + self.timeline.frame_label(i)
         if row['error']:
             text += '\n' + row['error']
         self.detail.setText(text)
