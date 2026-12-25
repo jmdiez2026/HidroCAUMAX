@@ -6,7 +6,7 @@ from uuid import uuid4
 import math
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QPoint, QSignalBlocker, QSize, Qt, QTimer, pyqtSignal
+from qgis.PyQt.QtCore import QSignalBlocker, QSize, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QIcon
 from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
                                  QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar,
@@ -134,18 +134,16 @@ class FreeBasinDialog(QDialog):
         self.messages = QgsMessageBar(self)
         layout.addWidget(self.messages)
         if project_canvas:
-            step = QLabel('Paso 1: localiza en el mapa principal de QGIS el sector de estudio '
-                          'haciendo uso si lo necesitas de las herramientas de abajo', self)
-            step.setWordWrap(True)
-            layout.addWidget(step)
+            step_one = self._add_step(layout, 1, 'Localiza en el mapa principal de QGIS el sector de estudio '
+                                      'haciendo uso si lo necesitas de las herramientas de abajo')
         row = QHBoxLayout()
         row.addWidget(QLabel('Fondo'))
         self.background = QComboBox(self)
         for label, style in PROJECT_BASEMAPS if project_canvas else BASEMAPS:
             self.background.addItem(label, style)
         row.addWidget(self.background)
-        peninsula = QPushButton('Península', self)
-        peninsula.clicked.connect(self._overview)
+        overview = QPushButton('Vista inicial' if project_canvas else 'Península', self)
+        overview.clicked.connect(self._overview)
         if project_canvas:
             self.classification = QComboBox(self)
             self.classification.setAccessibleName('Clasificación Cuencas')
@@ -156,7 +154,7 @@ class FreeBasinDialog(QDialog):
             row.addWidget(self.classification)
             self.classification.currentIndexChanged.connect(self._queue_classification)
         else:
-            row.addWidget(peninsula)
+            row.addWidget(overview)
         self.canvas = iface.mapCanvas() if project_canvas else QgsMapCanvas(self)
         self._project_map = ProjectPickerLayers(self.canvas) if project_canvas else None
         if not project_canvas:
@@ -177,16 +175,16 @@ class FreeBasinDialog(QDialog):
         row.addStretch()
         layout.addLayout(row)
         if project_canvas:
-            self.step_two = QLabel('Paso 2: localiza el punto de cierre clicando con el ratón directamente, '
-                                   'indicando las coordenadas del punto o cargando un shape de punto. Al terminar el '
-                                   'delineado se abrirá el Análisis de cuenca, donde podrás cambiar la resolución del MDT', self)
-            self.step_two.setWordWrap(True)
-            layout.addWidget(self.step_two)
+            step_two = self._add_step(layout, 2, 'Localiza el punto de cierre clicando con el ratón directamente, '
+                                      'indicando las coordenadas del punto o cargando un shape de punto.\n'
+                                      'Al terminar el delineado se abrirá el Análisis de cuenca, '
+                                      'donde podrás cambiar la resolución del MDT')
         self.methods = QWidget(self)
         modes = QHBoxLayout(self.methods)
         modes.setContentsMargins(0, 0, 0, 0)
         if project_canvas:
-            self._add_label_icon(modes, 'cierre', '<b>Punto de cierre</b>', 21, icon_first=False)
+            self._add_label_icon(modes, 'cierre', '<span style="color:#23613f">Punto de cierre</span>',
+                                 21, icon_first=False)
         else:
             modes.addWidget(QLabel('<b>Punto de cierre</b>'))
         self.pick_button = QPushButton('Con el ratón', self)
@@ -194,12 +192,13 @@ class FreeBasinDialog(QDialog):
         self.point_button = QPushButton('SHP de puntos', self)
         self.pan_button = QPushButton('Desplazar', self)
         self._modes = QButtonGroup(self)
-        for button in (self.pick_button, self.coord_button, self.point_button, self.pan_button):
+        outlet_buttons = (self.pick_button, self.coord_button, self.point_button)
+        for button in (*outlet_buttons, self.pan_button):
             button.setCheckable(True)
             button.setStyleSheet('QPushButton { padding: 5px 10px; } '
                 'QPushButton:checked { background: #126854; color: white; border-radius: 3px; }')
             self._modes.addButton(button)
-        for button in (self.pick_button, self.coord_button, self.point_button):
+        for button in outlet_buttons:
             modes.addWidget(button)
         self.position_label = QLabel('X —  Y —' if project_canvas else 'ETRS89 / UTM 30N', self)
         if project_canvas:
@@ -209,7 +208,20 @@ class FreeBasinDialog(QDialog):
                 button.setIconSize(QSize(18,18))
                 button.setStyleSheet('QPushButton { padding: 5px 8px; } '
                     'QPushButton:checked { background: #d7eee8; color: #155e54; border-radius: 3px; }')
+            for button in outlet_buttons:
+                height = round(button.sizeHint().height() * .9)
+                button.setStyleSheet(
+                    'QPushButton { padding: 2px 8px; background: #256247; color: #fff; '
+                    'border: 1px solid #1e523b; border-radius: 3px; } '
+                    'QPushButton:hover { background: #2e7152; } '
+                    'QPushButton:checked, QPushButton:pressed { background: #10432e; border-color: #52a67a; } '
+                    'QPushButton:focus { border-color: #8cdfae; } '
+                    'QPushButton:disabled { background: #647d70; color: #e2e8e4; border-color: #647d70; }')
+                button.setFixedHeight(height)
             self.pan_button.setToolTip('Desplazar el mapa principal (Esc)')
+            overview.setIcon(picker_icon('vista-inicial'))
+            overview.setIconSize(QSize(18,18))
+            overview.setToolTip('Encuadrar España peninsular')
             self.position_label.setFixedWidth(self.fontMetrics().horizontalAdvance('X 8888888,88  Y 8888888,88')+8)
             modes.addWidget(self.position_label)
             modes.addStretch()
@@ -218,7 +230,7 @@ class FreeBasinDialog(QDialog):
             navigation.setContentsMargins(0,0,0,0)
             navigation.addSpacing(modes.itemAt(0).sizeHint().width()+modes.itemAt(1).sizeHint().width()+2*modes.spacing())
             navigation.addWidget(self.pan_button)
-            navigation.addWidget(peninsula)
+            navigation.addWidget(overview)
             navigation.addStretch()
             layout.addLayout(navigation)
         else:
@@ -304,8 +316,9 @@ class FreeBasinDialog(QDialog):
         self.d8_source.addItem('Supervisado · 100 → 25 m · Ajustar al cauce', 'supervised')
         self.d8_source.addItem('Oficial MITECO · 25 × 25 m (España)', 'mdd25')
         self.d8_source.addItem('Calcular desde MDT05 · 5 × 5 m', 'mdt5')
-        self.d8_source.addItem('Red D8 local · 5 × 5 m o 25 × 25 m', 'local_d8')
-        self.d8_source.addItem('Calcular desde MDT25 · 25 × 25 m', 'mdt25')
+        if not project_canvas:
+            self.d8_source.addItem('Red D8 local · 5 × 5 m o 25 × 25 m', 'local_d8')
+            self.d8_source.addItem('Calcular desde MDT25 · 25 × 25 m', 'mdt25')
         sources.addWidget(self.d8_source)
         self.d8_file = QPushButton('Elegir ráster D8…', self)
         self.d8_file.clicked.connect(self._choose_d8_file)
@@ -365,8 +378,20 @@ class FreeBasinDialog(QDialog):
         if not project_canvas:
             self._initial_extent()
         else:
-            self.resize(max(750, self.sizeHint().width()), self.sizeHint().height())
+            self._preferred_width = self.sizeHint().width()
+            step_one.setWordWrap(True)
+            step_two.setWordWrap(True)
+            self.resize(self._preferred_width, self.sizeHint().height())
         self.finished.connect(self.dispose)
+
+    def _add_step(self, layout, number, instruction):
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        row.addWidget(QLabel(f'<b>Paso {number}.</b>', self), 0, Qt.AlignTop)
+        text = QLabel(instruction, self)
+        row.addWidget(text, 1)
+        layout.addLayout(row)
+        return text
 
     def _add_label_icon(self, layout, icon, text, size, *, icon_first=True):
         label = QLabel(text,self)
@@ -379,6 +404,8 @@ class FreeBasinDialog(QDialog):
         super().showEvent(event)
         if self.project_canvas:
             QTimer.singleShot(0,self._align_project_dialog)
+            # Some window managers report the native frame after the first show event.
+            QTimer.singleShot(120,self._align_project_dialog)
             if not self._classification_ready:
                 self._classification_ready = True
                 self._queue_classification()
@@ -387,10 +414,8 @@ class FreeBasinDialog(QDialog):
         if self._disposed or not self.isVisible():
             return
         window = self.iface.mainWindow()
-        viewport = self.canvas.viewport()
-        top = viewport.mapToGlobal(QPoint()).y()
-        left = window.mapToGlobal(QPoint()).x()
-        right = window.mapToGlobal(window.rect().topRight()).x()+1
+        frame = window.frameGeometry()
+        top, left, right = frame.top(), frame.left(), frame.right()+1
         screen = window.screen()
         if screen is not None:
             available = screen.availableGeometry()
@@ -399,11 +424,7 @@ class FreeBasinDialog(QDialog):
             top = max(top,available.top())
         frame_width = self.frameGeometry().width()-self.width()
         layout = self.layout()
-        margins = layout.contentsMargins()
-        text_width = self.step_two.fontMetrics().horizontalAdvance(self.step_two.text())
-        width = min(right-left-frame_width,max(layout.minimumSize().width(),
-                    text_width+margins.left()+margins.right()+6))
-        width = max(layout.minimumSize().width(),width)
+        width = max(layout.minimumSize().width(), min(self._preferred_width, right-left-frame_width))
         height = max(layout.minimumSize().height(),layout.totalHeightForWidth(width))
         self.resize(width,height)
         self.move(right-self.frameGeometry().width(),top)
@@ -615,8 +636,9 @@ class FreeBasinDialog(QDialog):
             if style in RELIEF_SOURCES:
                 text = 'Relieve © ' + RELIEF_SOURCES[style][1]
             else:
-                text = 'Mapas © Google y sus proveedores' if style else 'Cartografía de las capas de QGIS'
-            self.attribution.setText(text + ' · Búsqueda CartoCiudad (IGN)')
+                text = 'Mapas © Google y sus proveedores' if style else ''
+            self.attribution.setText(text)
+            self.attribution.setVisible(bool(text))
             return
         previous_base = self._base
         self._base = None

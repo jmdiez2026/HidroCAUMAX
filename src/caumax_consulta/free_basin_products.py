@@ -224,12 +224,12 @@ def redelineate(result, x, y, directory, cancelled, publish, *, click_epsg=None,
     analysis = replace(analysis, diagnostics=dict(analysis.diagnostics, dem_hydrology=metadata),
                        notes=(*analysis.notes, f'Cierre elegido sobre la red D8 activa. {result.provider}.'))
     if review_session is not None:
-        from .supervised_outlet import automatic_mdt2, validate_basin
+        from .supervised_outlet import validate_basin
         validate_basin(analysis)
         metadata['outlet_snapped_to_channel'] = True
         analysis = replace(analysis, diagnostics=dict(analysis.diagnostics, supervised_outlet={
             'original': list(original), 'chosen': [x,y], 'distance_m': math.dist(original, (x,y)),
-            'previous_area_m2': 0, 'automatic_mdt2': (geo[1] > 2 and automatic_mdt2(analysis, cancelled))}))
+            'previous_area_m2': 0}))
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     # A previous project can own temporary files. Its dialog closes on success.

@@ -106,14 +106,6 @@ class SupervisedOutletTests(unittest.TestCase):
         self.assertEqual(dialog.result(), QDialog.Rejected)
         self.assertIsNone(dialog.displacement.scene())
 
-    def test_cancel_during_probe_propagates(self):
-        from caumax_consulta.supervised_outlet import automatic_mdt2
-        a = SimpleNamespace(selected_x=400000, selected_y=4600000, cell_width=25, crs_wkt=self.wkt)
-        with patch('caumax_consulta.free_basin._footprint', return_value=(399900,4599900,400100,4600100)), \
-                patch('caumax_consulta.dem_provider.discover_resolutions', side_effect=InterruptedError):
-            with self.assertRaises(InterruptedError):
-                automatic_mdt2(a, lambda: True)
-
     def test_equal_areas_on_different_branches_are_rejected(self):
         from osgeo import ogr
         def basin(x):

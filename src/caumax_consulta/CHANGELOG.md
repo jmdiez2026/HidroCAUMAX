@@ -1,6 +1,8 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
-- **Cuenca delineado** abre el diálogo en la esquina superior derecha del mapa principal de QGIS. Empieza en **Desplazar**. Pulsa **Con el ratón** para marcar el cierre y **Esc** para volver a la mano. **Clasificación Cuencas** muestra los tramos en cian y las subcuencas en rosa desde el WMS del MITECO. El fondo admite las capas del proyecto, Google y los relieves del IGN y Esri.
+- En **Cuenca delineado**, los pasos tienen encabezados en negrita y las dos frases del segundo paso quedan alineadas. Los botones de cierre son verdes y más bajos. En **Análisis de cuenca**, la resolución se elige directamente en **Resolución MDT**. **Red de drenaje** ofrece **Supervisado**, **Oficial MITECO** y **Calcular desde MDT05**.
+
+- **Cuenca delineado** abre en la esquina superior derecha de la ventana de QGIS. **Vista inicial** encuadra España peninsular. El mapa empieza en **Desplazar**. Pulsa **Con el ratón** para marcar el cierre y **Esc** para volver a la mano. **Clasificación Cuencas** muestra los tramos en cian y las subcuencas en rosa desde el WMS del MITECO. El fondo admite las capas del proyecto, Google y los relieves del IGN y Esri.
 
 - **Revisar cierre** muestra los símbolos del mapa en la leyenda. Una línea amarilla discontinua une el clic con el cierre propuesto y se actualiza al recorrer el cauce. Las áreas y el desplazamiento usan coma decimal. Los cinco botones llevan iconos y **Cancelar** queda a la derecha.
 
@@ -12,11 +14,11 @@
 
 - En **Morfología avanzada de la cuenca**, usa la rueda y arrastra el mapa. **Encajar** recupera la vista completa. Elige **Google Satellite**, **Relieve MDT** o **Altimetría 3D** y gira la perspectiva. **Ver en QGIS** crea una capa cartográfica en planta que sigue la fila seleccionada y permanece al cerrar el visor.
 
-- En **Cuenca delineado → Supervisado**, marca el punto. La malla preliminar de 100 m usa la media de bloques de 4 × 4 cotas del MDT25. Revisa la red de 25 m, desplaza el círculo naranja con **Aguas arriba** o **Aguas abajo** y pulsa **Aceptar cierre**. En una confluencia, selecciona el ramal antes de subir. **Afinar MDT…** permite volver a revisar el cierre a 5 m y a 2 m donde se comprueba la descarga. Si se cancela o se detecta una divisoria incoherente, se conserva la cuenca activa.
+- En **Cuenca delineado → Supervisado**, marca el punto. La malla preliminar de 100 m usa la media de bloques de 4 × 4 cotas del MDT25. Revisa la red de 25 m, desplaza el círculo naranja con **Aguas arriba** o **Aguas abajo** y pulsa **Aceptar cierre**. En una confluencia, selecciona el ramal antes de subir. En **Análisis de cuenca → Resolución MDT**, elige una malla más fina según la cobertura y revisa el nuevo cierre. Si se cancela o se detecta una divisoria incoherente, se conserva la cuenca activa.
 
-- **Cuenca hidrográfica** muestra el clic y el cauce propuesto antes de mover el cierre. Si faltan direcciones aguas arriba, identifica el hueco y evita abrir una divisoria truncada. **Afinar MDT…** ofrece las resoluciones disponibles por debajo de la malla activa.
+- **Cuenca hidrográfica** muestra el clic y el cauce propuesto antes de mover el cierre. Si faltan direcciones aguas arriba, identifica el hueco y evita abrir una divisoria truncada.
 
-- **Cuenca hidrográfica** delimita primero con la red D8 oficial de 25 m en España y después descarga las cotas de la cuenca y su halo. Permite aportar una red local continua de 5 o 25 m y calcular D8 con MDT05 nativo para cuencas pequeñas. Ofrece elegir un cauce cercano si el punto marcado aporta muy poca superficie.
+- **Cuenca hidrográfica** delimita primero con la red D8 oficial de 25 m en España y después descarga las cotas de la cuenca y su halo. **Calcular desde MDT05** genera el D8 con terreno nativo de 5 m para cuencas pequeñas. Ofrece elegir un cauce cercano si el punto marcado aporta muy poca superficie.
 
 - **Cuenca hidrográfica** amplía el MDT de 25 m hacia los bordes que alcanza la cuenca, reutiliza el terreno descargado y comprueba la divisoria con una extensión mayor. **Nuevo punto** amplía también la cobertura cuando el MDT25 está activo. El análisis avisa si faltan cotas que impiden verificar la cuenca completa.
 

@@ -251,11 +251,6 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             if review_session:
                 from .supervised_outlet import validate_basin
                 validate_basin(result.analysis, review_session.previous_area, reference)
-                if step in (25, 5):
-                    from .supervised_outlet import automatic_mdt2
-                    publish('Comprobando descarga automática de 2 m en el cierre…', 99)
-                    result.analysis.diagnostics['supervised_outlet']['automatic_mdt2'] = (
-                        automatic_mdt2(result.analysis, cancelled))
             publish('Divisoria verificada en dos extensiones del MDT', 100)
             return result
         check()

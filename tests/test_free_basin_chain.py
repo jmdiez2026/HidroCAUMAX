@@ -10,7 +10,7 @@ from osgeo import gdal, ogr
 from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsProject, QgsRectangle
 from qgis.gui import QgsMapCanvas, QgsMessageBar
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QAction, QMainWindow
+from qgis.PyQt.QtWidgets import QAction, QMainWindow, QPushButton
 
 from caumax_consulta import free_basin, free_basin_products
 from caumax_consulta.native_plugin import NativeCaumaxPlugin
@@ -222,6 +222,7 @@ class FreeBasinChain(unittest.TestCase):
             self._wait(d)
             self.assertEqual(d._active_resolution_key, '25')
             self.assertEqual(set(d.resolution_checkboxes), {'25', '5', '2', '1', '0.5'})
+            self.assertIsNone(d.findChild(QPushButton, 'HidroCAUMAXAfinarMDT'))
             self.assertIsNone(d.query.flow)
             self._check_free_tabs(d)
             self.assertTrue(d.report_button.isVisible())

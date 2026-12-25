@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from qgis.PyQt.QtCore import QEvent, QPoint, Qt
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QMainWindow
+from qgis.PyQt.QtWidgets import QLabel, QMainWindow, QPushButton
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsPointXY,
                        QgsProject, QgsRectangle, QgsVectorLayer)
 from qgis.gui import QgsLayerTreeMapCanvasBridge, QgsMapCanvas, QgsMapToolPan
@@ -111,9 +111,29 @@ class ProjectMapPickerTests(unittest.TestCase):
                          ['Capas de GIS','Google Satellite','Google Terrain','Google Hybrid','Google Road'])
         self.assertEqual(d.background.count(),7)
         self.assertEqual(d.classification.currentText(),'Tramos de ríos')
+        self.assertEqual([d.d8_source.itemData(i) for i in range(d.d8_source.count())],
+                         ['supervised', 'mdd25', 'mdt5'])
         self.assertEqual(d.locality.field.width(),96)
         self.assertIsNone(d.open_file)
-        self.assertEqual(d.frameGeometry().top(),self.canvas.viewport().mapToGlobal(QPoint()).y())
+        self.main.menuBar().addMenu('Proyecto')
+        self.main.addToolBar('QGIS').addAction('Acercar')
+        self.app.processEvents()
+        d._align_project_dialog()
+        available = self.main.screen().availableGeometry()
+        self.assertEqual(d.frameGeometry().top(), max(self.main.frameGeometry().top(), available.top()))
+        self.assertEqual(d.frameGeometry().right(), min(self.main.frameGeometry().right(), available.right()))
+        self.assertLess(d.frameGeometry().top(), self.canvas.viewport().mapToGlobal(QPoint()).y())
+        self.assertFalse(d.attribution.isVisible())
+        labels = [label.text() for label in d.findChildren(QLabel)]
+        self.assertIn('<b>Paso 1.</b>', labels)
+        self.assertIn('<b>Paso 2.</b>', labels)
+        instruction = next(text for text in labels if text.startswith('Localiza el punto de cierre'))
+        self.assertIn('\nAl terminar el delineado', instruction)
+        overview = next(button for button in d.findChildren(QPushButton) if button.text() == 'Vista inicial')
+        self.assertFalse(overview.icon().isNull())
+        with patch.object(d, '_frame') as frame:
+            overview.click()
+        frame.assert_called_once_with(QgsRectangle(*picker.PENINSULA), self.working)
         d.pick_button.click()
         QTest.keyClick(d,Qt.Key_Escape)
         self.assertIs(self.canvas.mapTool(),d._pan_tool)

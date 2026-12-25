@@ -13,7 +13,7 @@ from qgis.PyQt.QtGui import QBrush, QColor, QFont, QFontMetrics, QIcon, QPalette
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox,
     QComboBox, QDoubleSpinBox, QSpinBox, QFileDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QMessageBox,
-    QHeaderView, QInputDialog, QLabel, QLayout, QPlainTextEdit, QProgressBar, QPushButton, QSlider,
+    QHeaderView, QLabel, QLayout, QPlainTextEdit, QProgressBar, QPushButton, QSlider,
     QTableWidgetItem, QVBoxLayout, QScrollArea, QSizePolicy, QStyledItemDelegate, QTabWidget, QWidget,
 )
 from qgis.core import (
@@ -763,16 +763,6 @@ class BasinDialog(QDialog):
         self._resolution_layout_columns = None
         self._resolution_checks_widget.installEventFilter(self)
         resolution_layout.addWidget(self._resolution_checks_widget)
-        self._refine_mdt_button = None
-        if is_free_basin_query(query):
-            self._refine_mdt_button = QPushButton('Afinar MDT…', resolution_group)
-            self._refine_mdt_button.setObjectName('HidroCAUMAXAfinarMDT')
-            self._refine_mdt_button.setToolTip(
-                'Elegir una resolución más fina después de revisar la divisoria activa.')
-            self._refine_mdt_button.setAutoDefault(False)
-            self._refine_mdt_button.clicked.connect(self._offer_finer_mdt)
-            self._refine_mdt_button.hide()
-            resolution_layout.addWidget(self._refine_mdt_button, 0, Qt.AlignLeft)
         self.cell_grid_check = QCheckBox('Ver Malla', resolution_group)
         self.cell_grid_check.setChecked(True)
         self.cell_grid_check.toggled.connect(self._grid_visibility_changed)
@@ -3950,52 +3940,6 @@ class BasinDialog(QDialog):
                 box.setEnabled(self.analysis is not None and self._resolution_controller is not None
                                and not self._resolution_discovering and not self._saving_project)
 
-    def _finer_mdt_keys(self):
-        controller = self._resolution_controller
-        if (self._disposed or self._refine_mdt_button is None or self.analysis is None or controller is None
-                or not is_free_basin_query(self.query) or self._delineation_cleared):
-            return []
-        current = min(self.analysis.cell_width, self.analysis.cell_height)
-        offered = {option['key'] for option in controller.options if option.get('available')}
-        review = getattr(self.analysis, 'diagnostics', {}).get('supervised_outlet')
-        keys = ('5', '2', '1', '0.5')
-        if review:
-            keys = ('5', '2') if review.get('automatic_mdt2') or '2' in controller.variants else ('5',)
-        return [key for key in keys if float(key) < current
-                and key in offered and key in self.resolution_checkboxes
-                and self.resolution_checkboxes[key].isEnabled()]
-
-    def _refresh_finer_mdt(self):
-        button = self._refine_mdt_button
-        if button is None:
-            return
-        finer = self._finer_mdt_keys()
-        button.setVisible(bool(finer))
-        button.setEnabled(bool(finer) and not self._finer_mdt_busy())
-
-    def _finer_mdt_busy(self):
-        return (self._disposed or self._resolution_pending or self._resolution_discovering
-                or self._saving_project or self._resolution_controller.busy)
-
-    def _offer_finer_mdt(self):
-        keys = self._finer_mdt_keys()
-        if not keys or self._finer_mdt_busy():
-            return
-        analysis = self.analysis
-        controller = self._resolution_controller
-        labels = {f'{key.replace(".", ",")} × {key.replace(".", ",")} m': key for key in keys}
-        current = f'{format_decimal(analysis.cell_width)} × {format_decimal(analysis.cell_height)} m'
-        label, accepted = QInputDialog.getItem(
-            self, 'Afinar MDT',
-            f'¿Quieres afinar la divisoria calculada con el MDT de {current}?\n'
-            'La cobertura del nuevo MDT se comprobará al solicitarlo. '
-            'La divisoria activa se conserva hasta validar el nuevo cálculo.',
-            list(labels), 0, False)
-        key = labels.get(label)
-        if (accepted and self.analysis is analysis and self._resolution_controller is controller
-                and key in self._finer_mdt_keys() and not self._finer_mdt_busy()):
-            self._select_resolution(key)
-
     def _local_free_mdt(self):
         from .free_basin import local_resolution
         paths, _ = QFileDialog.getOpenFileNames(self, 'MDT local de 5 m, 2 m o más fino', '',
@@ -4146,7 +4090,6 @@ class BasinDialog(QDialog):
             and not (self._drainage_controller and self._drainage_controller.busy)))
         self.clear_delineation_button.setEnabled(bool(self.analysis is not None
             and not self._disposed and not self._saving_project and not self._delineation_cleared))
-        self._refresh_finer_mdt()
         self._refresh_flow_animation_button()
         if self._outlet_offer_pending:
             QTimer.singleShot(0, self._offer_outlet_selection)
@@ -4502,7 +4445,6 @@ class BasinDialog(QDialog):
                 self._mdt2_request = None
                 controller.cancel()
                 self._resolution_pending = False
-                self._refresh_finer_mdt()
                 self.resolution_progress.hide()
                 self.resolution_refresh_button.setEnabled(True)
                 self.report_button.setEnabled(True)
@@ -4520,7 +4462,6 @@ class BasinDialog(QDialog):
         if not defer_switch:
             self._clear_interpretations()
         self._resolution_pending = True
-        self._refresh_finer_mdt()
         self._block_storm_inputs()
         self.terrain_raster_panel.suspend(True)
         self._refresh_flow_animation_button()

@@ -411,10 +411,7 @@ class NativeCaumaxPlugin(QObject):
             result.terrain.dem_path, 'Cuenca hidrográfica · cierre libre', source_kind='free_basin')
         from .supervised_outlet import validate_basin
         validate_basin(a)
-        dialog = self._show_free_analysis(query, result=result, picker_background=True)
-        if a.diagnostics.get('supervised_outlet') and a.cell_width > 2:
-            QTimer.singleShot(0, dialog._offer_finer_mdt)
-        return dialog
+        return self._show_free_analysis(query, result=result, picker_background=True)
 
     def _show_free_analysis(self, query, *, result=None, saved=None, project=None,
                             picker_background=False):
