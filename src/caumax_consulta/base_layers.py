@@ -3,7 +3,7 @@ from qgis.PyQt.QtWidgets import QMessageBox
 from qgis.core import QgsDataSourceUri, QgsLayerTreeGroup
 
 from .map_services import ROOT_PROPERTY, ROOT_TITLE, SERVICE_PROPERTY, _root_group
-from .native_layers_view import TERRAIN_PROPERTY, TERRAIN_URL, terrain_background
+from .native_layers_view import TERRAIN_PROPERTY, TERRAIN_URL, frame_uninitialized_map, terrain_background
 
 
 def _references(root):
@@ -89,7 +89,7 @@ def _load_official(iface, warn, empty_group):
         QMessageBox.warning(iface.mainWindow(), 'Cargar capas de CAUMAX', reason)
 
 
-def ensure_base_layers(plugin, *, warn=True):
+def ensure_base_layers(plugin, *, warn=True, initialize_view=False):
     """Complete an existing map without updating the plugin or toggling services."""
     loader = plugin._map_services
     project = loader.project
@@ -110,4 +110,10 @@ def ensure_base_layers(plugin, *, warn=True):
     if not loader.busy and (references is None or not references.findLayers()):
         loader.load()
     # Asynchronous reference services publish immediately below CAUMAX_CAPAS.
-    return arrange_base_layers(project)
+    nodes = arrange_base_layers(project)
+    if initialize_view:
+        canvas = getattr(plugin.iface, 'mapCanvas', lambda: None)()
+        terrain = _terrain(project)
+        if canvas is not None and terrain is not None and terrain.isValid():
+            frame_uninitialized_map(canvas, project, terrain)
+    return nodes

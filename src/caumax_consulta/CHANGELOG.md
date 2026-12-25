@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- Al cargar la cartografía de inicio en un lienzo sin encuadre, QGIS sitúa la vista sobre la Península y Baleares para mostrar Google Terrain. Si ya hay una vista de trabajo, la carga conserva su encuadre.
+
 - En **Cuenca delineado → Supervisado**, la exploración pasa de 100 m a las mallas nativas del IGN de 200 o 500 m según la extensión y el coste de descarga. Si el clic cae junto a un cauce, sigue su conexión D8 antes de estimar el tamaño de la cuenca. Hasta 50 km² propone un cierre a 25 m. Las cuencas mayores conservan la malla explorada y se pueden afinar en **Análisis de cuenca → Resolución MDT**, con un paso a 200 m desde MDT500.
 - En **Satélite → Lluvia radar → Línea temporal**, cada hora UTC distingue lluvia o eco, ausencia de señal detectable y datos insuficientes. Pulsa una observación para ver su imagen.
 - **13. Hidráulica** abre con la divisoria, el MDT, la red D8 y el cierre en **Módulos HidroCAUMAX**. El menú **13. Hidráulica…** permite abrir una cuenca guardada.

@@ -337,7 +337,7 @@ class NativeCaumaxPlugin(QObject):
         from .base_layers import ensure_base_layers
         if self.update_action.isEnabled():
             self.update_action.trigger()
-        ensure_base_layers(self)
+        ensure_base_layers(self, initialize_view=True)
 
     def _activate_tools(self, *args):
         # Separate "Restaurar herramientas HidroCAUMAX" menu command only.

@@ -8,7 +8,7 @@ from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import QAction
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem,
-                       QgsProject, QgsRectangle, QgsVectorLayer, QgsUnitTypes,
+                       QgsPointXY, QgsProject, QgsRectangle, QgsVectorLayer, QgsUnitTypes,
                        QgsCategorizedSymbolRenderer, QgsRendererCategory,
                        QgsLineSymbol, QgsRenderContext)
 from qgis.gui import QgsMapCanvas
@@ -71,6 +71,22 @@ class NativeLayersViewTests(unittest.TestCase):
         self.assertEqual(self.canvas.extent(), self.original)
         self.assertEqual(self.canvas.mapSettings().destinationCrs().authid(), 'EPSG:25830')
         self.assertIs(self.project.mapLayer(self.layer.id()), self.layer)
+
+    def test_native_loader_frames_an_empty_canvas_in_its_existing_crs(self):
+        canvas = QgsMapCanvas()
+        self.addCleanup(canvas.deleteLater)
+        canvas.setAttribute(Qt.WA_DontShowOnScreen)
+        canvas.resize(960, 450)
+        canvas.freeze(True)
+        crs = QgsCoordinateReferenceSystem('EPSG:4326')
+        canvas.setDestinationCrs(crs)
+        self.assertTrue(canvas.extent().isEmpty())
+        self.bridge.iface.mapCanvas = lambda: canvas
+        self.bridge.start()
+        self.action.trigger()
+        self.app.processEvents()
+        self.assertTrue(canvas.extent().contains(QgsPointXY(-3.7, 40.4)))
+        self.assertEqual(canvas.mapSettings().destinationCrs(), crs)
 
     def test_caumax_group_starts_collapsed_without_hiding_layers_or_other_groups(self):
         other = self.project.layerTreeRoot().addGroup('Otro grupo')

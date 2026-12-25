@@ -2,7 +2,8 @@
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QObject, QTimer
 from qgis.PyQt.QtGui import QColor
-from qgis.core import (QgsProject, QgsRasterLayer,
+from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException,
+                       QgsProject, QgsRasterLayer, QgsRectangle,
                        QgsCategorizedSymbolRenderer, QgsDataSourceUri, QgsVectorLayer,
                        QgsRenderContext, QgsWkbTypes,
                        QgsUnitTypes)
@@ -12,6 +13,7 @@ import qgis.utils
 
 TERRAIN_URL = 'https://mt1.google.com/vt/lyrs=p&x={x}&y={y}&z={z}'
 TERRAIN_PROPERTY = 'HidroCAUMAX/startup_terrain'
+IBERIA_BOUNDS = (-11.0, 35.6, 5.5, 44.2)
 # The stock CAUMAX red10km.qml classifies "sup" = 1 (10–50 km²) and
 # "sup" = 2 (>50 km²). The second category's original width is 0.50 mm.
 # Change ONLY that category: 150 % × 0.50 = 0.75 mm.
@@ -130,8 +132,36 @@ def style_query_network(project):
             layer.setCustomProperty('HidroCAUMAX/query_network_style', NETWORK_STYLE_REVISION)
         layer.setCustomProperty('HidroCAUMAX/query_network_pink', True)
 
-def terrain_background(project, native_group=None):
-    """Switch the native overview background without changing extent or CRS."""
+
+def frame_uninitialized_map(canvas, project, terrain):
+    """Set the starting view after an explicit load into an unframed canvas."""
+    extent = canvas.extent()
+    if canvas.theme() or (extent.isFinite() and not extent.isEmpty()):
+        return
+    current_crs = canvas.mapSettings().destinationCrs()
+    project_crs = project.crs()
+    target_crs = (current_crs if current_crs.isValid() else
+                  project_crs if project_crs.isValid() else terrain.crs())
+    if not target_crs.isValid():
+        return
+    try:
+        transform = QgsCoordinateTransform(QgsCoordinateReferenceSystem('EPSG:4326'),
+                                           target_crs, project)
+        extent = transform.transformBoundingBox(QgsRectangle(*IBERIA_BOUNDS))
+    except QgsCsException:
+        return
+    if extent.isEmpty() or not extent.isFinite():
+        return
+    if not project_crs.isValid():
+        project.setCrs(target_crs)
+    if not current_crs.isValid():
+        canvas.setDestinationCrs(target_crs)
+    canvas.setExtent(extent)
+    canvas.refresh()
+
+
+def terrain_background(project, native_group=None, *, canvas=None):
+    """Switch the native background and initialize an explicitly supplied blank canvas."""
     root = project.layerTreeRoot()
     terrain = next((layer for layer in project.mapLayers().values()
         if layer.customProperty(TERRAIN_PROPERTY, False)
@@ -159,6 +189,8 @@ def terrain_background(project, native_group=None):
         order = [layer for layer in root.customLayerOrder() if layer.id() != terrain.id()]
         root.setCustomLayerOrder(order + [terrain])
     place_satellite_below_terrain(project)
+    if canvas is not None and node is not None and node.isVisible() and terrain.isValid():
+        frame_uninitialized_map(canvas, project, terrain)
     return True
 
 
@@ -246,6 +278,7 @@ class NativeLayersView(QObject):
         # La leyenda nativa es extensa: plegar solo su grupo, sin desactivar
         # capas ni cambiar sus estados de visibilidad o los demás grupos.
         group.setExpanded(False)
-        terrain_background(project, group)
+        canvas = self.iface.mapCanvas()
+        terrain_background(project, group, canvas=canvas)
         style_query_network(project)
-        self.iface.mapCanvas().refresh()
+        canvas.refresh()

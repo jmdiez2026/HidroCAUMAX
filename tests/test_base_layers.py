@@ -3,8 +3,11 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import QAction, QMenu
-from qgis.core import QgsApplication, QgsProject, QgsVectorLayer
+from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
+                       QgsPointXY, QgsProject, QgsRectangle, QgsVectorLayer)
+from qgis.gui import QgsLayerTreeMapCanvasBridge, QgsMapCanvas
 
 from caumax_consulta import map_services as maps
 from caumax_consulta.base_layers import ensure_base_layers, protected_nodes
@@ -69,6 +72,39 @@ class BaseLayerTests(unittest.TestCase):
         self.assertEqual(protected_nodes(self.project), tuple(self.root.children()))
         self.assertTrue(all(node.isVisible() for node in self.root.children()))
         self.assertFalse(self.root.findGroup(ROOT_TITLE).findLayers()[0].itemVisibilityChecked())
+
+    def test_logo_initializes_an_unframed_map_with_terrain_and_preserves_a_later_view(self):
+        canvas = QgsMapCanvas()
+        self.addCleanup(canvas.deleteLater)
+        canvas.setAttribute(Qt.WA_DontShowOnScreen)
+        canvas.resize(960, 450)
+        canvas.freeze(True)
+        bridge = QgsLayerTreeMapCanvasBridge(self.root, canvas)
+        bridge.setAutoSetupOnFirstLayer(False)
+        self.plugin.iface.mapCanvas = lambda: canvas
+        click = NativeCaumaxPlugin._load_native_caumax_layers
+
+        # Affected projects already have Terrain ticked and an uninitialized view.
+        ensure_base_layers(self.plugin)
+        terrain = self.root.findLayers()[-1].layer()
+        self.assertTrue(self.root.findLayer(terrain.id()).isVisible())
+        self.assertFalse(self.project.crs().isValid())
+        self.assertTrue(canvas.extent().isEmpty())
+
+        click(self.plugin)
+        bridge.setCanvasLayers()
+        self.assertEqual(canvas.mapSettings().destinationCrs(), terrain.crs())
+        transform = QgsCoordinateTransform(QgsCoordinateReferenceSystem('EPSG:4326'), terrain.crs(), self.project)
+        self.assertTrue(canvas.extent().contains(transform.transform(QgsPointXY(-3.7, 40.4))))
+        self.assertIn(terrain, canvas.layers())
+
+        canvas.setExtent(QgsRectangle(100000, 5900000, 130000, 5920000))
+        canvas.setRotation(24)
+        extent = QgsRectangle(canvas.extent())
+        click(self.plugin)
+        self.assertEqual(canvas.extent(), extent)
+        self.assertEqual(canvas.rotation(), 24)
+        self.assertEqual(canvas.mapSettings().destinationCrs(), terrain.crs())
 
     def test_nested_entries_promoted_preserving_existing_layers(self):
         wrapper = self.root.addGroup('Análisis')
