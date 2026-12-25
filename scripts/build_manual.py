@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.305'
+REVISION = '1.0.306'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -864,11 +864,12 @@ ADDITIONS.append(('Morfología avanzada de la cuenca', [
     para('Abre <b>Morfometría → Morfología avanzada de la cuenca</b> desde cierre libre, Método racional o Caudales máximos. La vista usa la divisoria activa.'),
     Image(str(FIGURES / 'morfologia-avanzada.png'), width=390, height=390 * 900 / 1430),
     para('Define las franjas y las curvas de nivel', 'h2'),
-    para('En <b>Altitud</b>, <b>Pendiente D8</b> o <b>TRI de Riley</b>, escribe la <b>Amplitud</b> y pulsa Intro. Con 5 m se agrupan cotas de 715 a 720 m, de 720 a 725 m, etc. El límite superior entra en la franja siguiente, salvo el máximo final. <b>Auto</b> recupera las clases automáticas. Elige la magnitud del gráfico junto a la variable. Los ejes usan marcas enteras y muestran el factor de escala cuando hace falta.'),
+    para('En <b>Altitud</b>, <b>Pendiente D8</b> o <b>TRI de Riley</b>, escribe la <b>Amplitud</b> y pulsa Intro. El límite superior entra en la franja siguiente, salvo el máximo final. <b>Auto</b> recupera las clases automáticas. Elige la magnitud del gráfico junto a la variable.'),
     para('Activa <b>Curvas de nivel</b> e indica la equidistancia en metros. Se interpolan sobre la muestra del MDT del visor. Las áreas de la tabla y del CSV se calculan con la malla original.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),
-    para('Elige <b>Altimetría 3D</b> o un fondo 2D. Usa la rueda, arrastra, pulsa <b>Girar</b> o <b>Encajar</b>. Pulsa el mapa, una barra o una fila para marcar la misma zona en las tres vistas. <b>Ver en QGIS</b> vincula una capa en planta que se conserva al cerrar.'),
-    para('En <b>Pfafstetter · MITECO</b>, el WMS identifica la cuenca y la subcuenca del cierre. <b>Entorno WMS</b> muestra los ríos cercanos. Las geometrías WFS se recortan a la divisoria. En la fila 2 del ejemplo, el Guadarrama recorre 2.774,98 m dentro de ella. Un tramo puede quedar fuera aunque su subcuenca entre. Pulsa <b>Actualizar MITECO</b> para repetir la consulta antes de exportar PDF o CSV.'),
+    para('Elige <b>Altimetría 3D</b> o un fondo 2D. Pasa el ratón para localizar una clase y pulsa el mapa, la gráfica o la tabla para fijarla. <b>Ver en QGIS</b> abre la capa vinculada. Activa <b>Seleccionar en QGIS</b> para fijar la selección pulsando esa capa. Desactiva el botón para volver a la herramienta anterior.'),
+    para('En <b>Geomorphons</b>, los códigos 1 a 10 de la gráfica corresponden a las formas de la tabla. El cálculo usa ocho direcciones, un radio de cinco celdas y 1° de planitud. Elige hectáreas, metros cuadrados o porcentaje válido.'),
+    para('En <b>Pfafstetter · MITECO</b>, el WMS identifica la cuenca y subcuenca del cierre. <b>Entorno WMS</b> muestra los ríos cercanos. El WFS aporta las geometrías que se recortan a la divisoria. En la fila 2 del ejemplo, el Guadarrama recorre 2.774,98 m dentro de ella.'),
     para('<b>Análisis IA</b> muestra un resumen local de la selección. Solo <b>Enviar resumen a la IA</b> comparte ese texto con Pollinations, sin mapas ni coordenadas. Contrasta los resultados en QGIS.'),
 ]))
 ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [

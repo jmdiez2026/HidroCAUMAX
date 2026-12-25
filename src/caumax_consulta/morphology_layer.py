@@ -3,14 +3,18 @@ from uuid import uuid4
 
 import numpy as np
 from osgeo import gdal
-from qgis.core import (QgsCoordinateTransform, QgsProject, QgsRasterLayer, QgsRectangle)
-from qgis.PyQt.QtCore import QRectF, Qt, QTimer
+from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException,
+                       QgsProject, QgsRasterLayer, QgsRectangle)
+from qgis.gui import QgsMapTool
+from qgis.PyQt.QtWidgets import QToolTip
+from qgis.PyQt.QtCore import QPoint, QRectF, Qt, QTimer
 from qgis.PyQt.QtGui import QImage, QPainter
 
 from .morphology_charts import mapped_rect, paint_layers
 from .morphology_map import options, satellite
 from .morphology_relief import image
 from .storage_layout import results_directory
+from .morphology_geomorphons import GEOMORPHONS
 from .pfafstetter import MODE
 
 
@@ -65,14 +69,83 @@ def render_plan(dialog, destination):
         ds = None
 
 
+class _PickMorphology(QgsMapTool):
+    def __init__(self,canvas,link):
+        super().__init__(canvas)
+        self.link = link
+        self.setCursor(Qt.CrossCursor)
+
+    def locate(self,event):
+        d = self.link.dialog
+        if not d.isVisible() or not d.data or d.link is not self.link:
+            return None
+        project = QgsProject.instance()
+        if not project.mapLayer(self.link.layer_id):
+            return None
+        node = project.layerTreeRoot().findLayer(self.link.layer_id)
+        if not node or not node.isVisible():
+            return None
+        try:
+            settings = self.canvas().mapSettings()
+            transform = QgsCoordinateTransform(settings.destinationCrs(),
+                QgsCoordinateReferenceSystem.fromWkt(d.analysis.crs_wkt),project)
+            point = transform.transform(event.mapPoint())
+            nearby = transform.transform(self.toMapCoordinates(event.pos()+QPoint(3,0)))
+            tolerance = max(.001,point.distance(nearby))
+            return d.map.row_at_xy(point.x(),point.y(),tolerance)
+        except QgsCsException:
+            return None
+
+    def canvasMoveEvent(self,event):
+        canvas = self.canvas()
+        self.link.dialog.hint(canvas,canvas.mapToGlobal(event.pos()),self.locate(event))
+
+    def canvasReleaseEvent(self,event):
+        if event.button()==Qt.LeftButton:
+            row = self.locate(event)
+            if row is not None and row < self.link.dialog.table.rowCount():
+                self.link.dialog.select_row(row)
+
+    def deactivate(self):
+        QToolTip.hideText()
+        self.link.dialog.preview_row(None)
+        self.link.dialog.pick.setChecked(False)
+        super().deactivate()
+
+
 class MorphologyLayer:
     def __init__(self, dialog):
         self.dialog = dialog
         self.new_grid()
         self.layer_id = self.satellite_id = None
+        self.picker = self.previous_tool = None
         self.timer = QTimer(dialog)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.update)
+
+    def start_picking(self):
+        canvas = self.dialog.basin.iface.mapCanvas()
+        if self.picker is None:
+            self.picker = _PickMorphology(canvas,self)
+        if canvas.mapTool() is not self.picker:
+            self.previous_tool = canvas.mapTool()
+            canvas.setMapTool(self.picker)
+
+    def stop_picking(self):
+        if self.picker is None:
+            return
+        canvas = self.picker.canvas()
+        if canvas and canvas.mapTool() is self.picker:
+            try:
+                if self.previous_tool is not None:
+                    canvas.setMapTool(self.previous_tool)
+                else:
+                    canvas.unsetMapTool(self.picker)
+            except RuntimeError:
+                canvas.unsetMapTool(self.picker)
+        self.dialog.pick.setChecked(False)
+        self.picker.deleteLater()
+        self.picker = self.previous_tool = None
 
     def new_grid(self):
         self.folder = results_directory('Morfologia',uuid4().hex[:12])
@@ -107,7 +180,7 @@ class MorphologyLayer:
                 name += ' ≥ '+d.table.item(row,1).text()+' m'
             else:
                 name += ' · '+d.table.item(row,0).text()
-                if d.field:
+                if d.field and d.field.name!=GEOMORPHONS:
                     name += ' '+d.field.unit
         interval = d.contours.interval if d.contours else 0
         if interval:

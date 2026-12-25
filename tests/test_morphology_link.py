@@ -5,7 +5,9 @@ from unittest.mock import patch
 
 import numpy as np
 from osgeo import gdal
-from qgis.PyQt.QtCore import QPointF, QRectF, Qt
+from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, Qt
+from qgis.core import QgsPointXY
+from qgis.gui import QgsMapMouseEvent
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtTest import QTest
 
@@ -85,6 +87,46 @@ class MorphologyLinkTests(unittest.TestCase):
                                                     piece(x+25,xx,'A10042',True)),
                                               principal='Duero · A1004',subbasin='Río de prueba · A10042')
         d.official.prepare()
+
+    def test_geomorphons_from_both_dialogs_and_qgis(self):
+        for basin in self.dialogs:
+            with self.subTest(method=basin.query.source_kind):
+                d = self.open_viewer(basin)
+                d.mode.setCurrentText('Geomorphons')
+                self.wait(d)
+                forms = d.data.geomorphons
+                self.assertEqual(len(forms.area),10)
+                self.assertEqual(forms.valid_m2,d.data.area)
+                self.assertEqual(d.table.rowCount(),10)
+                self.assertFalse(d.interval.isVisible())
+                for background in ('plain','3d'):
+                    d.background.setCurrentIndex(d.background.findData(background))
+                    self.click_cell(d,1,1)
+                    self.assertEqual(d.selected,int(forms.image[1,1])-1)
+                    d.chart.grab()
+                    index = (d.selected+1)%10
+                    point = d.chart.hit.points[index].toPoint()
+                    d.hint(d.chart,d.chart.mapToGlobal(point),index)
+                    self.assertEqual(d.active_row,index)
+                    d.preview_row(None)
+                    QTest.mouseClick(d.chart,Qt.LeftButton,pos=point)
+                    self.assertEqual(d.table.currentRow(),index)
+                canvas = basin.iface.mapCanvas()
+                d.qgis.click()
+                d.pick.click()
+                picker = canvas.mapTool()
+                self.assertIs(picker,d.link.picker)
+                west,_,_,north = d.data.extent
+                pixel = picker.toCanvasCoordinates(QgsPointXY(west+37.5,north-37.5))
+                event = QgsMapMouseEvent(canvas,QEvent.MouseButtonRelease,pixel,Qt.LeftButton)
+                picker.canvasReleaseEvent(event)
+                self.assertEqual(d.selected,int(forms.image[1,1])-1)
+                self.wait(d)
+                self.assertIn(d.table.item(d.selected,0).text(),
+                              self.fixture.project.mapLayer(d.link.layer_id).name())
+                d.close()
+                self.assertIsNot(canvas.mapTool(),picker)
+                basin.close()
 
     def test_map_to_table_and_table_to_map_in_both_methods(self):
         for basin in self.dialogs:

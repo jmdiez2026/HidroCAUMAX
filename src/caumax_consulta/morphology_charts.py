@@ -9,6 +9,7 @@ from qgis.PyQt.QtCore import QPointF, QRectF, Qt
 from qgis.PyQt.QtGui import (QColor, QFont, QImage, QPainter, QPdfWriter, QPen, QPolygonF, QTransform)
 
 from .hypsometry import curve_plot_data
+from .morphology_geomorphons import GEOMORPHONS, LANDFORMS, LANDFORM_COLORS, scale_description
 from .pfafstetter import MODE, METRICS
 
 
@@ -110,7 +111,8 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
         p.setBrush(Qt.NoBrush)
         p.drawPolyline(QPolygonF([xy(a) for a in points]))
     field = field or data.distributions[0]
-    colors = _ramp(len(field.area),False)
+    colors = ([QColor(c) for c in LANDFORM_COLORS] if field.name==GEOMORPHONS
+              else _ramp(len(field.area),False))
     opacity = (.18 if dimensions or network else (.86 if perspective else .56)) if backdrop else (
         .34 if network else .8 if dimensions else 1.)
     if network:
@@ -174,7 +176,6 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
 
 def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle=0):
     field = field or data.distributions[0]
-    colors = _ramp(len(field.area),False)
     if backdrop:
         p.fillRect(QRectF(box.right()-36,box.top()+4,30,46),QColor(255,255,255,215))
         p.fillRect(QRectF(box.left(),box.bottom()-40,box.width(),40),QColor(255,255,255,225))
@@ -206,7 +207,11 @@ def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle
         _font(p,11,True)
         p.drawText(QRectF(box.center().x(),y-12,box.width()*.5-10,23),
                    Qt.AlignRight|Qt.AlignVCenter,'Pfafstetter · MITECO')
+    elif field.name==GEOMORPHONS:
+        p.drawText(QRectF(box.center().x(),y-12,box.width()*.5-10,23),
+                   Qt.AlignRight|Qt.AlignVCenter,GEOMORPHONS)
     else:
+        colors = _ramp(len(field.area),False)
         start = box.right()-box.width()*.42
         step = box.width()*.38/len(colors)
         for i,col in enumerate(colors):
@@ -322,6 +327,7 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
         p.fillRect(box,QColor('white'))
         rect = box.adjusted(64,14,-20,-40)
         network = mode==MODE
+        forms = mode==GEOMORPHONS
         bars = network or field is not None
         error = 'No hay subcuencas disponibles.' if data.official else 'Abre Pfafstetter para consultar el MITECO.'
         lower = 0.
@@ -356,6 +362,16 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
                     error = 'Sin longitud de cauce oficial dentro de la divisoria.'
             left,right = .5,len(values)+.5
             x_title,y_title = 'N.º de fila de la subcuenca',metric or METRICS[0]
+        elif forms:
+            values = field.area if field and field.valid_m2 else []
+            if len(values) and metric=='Área (ha)':
+                values = values/1e4
+            elif len(values) and metric=='% válido':
+                values = 100*values/field.valid_m2
+            left,right = .5,len(LANDFORMS)+.5
+            x_title = 'Código de la forma (véase tabla)'
+            y_title = 'Área válida (%)' if metric=='% válido' else metric or 'Área (m²)'
+            error = 'Sin superficies clasificadas.'
         else:
             values = 100*field.area/field.valid_m2
             if metric in ('Área (ha)','Área (m²)'):
@@ -379,7 +395,7 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
                 lower -= margin
         else:
             top += (top-lower)*.04
-        x,y = _axes(p,box,rect,(left,right),(lower,top),x_title,y_title,network,len(values))
+        x,y = _axes(p,box,rect,(left,right),(lower,top),x_title,y_title,network or forms,len(values))
         if not bars:
             points = [QPointF(x(t),y(v)) for t,v in zip(xs,values)]
             p.setPen(QPen(QColor('#007a80'),2))
@@ -395,7 +411,7 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
                 p.drawEllipse(marker,5.,5.)
         else:
             step = rect.width()/len(values)
-            colors = _ramp(len(values),network)
+            colors = ([QColor(c) for c in LANDFORM_COLORS] if forms else _ramp(len(values),network))
             gap = max(1.,(step-95)/2) if network and step>95 else min(1.,step*.12)
             points = [QPointF(rect.left()+(i+.5)*step,y(v)) for i,v in enumerate(values)]
             for i,pt in enumerate(points):
@@ -425,6 +441,12 @@ def export_csv(path, data, analysis):
             line(field.name,field.unit,'Desde','Hasta','Área (m²)','Superficie válida (%)')
             for i,v in enumerate(field.area):
                 line(field.name,field.unit,field.edges[i],field.edges[i+1],v,100*v/field.valid_m2)
+        if data.geomorphons is not None:
+            forms = data.geomorphons
+            line(GEOMORPHONS,scale_description(analysis))
+            line('Código','Forma','Área (m²)','Superficie válida (%)')
+            for i,(name,area) in enumerate(zip(LANDFORMS,forms.area),1):
+                line(i,name,area,100*area/forms.valid_m2 if forms.valid_m2 else None)
         line('Área relativa acumulada por encima','Cota (m)')
         curve = analysis.diagnostics.get('hypsometric_curve',{})
         for pair in zip(curve.get('fraction',[]),curve.get('elevation_m',[])):
@@ -459,7 +481,7 @@ def _pdf(path,data,analysis,contours=None):
                 raise OSError('No se pudo completar el informe.')
             _font(p,15,True)
             p.drawText(28,33,'HidroCAUMAX    /    Morfología de la cuenca')
-            p.drawText(775,33,f'{page} / 3')
+            p.drawText(775,33,f'{page} / {4 if data.geomorphons is not None else 3}')
             _font(p,27,True)
             p.drawText(28,77,title)
             _font(p,14)
@@ -513,6 +535,22 @@ def _pdf(path,data,analysis,contours=None):
             p.drawText(28,1125,'Superficie y longitud recortadas a la divisoria. El CSV incluye todas las filas y el área oficial.')
         _font(p,12)
         p.drawText(28,1164,'Fuente · MITECO, clasificación Pfafstetter modificada. El umbral D8 solo afecta a los indicadores locales.')
+        if data.geomorphons is not None:
+            forms = data.geomorphons
+            header('Geomorphons · Formas del relieve',4)
+            _font(p,13)
+            p.drawText(28,135,scale_description(analysis))
+            draw_map(p,QRectF(25,160,790,480),data,forms,contours=contours)
+            draw_plot(p,QRectF(25,657,485,310),data,analysis,GEOMORPHONS,forms,metric='Área (ha)')
+            _font(p,14,True)
+            p.drawText(530,691,'Código y forma')
+            p.drawText(733,691,'Área (ha)')
+            for i,(name,area) in enumerate(zip(LANDFORMS,forms.area),1):
+                y = 691+24*i
+                _font(p,13)
+                p.fillRect(QRectF(531,y-10,11,11),QColor(LANDFORM_COLORS[i-1]))
+                p.drawText(550,y,f'{i} · {name}')
+                p.drawText(733,y,fmt(area/1e4,5))
     finally:
         p.end()
 

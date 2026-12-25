@@ -10,6 +10,7 @@ from osgeo import gdal, ogr, osr
 from . import basin
 from .crop_buffer_view import _rasterize_basin_mask
 from .flow_animation_data import _band_data
+from .terrain_morphometry import GEOMORPHON_RADIUS
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,11 @@ FLOW_DIRECTIONS = {0: 'Sin salida', 1: 'Este', 2: 'Sureste', 4: 'Sur', 8: 'Suroe
                    16: 'Oeste', 32: 'Noroeste', 64: 'Norte', 128: 'Noreste'}
 LANDFORMS = ('Llanura', 'Cumbre', 'Cresta', 'Hombro', 'Espolón', 'Ladera',
              'Vaguada', 'Pie de ladera', 'Valle', 'Depresión')
+
+LANDFORM_COLORS = (
+    '#dfe1c4', '#a12036', '#ce6144', '#e6a054', '#d2bd62', '#90a655', '#7896a3', '#569879',
+    '#3775ab', '#433c7f',
+)
 
 _DRAINAGE = {'slope', 'direction', 'accumulation'}
 _CATEGORICAL = {'direction', 'geomorphons'}
@@ -109,7 +115,7 @@ def _elevation_data(dataset, window):
 def _compute_block(key, dem, directions, transform, window, inside, cancelled):
     left, top, width, height = window
     _, dx, _, _, _, dy = transform
-    halo = {'geomorphons': 5, 'direction': 0, 'accumulation': 0}.get(key, 1)
+    halo = {'geomorphons': GEOMORPHON_RADIUS, 'direction': 0, 'accumulation': 0}.get(key, 1)
     x0, y0 = max(left - halo, 0), max(top - halo, 0)
     x1, y1 = min(left + width + halo, dem.RasterXSize), min(top + height + halo, dem.RasterYSize)
     bordered = (x0, y0, x1 - x0, y1 - y0)

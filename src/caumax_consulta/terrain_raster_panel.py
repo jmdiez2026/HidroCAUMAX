@@ -17,16 +17,12 @@ from .layer_order import create_result_group, ensure_results_above_official, ret
 from .po_clip import export_clipped_raster
 from .storage_layout import results_directory
 from .terrain_raster_interpretation import interpret_terrain_rasters
-from .terrain_raster_products import (FLOW_DIRECTIONS, LANDFORMS, PANEL_PRODUCTS, PRODUCTS,
+from .terrain_raster_products import (FLOW_DIRECTIONS, LANDFORMS, LANDFORM_COLORS, PANEL_PRODUCTS, PRODUCTS,
                                       write_basin_product)
 
 
 _DIRECTION_CLASSES = (
     '#aaaaaa', '#d43529', '#e78c2e', '#e9c83a', '#5e9f4d', '#178d91', '#3f6ea7', '#6957a2', '#b45088',
-)
-_LANDFORM_CLASSES = (
-    '#dfe1c4', '#a12036', '#ce6144', '#e6a054', '#d2bd62', '#90a655', '#7896a3', '#569879',
-    '#3775ab', '#433c7f',
 )
 _DIVERGING = {'tpi', 'profile_curvature', 'plan_curvature'}
 
@@ -53,7 +49,7 @@ def _style(layer, key, low, high, maximum):
     provider = layer.dataProvider()
     if key in ('direction', 'geomorphons'):
         labels, colors = ((FLOW_DIRECTIONS.items(), _DIRECTION_CLASSES) if key == 'direction'
-                          else (enumerate(LANDFORMS, 1), _LANDFORM_CLASSES))
+                          else (enumerate(LANDFORMS, 1), LANDFORM_COLORS))
         layer.setRenderer(QgsPalettedRasterRenderer(provider, 1, [
             QgsPalettedRasterRenderer.Class(value, QColor(color), label)
             for (value, label), color in zip(labels, colors)]))

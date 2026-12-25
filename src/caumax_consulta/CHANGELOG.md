@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Morfología avanzada de la cuenca → Geomorphons**, explora diez formas del relieve con áreas y porcentajes en una gráfica y una tabla vinculadas al mapa 2D o 3D. Pulsa **Ver en QGIS** y activa **Seleccionar en QGIS** para seleccionar también desde la capa.
+
 - En **Morfología avanzada de la cuenca → Pfafstetter · MITECO**, consulta la cuenca principal, las subcuencas y los ríos de la clasificación oficial española. El WMS identifica el cierre y dibuja el entorno. Las geometrías WFS permiten medir en QGIS la superficie y la longitud de cauce dentro de la divisoria. Pulsa una barra, una fila o el mapa para localizar el tramo. En la vista 3D independiente, usa **Hidrología → Consultar Pfafstetter**.
 
 - En **Morfología avanzada de la cuenca**, elige la amplitud por variable y la equidistancia de las curvas de nivel. Pulsa una zona en 3D o 2D, el gráfico o la tabla para ver la misma selección en las tres vistas y la capa de QGIS. Los ejes muestran títulos y marcas enteras. **Análisis IA** permite revisar el resumen local antes de decidir si lo envías a Pollinations.

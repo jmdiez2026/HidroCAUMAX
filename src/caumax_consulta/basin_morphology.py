@@ -59,6 +59,7 @@ class Morphology:
     terrain: object = None
     elevations: np.ndarray = None
     official: object = None
+    geomorphons: object = None
 
 
 def _rings(geometry):

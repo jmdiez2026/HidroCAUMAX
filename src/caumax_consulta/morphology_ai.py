@@ -7,6 +7,7 @@ from qgis.PyQt.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
 
 from .ai_analysis import InterpretationRequest, MODEL, _number
 from .morphology_charts import fmt
+from .morphology_geomorphons import GEOMORPHONS, LANDFORMS, scale_description
 from .pfafstetter import METRICS, MODE
 
 
@@ -33,6 +34,8 @@ def summary(d):
     metric = d.plot_metric.currentText()
     if mode == MODE and (not data.official or not data.official.rows or metric not in METRICS):
         return ''
+    if mode==GEOMORPHONS and (data.geomorphons is None or not data.geomorphons.valid_m2):
+        return ''
     if mode == 'Hipsometría':
         metric = 'Curva adimensional' if d.relative.isChecked() else 'Curva de cotas'
     lines = [mode + ' · ' + metric,
@@ -56,6 +59,11 @@ def summary(d):
         # Labels and units come from the fixed definitions in basin_morphology.
         for j, (name, unit, value, _) in enumerate(data.dimensions):
             row(f'{name}  {fmt(_number(value), 5)} {unit}'.strip(), j == d.dimension_row)
+    elif mode==GEOMORPHONS:
+        forms = data.geomorphons
+        lines.append(scale_description(a)+' Cobertura válida '+fmt(100*forms.valid_m2/data.area)+' %.')
+        for j,(name,area) in enumerate(zip(LANDFORMS,forms.area)):
+            row(name+' · '+fmt(area,5)+' m² · '+fmt(100*area/forms.valid_m2)+' % válido',j==i)
     elif mode == MODE:
         # Only numeric measurements and local row positions. Never include WFS
         # names, codes, geometry, error details or the principal catchment label.

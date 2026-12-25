@@ -20,13 +20,14 @@ def satellite():
     return layer
 
 
-def options(d):
+def options(d, preview=False):
     mode = d.mode.currentText()
-    section = d.selected if mode=='Dimensiones' and d.selected>=0 else None
+    selected = d.active_row if preview else d.selected
+    section = selected if mode=='Dimensiones' and selected>=0 else None
     above = None
-    if mode=='Hipsometría' and d.selected>=0:
-        above = d.analysis.diagnostics['hypsometric_curve']['elevation_m'][d.selected]
-    return d.field,mode=='Dimensiones',mode==MODE,d.selected,section,above
+    if mode=='Hipsometría' and selected>=0:
+        above = d.analysis.diagnostics['hypsometric_curve']['elevation_m'][selected]
+    return d.field,mode=='Dimensiones',mode==MODE,selected,section,above
 
 
 class BasinMap(QWidget):
@@ -95,7 +96,7 @@ class BasinMap(QWidget):
         if self.press is not None and (event.pos()-self.press).manhattanLength() <= 3:
             row = self.row_at(event.pos())
             if row is not None:
-                self.dialog.table.selectRow(row)
+                self.dialog.select_row(row)
         self.drag = self.press = None
         self.setCursor(Qt.OpenHandCursor)
 
@@ -115,6 +116,10 @@ class BasinMap(QWidget):
             scale,center = self.frame()
             delta = QPointF(pos)-QRectF(self.rect()).center()
             x,y = center[0]+delta.x()/scale,center[1]-delta.y()/scale
+        return self.row_at_xy(x,y,3/self.frame()[0])
+
+    def row_at_xy(self,x,y,tolerance):
+        d = self.dialog
         west,south,east,north = d.data.extent
         u,v = (x-west)/(east-west),(north-y)/(north-south)
         if not (0 <= u < 1 and 0 <= v < 1):
@@ -123,7 +128,7 @@ class BasinMap(QWidget):
         field = d.field or d.data.distributions[0]
         if mode==MODE:
             if d.data.official:
-                return d.data.official.locate(x,y,3/self.frame()[0])
+                return d.data.official.locate(x,y,tolerance)
             return
         grid = field.image
         index = int(grid[int(v*grid.shape[0]),int(u*grid.shape[1])])-1
@@ -141,6 +146,10 @@ class BasinMap(QWidget):
                 return min(range(len(heights)),key=lambda i:abs(heights[i]-z))
         else:
             return index
+
+    def leaveEvent(self,event):
+        self.dialog.preview_row(None)
+        super().leaveEvent(event)
 
     def mouseDoubleClickEvent(self,event):
         self.fit()
@@ -221,7 +230,7 @@ class BasinMap(QWidget):
 
     def scene(self, data, args):
         contours = self.dialog.contours
-        key = (self.dialog.mode.currentIndex(),self.dialog.selected,contours.interval if contours else None)
+        key = (self.dialog.mode.currentIndex(),args[3],contours.interval if contours else None)
         if not self.cache or self.cache[0]!=key:
             t = data.terrain
             west,south,east,north = t.extent
@@ -255,7 +264,7 @@ class BasinMap(QWidget):
             p.fillRect(box,QColor('#edf3f5'))
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             gain = self.target = None
-            args = options(d)
+            args = options(d,preview=True)
             if mode=='satellite' and self.photo:
                 p.drawImage(place(self.photo[1]),self.photo[0])
             if mode in ('relief','3d') and data.terrain:

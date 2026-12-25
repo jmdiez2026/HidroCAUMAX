@@ -2,8 +2,8 @@
 from pathlib import Path
 
 from qgis.core import QgsApplication, QgsTask
-from qgis.PyQt.QtCore import QLocale, QRectF, Qt
-from qgis.PyQt.QtGui import QPainter
+from qgis.PyQt.QtCore import QEvent, QLocale, QRectF, Qt
+from qgis.PyQt.QtGui import QColor, QPainter
 from qgis.PyQt.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
     QDoubleSpinBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton,
     QSplitter, QTableWidget, QTableWidgetItem, QToolTip, QVBoxLayout, QWidget)
@@ -15,6 +15,9 @@ from .morphology_contours import build_contours
 from .drainage_threshold import recommended_threshold
 from .morphology_charts import draw_plot, export, fmt, _ramp
 from .morphology_map import BasinMap
+from .morphology_geomorphons import (
+    GEOMORPHONS, Geomorphons, LANDFORMS, LANDFORM_COLORS, calculate_forms, scale_description,
+)
 from .pfafstetter import MODE, METRICS, Official, OfficialTask
 
 
@@ -30,7 +33,9 @@ class _Compute(QgsTask):
 
     def run(self):
         try:
-            if self.variable:
+            if self.variable==GEOMORPHONS:
+                self.result = calculate_forms(*self.args[:3],self.isCanceled)
+            elif self.variable:
                 self.result = reclassify(*self.args[:3],self.variable,self.widths[self.variable],
                                          cancelled=self.isCanceled)
             else:
@@ -84,7 +89,7 @@ class _Chart(QWidget):
         try:
             mode = d.mode.currentText()
             rect = QRectF(self.rect())
-            self.hit = draw_plot(painter,rect,d.data,d.analysis,mode,d.field,d.selected,d.relative.isChecked(),
+            self.hit = draw_plot(painter,rect,d.data,d.analysis,mode,d.field,d.active_row,d.relative.isChecked(),
                       d.plot_metric.currentText())
         finally:
             painter.end()
@@ -101,10 +106,14 @@ class _Chart(QWidget):
         self.setCursor(Qt.PointingHandCursor if row is not None else Qt.ArrowCursor)
         self.dialog.hint(self,event.globalPos(),row)
 
+    def leaveEvent(self,event):
+        self.dialog.preview_row(None)
+        super().leaveEvent(event)
+
     def mousePressEvent(self,event):
         row = self.row_at(event.pos())
         if row is not None and event.button()==Qt.LeftButton:
-            self.dialog.table.selectRow(row)
+            self.dialog.select_row(row)
 
 
 class MorphologyDialog(QDialog):
@@ -113,6 +122,8 @@ class MorphologyDialog(QDialog):
         self.setWindowTitle('HidroCAUMAX · Morfología de la cuenca')
         self.resize(1060,730)
         self.data = self.analysis = self.task = self.field = None
+        self.hovered = None
+        self.forms_error = ''
         self.selected = self.dimension_row = -1
         self.contours = None
         self.widths = {}
@@ -239,6 +250,10 @@ class MorphologyDialog(QDialog):
         stack.addWidget(panels)
         self.table = QTableWidget(self.split)
         self.table.setMinimumWidth(280)
+        self.table.setMouseTracking(True)
+        self.table.cellEntered.connect(lambda row,col: self.preview_row(row))
+        self.table.viewportEntered.connect(lambda: self.preview_row(None))
+        self.table.viewport().installEventFilter(self)
         self.table.setAlternatingRowColors(True)
         self.table.setStyleSheet('QTableWidget {selection-background-color:#be1746; selection-color:white;}')
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -265,6 +280,12 @@ class MorphologyDialog(QDialog):
         self.qgis.clicked.connect(self.show_qgis)
         self.qgis.setEnabled(False)
         actions.addWidget(self.qgis)
+        self.pick = QPushButton('Seleccionar en QGIS',self)
+        self.pick.setCheckable(True)
+        self.pick.setEnabled(False)
+        self.pick.setToolTip('Activa la selección de filas al hacer clic en la capa de morfología de QGIS.')
+        self.pick.clicked.connect(self.pick_qgis)
+        actions.addWidget(self.pick)
         self.ai = QPushButton('Análisis IA',self)
         self.ai.setToolTip('Revisa el resumen de la selección antes de decidir si lo envías a la IA.')
         self.interpretation = MorphologyAI(self)
@@ -284,6 +305,42 @@ class MorphologyDialog(QDialog):
         for button in self.findChildren(QPushButton):
             button.setAutoDefault(False)
         self.finished.connect(self.stop)
+
+    @property
+    def active_row(self):
+        if self.hovered is None:
+            return self.selected
+        if self.mode.currentText()=='Dimensiones':
+            return self.hovered-len(self.data.dimensions)
+        return self.hovered
+
+    def eventFilter(self,obj,event):
+        if obj is self.table.viewport() and event.type()==QEvent.Leave:
+            self.preview_row(None)
+        return super().eventFilter(obj,event)
+
+    def preview_row(self,row):
+        if row is not None and not 0 <= row < self.table.rowCount():
+            row = None
+        if row == self.hovered:
+            return
+        if self.hovered is not None:
+            previous = self.table.item(self.hovered,0)
+            if previous is not None:
+                previous.setData(Qt.BackgroundRole,None)
+        self.hovered = row
+        if row is not None:
+            self.table.item(row,0).setBackground(QColor('#ffd0dc'))
+        self.map.update()
+        self.chart.update()
+
+    def load_forms(self):
+        query = self.basin.query
+        task = self.task = _Compute(self.analysis,query.dem_path,query.directions_path,
+                                    self.data.threshold,self._completed,{},GEOMORPHONS)
+        self.interval_controls(False)
+        if not QgsApplication.taskManager().addTask(task):
+            self._completed(task,False)
 
     def show_context(self):
         if self.data and self.data.official and self.data.official.picture:
@@ -369,6 +426,18 @@ class MorphologyDialog(QDialog):
             parts.append(result.notice)
         self.status.setText('    |    '.join(parts) or 'Sin clasificación oficial para esta zona.')
 
+    def select_row(self,row):
+        if 0 <= row < self.table.rowCount():
+            self.table.selectRow(row)
+            self.table.scrollToItem(self.table.item(row,0))
+
+    def pick_qgis(self,checked):
+        if self.link:
+            if checked:
+                self.link.start_picking()
+            else:
+                self.link.stop_picking()
+
     def show_qgis(self):
         if not self.data:
             return
@@ -377,7 +446,11 @@ class MorphologyDialog(QDialog):
             if self.link is None:
                 self.link = MorphologyLayer(self)
             self.link.show()
+            self.pick.setEnabled(True)
         except (RuntimeError, ValueError, OSError) as exc:
+            if self.link:
+                self.link.stop_picking()
+            self.pick.setEnabled(False)
             self.link = None
             self.status.setText('No se pudo mostrar la capa. '+str(exc))
 
@@ -389,13 +462,17 @@ class MorphologyDialog(QDialog):
             self.official_task.cancel()
             self.official_task = None
             self.requery.setEnabled(True)
+        if self.link:
+            self.link.stop_picking()
         if self.task is not None:
             self.task.callback = None
+            variable = self.task.variable
             self.task.cancel()
             self.task = None
             if self.data:
                 self.interval_controls(True)
-                self.render_data()
+                if variable!=GEOMORPHONS:
+                    self.render_data()
 
     def sync(self):
         basin = self.basin
@@ -407,6 +484,8 @@ class MorphologyDialog(QDialog):
             self.apply.setEnabled(False)
             return
         if self.analysis is basin.analysis and (self.data is not None or self.task is not None):
+            if self.mode.currentText()==GEOMORPHONS and self.data and self.data.geomorphons is None and not self.task:
+                self.render_data()
             if self.mode.currentText()==MODE and not self.official:
                 self.load_official()
             return
@@ -425,6 +504,7 @@ class MorphologyDialog(QDialog):
         self.compute()
 
     def _busy(self,message):
+        self.preview_row(None)
         self.data = self.field = self.contours = None
         self.interpretation.reset()
         self.show_contours.setEnabled(False)
@@ -435,6 +515,7 @@ class MorphologyDialog(QDialog):
         self.map.mesh = self.map.base = self.map.cache = self.map.photo = None
         self.qgis.setEnabled(False)
         if not self.link:
+            self.pick.setEnabled(False)
             self.qgis.setText('Ver en QGIS')
         self.status.setText(message)
         self.table.setRowCount(0)
@@ -463,6 +544,15 @@ class MorphologyDialog(QDialog):
         if self.analysis is not self.basin.analysis or not self.basin._flow_animation_available():
             self.sync()
             return
+        if task.variable==GEOMORPHONS:
+            self.data.geomorphons = task.result if success else None
+            self.forms_error = '' if success else (task.error or 'Cálculo cancelado.')
+            self.map.cache = None
+            if self.link:
+                self.link.new_grid()
+            self.interval_controls(True)
+            self.render_data()
+            return
         if task.variable:
             self.interval_controls(True)
             if success and task.result is not None:
@@ -485,6 +575,7 @@ class MorphologyDialog(QDialog):
             self.status.setText(task.error or 'Cálculo cancelado.')
             return
         self.data = task.result
+        self.forms_error = ''
         self.data.official = self.official
         if not self.mode.count():
             west,south,east,north = self.data.extent
@@ -508,7 +599,7 @@ class MorphologyDialog(QDialog):
         self.mode.blockSignals(True)
         self.mode.clear()
         self.mode.addItems(['Dimensiones',*[f.name for f in self.data.distributions],
-                            'Hipsometría',MODE])
+                            'Hipsometría',MODE,GEOMORPHONS])
         self.mode.setCurrentText(previous or "Altitud")
         self.mode.blockSignals(False)
         self.render_data()
@@ -526,7 +617,7 @@ class MorphologyDialog(QDialog):
 
     def change_interval(self,width):
         field = self.field
-        if not self.data or not field or width == field.width or self.task:
+        if not self.data or not field or field.name==GEOMORPHONS or width == field.width or self.task:
             return
         try:
             distribution_edges(field.minimum,field.maximum,width)
@@ -592,12 +683,18 @@ class MorphologyDialog(QDialog):
         data = self.data
         if data is None:
             return
+        self.preview_row(None)
+        self.hovered = None
         self.selected = self.dimension_row = -1
         self.chart.hit = None
         mode=self.mode.currentText()
         self.field=next((f for f in data.distributions if f.name==mode),None)
+        if mode==GEOMORPHONS:
+            self.field = data.geomorphons or Geomorphons.empty(data.distributions[0].image.shape)
+        else:
+            self.forms_error = ''
         for control in (self.start_label,self.threshold,self.apply):
-            control.setVisible(mode!=MODE)
+            control.setVisible(mode not in (MODE,GEOMORPHONS))
         for control in (self.context,self.requery):
             control.setVisible(mode==MODE)
         if mode!=MODE and self.map.in_context:
@@ -611,13 +708,13 @@ class MorphologyDialog(QDialog):
         self.plot_metric.blockSignals(True)
         self.plot_metric.clear()
         self.plot_metric.addItems({'Dimensiones':['Anchura (m)','Anchura (km)'],
-                                   MODE:METRICS}.get(
+                                   MODE:METRICS, GEOMORPHONS:['Área (ha)','Área (m²)','% válido']}.get(
                                        mode,['% válido','Área (ha)','Área (m²)']))
         self.plot_metric.setCurrentText(self.metrics.get(mode,''))
         self.plot_metric.blockSignals(False)
         for control in (self.interval_label,self.interval,self.automatic):
-            control.setVisible(self.field is not None)
-        if self.field:
+            control.setVisible(self.field is not None and mode!=GEOMORPHONS)
+        if self.field and mode!=GEOMORPHONS:
             self.interval.setSuffix(' '+self.field.unit)
             self.set_interval(self.field.width)
         self.table.blockSignals(True)
@@ -634,6 +731,21 @@ class MorphologyDialog(QDialog):
             self.status.setText(data.note+' Pulsa en el gráfico para recorrer las secciones.')
         elif mode==MODE:
             self.official_rows()
+        elif mode==GEOMORPHONS:
+            f = self.field
+            self._rows(['Forma del relieve','Área (ha)','% válido'], [
+                (f'{i} · {name}',fmt(area/1e4,5),fmt(100*area/f.valid_m2,2) if f.valid_m2 else '—')
+                for i,(name,area) in enumerate(zip(LANDFORMS,f.area),1)
+            ] if data.geomorphons is not None else [])
+            for i,color in enumerate(LANDFORM_COLORS[:self.table.rowCount()]):
+                self.table.item(i,0).setData(Qt.DecorationRole,QColor(color))
+            if data.geomorphons is not None:
+                self.status.setText(scale_description(self.analysis)+' Cobertura válida '+
+                                    fmt(100*f.valid_m2/data.area,2)+' %.')
+                self.legend.setText('Pasa el ratón para localizar una forma. Pulsa para fijar la selección.')
+            else:
+                self.legend.setText(self.forms_error or 'Calculando formas del relieve sobre el MDT…')
+                self.status.setText(scale_description(self.analysis))
         elif mode=='Hipsometría':
             curve=self.analysis.diagnostics.get('hypsometric_curve',{})
             self._rows(['Superficie superior (%)','Cota (m)'],
@@ -666,11 +778,14 @@ class MorphologyDialog(QDialog):
             self.link.schedule()
         if mode==MODE and not self.official:
             self.load_official()
+        if mode==GEOMORPHONS and data.geomorphons is None and not self.task and not self.forms_error:
+            self.load_forms()
 
     def clear_highlight(self):
         self.render_data()
 
     def hint(self,widget,pos,row):
+        self.preview_row(row)
         table = self.table
         if row is None or not 0 <= row < table.rowCount():
             QToolTip.hideText()
@@ -697,6 +812,7 @@ class MorphologyDialog(QDialog):
         self.highlight(row)
 
     def highlight(self,index):
+        self.preview_row(None)
         self.selected=index
         self.interpretation.reset()
         if self.mode.currentText()=='Dimensiones' and index>=0:
@@ -704,6 +820,14 @@ class MorphologyDialog(QDialog):
             self.legend.setText(f'Sección a {fmt(s,2)} m del origen del eje. Anchura continua de {fmt(width,2)} m.')
         elif self.dimension_row>=0:
             self.legend.setText(self.data.dimensions[self.dimension_row][3])
+        elif index>=0 and self.mode.currentText()==GEOMORPHONS:
+            f = self.field
+            message = LANDFORMS[index]+' · '+fmt(f.area[index],5)+' m²'
+            if f.valid_m2:
+                message += ' · '+fmt(100*f.area[index]/f.valid_m2,2)+' % válido'
+            if f.area[index] and not (f.image==index+1).any():
+                message += ' · Forma ausente de la muestra gráfica.'
+            self.legend.setText(message)
         elif index>=0 and self.field:
             f = self.field
             label = self.table.item(index,0).text()+' '+f.unit
