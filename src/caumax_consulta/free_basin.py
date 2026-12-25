@@ -156,7 +156,7 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
         # Probe at the actual outlet, including when a coastal basin's bounding
         # rectangle has its centre in the sea.
         probe = (x-2*step, y-2*step, x+2*step, y+2*step)
-        if step in (1, 2):
+        if step in (.5, 1, 2):
             from .resolution_controller import _Mdt2Source
             regional = _Mdt2Source(cache_tag='peninsula', resolution_m=step)
         try:

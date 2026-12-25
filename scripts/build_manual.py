@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.311'
+REVISION = '1.0.312'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -251,7 +251,7 @@ CHAPTERS = [
    ('Qué se actualiza en modo automático', 'Al cambiar el MDT o el P₀, el Método Racional actualiza las variables y el caudal. Si el P₀ está pendiente, espera y comprueba la cobertura. <b>Morfometría</b> aporta el área y <b>Tc(L)</b>. La cruz verde indica el punto más alejado.'),
    ('Relieve y altitud en el mapa', 'QGIS sustituye las capas de relieve y altitud al cambiar de malla y las retira al volver a 500 m. Los rásteres de origen se conservan.'),
    ('Cobertura oficial de 25 y 5 m', 'El complemento consulta la cobertura IGN/CNIG mediante la API de coberturas de IDEE. Si hay datos válidos para la zona, descarga y prepara el terreno a su resolución nativa. El estado y el texto de ayuda de cada casilla muestran la disponibilidad.'),
-   ('Mallas finas', 'Para <b>2mx2m</b> hay modelos de 2 m en Castilla y León, Navarra y Cataluña. En Andalucía, Euskadi y la Comunitat Valenciana se promedian cuatro cotas válidas de 1 m. En cierre libre puedes pedir también el MDT de 1 m original. La opción de 0,5 m requiere cobertura oficial o un GeoTIFF local con esa resolución.'),
+   ('Mallas finas', 'En cierre libre, el ICGC ofrece celdas nativas de <b>2 m, 1 m y 0,5 m</b> en Cataluña. También hay MDT02 en Castilla y León y Navarra. En Andalucía, Euskadi y la Comunitat Valenciana puedes usar cotas nativas de 1 m o agregarlas a 2 m. El programa recorta los datos al ámbito de cálculo y verifica la cobertura completa.'),
    ('Hojas del CNIG para la Península', 'Si falta cobertura, anota las hojas MTN25 que indica el aviso y pulsa <b>Abrir MDT02 del CNIG…</b>. Descárgalas en <b>Descargas</b> con los nombres originales del <link href="https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt02-segunda-cobertura" color="#006F9B"><u>Centro de Descargas</u></link> y vuelve a marcar 2 m. Si cambiaste los nombres o la carpeta, pulsa <b>Elegir archivos MDT02…</b> y selecciona todos los GeoTIFF o COG necesarios.'),
    ('Si falta cobertura', 'Incluye las hojas vecinas para cubrir el margen de cálculo. El programa comprueba las cotas y la resolución. Si falta terreno o cancelas, se conserva la cuenca anterior.'),
  ]),

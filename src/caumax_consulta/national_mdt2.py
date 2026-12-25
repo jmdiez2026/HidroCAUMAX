@@ -120,12 +120,19 @@ def _regional(box, bounds, wkt, preferred):
 
 def prepare_mdt1(bounds, wkt, destination, cancelled, progress):
     """Keep the original height samples where an open 1 m model is available."""
+    return prepare_fine_mdt(bounds, wkt, destination, cancelled, progress, step=1.)
+
+
+def prepare_fine_mdt(bounds, wkt, destination, cancelled, progress, *, step):
+    """Compose the requested window from verified native fine terrain."""
     from .peninsula_sources import public_sources
     _check(cancelled)
-    aligned, _, _ = _aligned_grid(_bounds(bounds), 1)
+    if step not in (.5, 1.):
+        raise ValueError('Selecciona el MDT nativo de 0,5 m o de 1 m.')
+    aligned, _, _ = _aligned_grid(_bounds(bounds), step)
     box = _transform_bounds(aligned, _reference(wkt, metric=True), _epsg(25830))
     errors = []
-    for source in public_sources(box, output_step=1):
+    for source in public_sources(box, output_step=step):
         _check(cancelled)
         try:
             return source(aligned, wkt, destination, cancelled, progress)
@@ -134,7 +141,8 @@ def prepare_mdt1(bounds, wkt, destination, cancelled, progress):
         except _ERRORS as exc:
             _check(cancelled)
             errors.append(str(exc)[:220])
-    raise ValueError('No se ha podido obtener un MDT nativo de 1 m para esta cuenca. '
+    label = f'{step:g}'.replace('.', ',')
+    raise ValueError(f'No se ha podido obtener un MDT nativo de {label} m para esta cuenca. '
                      + ' '.join(errors))
 
 

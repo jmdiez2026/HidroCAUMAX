@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Análisis de cuenca → Resolución MDT**, se pueden descargar y componer cotas nativas del ICGC de **2 m, 1 m y 0,5 m** en Cataluña. Se comprueba la extensión completa y se revisa el cierre al refinar.
+
 - **Relieve sombreado · Topónimos IGN** combina el sombreado, los nombres de lugares, las vías y la hidrografía. La casilla para conservar la malla de 5 m aparece al elegir **Calcular desde MDT05** si ya hay una red calculada en esa resolución.
 
 - **Red de drenaje** muestra un engranaje para **Supervisado**, un edificio público para **Oficial MITECO** y una lupa sobre la malla para **Calcular desde MDT05**. Pulsa **i** para abrir la guía ilustrada y comparar el delineado directo con el refinado.

@@ -1,5 +1,6 @@
 """Offline checks for the national sheet index and verified regional coverage."""
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -130,6 +131,25 @@ class NationalMDT02(unittest.TestCase):
         with self.assertRaises(ValueError):
             resources._prepare('Test',2,resources._ICGC,bounds,self.wkt,
                                self.out,lambda:False,lambda p:None,output_step=1)
+
+    def test_native_half_metre_uses_the_catalonia_coverage(self):
+        bounds = (828000, 4677000, 828004, 4677004)
+        values = np.arange(64, dtype=np.float32).reshape(8, 8) + 990
+        tile = self.raster('icgc.tif', bounds[0], bounds[3], values, .5)
+
+        def download_window(url, path, target, aligned, step, cancelled, progress, budget):
+            self.assertTrue(url.endswith('model-elevacions-terreny-lidar-catalunya-50cm-2021-2023.tif'))
+            self.assertEqual(step, .5)
+            copyfile(tile, path)
+            return True
+
+        with patch.object(resources, '_clip', side_effect=download_window):
+            national.prepare_fine_mdt(bounds, self.wkt, self.out, lambda: False, lambda _: None, step=.5)
+        with gdal.Open(str(self.out)) as result:
+            self.assertEqual(result.GetGeoTransform()[1:6], (.5, 0., bounds[3], 0., -.5))
+            self.assertEqual(result.GetMetadataItem('MDT_NATIVE_RESOLUTION_M'), '0.5')
+            np.testing.assert_array_equal(result.ReadAsArray(), values)
+        self.assertEqual(list(resources.public_sources(self.box, output_step=.5)), [])
 
     def test_mask_unmarked_zeros_outside_geoEuskadi(self):
         path=self.raster('eus.tif',440000,4473008,np.zeros((8,8)),1)

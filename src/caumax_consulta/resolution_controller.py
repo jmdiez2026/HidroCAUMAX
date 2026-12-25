@@ -92,7 +92,10 @@ class _Mdt2Source:
             from .navarra_mdt2 import PROVIDER
             return PROVIDER
         if self.cache_tag == 'peninsula':
-            return 'MDT02 · hojas CNIG y coberturas autonómicas'
+            if self.resolution_m == 2:
+                return 'MDT02 · hojas CNIG y coberturas autonómicas'
+            resolution = f'{self.resolution_m:g}'.replace('.', ',')
+            return f'MDT {resolution} m · coberturas autonómicas'
         return 'ITACyL · MDT02 PNOA-LiDAR'
 
 
@@ -156,30 +159,29 @@ def _discover_resolutions(bounds,crs_wkt,cancelled,progress):
 
 
 def _download_dem(option,bounds,crs_wkt,destination,cancelled,progress):
-    if isinstance(option, _Mdt2Source):
-        if option.local_paths:
-            from .local_mdt2 import prepare_local_mdt2
-            return prepare_local_mdt2(option.local_paths, bounds, crs_wkt, destination,
-                                      cancelled=cancelled, progress=progress, step=option.resolution_m)
-        if option.resolution_m == 1:
-            from .national_mdt2 import prepare_mdt1
-            return prepare_mdt1(bounds, crs_wkt, destination, cancelled, progress)
-        from .national_mdt2 import prepare_mdt2
+    step = float(getattr(option, 'resolution_m', 0))
+    if isinstance(option, _Mdt2Source) and option.local_paths:
+        from .local_mdt2 import prepare_local_mdt2
+
+        return prepare_local_mdt2(option.local_paths, bounds, crs_wkt, destination,
+                                  cancelled=cancelled, progress=progress, step=step)
+    if not isinstance(option, _Mdt2Source):
+        from .dem_provider import download_dem
+
+        try:
+            return download_dem(option, bounds, crs_wkt, destination,
+                                cancelled=cancelled, progress=progress)
+        except (ValueError, ConnectionError):
+            _check(cancelled)
+            if step not in (.5, 1, 2):
+                raise
+
+    from .national_mdt2 import prepare_fine_mdt, prepare_mdt2
+
+    if step == 2:
         return prepare_mdt2(bounds, crs_wkt, destination, cancelled, progress,
-                            preferred=option.cache_tag)
-    from .dem_provider import download_dem
-    try:
-        return download_dem(option,bounds,crs_wkt,destination,
-                            cancelled=cancelled,progress=progress)
-    except (ValueError,ConnectionError):
-        _check(cancelled)
-        if float(getattr(option,'resolution_m',0)) == 1:
-            from .national_mdt2 import prepare_mdt1
-            return prepare_mdt1(bounds, crs_wkt, destination, cancelled, progress)
-        if float(getattr(option,'resolution_m',0)) != 2:
-            raise
-        from .national_mdt2 import prepare_mdt2
-        return prepare_mdt2(bounds, crs_wkt, destination, cancelled, progress)
+                            preferred=getattr(option, 'cache_tag', None))
+    return prepare_fine_mdt(bounds, crs_wkt, destination, cancelled, progress, step=step)
 
 
 def _analyze_dem(path,x,y,cache_dir,cancelled,progress,**snap_options):

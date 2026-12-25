@@ -1,4 +1,4 @@
-"""Windowed access to public bare-earth models with 1 or 2 m native cells."""
+"""Windowed access to public bare-earth models with 0.5, 1 or 2 m native cells."""
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
@@ -14,8 +14,15 @@ from .dem_provider import (_aligned_grid, _check, _epsg, _open_raster,
 from .local_mdt2 import _blocks, _new_raster, _window_info, prepare_local_mdt2
 from .national_mdt2 import _envelope, _features, _read
 
-_ICGC = ('https://datacloud.icgc.cat/datacloud/model-elevacions-terreny/tif_unzip/'
-         'model-elevacions-terreny-lidar-catalunya-2m-2008-2011.tif')
+_ICGC_BASE = ('https://datacloud.icgc.cat/datacloud/model-elevacions-terreny/tif_unzip/'
+              'model-elevacions-terreny-lidar-catalunya-')
+_ICGC = _ICGC_BASE + '2m-2008-2011.tif'
+_ICGC_COGS = {
+    2.: (_ICGC, '2008-2011'),
+    1.: (_ICGC_BASE + '1m-2021-2023.tif', '2021-2023'),
+    .5: (_ICGC_BASE + '50cm-2021-2023.tif', '2021-2023'),
+}
+_ICGC_URLS = frozenset(url for url, _ in _ICGC_COGS.values())
 _REDIAM = ('https://portalrediam.cica.es/repositorio/01_CARACTERIZACION_TERRITORIO/'
            '07_BASES_REF_ELEV/01_ELEVACIONES/01_PROYECTOS_REGIONALES/'
            '2020_AND_PNOA_LIDAR_V226_el/InfGeografica/InfRaster/MDT/ETRS89_h30_Horto/'
@@ -31,8 +38,12 @@ def public_sources(box, output_step=2):
     """Use extents only for routing. Never assume that they imply coverage."""
     x0, y0, x1, y1 = box
     x, y = (x0+x1)/2, (y0+y1)/2
-    if output_step == 2 and 735000 < x < 1110000 and 4470000 < y < 4800000:
-        yield partial(_prepare, 'ICGC · Catalunya, LiDAR 2008-2011', 2, _ICGC)
+    if output_step in _ICGC_COGS and 735000 < x < 1110000 and 4470000 < y < 4800000:
+        url, survey = _ICGC_COGS[output_step]
+        yield partial(_prepare, f'ICGC · Catalunya, LiDAR {survey}', output_step, url,
+                      output_step=output_step)
+    if output_step not in (1, 2):
+        return
     if 455000 < x < 610000 and 4690000 < y < 4820000:
         yield partial(_prepare, 'Gobierno Vasco · geoEuskadi, MDT LiDAR', 1, _EUS, output_step=output_step)
     if 96500 < x < 625000 and 3980000 < y < 4291000:
@@ -160,10 +171,10 @@ def _clip(url, path, target, aligned, step, cancelled, progress, budget):
     info = _window_info(ds,target,aligned,step)
     if info is None:
         return False
-    expected = 25831 if url == _ICGC else 25830
+    expected = 25831 if url in _ICGC_URLS else 25830
     if not info[0].IsSame(_epsg(expected)) and info[0].GetAuthorityCode('PROJCS') != str(expected):
         raise ValueError('Sistema de coordenadas inesperado en la hoja regional.')
-    if url not in (_ICGC, _REDIAM):
+    if url not in _ICGC_URLS and url != _REDIAM:
         _strips(ds,source,path,info[2],cancelled,progress,budget)
     else:
         def update(fraction, *_):
@@ -209,7 +220,7 @@ def _average(path, destination, provider, cancelled, progress):
 
 
 def _prepare(provider, step, source, bounds, wkt, destination, cancelled, progress, *, output_step=2):
-    if output_step not in (1, 2) or output_step < step:
+    if output_step not in (.5, 1, 2) or output_step < step:
         raise ValueError('La resolución solicitada es más fina que el MDT de origen.')
     target = _reference(wkt,metric=True)
     aligned, _, _ = _aligned_grid(bounds,output_step)
@@ -238,9 +249,12 @@ def _prepare(provider, step, source, bounds, wkt, destination, cancelled, progre
         if not paths:
             raise ValueError('Fuera de la cobertura regional del MDT.')
         native = folder/'native.tif'
+        attribution = 'Obra derivada de ' + provider
+        if source in _ICGC_URLS:
+            attribution += ' · Institut Cartogràfic i Geològic de Catalunya, CC BY 4.0'
         prepare_local_mdt2(paths,aligned,wkt,native,cancelled,
                            lambda p: progress(75+.15*p),step=step,provider=provider,
-                           attribution='Obra derivada de ' + provider)
+                           attribution=attribution)
         result = native
         if step == 1 and output_step == 2:
             result = folder/'aggregate.tif'
