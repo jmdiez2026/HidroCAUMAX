@@ -487,9 +487,9 @@ class ResolutionController(QObject):
     def _free_option(self, key):
         cached = key in getattr(self, 'variants', {}) or key == self._base_key
         product = self.watersheds.get(key)
-        source = product.provider if product else 'IGN/CNIG' if key in ('25', '5') else ''
+        source = product.provider if product else 'IGN/CNIG' if key in ('200', '25', '5') else ''
         return dict(key=key, resolution=float(key), label=f'MDT de {key} m', provider=source,
-                    available=cached or key in ('25', '5', '2', '1', '0.5'),
+                    available=cached or key in ('200', '25', '5', '2', '1', '0.5'),
                     status=('Divisoria disponible' if cached else
                             'Se comprobará la cobertura al elegir esta resolución'),
                     metadata_url='', url='')
@@ -498,6 +498,8 @@ class ResolutionController(QObject):
         # A terrain request checks coverage at the click, not the centre of a
         # bounding rectangle which may be offshore. No additional downloads on open.
         keys = {'25', '5', '2', '1', '0.5', *self.variants}
+        if float(self._base_key) > 200.:
+            keys.add('200')
         self.options = [self._free_option(k) for k in sorted(keys, key=float, reverse=True)]
 
     def discover(self):
@@ -638,7 +640,7 @@ class ResolutionController(QObject):
             self.requested_key=key
             self._start_cached_refinement(key,'select')
             return True
-        if self.free_basin and key in ('25', '5', '2', '1', '0.5'):
+        if self.free_basin and (key in ('25', '5', '2', '1', '0.5') or (key == '200' and option is not None)):
             self.cancel()
             self.requested_key=key
             self._start_build(key, 'select')
@@ -778,7 +780,7 @@ class ResolutionController(QObject):
             from .storage_layout import results_directory
             reference = None if key == '25' else self.variants.get('25', {}).get('analysis', self.base_analysis)
             active = self.variants[self.active_key]['analysis']
-            if key == '25' and active.cell_width > 25 and active.diagnostics.get('supervised_outlet'):
+            if key in ('25', '200') and active.cell_width > float(key) and active.diagnostics.get('supervised_outlet'):
                 reference = active
             if reference is None:
                 from .continuous_d8 import _reference, transform_point
@@ -788,12 +790,11 @@ class ResolutionController(QObject):
                 x, y = reference.selected_x, reference.selected_y
             from .supervised_outlet import ReviewSession
             session = None
-            if kind == 'select' and (key in ('5', '2', '1', '0.5') or (key == '25' and reference is not None)):
+            if kind == 'select' and reference is not None:
                 if active.diagnostics.get('supervised_outlet') and float(key) < active.cell_width:
                     reference = active
                     x, y = active.selected_x, active.selected_y
-                if reference is not None:
-                    session = ReviewSession(reference.area_m2)
+                session = ReviewSession(reference.area_m2)
             paths = getattr(source, 'local_paths', ())
             directory = results_directory('DelineadoCuenca', uuid4().hex[:12])
             def operation(cancelled, publish):

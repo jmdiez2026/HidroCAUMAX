@@ -10,7 +10,7 @@ from qgis.gui import QgsMapCanvas
 from qgis.PyQt.QtGui import QPalette
 from qgis.PyQt.QtWidgets import QDialog, QMainWindow
 
-from caumax_consulta.supervised_outlet import Network, PreviewOutlet, network_at, validate_basin
+from caumax_consulta.supervised_outlet import Network, PreviewOutlet, initial_outlet, network_at, validate_basin
 from caumax_consulta.supervised_outlet_dialog import OutletReviewDialog
 
 
@@ -83,6 +83,20 @@ class SupervisedOutletTests(unittest.TestCase):
         with patch('caumax_consulta.supervised_outlet.review_network', return_value=network):
             outlet = PreviewOutlet(2150000000.)
             self.assertEqual(outlet.select('d8.tif', None, self.click, lambda: False, lambda *_: None), adjacent)
+
+    def test_initial_snap_uses_the_connected_reach_and_ignores_a_nearer_unrelated_stream(self):
+        counts = np.zeros((8, 8), np.uint32)
+        codes = np.zeros_like(counts)
+        counts[3, 3], counts[3, 2] = 10, 17
+        codes[3, 3], codes[3, 2] = 16, 8  # west and south-west to the main reach
+        counts[4, 1:4] = 300, 260, 250
+        codes[4, 2:4] = 16
+        counts[2, 3] = 6000  # adjacent but disconnected
+        origin = (400000., 4600000.)
+        click = (400350., 4599650.)
+        self.assertEqual(initial_outlet(counts, codes, (3, 3), origin, 100., click), (400350., 4599550.))
+        codes[3, 3] = 0
+        self.assertEqual(initial_outlet(counts, codes, (3, 3), origin, 100., click), click)
 
     def test_project_review_updates_and_removes_the_displacement(self):
         crs = QgsCoordinateReferenceSystem('EPSG:25830')

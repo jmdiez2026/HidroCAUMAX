@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.316'
+REVISION = '1.0.317'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -849,9 +849,9 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('El <b>Relieve sombreado</b> del IGN muestra topónimos, vías y ríos. <b>Clasificación Cuencas</b> ofrece los tramos en cian y las subcuencas en rosa. Con <b>Ríos y Cuencas</b> ves las dos capas.'),
     Image(str(FIGURES / 'cierre-libre-qgis.png'), width=365, height=365*904/1536),
     para('2. Revisa el cauce y confirma', 'h2'),
-    para('La línea amarilla discontinua une la cruz del clic con el círculo del cierre. Consulta el área del MDT activo y, si figura, la referencia. Mueve el cierre con <b>Aguas arriba</b> o <b>Aguas abajo</b>. En una confluencia, elige el ramal. Pulsa <b>Aceptar cierre</b>.'),
+    para('Si el clic cae en una celda lateral, la exploración comprueba si su D8 desemboca cerca en un cauce con mayor aporte. La línea amarilla une el clic y el cierre. Mueve el punto con <b>Aguas arriba</b> o <b>Aguas abajo</b> y pulsa <b>Aceptar cierre</b>.'),
     para('3. Cambia la resolución en Análisis de cuenca', 'h2'),
-    para('En <b>Resolución MDT</b>, marca 25 m, 5 m o 2 m según la malla activa y la cobertura. Revisa el cierre. La cuenca activa se conserva hasta validar la nueva. Se descartan cuencas de menos de ocho celdas. Para acelerar la comprobación a 25 m en cuencas grandes, ambas divisorias deben compartir al menos el 90 % de cada superficie. Si difieren, se verifica otra extensión.'),
+    para('En <b>Resolución MDT</b>, desde MDT500 puedes elegir MDT200 antes de intentar 25 m. Para cuencas menores elige 25 m, 5 m o 2 m según la cobertura. La cuenca activa se conserva hasta validar la nueva. Se descartan cuencas de menos de ocho celdas. En un refinamiento grande a 25 m, si ambas divisorias comparten al menos el 90 % de cada superficie y hay cobertura completa, basta una ventana fina.'),
     para('Pulsa <b>i</b> en <b>Red de drenaje</b> para comparar los tres procedimientos. La casilla para conservar el MDT aparece al elegir <b>Calcular desde MDT05</b> cuando ya tienes una malla de 5 m reutilizable.'),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [

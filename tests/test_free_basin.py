@@ -69,6 +69,9 @@ class FreeBasinTests(unittest.TestCase):
             self.assertEqual(download.call_count, 3)
 
     def test_preliminary_expansion_switches_to_native_200_and_500_m_grids(self):
+        from caumax_consulta.dem_hydrology import DemResult
+        from caumax_consulta.terrain import Analysis
+
         x, y = self.x, self.y
         spans = (150000, 310000, 360000)
         windows = [tuple(coord + offset for coord, offset in zip((x,y,x,y), (-s,-s,0,0)))
@@ -77,7 +80,7 @@ class FreeBasinTests(unittest.TestCase):
         windows = [(left, bottom, right + 5000, top + 5000) for left, bottom, right, top in windows]
         discovered = []
         computed = []
-        complete = SimpleNamespace(analysis=SimpleNamespace(diagnostics={}))
+        complete = DemResult(Analysis(None, {}, (), {}, b'', b'', x, y), 'd8.tif', 'mdt.tif', {})
 
         def discover(*args, resolutions, **kwargs):
             discovered.extend(resolutions)
@@ -98,7 +101,7 @@ class FreeBasinTests(unittest.TestCase):
              patch.object(free_basin, 'analyze_dem', side_effect=analyze):
             result = build_free_basin(x, y, self.cache.name, step=100, standalone=True,
                                       preview_session=ReviewSession())
-        self.assertIs(result, complete)
+        self.assertEqual(result, complete)
         self.assertEqual(discovered, [25., 200., 500.])
         self.assertEqual(computed, [100, 200, 500, 500])
         self.assertEqual([call.args[0].resolution_m for call in download.call_args_list], [200., 500., 500.])

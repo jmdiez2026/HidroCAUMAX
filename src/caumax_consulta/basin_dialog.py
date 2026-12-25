@@ -4512,7 +4512,8 @@ class BasinDialog(QDialog):
         self._close_outlet_selection()
         # A finer MDT can fail while coverage is being checked. Keep current
         # workers and layers until the replacement has been validated.
-        defer_switch = key in ('2', '1', '0.5') or (key == '5' and is_free_basin_query(self.query))
+        defer_switch = key in ('2', '1', '0.5') or (key in ('200', '25', '5') and
+                                                    is_free_basin_query(self.query))
         if not defer_switch or key == self._active_resolution_key:
             self._leave_resolution(key)
         self._cache_variant_state()

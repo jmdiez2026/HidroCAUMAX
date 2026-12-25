@@ -10,6 +10,7 @@ from osgeo import gdal, ogr, osr
 from .dem_provider import EXPLORATION_RESOLUTIONS, discover_resolutions, download_dem
 from .dem_hydrology import MAX_RASTER_CELLS, analyze_dem
 from .outlet_errors import IncompleteD8Coverage
+from .supervised_outlet import PreviewReachUnmatched
 
 INITIAL_RESOLUTION = 25.0
 INITIAL_HALF_WIDTH = 5000.0
@@ -277,9 +278,14 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
     previous_gap = None
     attempt = 0
     preview_outlet = None
+    if preview_session is not None:
+        from .supervised_outlet import InitialPreviewOutlet
+        preview_outlet = InitialPreviewOutlet()
     observed_area = 0.
     tested_windows = set()
     cross_checked = False
+    last_edges = (True,) * 4
+    unmatched = 0
     while True:
         check()
         if preview_session is not None and previous_signature is None:
@@ -335,10 +341,11 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             review_session.dem = dem
         check()
         def verify_coverage(mask, window, boundary, grid):
-            nonlocal cross_checked, observed_area
+            nonlocal cross_checked, observed_area, unmatched
             cross_checked = False
             if preview_session is not None:
                 observed_area = max(observed_area, float(mask.sum()) * step**2)
+                unmatched = 0
             col, row, width, height = window
             footprint = (grid[0]+col*step, grid[3]-(row+height)*step,
                          grid[0]+(col+width)*step, grid[3]-row*step)
@@ -362,6 +369,20 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
                 review_session=preview_outlet or review_session, prefer_taudem=session is not None)
         except _ExtendCoverage as retry:
             edges, previous_signature = retry.edges, retry.signature
+            if any(edges):
+                last_edges = edges
+        except PreviewReachUnmatched:
+            unmatched += 1
+            if unmatched > 1:
+                if step == PREVIEW_RESOLUTIONS[-1]:
+                    raise
+                step = PREVIEW_RESOLUTIONS[PREVIEW_RESOLUTIONS.index(step) + 1]
+                bounds = _aligned_bounds(bounds, step)
+                previous_dem = previous_signature = previous_gap = None
+                unmatched = 0
+                publish(f'Contrastando el mismo cauce con el MDT{step:g} nativo del IGN', 0)
+                continue
+            edges, previous_signature = last_edges, None
         except IncompleteD8Coverage as gap:
             if (previous_gap is not None
                     and math.hypot(gap.x-previous_gap.x, gap.y-previous_gap.y) < step / 2):

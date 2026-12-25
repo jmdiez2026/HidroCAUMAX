@@ -1,6 +1,6 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
-- En **Cuenca delineado → Supervisado**, la exploración pasa de 100 m a las mallas nativas del IGN de 200 o 500 m según la extensión y el coste de descarga. Hasta 50 km² propone un cierre a 25 m. Para cuencas mayores permite confirmar la malla explorada y elegir después 25 m u otra malla disponible en **Análisis de cuenca → Resolución MDT**.
+- En **Cuenca delineado → Supervisado**, la exploración pasa de 100 m a las mallas nativas del IGN de 200 o 500 m según la extensión y el coste de descarga. Si el clic cae junto a un cauce, sigue su conexión D8 antes de estimar el tamaño de la cuenca. Hasta 50 km² propone un cierre a 25 m. Las cuencas mayores conservan la malla explorada y se pueden afinar en **Análisis de cuenca → Resolución MDT**, con un paso a 200 m desde MDT500.
 - En **Satélite → Lluvia radar → Línea temporal**, cada hora UTC distingue lluvia o eco, ausencia de señal detectable y datos insuficientes. Pulsa una observación para ver su imagen.
 - **13. Hidráulica** abre con la divisoria, el MDT, la red D8 y el cierre en **Módulos HidroCAUMAX**. El menú **13. Hidráulica…** permite abrir una cuenca guardada.
 - El visor web de la cuenca alterna entre planta **2D** y relieve **3D**, con escala vertical de **1,5×** y **2×** entre las opciones.

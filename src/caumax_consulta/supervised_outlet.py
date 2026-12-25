@@ -60,6 +60,14 @@ class ReviewNeeded(Exception):
         self.network = network
 
 
+class PreviewReachUnmatched(ValueError):
+    """The new exploration window has yet to reproduce the known reach."""
+
+
+class NoNearbyChannel(ValueError):
+    """The local window contains no connected D8 candidate for the click."""
+
+
 def network_at(counts, codes, origin, step, click, previous_area, wkt):
     """Use only connected channel centres. Never jump between neighbouring lines."""
     cell = step**2
@@ -89,8 +97,8 @@ def network_at(counts, codes, origin, step, click, previous_area, wkt):
             return not valid, math.dist(click, p) + 25*penalty, -areas[p]
         proposed = min(candidates, key=rank)
         return Network(click, proposed, step, areas, links, previous_area, wkt)
-    raise ValueError(f'No hay un tramo D8 verificable a menos de {radius:g} m. '
-                     'Acerca el mapa y vuelve a marcar el cauce.')
+    raise NoNearbyChannel(f'No hay un tramo D8 verificable a menos de {radius:g} m. '
+                          'Acerca el mapa y vuelve a marcar el cauce.')
 
 
 def review_network(path, selected, click, previous_area, cancelled, progress):
@@ -108,6 +116,68 @@ def review_network(path, selected, click, previous_area, cancelled, progress):
                       click, previous_area, ds.GetProjectionRef())
 
 
+def initial_outlet(counts, codes, index, origin, step, click):
+    """Repair a nearby hillslope click only along its connected D8 receiver."""
+    offsets = {code: (dr, dc) for dc, dr, code in DIRECTIONS}
+    height, width = counts.shape
+    left, top = origin
+
+    def centre(cell):
+        row, col = cell
+        return left + (col + .5) * step, top - (row + .5) * step
+
+    def inside(cell):
+        row, col = cell
+        return 0 <= row < height and 0 <= col < width and math.dist(centre(cell), click) <= 3 * step
+
+    raw = int(counts[index])
+    if raw >= 40:
+        return centre(index)
+    threshold = max(40, 8 * raw)
+    at = index
+    while inside(at) and counts[at] < threshold:
+        offset = offsets.get(int(codes[at]))
+        if offset is None:
+            return centre(index)
+        receiver = at[0] - offset[0], at[1] - offset[1]
+        if not inside(receiver) or counts[receiver] <= counts[at]:
+            return centre(index)
+        at = receiver
+
+    # Follow the strongest upstream continuation of the receiver. This finds
+    # the nearby section of the river rather than the downstream junction.
+    closest = at
+    while True:
+        parents = ((at[0] + dr, at[1] + dc, code) for code, (dr, dc) in offsets.items())
+        upstream = [(r, c) for r, c, code in parents if inside((r, c))
+                    and codes[r, c] == code and threshold <= counts[r, c] < counts[at]]
+        if not upstream:
+            break
+        at = max(upstream, key=counts.__getitem__)
+        if math.dist(centre(at), click) < math.dist(centre(closest), click):
+            closest = at
+    if math.dist(centre(closest), click) <= 1.5 * step:
+        return centre(closest)
+    return centre(index)
+
+
+class InitialPreviewOutlet:
+    previous_area = 0.
+
+    def select(self, path, selected, click, cancelled, progress):
+        counts, _, _ = _accumulation(path, cancelled, progress)
+        if counts[selected.row, selected.col] >= 40:
+            return selected.x, selected.y
+        ds = _open_raster(path, 'red para iniciar la exploración')
+        gt = ds.GetGeoTransform()
+        r, c = selected.row, selected.col
+        r0, c0 = max(0, r - 4), max(0, c - 4)
+        local = counts[r0:r + 5, c0:c + 5]
+        codes = _read(ds.GetRasterBand(1), c0, r0, local.shape[1], local.shape[0])
+        return initial_outlet(local, codes, (r - r0, c - c0), (gt[0] + c0 * gt[1], gt[3] - r0 * gt[1]),
+                              gt[1], click)
+
+
 @dataclass(frozen=True)
 class PreviewOutlet:
     """Keep the known contributing reach when its position shifts on a coarser grid."""
@@ -115,7 +185,10 @@ class PreviewOutlet:
     previous_area: float
 
     def select(self, path, selected, click, cancelled, progress):
-        network = review_network(path, selected, click, self.previous_area, cancelled, progress)
+        try:
+            network = review_network(path, selected, click, self.previous_area, cancelled, progress)
+        except NoNearbyChannel as error:
+            raise PreviewReachUnmatched(str(error)) from error
         radius = 3 * network.step
         minimum_area = MIN_AREA_RATIO * self.previous_area
         # The area from the previous window is only a lower bound if it was
@@ -124,8 +197,8 @@ class PreviewOutlet:
                   if area >= minimum_area)
         nearest = min(nearby, default=None)
         if nearest is None or nearest[0] > radius:
-            raise ValueError(f'El MDT{network.step:g} no identifica cerca del clic un tramo compatible '
-                             'con el área explorada. Marca el cierre sobre el cauce principal.')
+            raise PreviewReachUnmatched(f'El MDT{network.step:g} no identifica cerca del clic un tramo compatible '
+                                        'con el área explorada. Marca el cierre sobre el cauce principal.')
         return nearest[2]
 
 

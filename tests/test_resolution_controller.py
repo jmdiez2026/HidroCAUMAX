@@ -131,6 +131,22 @@ class ResolutionControllerTests(unittest.TestCase):
                                directions_path=Path(cache_dir)/'directions.tif',
                                dem_path=Path(path),metadata={'native_resolution':resolution})
 
+    def test_supervised_mdt500_offers_200_m_with_the_active_outlet_for_review(self):
+        self.base = replace(self.base, diagnostics={'supervised_outlet': {'chosen': [230.2, 245.3]}})
+        controller = self.controller(replace(self.query, source_kind='free_basin'))
+        self.assertTrue(controller.discover())
+        self.assertIn('200', [row['key'] for row in controller.options if row['available']])
+        with patch.object(controller, '_start') as start, \
+                patch('caumax_consulta.storage_layout.results_root', return_value=self.folder), \
+                patch('caumax_consulta.free_basin_products.delineate') as delineate:
+            self.assertTrue(controller.select('200'))
+            operation = start.call_args.args[1]
+            operation(lambda: False, lambda *_: None)
+        self.assertEqual(delineate.call_args.args[:2], (self.base.selected_x, self.base.selected_y))
+        self.assertIs(delineate.call_args.kwargs['reference'], self.base)
+        self.assertEqual(delineate.call_args.kwargs['step'], 200.)
+        self.assertEqual(delineate.call_args.kwargs['review_session'].previous_area, self.base.area_m2)
+
     def discover(self,c):
         c.discover()
         self.wait(lambda:not c.busy)
