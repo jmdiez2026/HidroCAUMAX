@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado → Supervisado**, la exploración pasa de 100 m a las mallas nativas del IGN de 200 o 500 m cuando crece la extensión. El ajuste conserva un tramo compatible con la superficie ya explorada. La revisión del cierre y el delineado final se hacen a 25 m.
+
 - Las selecciones vinculadas, los diálogos y la carga de resultados conservan el encuadre y el SRC del mapa de QGIS. **Vista inicial**, **Buscar localidad** y los controles de navegación permiten cambiar la vista.
 - El P₀ interno se identifica en QGIS como **CLC-IGME**, **CLC-HYSOGs**, **SIOSE-IGME** o **SIOSE-HYSOGs**. El resultado SIOSE se muestra como GeoTIFF en milímetros. **Editar** abre el editor de celdas y **Rampa → Escala común de P₀…** fija la misma paleta y los mismos límites para comparar las fuentes.
 
@@ -27,7 +29,7 @@
 
 - En **Morfología avanzada de la cuenca**, usa la rueda y arrastra el mapa. **Encajar** recupera la vista completa. Elige **Google Satellite**, **Relieve MDT** o **Altimetría 3D** y gira la perspectiva. **Ver en QGIS** crea una capa cartográfica en planta que sigue la fila seleccionada y permanece al cerrar el visor.
 
-- En **Cuenca delineado → Supervisado**, marca el punto. La malla preliminar de 100 m usa la media de bloques de 4 × 4 cotas del MDT25. Revisa la red de 25 m, desplaza el círculo naranja con **Aguas arriba** o **Aguas abajo** y pulsa **Aceptar cierre**. En una confluencia, selecciona el ramal antes de subir. En **Análisis de cuenca → Resolución MDT**, elige una malla más fina según la cobertura y revisa el nuevo cierre. Si se cancela o se detecta una divisoria incoherente, se conserva la cuenca activa.
+- En **Cuenca delineado → Supervisado**, marca el punto. El MDT100 inicial usa la media de bloques de 4 × 4 cotas del MDT25. Revisa la red de 25 m, desplaza el círculo naranja con **Aguas arriba** o **Aguas abajo** y pulsa **Aceptar cierre**. En una confluencia, selecciona el ramal antes de subir. En **Análisis de cuenca → Resolución MDT**, elige una malla más fina según la cobertura y revisa el nuevo cierre. Si se cancela o se detecta una divisoria incoherente, se conserva la cuenca activa.
 
 - **Cuenca hidrográfica** muestra el clic y el cauce propuesto antes de mover el cierre. Si faltan direcciones aguas arriba, identifica el hueco y evita abrir una divisoria truncada.
 

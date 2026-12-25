@@ -108,6 +108,27 @@ def review_network(path, selected, click, previous_area, cancelled, progress):
                       click, previous_area, ds.GetProjectionRef())
 
 
+@dataclass(frozen=True)
+class PreviewOutlet:
+    """Keep the known contributing reach when its position shifts on a coarser grid."""
+
+    previous_area: float
+
+    def select(self, path, selected, click, cancelled, progress):
+        network = review_network(path, selected, click, self.previous_area, cancelled, progress)
+        radius = 3 * network.step
+        minimum_area = MIN_AREA_RATIO * self.previous_area
+        # The area from the previous window is only a lower bound if it was
+        # clipped by an edge. A longer network may expose more headwaters.
+        nearby = ((math.dist(click, point), -area, point) for point, area in network.areas.items()
+                  if area >= minimum_area)
+        nearest = min(nearby, default=None)
+        if nearest is None or nearest[0] > radius:
+            raise ValueError(f'El MDT{network.step:g} no identifica cerca del clic un tramo compatible '
+                             'con el área explorada. Marca el cierre sobre el cauce principal.')
+        return nearest[2]
+
+
 class ReviewSession:
     """One user decision per new grid, retained while its extent is enlarged."""
 
@@ -119,7 +140,7 @@ class ReviewSession:
         self.extended_point = None
         self.native = None
         self.dem = None
-        self.option = None
+        self.options = {}
 
     def select(self, path, selected, click, cancelled, progress):
         if self.chosen is None:

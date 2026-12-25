@@ -1,17 +1,20 @@
 """Delineate a first watershed from an explicit map click, without CAUMAX flow data."""
+from dataclasses import replace
 from pathlib import Path
 import math
 import hashlib
 
 from osgeo import gdal, ogr, osr
 
-from .dem_provider import discover_resolutions, download_dem
+from .dem_provider import EXPLORATION_RESOLUTIONS, discover_resolutions, download_dem
 from .dem_hydrology import MAX_RASTER_CELLS, analyze_dem
 from .outlet_errors import IncompleteD8Coverage
 
 INITIAL_RESOLUTION = 25.0
 INITIAL_HALF_WIDTH = 5000.0
 EDGE_GUARD_CELLS = 2
+PREVIEW_RESOLUTIONS = (100., *EXPLORATION_RESOLUTIONS)
+PREVIEW_CELL_BUDGET = 1_000_000
 
 
 def free_basin_bounds(x, y):
@@ -52,11 +55,48 @@ def _cells(bounds, step):
     return round((right-left)/step) * round((top-bottom)/step)
 
 
+def _preview_resolution(bounds, current):
+    """Only coarsen the exploration, selecting the finest grid within its budget."""
+    return next((step for step in PREVIEW_RESOLUTIONS if step >= current
+                 and _cells(_aligned_bounds(bounds, step), step) <= PREVIEW_CELL_BUDGET),
+                PREVIEW_RESOLUTIONS[-1])
+
+
+def _terrain_source(x, y, step, native_step, wkt, cancelled, publish):
+    label = f'MDT{step:g}'.replace('.', ',')
+    message = f'Comprobando cobertura oficial del {label}…'
+    publish(message, 0)
+    # Probe at the outlet because the centre of an expanded window can be in the sea.
+    probe = (x - 2*step, y - 2*step, x + 2*step, y + 2*step)
+    regional = None
+    if step in (.5, 1, 2):
+        from .resolution_controller import _Mdt2Source
+        regional = _Mdt2Source(cache_tag='peninsula', resolution_m=step)
+    try:
+        options = discover_resolutions(probe, wkt, cancelled=cancelled,
+            progress=lambda p: publish(message, p * .05), resolutions=(native_step,))
+    except (ConnectionError, ValueError):
+        if regional is None:
+            raise
+        options = []
+    option = next((o for o in options if o.resolution_m == native_step and o.available), None)
+    if option is None and regional is None:
+        reason = next((o.status for o in options if o.resolution_m == native_step), '')
+        raise ValueError(f'No se ha podido obtener el {label} oficial. ' + reason)
+    return option, regional
+
+
 def _near_edges(footprint, bounds, step):
     # Some D8 engines leave a ring of invalid directions inside the DEM edge.
     clearance = EDGE_GUARD_CELLS * step
     return (footprint[0]-bounds[0] < clearance, footprint[1]-bounds[1] < clearance,
             bounds[2]-footprint[2] < clearance, bounds[3]-footprint[3] < clearance)
+
+
+def _confirmation_bounds(footprint, step):
+    left, bottom, right, top = footprint
+    margin = max(8 * step, .1 * max(right - left, top - bottom))
+    return _aligned_bounds((left - margin, bottom - margin, right + margin, top + margin), step)
 
 
 def _expand(bounds, edges, step, *, confirmation_fraction):
@@ -96,7 +136,7 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
                      review_session=None, preview_session=None):
     """Use 25 m terrain and enlarge until the contributing basin is entirely covered.
 
-    Optional supervised mode first estimates an envelope at 100 m. Only
+    Optional supervised mode first estimates an envelope at 100, 200 or 500 m. Only
     the user-approved D8 centre determines the final contributing cells.
     The original point and effective containing-cell centre remain distinct.
     A truncated watershed is never returned, even after the last retry.
@@ -146,44 +186,37 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             raise InterruptedError('Delineado de cuenca cancelado.')
 
     check()
-    label = f'MDT{step:g}'.replace('.', ',')
-    option = regional = None
     session = preview_session or review_session
-    native_step = 25. if step == 100 else step
-    if session and session.option is not None:
-        option, regional = session.option
-    elif not local_paths:
-        message = f'Comprobando cobertura oficial del {label}…'
-        publish(message, 0)
-        # Probe at the actual outlet, including when a coastal basin's bounding
-        # rectangle has its centre in the sea.
-        probe = (x-2*step, y-2*step, x+2*step, y+2*step)
-        if step in (.5, 1, 2):
-            from .resolution_controller import _Mdt2Source
-            regional = _Mdt2Source(cache_tag='peninsula', resolution_m=step)
-        try:
-            options = discover_resolutions(probe, wkt, cancelled=cancelled,
-                progress=lambda p: publish(message, p * .05), resolutions=(native_step,))
-        except (ConnectionError, ValueError):
-            if regional is None:
-                raise
-            options = []
-        option = next((o for o in options if o.resolution_m == native_step and o.available), None)
-        if option is None and regional is None:
-            reason = next((o.status for o in options if o.resolution_m == native_step), '')
-            raise ValueError(f'No se ha podido obtener el {label} oficial. ' + reason)
-        if session:
-            session.option = option, regional
+    options = session.options if session else {}
     previous_signature = None
     previous_dem = session.native if session and step == 25 else None
     previous_gap = None
     attempt = 0
+    preview_outlet = None
+    observed_area = 0.
+    tested_windows = set()
     while True:
         check()
+        if preview_session is not None and previous_signature is None:
+            next_step = _preview_resolution(bounds, step)
+            if next_step != step:
+                if observed_area >= 40 * step**2:
+                    from .supervised_outlet import PreviewOutlet
+                    preview_outlet = PreviewOutlet(observed_area)
+                step = next_step
+                bounds = _aligned_bounds(bounds, step)
+                previous_dem = previous_signature = previous_gap = None
+                publish(f'La extensión requiere explorar con el MDT{step:g} nativo del IGN', 0)
+        label = f'MDT{step:g}'.replace('.', ',')
+        tested_windows.add((step, bounds))
         cells = _cells(bounds, step)
         if cells > MAX_RASTER_CELLS:
             raise ValueError(f'La cobertura inicial requiere {cells:,} celdas con el {label}. '
                              f'El límite es {MAX_RASTER_CELLS:,}. Elige una resolución más gruesa.')
+        native_step = 25. if step == 100 else step
+        if not local_paths and native_step not in options:
+            options[native_step] = _terrain_source(x, y, step, native_step, wkt, cancelled, publish)
+        option, regional = options.get(native_step, (None, None))
         attempt += 1
         local = directory / f'extension_{attempt}'
         local.mkdir(parents=True, exist_ok=True)
@@ -196,7 +229,7 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
 
         if review_session and attempt == 1 and review_session.dem is not None:
             dem = previous_dem = review_session.dem
-        elif preview_session is not None:
+        elif preview_session is not None and step == 100.:
             from .supervised_outlet import preliminary_grid
             previous_dem = preliminary_grid(option, bounds, wkt, destination,
                                             cancelled, progress, previous_dem)
@@ -217,6 +250,9 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             review_session.dem = dem
         check()
         def verify_coverage(mask, window, boundary, grid):
+            nonlocal observed_area
+            if preview_session is not None:
+                observed_area = max(observed_area, float(mask.sum()) * step**2)
             col, row, width, height = window
             footprint = (grid[0]+col*step, grid[3]-(row+height)*step,
                          grid[0]+(col+width)*step, grid[3]-row*step)
@@ -231,7 +267,7 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             result = analyze_dem(dem, x, y, local / 'hidrologia', cancelled=cancelled,
                 progress=lambda p: publish(tag + ' · calculando D8 y divisoria', 45 + .54 * p),
                 snap_enabled=False, coverage_check=verify_coverage, require_direction_halo=standalone,
-                review_session=review_session, prefer_taudem=session is not None)
+                review_session=preview_outlet or review_session, prefer_taudem=session is not None)
         except _ExtendCoverage as retry:
             edges, previous_signature = retry.edges, retry.signature
         except IncompleteD8Coverage as gap:
@@ -251,11 +287,18 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             if review_session:
                 from .supervised_outlet import validate_basin
                 validate_basin(result.analysis, review_session.previous_area, reference)
+            if preview_outlet is not None:
+                result = replace(result, analysis=replace(result.analysis, selected_x=x, selected_y=y))
             publish('Divisoria verificada en dos extensiones del MDT', 100)
             return result
         check()
         enlarged = _expand(bounds, edges, step,
                            confirmation_fraction=.5 if attempt == 1 and reference is None else .15)
+        if session is not None and previous_signature is not None:
+            confirmation = _confirmation_bounds(previous_signature[0], step)
+            if ((step, confirmation) not in tested_windows
+                    and _cells(confirmation, step) < _cells(enlarged, step)):
+                enlarged = confirmation
         if enlarged == bounds:
             if previous_gap is not None:
                 raise previous_gap
@@ -263,6 +306,6 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
                              f'Se ha alcanzado el límite de {MAX_RASTER_CELLS:,} celdas. '
                              'La divisoria podría estar truncada.')
         action = ('Ampliando hacia los bordes alcanzados' if previous_signature is None
-                  else 'Verificando en un MDT más amplio')
+                  else 'Verificando en otra extensión del MDT')
         publish(f'{tag} · {action}…', 0)
         bounds = enlarged

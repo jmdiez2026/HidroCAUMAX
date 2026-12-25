@@ -10,7 +10,7 @@ from qgis.gui import QgsMapCanvas
 from qgis.PyQt.QtGui import QPalette
 from qgis.PyQt.QtWidgets import QDialog, QMainWindow
 
-from caumax_consulta.supervised_outlet import network_at, validate_basin
+from caumax_consulta.supervised_outlet import Network, PreviewOutlet, network_at, validate_basin
 from caumax_consulta.supervised_outlet_dialog import OutletReviewDialog
 
 
@@ -73,6 +73,16 @@ class SupervisedOutletTests(unittest.TestCase):
         self.assertEqual(net.proposed[0], self.click[0]+50)
         self.assertFalse(net.valid(self.click))
         self.assertTrue(net.valid(net.proposed))
+
+    def test_coarse_preview_keeps_the_nearby_reach_with_the_known_contribution(self):
+        adjacent = (self.click[0], self.click[1] + 200)
+        downstream = (self.click[0], self.click[1] + 400)
+        network = Network(self.click, self.click, 200,
+                          {self.click: 80000., adjacent: 2890000000., downstream: 2900000000.},
+                          {adjacent: downstream}, 2150000000., self.wkt)
+        with patch('caumax_consulta.supervised_outlet.review_network', return_value=network):
+            outlet = PreviewOutlet(2150000000.)
+            self.assertEqual(outlet.select('d8.tif', None, self.click, lambda: False, lambda *_: None), adjacent)
 
     def test_project_review_updates_and_removes_the_displacement(self):
         crs = QgsCoordinateReferenceSystem('EPSG:25830')

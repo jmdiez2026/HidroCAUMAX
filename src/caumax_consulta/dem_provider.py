@@ -29,6 +29,7 @@ CATALOGUE_URL = API_BASE + '/collections?f=json'
 CNIG_CATALOGUE_URL = 'https://centrodedescargas.cnig.es/CentroDescargas/modelos-digitales-elevaciones'
 PROVIDER = 'IGN/CNIG · API-Coverages IDEE'
 TARGET_RESOLUTIONS = (25.0, 5.0, 2.0, 0.5)
+EXPLORATION_RESOLUTIONS = (200., 500.)
 _MDT100_PROVIDER = PROVIDER + ' · MDT25 agregado a 100 m (media 4×4)'
 # The deployed API limits each side to 500 native pixels (MDT25:12,500 m).
 # Leave room for the source margin and minor reprojection expansion.
@@ -540,7 +541,7 @@ def download_dem(option, bounds, crs_wkt, destination, cancelled=lambda:False, p
     if local is None:
         match = _COLLECTION.fullmatch(option.collection_id)
         if (not match or float(match.group(2)) != native_step
-                or native_step not in TARGET_RESOLUTIONS):
+                or native_step not in TARGET_RESOLUTIONS + EXPLORATION_RESOLUTIONS):
             raise ValueError('La opción de MDT no corresponde a una resolución nativa admitida.')
         source = _reference(option.source_crs_wkt, metric=True)
         _official_url(option.url)

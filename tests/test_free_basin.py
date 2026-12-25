@@ -9,6 +9,7 @@ import numpy as np
 from caumax_consulta import free_basin
 from caumax_consulta.free_basin import build_free_basin
 from caumax_consulta.outlet_errors import IncompleteD8Coverage
+from caumax_consulta.supervised_outlet import ReviewSession
 
 
 class FreeBasinTests(unittest.TestCase):
@@ -66,6 +67,43 @@ class FreeBasinTests(unittest.TestCase):
                           side_effect=self.analyze(download, iter([false_interior, full, full]))):
             self.assertIs(build_free_basin(x, y, self.cache.name), full)
             self.assertEqual(download.call_count, 3)
+
+    def test_preliminary_expansion_switches_to_native_200_and_500_m_grids(self):
+        x, y = self.x, self.y
+        spans = (150000, 310000, 360000)
+        windows = [tuple(coord + offset for coord, offset in zip((x,y,x,y), (-s,-s,0,0)))
+                   for s in spans]
+        # Keep the click inside the expansions used by this controlled test.
+        windows = [(left, bottom, right + 5000, top + 5000) for left, bottom, right, top in windows]
+        discovered = []
+        computed = []
+        complete = SimpleNamespace(analysis=SimpleNamespace(diagnostics={}))
+
+        def discover(*args, resolutions, **kwargs):
+            discovered.extend(resolutions)
+            return [SimpleNamespace(available=True, resolution_m=step) for step in resolutions]
+
+        def analyze(dem, *_args, coverage_check, **_kwargs):
+            step = int(dem.stem.removeprefix('mdt'))
+            computed.append(step)
+            origin = abs(step) * 2
+            coverage_check(np.ones((1, 1), dtype=np.uint8), (2, 2, 1, 1), step < 500,
+                           (x-origin, step, 0, y+origin, 0, -step))
+            return complete
+
+        with patch.object(free_basin, 'discover_resolutions', side_effect=discover), \
+             patch.object(free_basin, 'download_dem', side_effect=lambda o,b,c,p,**kw:p) as download, \
+             patch.object(free_basin, '_expand', side_effect=windows), \
+             patch('caumax_consulta.supervised_outlet.preliminary_grid', return_value='mdt25_source.tif') as preview, \
+             patch.object(free_basin, 'analyze_dem', side_effect=analyze):
+            result = build_free_basin(x, y, self.cache.name, step=100, standalone=True,
+                                      preview_session=ReviewSession())
+        self.assertIs(result, complete)
+        self.assertEqual(discovered, [25., 200., 500.])
+        self.assertEqual(computed, [100, 200, 500, 500])
+        self.assertEqual([call.args[0].resolution_m for call in download.call_args_list], [200., 500., 500.])
+        preview.assert_called_once()
+        self.assertEqual(free_basin._preview_resolution(windows[1], 100), 500)
 
     def test_truncated_result_never_returns_when_limit_is_reached(self):
         x, y = self.x, self.y

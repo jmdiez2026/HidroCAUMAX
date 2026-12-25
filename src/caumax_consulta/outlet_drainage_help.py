@@ -24,8 +24,8 @@ class DrainageHelpDialog(QDialog):
             <p align="center"><img src="{figure.as_uri()}" width="{figure_width}"
             alt="Esquema de los procedimientos de Supervisado, Oficial MITECO y MDT05"></p>
             <p><b>Supervisado.</b> Úsalo si quieres confirmar el ramal antes de aceptar.
-            La malla de 100 m estima la extensión. La red de 25 m propone un cierre que
-            puedes mover aguas arriba o abajo.</p>
+            La exploración comienza a 100 m. En extensiones grandes pasa a las mallas nativas de
+            200 o 500 m del IGN. La red de 25 m propone el cierre que puedes mover aguas arriba o abajo.</p>
             <p><b>Oficial MITECO.</b> Usa la red D8 oficial de España a 25 m como
             referencia común para comparar divisorias. Descarga las cotas después
             de delimitar la cuenca.</p>
