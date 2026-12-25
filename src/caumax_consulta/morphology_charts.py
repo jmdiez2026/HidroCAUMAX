@@ -35,7 +35,13 @@ def _font(p, size, bold=False):
     p.setPen(QColor(_INK))
 
 
-HIGHLIGHT = '#ed1554'
+HIGHLIGHT = '#ffd1e1'
+
+
+def _highlight_color(opacity):
+    color = QColor(HIGHLIGHT)
+    color.setAlphaF(max(0.,min(1.,float(opacity))))
+    return color
 
 
 def _ramp(count, network):
@@ -49,26 +55,28 @@ def _ramp(count, network):
 
 def _raster(image, colors, selected=-1):
     # A lookup rather than Qt's 8-bit palette keeps class 256 and above intact.
-    palette = [0]+[col.rgba() if selected < 0 else
-                   QColor(HIGHLIGHT if selected == i else '#dae3e6').rgba()
-                   for i,col in enumerate(colors)]
+    palette = [0]+[col.rgba() for col in colors]
+    if 0 <= selected < len(colors):
+        palette[selected+1] = QColor(HIGHLIGHT).rgba()
     pixels = np.ascontiguousarray(np.array(palette,np.uint32)[image])
     rows,cols = pixels.shape
     return QImage(pixels.data,cols,rows,4*cols,QImage.Format_ARGB32).copy()
 
 
-def _draw_classes(p,rect,grid,colors,selected,opacity):
-    p.setOpacity(opacity if selected < 0 else min(opacity,.63))
-    p.drawImage(rect,_raster(grid,colors,selected))
-    p.setOpacity(1.)
-    if selected >= 0:
-        # Draw an opaque, white-edged selection even over bright or busy terrain.
-        mask = (grid == selected+1).astype(np.uint8)
-        chosen = _raster(mask,[QColor(HIGHLIGHT)])
-        halo = _raster(mask,[QColor('white')])
-        for x,y in ((1,0),(-1,0),(0,1),(0,-1)):
-            p.drawImage(rect.translated(x,y),halo)
-        p.drawImage(rect,chosen)
+def _draw_mask(p,rect,mask,color):
+    p.save()
+    p.setRenderHint(QPainter.SmoothPixmapTransform,False)
+    p.drawImage(rect,_raster(mask.astype(np.uint8),[color]))
+    p.restore()
+
+
+def _draw_classes(p,rect,grid,colors,selected,opacity,*,highlight_opacity=1.):
+    p.save()
+    p.setOpacity(opacity)
+    p.drawImage(rect,_raster(grid,colors))
+    p.restore()
+    if 0 <= selected < len(colors) and highlight_opacity > 0:
+        _draw_mask(p,rect,grid==selected+1,_highlight_color(highlight_opacity))
 
 
 def draw_map(p, box, data, field=None, *, dimensions=False, network=False, selected=-1,
@@ -97,7 +105,7 @@ def mapped_rect(bounds, frame, scale, center):
 
 
 def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=None,
-                 backdrop=False,contours=None,perspective=False):
+                 backdrop=False,contours=None,perspective=False,*,highlight_opacity=1.):
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     west,south,east,north = data.extent
@@ -113,6 +121,8 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
     field = field or data.distributions[0]
     colors = ([QColor(c) for c in LANDFORM_COLORS] if field.name==GEOMORPHONS
               else _ramp(len(field.area),False))
+    highlight = _highlight_color(highlight_opacity)
+    show_selection = highlight.alpha() > 0
     opacity = (.18 if dimensions or network else (.43 if perspective else .56)) if backdrop else (
         .34 if network else .8 if dimensions else 1.)
     if network:
@@ -129,19 +139,20 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
             p.setOpacity(1.)
         if result and result.rows:
             transform = QTransform(scale,0,0,-scale,rect.left()-scale*west,rect.top()+scale*north)
+            outline = QPen(QColor('#1e5361'),1.)
             for i,(shape,col) in enumerate(zip(result.paths,_ramp(len(result.rows),True))):
-                fill = QColor(HIGHLIGHT if selected==i else '#e1eaeb' if selected>=0 else col)
-                fill.setAlpha(205 if selected==i else 155)
-                p.setPen(QPen(QColor('#1e5361'),1.))
-                p.setBrush(fill)
-                p.drawPath(transform.map(shape))
-    elif above is not None:
-        # The curve is cumulative. Show every mapped cell at or above this
-        # elevation, even when the histogram was reclassified independently.
-        grid = np.where(field.image>0,1+(data.elevations>=above).astype(np.uint8),0)
-        _draw_classes(p,rect,grid,_ramp(2,False),1,opacity)
+                col.setAlpha(155)
+                polygon = transform.map(shape)
+                p.fillPath(polygon,col)
+                if show_selection and selected==i:
+                    p.fillPath(polygon,highlight)
+                p.strokePath(polygon,outline)
     else:
-        _draw_classes(p,rect,field.image,colors,-1 if network or dimensions else selected,opacity)
+        class_index = -1 if dimensions or above is not None else selected
+        _draw_classes(p,rect,field.image,colors,class_index,opacity,highlight_opacity=highlight_opacity)
+        if above is not None and show_selection:
+            # Hipsometry selects a cumulative surface on the original ramp.
+            _draw_mask(p,rect,(field.image>0)&(data.elevations>=above),highlight)
     if contours is not None:
         from .morphology_contours import draw_contours
         bounds = mapped_rect(data.terrain.extent,rect,scale,((west+east)/2,(south+north)/2))
@@ -150,7 +161,9 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
         for i,row in enumerate(result.rows):
             for line in row.lines:
                 path(line,'#ffffff',3.6)
-                path(line,'#06377a' if selected in (-1,i) else '#81a9c5',3.3 if selected==i else 2.2)
+                path(line,'#06377a',2.2)
+                if show_selection and selected==i:
+                    path(line,highlight,2.2)
     for ring in data.outline:
         if backdrop:
             path(ring,'#ffffff',3.2)
@@ -159,9 +172,11 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
         path(data.course,'#ffffff',3.6)
         path(data.course,'#0064bf',2.2)
         path([data.origin,data.far],'#1b2b3d',2.2,Qt.DashLine)
-        endpoints = data.sections[data.widest if section is None else section][2:]
+        endpoints = data.sections[data.widest][2:]
         path(endpoints,'#ffffff',4)
-        path(endpoints,HIGHLIGHT if selected>=0 else '#9b2859',2.6)
+        path(endpoints,'#9b2859',2.6)
+        if show_selection and section is not None and 0 <= section < len(data.sections):
+            path(data.sections[section][2:],highlight,2.6)
         p.setPen(QPen(QColor('white'),1.8))
         p.setBrush(QColor('#9b2859'))
         pt = xy(data.high)
@@ -320,11 +335,14 @@ def _axes(p,box,rect,x_range,y_range,x_title,y_title,network,count):
     return x,y
 
 
-def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, metric=''):
+def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, metric='', *,
+              highlight_opacity=1.):
     p.save()
     try:
         p.setRenderHint(QPainter.Antialiasing)
         p.fillRect(box,QColor('white'))
+        highlight = _highlight_color(highlight_opacity)
+        show_selection = highlight.alpha() > 0
         rect = box.adjusted(64,14,-20,-40)
         network = mode==MODE
         forms = mode==GEOMORPHONS
@@ -400,15 +418,19 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
             points = [QPointF(x(t),y(v)) for t,v in zip(xs,values)]
             p.setPen(QPen(QColor('#007a80'),2))
             p.drawPolyline(QPolygonF(points))
-            i = data.widest if mode=='Dimensiones' and selected<0 else selected
-            if 0 <= i < len(points):
-                marker = points[i]
-                p.setPen(QPen(QColor(HIGHLIGHT),1,Qt.DashLine))
+            if mode=='Dimensiones' and 0 <= data.widest < len(points):
+                marker = points[data.widest]
+                widest = QColor('#9b2859')
+                p.setPen(QPen(widest,1,Qt.DashLine))
                 p.drawLine(marker,QPointF(marker.x(),rect.bottom()))
                 p.drawLine(marker,QPointF(rect.left(),marker.y()))
                 p.setPen(QPen(QColor('white'),1.6))
-                p.setBrush(QColor(HIGHLIGHT))
+                p.setBrush(widest)
                 p.drawEllipse(marker,5.,5.)
+            if show_selection and 0 <= selected < len(points):
+                p.setPen(Qt.NoPen)
+                p.setBrush(highlight)
+                p.drawEllipse(points[selected],5.,5.)
         else:
             step = rect.width()/len(values)
             colors = ([QColor(c) for c in LANDFORM_COLORS] if forms else _ramp(len(values),network))
@@ -416,12 +438,15 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
             points = [QPointF(rect.left()+(i+.5)*step,y(v)) for i,v in enumerate(values)]
             for i,pt in enumerate(points):
                 p.fillRect(QRectF(rect.left()+i*step+gap,pt.y(),max(1.,step-2*gap),rect.bottom()-pt.y()),
-                           colors[i] if selected < 0 else QColor('#cfdee2'))
-            if 0 <= selected < len(values):
+                           colors[i])
+            if show_selection and 0 <= selected < len(values):
                 pt = points[selected]
                 h = max(2.,rect.bottom()-pt.y())
-                width = max(2.,step-2*gap)
-                p.fillRect(QRectF(pt.x()-width/2,rect.bottom()-h,width,h),QColor(HIGHLIGHT))
+                width = max(1.,step-2*gap)
+                # Keep the existing one-pixel marker legible for narrow bins.
+                if step < 1.:
+                    p.setRenderHint(QPainter.Antialiasing,False)
+                p.fillRect(QRectF(rect.left()+selected*step+gap,rect.bottom()-h,width,h),highlight)
         return PlotHit(rect,points,bars)
     finally:
         p.restore()

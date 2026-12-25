@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
-from qgis.PyQt.QtCore import QRectF
+from qgis.PyQt.QtCore import QPointF, QRectF
 from qgis.PyQt.QtGui import QColor, QImage, QPainter
 
 import test_free_basin_chain as fixture
@@ -29,31 +29,41 @@ class MorphologyChartClasses(unittest.TestCase):
             self.assertEqual(plain.pixelColor(x,0),colors[index-1])
         selected = charts._raster(grid,colors,selected=255)
         self.assertEqual(selected.pixelColor(0,0).alpha(),0)
+        self.assertEqual(charts.HIGHLIGHT, '#ffd1e1')
         self.assertEqual(selected.pixelColor(3,0),QColor(charts.HIGHLIGHT))
-        self.assertNotEqual(selected.pixelColor(2,0),selected.pixelColor(3,0))
-        self.assertEqual(selected.pixelColor(2,0),selected.pixelColor(4,0))
+        for x in (1, 2, 4, 5):
+            self.assertEqual(selected.pixelColor(x,0),plain.pixelColor(x,0))
 
-    def test_selected_class_is_opaque_over_translucent_terrain_texture(self):
-        image = QImage(40,10,QImage.Format_ARGB32)
-        image.fill(0)
-        painter = QPainter(image)
-        try:
-            grid = np.array([[0,1,256,257]],np.uint16)
-            charts._draw_classes(painter,QRectF(image.rect()),grid,charts._ramp(257,False),255,.4)
-        finally:
-            painter.end()
-        self.assertEqual(image.pixelColor(5,5).alpha(),0)
-        self.assertTrue(0 < image.pixelColor(15,5).alpha() < 255)
-        self.assertEqual(image.pixelColor(19,5),QColor('white'))
-        self.assertEqual(image.pixelColor(25,5),QColor(charts.HIGHLIGHT))
+    def test_class_highlight_opacity_leaves_surrounding_texture_unchanged(self):
+        grid = np.array([[0,1,256,257]],np.uint16)
+        colors = charts._ramp(257,False)
+        def render(selected, opacity):
+            image = QImage(40,10,QImage.Format_ARGB32)
+            image.fill(0)
+            painter = QPainter(image)
+            try:
+                charts._draw_classes(painter,QRectF(image.rect()),grid,colors,selected,.4,
+                                     highlight_opacity=opacity)
+            finally:
+                painter.end()
+            return image
 
-    def basin(self):
+        plain = render(-1, 1.)
+        self.assertEqual(render(255, 0.), plain)
+        selected = render(255, 1.)
+        self.assertEqual(selected.pixelColor(5,5).alpha(),0)
+        self.assertTrue(0 < selected.pixelColor(15,5).alpha() < 255)
+        self.assertEqual(selected.pixelColor(19,5),plain.pixelColor(19,5))
+        self.assertEqual(selected.pixelColor(35,5),plain.pixelColor(35,5))
+        self.assertEqual(selected.pixelColor(25,5),QColor(charts.HIGHLIGHT))
+
+    def basin(self, altitude_width=.1):
         f = fixture.FreeBasinChain()
         self.addCleanup(f.doCleanups)
         f.setUp()
         s = f.source
         data = morph.calculate(s.analysis,s.dem_path,s.directions_path,
-                               widths={'Altitud':.1,'TRI de Riley':.25,'Pendiente D8':.5})
+                               widths={'Altitud':altitude_width,'TRI de Riley':.25,'Pendiente D8':.5})
         return data,s.analysis,f.directory
 
     def test_plot_highlights_a_subpixel_bar(self):
@@ -69,6 +79,34 @@ class MorphologyChartClasses(unittest.TestCase):
             painter.end()
         self.assertTrue(any(image.pixelColor(x,int(hit.rect.bottom())-1)==QColor(charts.HIGHLIGHT)
                             for x in range(image.width())))
+
+    def test_plot_highlight_opacity_leaves_other_bars_unchanged(self):
+        data, analysis, _ = self.basin(5.)
+        altitude = data.distributions[0]
+        occupied = np.flatnonzero(altitude.area)
+        self.assertGreater(len(occupied), 1)
+        selected, other = int(occupied[0]), int(occupied[-1])
+
+        def render(index, opacity):
+            image = QImage(310,180,QImage.Format_ARGB32)
+            image.fill(0)
+            painter = QPainter(image)
+            try:
+                hit = charts.draw_plot(painter,QRectF(image.rect()),data,analysis,'Altitud',altitude,
+                                       index,highlight_opacity=opacity)
+            finally:
+                painter.end()
+            return image, hit
+
+        plain, _ = render(-1, 1.)
+        hidden, _ = render(selected, 0.)
+        self.assertEqual(hidden, plain)
+        opaque, hit = render(selected, 1.)
+        for index in (selected, other):
+            top = hit.points[index]
+            pixel = QPointF(top.x(), (top.y()+hit.rect.bottom())/2).toPoint()
+            expected = QColor(charts.HIGHLIGHT) if index == selected else plain.pixelColor(pixel)
+            self.assertEqual(opaque.pixelColor(pixel), expected)
 
     def test_pdf_maps_clip_the_surrounding_terrain_to_their_frame(self):
         data,_,_ = self.basin()

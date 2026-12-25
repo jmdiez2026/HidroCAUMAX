@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.327'
+REVISION = '1.0.328'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -865,13 +865,13 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
 ]))
 ADDITIONS.append(('Morfología avanzada de la cuenca', [
-    para('Abre <b>Morfometría → Morfología avanzada de la cuenca</b> desde cierre libre, Método racional o Caudales máximos. Pulsa en el mapa 2D o 3D, la gráfica o la tabla para localizar una zona.'),
+    para('Abre <b>Morfometría → Morfología avanzada de la cuenca</b>. Pulsa en el mapa, la gráfica o la tabla. Solo la selección cambia a rosa claro. <b>Transparencia del resaltado</b> (0–100 %, inicial 15 %) actúa en la gráfica, las vistas 2D y 3D y la capa de QGIS.'),
     Image(str(FIGURES / 'morfologia-avanzada.png'), width=374, height=374 * 900 / 1430),
     para('Define las franjas y las curvas de nivel', 'h2'),
     para('En <b>Altitud</b>, <b>Pendiente D8</b> o <b>TRI de Riley</b>, fija la <b>Amplitud</b> y pulsa Intro. El límite superior pasa a la franja siguiente, salvo el máximo. <b>Auto</b> recupera las clases. Activa <b>Curvas de nivel</b> y fija la equidistancia en metros.'),
     para('En <b>Altimetría 3D</b>, usa la rueda y pulsa <b>Girar</b>. El detalle se adapta a la pantalla y al zoom. El sombreado realza las laderas, el canto es más fino y los cauces y la divisoria se ven más nítidos. Se mantienen las mediciones y el enlace con QGIS.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),
-    para('En <b>Cuenca delineado</b>, el enlace con QGIS es automático. Al pulsar en el mapa se conserva el encuadre. En SNCZI e IC-5.2 pulsa <b>Ver en QGIS</b> y <b>Seleccionar en QGIS</b>. <b>Ver en QGIS</b> muestra u oculta la misma capa. Ocultarla pausa la selección en QGIS y conserva la del visor. <b>Esc</b> recupera la herramienta anterior.'),
+    para('En <b>Cuenca delineado</b>, QGIS se enlaza al abrir sin cambiar el encuadre. En SNCZI e IC-5.2 pulsa <b>Ver en QGIS</b> y <b>Seleccionar en QGIS</b>. Ocultar la capa con <b>Ver en QGIS</b> pausa los clics en QGIS y conserva la selección del visor. <b>Esc</b> recupera la herramienta anterior.'),
     para('En <b>Geomorphons</b>, compara las diez formas del relieve en ha, m² o porcentaje. El cálculo usa ocho direcciones, un radio de cinco celdas y 1° de planitud.'),
     para('En <b>Pfafstetter · MITECO</b>, el WMS identifica la cuenca y subcuenca del cierre. <b>Entorno WMS</b> muestra los ríos cercanos. El WFS aporta las geometrías que se recortan a la divisoria. En la fila 2 del ejemplo, el Guadarrama recorre 2.774,98 m dentro de ella.'),
     para('<b>Análisis IA</b> muestra un resumen local de la selección. Solo <b>Enviar resumen a la IA</b> comparte ese texto con Pollinations, sin mapas ni coordenadas. Contrasta los resultados en QGIS.'),

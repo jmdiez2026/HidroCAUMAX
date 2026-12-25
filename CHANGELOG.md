@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Morfología avanzada de la cuenca**, el rosa claro señala solo la selección y se conservan los demás colores. El deslizador **Transparencia del resaltado** va del 0 al 100 % y parte del 15 %. El ajuste se aplica al gráfico, a las vistas 2D y 3D y a la capa de QGIS.
+
 - En **Morfología avanzada de la cuenca → Altimetría 3D**, la perspectiva ajusta el detalle a la escala de pantalla y al zoom. La divisoria y los cauces se ven más definidos, el sombreado realza las laderas y el canto del terreno es más discreto. Las mediciones conservan la malla original y la selección sigue vinculada.
 
 - En cierre libre, **SNCZI** e **IC-5.2**, **Ver en QGIS** muestra u oculta la capa de morfología sin eliminarla. Al ocultarla se pausa la selección en QGIS y se conserva la del visor.

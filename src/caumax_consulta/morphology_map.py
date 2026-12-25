@@ -234,7 +234,9 @@ class BasinMap(QWidget):
             self.mesh = Perspective(data.terrain, data.extent, self.angle, resolution=resolution)
             self.cache = None
         contours = self.dialog.contours
-        key = (self.dialog.mode.currentIndex(),args[3],contours.interval if contours else None)
+        opacity = self.dialog.highlight_opacity
+        key = (self.dialog.mode.currentIndex(),args[3],contours.interval if contours else None,
+               opacity if args[3]>=0 else None)
         if not self.cache or self.cache[0]!=key:
             west,south,east,north = data.terrain.extent
             left,bottom,right,top = data.extent
@@ -248,7 +250,8 @@ class BasinMap(QWidget):
                 painter.scale(stroke,stroke)
                 frame = QRectF(0,0,texture.width()/stroke,texture.height()/stroke)
                 rect = mapped_rect(data.extent,frame,factor/stroke,((west+east)/2,(south+north)/2))
-                paint_layers(painter,rect,data,*args,backdrop=True,contours=contours,perspective=True)
+                paint_layers(painter,rect,data,*args,backdrop=True,contours=contours,perspective=True,
+                             highlight_opacity=opacity)
             finally:
                 painter.end()
             self.cache = key,self.mesh.render(texture)
@@ -292,7 +295,8 @@ class BasinMap(QWidget):
                     p.drawImage(place(data.terrain.extent),self.base)
             p.setRenderHint(QPainter.SmoothPixmapTransform,False)
             if gain is None:
-                paint_layers(p,place(data.extent),data,*args,backdrop=mode!='plain',contours=d.contours)
+                paint_layers(p,place(data.extent),data,*args,backdrop=mode!='plain',contours=d.contours,
+                             highlight_opacity=d.highlight_opacity)
             map_key(p,box,data,d.field,args[2],scale,gain,True,self.angle)
             if mode=='satellite':
                 label = self.message or GOOGLE_SERVICE.attribution

@@ -73,12 +73,12 @@ class OutletReviewDialog(QDialog):
         self.reset = QPushButton('Volver a la propuesta', self)
         self.confirm = QPushButton('Aceptar cierre', self)
         cancel = QPushButton('Cancelar', self)
-        for button, icon in ((self.up, 'up'), (self.down, 'down'), (self.reset, 'reset'),
-                             (self.confirm, 'accept'), (cancel, 'cancel')):
+        actions = ((self.up, 'up'), (self.down, 'down'), (self.reset, 'reset'),
+                   (self.confirm, 'accept'), (cancel, 'cancel'))
+        for button, icon in actions:
             button.setIcon(QIcon(str(ICONS / f'review-{icon}.svg')))
             button.setIconSize(QSize(16, 16))
             button.setAutoDefault(False)
-            row.addWidget(button)
         self.confirm.setStyleSheet(
             'QPushButton { background-color: #d7efdb; color: #174e34; border: 1px solid #78ad85; '
             'border-radius: 3px; padding: 2px 6px; } '
@@ -86,6 +86,10 @@ class OutletReviewDialog(QDialog):
             'QPushButton:pressed { background-color: #b4dbbf; } '
             'QPushButton:focus { border-color: #277346; } '
             'QPushButton:disabled { background-color: #eef1ee; color: #707d73; border-color: #cdd7cf; }')
+        action_height = self.confirm.sizeHint().height()
+        for button, _ in actions:
+            button.setFixedHeight(action_height)
+            row.addWidget(button)
         self.up.clicked.connect(lambda: self.move_to(self.branch.currentData()))
         self.down.clicked.connect(lambda: self.move_to(network.downstream[self.point]))
         self.reset.clicked.connect(lambda: self.move_to(network.proposed))

@@ -47,7 +47,7 @@ def render_plan(dialog, destination):
             painter.drawImage(rect(data.terrain.extent),image(data.terrain.pixels))
             painter.setRenderHint(QPainter.SmoothPixmapTransform,False)
         paint_layers(painter,rect(data.extent),data,*options(dialog),backdrop=mode!='plain',
-                     contours=dialog.contours)
+                     contours=dialog.contours,highlight_opacity=dialog.highlight_opacity)
     finally:
         painter.end()
     ptr = canvas.constBits()
@@ -230,7 +230,8 @@ class MorphologyLayer:
         if interval:
             name += (' · Curvas cada '+format(interval,'g').replace('.',',')+' m')
         # Separate files keep layers already saved in a project usable on Windows.
-        path = self.folder/f'{mode}_{d.mode.currentIndex()}_{d.selected}_{interval}.tif'
+        transparency = f'_{d.highlight_transparency.value()}' if d.selected>=0 else ''
+        path = self.folder/f'{mode}_{d.mode.currentIndex()}_{d.selected}_{interval}{transparency}.tif'
         if not path.exists():
             self.folder.mkdir(parents=True,exist_ok=True)
             temp = self.folder/(uuid4().hex+'.tif')

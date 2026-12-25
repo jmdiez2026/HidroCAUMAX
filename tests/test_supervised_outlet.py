@@ -130,6 +130,7 @@ class SupervisedOutletTests(unittest.TestCase):
         self.assertEqual([button.text() for button in buttons],
                          ['Aguas arriba', 'Aguas abajo', 'Volver a la propuesta', 'Aceptar cierre', 'Cancelar'])
         self.assertTrue(all(not button.icon().isNull() for button in buttons))
+        self.assertEqual({button.height() for button in buttons}, {dialog.confirm.sizeHint().height()})
         buttons[-1].click()
         self.assertEqual(dialog.result(), QDialog.Rejected)
         self.assertIsNone(dialog.displacement.scene())

@@ -134,6 +134,7 @@ class MorphologyLinkTests(unittest.TestCase):
         for basin in self.dialogs:
             with self.subTest(method=basin.query.source_kind):
                 d = self.open_viewer(basin)
+                d.highlight_transparency.setValue(0)
                 d.interval.setValue(2.)
                 self.wait(d)
                 self.assertEqual(d.table.rowCount(),6)
@@ -271,6 +272,7 @@ class MorphologyLinkTests(unittest.TestCase):
         for basin in self.dialogs:
             with self.subTest(method=basin.query.source_kind):
                 d = self.open_viewer(basin)
+                d.highlight_transparency.setValue(0)
                 d.interval.setValue(2.)
                 self.wait(d)
                 self.sample_classification(d)
@@ -337,6 +339,10 @@ class MorphologyLinkTests(unittest.TestCase):
         self.assertTrue(d.pick.isChecked())
         layer = f.project.mapLayer(d.link.layer_id)
         self.assertIsNotNone(layer)
+        slider = d.highlight_transparency
+        self.assertEqual((slider.minimum(), slider.maximum(), slider.value()), (0, 100, 15))
+        slider.setValue(0)
+        self.wait(d)
         self.assertEqual(qgis_view(), view)
         self.assertEqual(visible_bands(), bands)
 
@@ -351,20 +357,32 @@ class MorphologyLinkTests(unittest.TestCase):
             pixel = raster.ReadAsArray(int((x-west)/dx), int((y-north)/dy), 1, 1)
             return QColor(*(int(channel) for channel in pixel[:3, 0, 0]))
 
+        def chart_color(index):
+            chart = d.chart.grab().toImage()
+            top = d.chart.hit.points[index]
+            bar = QPointF(top.x(), (top.y()+d.chart.hit.rect.bottom())/2).toPoint()
+            return chart.pixelColor(bar*chart.devicePixelRatio())
+
+        def map_color(row, col):
+            point = self.position(d, row, col)
+            preview = d.map.grab().toImage()
+            return preview.pixelColor(point*preview.devicePixelRatio())
+
         def assert_linked(row, col):
             self.wait(d)
             index = int(d.field.image[row, col])-1
             self.assertEqual(d.selected, index)
             self.assertEqual(d.table.currentRow(), index)
-            chart = d.chart.grab().toImage()
-            top = d.chart.hit.points[index]
-            bar = QPointF(top.x(), (top.y()+d.chart.hit.rect.bottom())/2).toPoint()
-            self.assertEqual(chart.pixelColor(bar*chart.devicePixelRatio()), QColor(HIGHLIGHT))
+            self.assertEqual(chart_color(index), QColor(HIGHLIGHT))
             self.assertEqual(layer_color(row, col), QColor(HIGHLIGHT))
             self.assertEqual(qgis_view(), view)
             self.assertEqual(visible_bands(), bands)
 
-        original_color = layer_color(2, 1)
+        def colors_at(row, col):
+            return map_color(row, col), chart_color(int(d.field.image[row, col])-1), layer_color(row, col)
+
+        original_colors = colors_at(2, 1)
+        other_colors = colors_at(0, 0)
         x, y = coordinates(0, 0)
         pixel = picker.toCanvasCoordinates(QgsPointXY(x, y))
         self.assertTrue(canvas.viewport().rect().contains(pixel))
@@ -376,15 +394,31 @@ class MorphologyLinkTests(unittest.TestCase):
                 d.background.setCurrentIndex(d.background.findData(background))
                 self.click_cell(d, *cell)
                 assert_linked(*cell)
+                if background == '3d':
+                    highlighted = map_color(*cell)
+                    slider.setValue(100)
+                    self.assertNotEqual(map_color(*cell), highlighted)
+                    slider.setValue(0)
+                    self.assertEqual(map_color(*cell), highlighted)
 
         d.background.setCurrentIndex(d.background.findData('plain'))
         d.chart.grab()
         self.assertEqual(d.field.image[2, 1], 6)
         QTest.mouseClick(d.chart, Qt.LeftButton, pos=d.chart.hit.points[5].toPoint())
         assert_linked(2, 1)
-        selected = d.map.grab().toImage()
-        point = self.position(d, 2, 1)
-        self.assertEqual(selected.pixelColor(point*selected.devicePixelRatio()), QColor(HIGHLIGHT))
+        self.assertEqual(map_color(2, 1), QColor(HIGHLIGHT))
+        self.assertEqual(colors_at(0, 0), other_colors)
+
+        slider.setValue(100)
+        self.wait(d)
+        self.assertEqual(d.selected, 5)
+        self.assertTrue(d.table.item(5, 0).isSelected())
+        self.assertEqual(colors_at(2, 1), original_colors)
+        self.assertEqual(colors_at(0, 0), other_colors)
+        self.assertEqual(qgis_view(), view)
+        slider.setValue(0)
+        assert_linked(2, 1)
+        self.assertEqual(map_color(2, 1), QColor(HIGHLIGHT))
 
         drag_start = picker.toCanvasCoordinates(QgsPointXY(*coordinates(2, 1)))
         self.assertGreater((pixel-drag_start).manhattanLength(), 10)
@@ -397,13 +431,7 @@ class MorphologyLinkTests(unittest.TestCase):
         self.wait(d)
         self.assertEqual(d.selected, -1)
         self.assertFalse(d.table.selectedItems())
-        self.assertEqual(layer_color(2, 1), original_color)
-        unselected = d.map.grab().toImage()
-        self.assertNotEqual(unselected.pixelColor(point*unselected.devicePixelRatio()), QColor(HIGHLIGHT))
-        chart = d.chart.grab().toImage()
-        top = d.chart.hit.points[5]
-        bar = QPointF(top.x(), (top.y()+d.chart.hit.rect.bottom())/2).toPoint()
-        self.assertNotEqual(chart.pixelColor(bar*chart.devicePixelRatio()), QColor(HIGHLIGHT))
+        self.assertEqual(colors_at(2, 1), original_colors)
         self.assertEqual(qgis_view(), view)
         self.assertEqual(visible_bands(), bands)
 
@@ -501,6 +529,7 @@ class MorphologyLinkTests(unittest.TestCase):
 
     def test_hypsometry_uses_cumulative_elevations_even_with_one_histogram_bin(self):
         d = self.open_viewer(self.dialogs[0])
+        d.highlight_transparency.setValue(0)
         d.interval.setValue(100.)
         self.wait(d)
         self.assertEqual(len(d.field.area),1)

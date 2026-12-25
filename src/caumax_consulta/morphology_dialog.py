@@ -6,7 +6,7 @@ from qgis.PyQt.QtCore import QEvent, QLocale, QRectF, Qt
 from qgis.PyQt.QtGui import QColor, QPainter
 from qgis.PyQt.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
     QDoubleSpinBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton,
-    QSplitter, QTableWidget, QTableWidgetItem, QToolTip, QVBoxLayout, QWidget)
+    QSlider, QSplitter, QTableWidget, QTableWidgetItem, QToolTip, QVBoxLayout, QWidget)
 
 from .basin_morphology import calculate, distribution_edges, reclassify
 from .contour_levels import suggest_contour_interval
@@ -14,7 +14,7 @@ from .morphology_ai import MorphologyAI
 from .morphology_contours import build_contours
 from .drainage_threshold import recommended_threshold
 from .flow_quantiles import is_free_basin_query
-from .morphology_charts import draw_plot, export, fmt, _ramp
+from .morphology_charts import HIGHLIGHT, draw_plot, export, fmt, _ramp
 from .morphology_map import BasinMap
 from .morphology_geomorphons import (
     GEOMORPHONS, Geomorphons, LANDFORMS, LANDFORM_COLORS, calculate_forms, scale_description,
@@ -91,7 +91,7 @@ class _Chart(QWidget):
             mode = d.mode.currentText()
             rect = QRectF(self.rect())
             self.hit = draw_plot(painter,rect,d.data,d.analysis,mode,d.field,d.active_row,d.relative.isChecked(),
-                      d.plot_metric.currentText())
+                      d.plot_metric.currentText(),highlight_opacity=d.highlight_opacity)
         finally:
             painter.end()
 
@@ -185,6 +185,21 @@ class MorphologyDialog(QDialog):
         for control in (self.interval_label,self.interval,self.automatic):
             settings.addWidget(control)
         settings.addStretch()
+        transparency_label = QLabel('Transparencia del resaltado',self)
+        self.highlight_transparency = QSlider(Qt.Horizontal,self)
+        self.highlight_transparency.setRange(0,100)
+        self.highlight_transparency.setValue(15)
+        self.highlight_transparency.setFixedWidth(104)
+        self.highlight_transparency.setAccessibleName(transparency_label.text())
+        self.highlight_transparency.setToolTip('Con 0 % el resaltado es opaco. Con 100 % es invisible.')
+        transparency_label.setBuddy(self.highlight_transparency)
+        self.highlight_percentage = QLabel('15 %',self)
+        self.highlight_percentage.setMinimumWidth(self.highlight_percentage.fontMetrics().horizontalAdvance('100 %'))
+        self.highlight_percentage.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
+        self.highlight_transparency.valueChanged.connect(self._change_highlight_transparency)
+        for control in (transparency_label,self.highlight_transparency,self.highlight_percentage):
+            settings.addWidget(control)
+        settings.addStretch()
         self.show_contours = QCheckBox('Curvas de nivel',self)
         self.show_contours.setToolTip('Curvas interpoladas en el MDT de la vista. Se rotula cada quinta cota.')
         self.contour_interval = _Interval(self)
@@ -256,7 +271,7 @@ class MorphologyDialog(QDialog):
         self.table.viewportEntered.connect(lambda: self.preview_row(None))
         self.table.viewport().installEventFilter(self)
         self.table.setAlternatingRowColors(True)
-        self.table.setStyleSheet('QTableWidget {selection-background-color:#be1746; selection-color:white;}')
+        self.table.setStyleSheet(f'QTableWidget {{selection-background-color:{HIGHLIGHT}; selection-color:#203449;}}')
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -314,6 +329,17 @@ class MorphologyDialog(QDialog):
         if self.mode.currentText()=='Dimensiones':
             return self.hovered-len(self.data.dimensions)
         return self.hovered
+
+    @property
+    def highlight_opacity(self):
+        return (100-self.highlight_transparency.value())/100
+
+    def _change_highlight_transparency(self,value):
+        self.highlight_percentage.setText(f'{value} %')
+        self.map.update()
+        self.chart.update()
+        if self.link and self.selected>=0:
+            self.link.schedule()
 
     def eventFilter(self,obj,event):
         if obj is self.table.viewport() and event.type()==QEvent.Leave:
