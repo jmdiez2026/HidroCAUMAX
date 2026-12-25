@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado → Morfología avanzada de la cuenca**, el enlace con QGIS se activa al abrir el visor. Un clic en el mapa de QGIS, la vista 2D o 3D, la gráfica o la tabla actualiza la misma selección y conserva el encuadre. Pulsa **Esc** en el mapa de QGIS o desmarca **Seleccionar en QGIS** para recuperar la herramienta anterior. En **SNCZI** e **IC-5.2**, pulsa **Ver en QGIS** y luego **Seleccionar en QGIS**. Se retiran del mapa los recuadros del perfil y de la hipsometría.
+
 - En **Cuenca delineado → Análisis de cuenca**, el selector ofrece **500, 100, 25, 5 y 2 m**, además de **200 m** cuando el delineado parte de MDT500. El MDT500 es nativo del IGN y el de 100 m promedia bloques de **4 × 4 celdas del MDT25**. Los proyectos anteriores recuperan su resolución guardada, incluidas las mallas de 1 y 0,5 m.
 
 - En **Cuenca delineado**, **SHP de puntos** se abre dentro del selector. El cierre elegido se muestra con un marcador temporal en el mapa, sin incorporar capas ni grupos de referencia. Al abrir proyectos QGIS, se retiran los grupos antiguos **HidroCAUMAX · Referencias del cierre** creados por el selector y se conservan los archivos de origen.
@@ -40,7 +42,7 @@
 
 - **Revisar cierre** muestra los símbolos del mapa en la leyenda. Una línea amarilla discontinua une el clic con el cierre propuesto y se actualiza al recorrer el cauce. Las áreas y el desplazamiento usan coma decimal. Los cinco botones llevan iconos y **Cancelar** queda a la derecha.
 
-- En **Morfología avanzada de la cuenca → Geomorphons**, explora diez formas del relieve con áreas y porcentajes en una gráfica y una tabla vinculadas al mapa 2D o 3D. Pulsa **Ver en QGIS** y activa **Seleccionar en QGIS** para seleccionar también desde la capa.
+- En **Morfología avanzada de la cuenca → Geomorphons**, explora diez formas del relieve con áreas y porcentajes en una gráfica y una tabla vinculadas al mapa 2D o 3D.
 
 - En **Morfología avanzada de la cuenca → Pfafstetter · MITECO**, consulta la cuenca principal, las subcuencas y los ríos de la clasificación oficial española. El WMS identifica el cierre y dibuja el entorno. Las geometrías WFS permiten medir en QGIS la superficie y la longitud de cauce dentro de la divisoria. Pulsa una barra, una fila o el mapa para localizar el tramo. En la vista 3D independiente, usa **Hidrología → Consultar Pfafstetter**.
 

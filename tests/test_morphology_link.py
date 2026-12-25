@@ -6,8 +6,8 @@ from unittest.mock import patch
 import numpy as np
 from osgeo import gdal
 from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, Qt
-from qgis.core import QgsPointXY
-from qgis.gui import QgsMapMouseEvent
+from qgis.core import QgsPointXY, QgsRectangle
+from qgis.gui import QgsMapMouseEvent, QgsMapToolPan, QgsRubberBand
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtTest import QTest
 
@@ -118,6 +118,8 @@ class MorphologyLinkTests(unittest.TestCase):
                 self.assertIs(picker,d.link.picker)
                 west,_,_,north = d.data.extent
                 pixel = picker.toCanvasCoordinates(QgsPointXY(west+37.5,north-37.5))
+                press = QgsMapMouseEvent(canvas,QEvent.MouseButtonPress,pixel,Qt.LeftButton,Qt.LeftButton)
+                picker.canvasPressEvent(press)
                 event = QgsMapMouseEvent(canvas,QEvent.MouseButtonRelease,pixel,Qt.LeftButton)
                 picker.canvasReleaseEvent(event)
                 self.assertEqual(d.selected,int(forms.image[1,1])-1)
@@ -303,6 +305,124 @@ class MorphologyLinkTests(unittest.TestCase):
                         self.assertIsNotNone(d.chart.hit)
                 d.close()
                 basin.close()
+
+    def test_free_basin_selection_stays_linked_without_reframing_qgis(self):
+        f = self.fixture
+        f.query = replace(f.query, flow=None, period=None, source_kind='free_basin')
+        basin = f.make_dialog()
+        canvas = f.canvas
+        canvas.resize(540, 420)
+        canvas.setExtent(QgsRectangle(f.query.x-190, f.query.y-120,
+                                      f.query.x+160, f.query.y+130))
+        canvas.setRotation(13)
+        canvas.show()
+        previous_tool = QgsMapToolPan(canvas)
+        canvas.setMapTool(previous_tool)
+        def qgis_view():
+            return (QgsRectangle(canvas.extent()), QgsPointXY(canvas.center()),
+                    canvas.scale(), canvas.rotation(), canvas.mapSettings().destinationCrs())
+
+        def visible_bands():
+            return [band.asGeometry().asWkt() for band in canvas.scene().items()
+                    if isinstance(band, QgsRubberBand) and band.isVisible()]
+
+        view = qgis_view()
+        bands = visible_bands()
+        d = self.open_viewer(basin)
+        d.interval.setValue(2.)
+        self.wait(d)
+        self.assertIsNotNone(d.link, d.status.text())
+        picker = canvas.mapTool()
+        self.assertIs(picker, d.link.picker)
+        self.assertTrue(d.pick.isChecked())
+        layer = f.project.mapLayer(d.link.layer_id)
+        self.assertIsNotNone(layer)
+        self.assertEqual(qgis_view(), view)
+        self.assertEqual(visible_bands(), bands)
+
+        def coordinates(row, col):
+            west, _, _, north = d.data.extent
+            return west+25*(col+.5), north-25*(row+.5)
+
+        def layer_color(row, col):
+            x, y = coordinates(row, col)
+            raster = gdal.Open(layer.source())
+            west, dx, _, north, _, dy = raster.GetGeoTransform()
+            pixel = raster.ReadAsArray(int((x-west)/dx), int((y-north)/dy), 1, 1)
+            return QColor(*(int(channel) for channel in pixel[:3, 0, 0]))
+
+        def assert_linked(row, col):
+            self.wait(d)
+            index = int(d.field.image[row, col])-1
+            self.assertEqual(d.selected, index)
+            self.assertEqual(d.table.currentRow(), index)
+            chart = d.chart.grab().toImage()
+            top = d.chart.hit.points[index]
+            bar = QPointF(top.x(), (top.y()+d.chart.hit.rect.bottom())/2).toPoint()
+            self.assertEqual(chart.pixelColor(bar*chart.devicePixelRatio()), QColor(HIGHLIGHT))
+            self.assertEqual(layer_color(row, col), QColor(HIGHLIGHT))
+            self.assertEqual(qgis_view(), view)
+            self.assertEqual(visible_bands(), bands)
+
+        original_color = layer_color(2, 1)
+        x, y = coordinates(0, 0)
+        pixel = picker.toCanvasCoordinates(QgsPointXY(x, y))
+        self.assertTrue(canvas.viewport().rect().contains(pixel))
+        QTest.mouseClick(canvas.viewport(), Qt.LeftButton, pos=pixel)
+        assert_linked(0, 0)
+
+        for background, cell in [('plain', (0, 2)), ('3d', (1, 2))]:
+            with self.subTest(background=background):
+                d.background.setCurrentIndex(d.background.findData(background))
+                self.click_cell(d, *cell)
+                assert_linked(*cell)
+
+        d.background.setCurrentIndex(d.background.findData('plain'))
+        d.chart.grab()
+        self.assertEqual(d.field.image[2, 1], 6)
+        QTest.mouseClick(d.chart, Qt.LeftButton, pos=d.chart.hit.points[5].toPoint())
+        assert_linked(2, 1)
+        selected = d.map.grab().toImage()
+        point = self.position(d, 2, 1)
+        self.assertEqual(selected.pixelColor(point*selected.devicePixelRatio()), QColor(HIGHLIGHT))
+
+        drag_start = picker.toCanvasCoordinates(QgsPointXY(*coordinates(2, 1)))
+        self.assertGreater((pixel-drag_start).manhattanLength(), 10)
+        QTest.mousePress(canvas.viewport(), Qt.LeftButton, pos=drag_start)
+        QTest.mouseMove(canvas.viewport(), pixel)
+        QTest.mouseRelease(canvas.viewport(), Qt.LeftButton, pos=pixel)
+        assert_linked(2, 1)
+
+        d.reset.click()
+        self.wait(d)
+        self.assertEqual(d.selected, -1)
+        self.assertFalse(d.table.selectedItems())
+        self.assertEqual(layer_color(2, 1), original_color)
+        unselected = d.map.grab().toImage()
+        self.assertNotEqual(unselected.pixelColor(point*unselected.devicePixelRatio()), QColor(HIGHLIGHT))
+        chart = d.chart.grab().toImage()
+        top = d.chart.hit.points[5]
+        bar = QPointF(top.x(), (top.y()+d.chart.hit.rect.bottom())/2).toPoint()
+        self.assertNotEqual(chart.pixelColor(bar*chart.devicePixelRatio()), QColor(HIGHLIGHT))
+        self.assertEqual(qgis_view(), view)
+        self.assertEqual(visible_bands(), bands)
+
+        d.pick.click()
+        self.assertIs(canvas.mapTool(), previous_tool)
+        d.pick.click()
+        self.assertIs(canvas.mapTool(), d.link.picker)
+        QTest.keyClick(canvas.viewport(), Qt.Key_Escape)
+        self.assertIs(canvas.mapTool(), previous_tool)
+        self.assertFalse(d.pick.isChecked())
+        self.assertTrue(d.isVisible())
+        d.pick.click()
+        self.assertIs(canvas.mapTool(), d.link.picker)
+        d.hide()
+        self.assertIs(canvas.mapTool(), previous_tool)
+        d.show()
+        self.assertIs(canvas.mapTool(), d.link.picker)
+        d.close()
+        self.assertIs(canvas.mapTool(), previous_tool)
 
     def test_width_errors_keep_the_active_selection_and_valid_contours(self):
         d = self.open_viewer(self.dialogs[0])

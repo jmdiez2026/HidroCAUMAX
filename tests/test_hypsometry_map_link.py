@@ -11,6 +11,7 @@ import numpy as np
 from osgeo import gdal
 from qgis.PyQt.QtCore import QPoint, Qt
 from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QGraphicsSimpleTextItem
 from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsPointXY, QgsRectangle
 from qgis.gui import QgsMapToolEmitPoint, QgsMapToolPan
 
@@ -61,6 +62,8 @@ class HypsometryMapLinkTests(unittest.TestCase):
 
     def open_dialog(self, source_kind, title):
         query = replace(self.fixture.query, dem_path=str(self.dem), source_kind=source_kind)
+        if source_kind == 'free_basin':
+            query = replace(query, flow=None, period=None)
         with patch.object(BasinDialog, '_start'), patch.object(BasinDialog, '_setup_resolutions'):
             dialog = BasinDialog(query, self.fixture.iface)
         self.fixture.dialogs.append(dialog)
@@ -96,9 +99,13 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.fail('La actualización de la selección hipsométrica no terminó. '
                   + widget.selection_label.text())
 
-    def assert_callout(self, widget, elevation, fraction):
-        label = widget._map_selection.label
-        self.assertIsNotNone(label)
+    def assert_clean_map(self):
+        labels = [item.text() for item in self.canvas.scene().items() if isinstance(item, QGraphicsSimpleTextItem)]
+        self.assertFalse(any('Área sobre la cota' in text or 'Abscisado' in text for text in labels))
+
+    def assert_chart_details(self, widget, elevation, fraction):
+        self.assert_clean_map()
+        label = widget.selection_label
         self.assertTrue(label.isVisible())
         text = label.text()
         self.assertIn('Altitud', text)
@@ -128,7 +135,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertIsNotNone(selected)
         self.assertAlmostEqual(curve['elevation_m'][selected], 113.0, delta=.06)
         fraction = float(np.interp(113.0, curve['elevation_m'][::-1], curve['fraction'][::-1]))
-        self.assert_callout(widget, 113.0, fraction)
+        self.assert_chart_details(widget, 113.0, fraction)
         marker = widget._map_selection.marker
         self.assertLessEqual(marker.center().distance(point), 2 * self.canvas.mapUnitsPerPixel())
 
@@ -138,8 +145,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
             self.assertEqual(widget.selection_state()['selected_index'], selected)
             self.assertIs(widget._map_selection.marker, marker)
 
-        # A click on the main course still operates both graphs. The new
-        # hipsometry callout must not cover the existing profile callout.
+        # A click on the main course still operates both graphs without map labels.
         dialog = self.fixture.dialogs[-1]
         profile = dialog.course_terrain_widget
         self.map_click(500037.5, 4699912.5)
@@ -148,9 +154,10 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertIsNotNone(profile.selected)
         self.assertEqual(profile.heights[profile.selected], 116.0)
         self.assertEqual(widget.selected_elevation_m(), 116.0)
-        profile_box = profile._marker.childItems()[0]
-        self.assertFalse(profile_box.sceneBoundingRect().intersects(
-            widget._map_selection.background.sceneBoundingRect()))
+        self.assert_clean_map()
+        self.assertIs(profile._marker.scene(), self.canvas.scene())
+        self.assertIn('Altitud 116,00 m', profile.details(profile.selected))
+        station = profile.selected
         selected = widget.selection_state()['selected_index']
         marker = widget._map_selection.marker
 
@@ -159,14 +166,15 @@ class HypsometryMapLinkTests(unittest.TestCase):
         custom_tool = QgsMapToolEmitPoint(self.canvas)
         custom_tool.canvasClicked.connect(lambda point, button: native_clicks.append(point))
         self.canvas.setMapTool(custom_tool)
-        self.map_click(500087.5, 4699912.5)
+        self.map_click(*profile.rows[0 if station else -1, 1:])
         self.assertEqual(len(native_clicks), 1)
         self.assertEqual(widget.selection_state()['selected_index'], selected)
+        self.assertEqual(profile.selected, station)
         self.assertIs(self.canvas.mapTool(), custom_tool)
         self.canvas.setMapTool(self.pan)
 
         # Clicking the curve changes the native raster selection and puts the
-        # callout at a real cell inside the active basin without changing tools.
+        # marker at a real cell inside the active basin without changing tools.
         target = self.chart_position(widget, 44)
         QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=target)
         self.wait_for(widget, lambda: widget._selection_layer is not None and
@@ -175,24 +183,21 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertNotEqual(updated, selected)
         self.assertLessEqual(abs(updated - 44), 2)
         selected_elevation = curve['elevation_m'][updated]
-        self.assert_callout(widget, selected_elevation, curve['fraction'][updated])
+        self.assert_chart_details(widget, selected_elevation, curve['fraction'][updated])
         column = 1 if selected_elevation <= 116.5 else 2
         expected_anchor = self.to_map.transform(QgsPointXY(500000 + (column + .5) * 25, 4699912.5))
         self.assertLess(widget._map_selection.marker.center().distance(expected_anchor), 1e-6)
-        map_callout = widget._map_selection.label.text()
         widget.set_dimensionless(True)
-        self.assertEqual(widget._map_selection.label.text(), map_callout)
+        self.assert_chart_details(widget, selected_elevation, curve['fraction'][updated])
+        self.assertIn('(a/A)', widget.selection_label.text())
         self.assertEqual(widget._selection_layer.renderer().classes()[0].color.name(), '#fafe02')
 
         previous_extent = self.canvas.extent()
         self.canvas.setExtent(self.to_map.transformBoundingBox(
             QgsRectangle(499970, 4700010, 499985, 4700025)))
         self.fixture.app.processEvents()
-        box = widget._map_selection.background.sceneBoundingRect()
-        self.assertTrue(self.canvas.viewport().rect().contains(
-            self.canvas.mapFromScene(box.topLeft())))
-        self.assertTrue(self.canvas.viewport().rect().contains(
-            self.canvas.mapFromScene(box.bottomRight())))
+        self.assert_clean_map()
+        self.assertLess(widget._map_selection.marker.center().distance(expected_anchor), 1e-6)
         self.canvas.setExtent(previous_extent)
 
         target = self.chart_position(widget, updated)
@@ -218,6 +223,21 @@ class HypsometryMapLinkTests(unittest.TestCase):
 
     def test_snzi_map_and_chart(self):
         self.check_chart_and_map('caumax_raster', 'SNCZI')
+
+    def test_free_basin_map_selection_respects_the_active_tool(self):
+        widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        profile = self.fixture.dialogs[-1].course_terrain_widget
+        tool = QgsMapToolEmitPoint(self.canvas)
+        self.canvas.setMapTool(tool)
+        self.map_click(500037.5, 4699912.5)
+        self.assertIsNone(profile.selected)
+        self.assertIsNone(widget.selected_elevation_m())
+        self.canvas.setMapTool(self.pan)
+        self.map_click(500037.5, 4699912.5)
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
+        self.assertEqual(profile.heights[profile.selected], 116.0)
+        self.assertEqual(widget.selected_elevation_m(), 116.0)
+        self.assert_clean_map()
 
     def test_map_cleanup_preserves_displayed_raster_and_late_task_outputs(self):
         for kind, title in (('rational', 'IC-5.2'), ('caumax_raster', 'SNCZI')):

@@ -165,7 +165,8 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         point = profile.plot.xy(profile.rows[1, 0], profile.values[1]).toPoint()
         QTest.mouseClick(profile.plot, Qt.LeftButton, pos=point)
         self.assertEqual(profile.selected, 1)
-        self.assertTrue(profile._marker.childItems())
+        self.assertFalse(profile._marker.childItems())
+        self.assertIn('Abscisado 0,025 km', profile.details(profile.selected))
         x, y = profile.rows[3, 1:]
         pixel = self.canvas.getCoordinateTransform().transform(float(x), float(y))
         QTest.mouseClick(self.canvas.viewport(), Qt.LeftButton,

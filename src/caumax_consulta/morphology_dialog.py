@@ -13,6 +13,7 @@ from .contour_levels import suggest_contour_interval
 from .morphology_ai import MorphologyAI
 from .morphology_contours import build_contours
 from .drainage_threshold import recommended_threshold
+from .flow_quantiles import is_free_basin_query
 from .morphology_charts import draw_plot, export, fmt, _ramp
 from .morphology_map import BasinMap
 from .morphology_geomorphons import (
@@ -283,7 +284,7 @@ class MorphologyDialog(QDialog):
         self.pick = QPushButton('Seleccionar en QGIS',self)
         self.pick.setCheckable(True)
         self.pick.setEnabled(False)
-        self.pick.setToolTip('Activa la selección de filas al hacer clic en la capa de morfología de QGIS.')
+        self.pick.setToolTip('Activa o pausa la selección con clic en QGIS. Esc devuelve la herramienta anterior.')
         self.pick.clicked.connect(self.pick_qgis)
         actions.addWidget(self.pick)
         self.ai = QPushButton('Análisis IA',self)
@@ -427,7 +428,9 @@ class MorphologyDialog(QDialog):
         self.status.setText('    |    '.join(parts) or 'Sin clasificación oficial para esta zona.')
 
     def select_row(self,row):
-        if 0 <= row < self.table.rowCount():
+        if row is not None and 0 <= row < self.table.rowCount():
+            QToolTip.hideText()
+            self.preview_row(None)
             self.table.selectRow(row)
             self.table.scrollToItem(self.table.item(row,0))
 
@@ -454,7 +457,24 @@ class MorphologyDialog(QDialog):
             self.link = None
             self.status.setText('No se pudo mostrar la capa. '+str(exc))
 
-    def stop(self,*_):
+    def _start_free_map_link(self):
+        if not is_free_basin_query(self.basin.query):
+            return
+        self.show_qgis()
+        if self.link:
+            self.link.start_picking()
+
+    def showEvent(self,event):
+        super().showEvent(event)
+        if self.data and self.analysis is self.basin.analysis:
+            self._start_free_map_link()
+
+    def hideEvent(self,event):
+        if self.link:
+            self.link.stop_picking()
+        super().hideEvent(event)
+
+    def stop(self,*_,keep_picker=False):
         self.map.stop()
         self.interpretation.stop()
         if self.official_task is not None:
@@ -462,7 +482,8 @@ class MorphologyDialog(QDialog):
             self.official_task.cancel()
             self.official_task = None
             self.requery.setEnabled(True)
-        if self.link:
+        if self.link and not keep_picker:
+            self.link.timer.stop()
             self.link.stop_picking()
         if self.task is not None:
             self.task.callback = None
@@ -524,7 +545,7 @@ class MorphologyDialog(QDialog):
         self.chart.update()
 
     def compute(self,*_):
-        self.stop()
+        self.stop(keep_picker=True)
         self._busy('Analizando las cotas, las secciones y la conectividad D8…')
         query = self.basin.query
         task = self.task = _Compute(self.analysis,query.dem_path,query.directions_path,
@@ -603,6 +624,8 @@ class MorphologyDialog(QDialog):
         self.mode.blockSignals(False)
         self.render_data()
         self.update_contours()
+        if self.link is None:
+            self._start_free_map_link()
 
     def interval_controls(self,enabled):
         for widget in (self.mode,self.interval,self.automatic,self.apply,self.ai,self.qgis,self.pdf,self.csv):

@@ -6,7 +6,6 @@ from osgeo import gdal
 from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException,
                        QgsProject, QgsRasterLayer)
 from qgis.gui import QgsMapTool
-from qgis.PyQt.QtWidgets import QToolTip
 from qgis.PyQt.QtCore import QPoint, QRectF, Qt, QTimer
 from qgis.PyQt.QtGui import QImage, QPainter
 
@@ -16,7 +15,7 @@ from .morphology_relief import image
 from .storage_layout import results_directory
 from .morphology_geomorphons import GEOMORPHONS
 from .pfafstetter import MODE
-from .map_canvas import register_layer
+from .map_canvas import preserve_view, register_layer
 
 
 def render_plan(dialog, destination):
@@ -74,6 +73,7 @@ class _PickMorphology(QgsMapTool):
     def __init__(self,canvas,link):
         super().__init__(canvas)
         self.link = link
+        self.press = None
         self.setCursor(Qt.CrossCursor)
 
     def locate(self,event):
@@ -97,18 +97,33 @@ class _PickMorphology(QgsMapTool):
         except QgsCsException:
             return None
 
+    def canvasPressEvent(self,event):
+        self.press = (event.pos() if event.button()==Qt.LeftButton
+                      and event.modifiers()==Qt.NoModifier else None)
+
     def canvasMoveEvent(self,event):
-        canvas = self.canvas()
-        self.link.dialog.hint(canvas,canvas.mapToGlobal(event.pos()),self.locate(event))
+        if self.press is not None and (event.pos()-self.press).manhattanLength() > 3:
+            self.press = None
 
     def canvasReleaseEvent(self,event):
-        if event.button()==Qt.LeftButton:
-            row = self.locate(event)
-            if row is not None and row < self.link.dialog.table.rowCount():
-                self.link.dialog.select_row(row)
+        press, self.press = self.press, None
+        if (press is not None and event.button()==Qt.LeftButton and event.modifiers()==Qt.NoModifier
+                and (event.pos()-press).manhattanLength() <= 3):
+            self.link.dialog.select_row(self.locate(event))
+
+    def keyPressEvent(self,event):
+        if event.key()==Qt.Key_Escape:
+            self.link.stop_picking()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
+    def activate(self):
+        super().activate()
+        self.link.dialog.pick.setChecked(True)
 
     def deactivate(self):
-        QToolTip.hideText()
+        self.press = None
         self.link.dialog.preview_row(None)
         self.link.dialog.pick.setChecked(False)
         super().deactivate()
@@ -163,11 +178,16 @@ class MorphologyLayer:
                 d.status.setText('No se pudo actualizar la capa. '+str(exc))
 
     def show(self, activate=True):
+        iface = self.dialog.basin.iface
+        with preserve_view(iface):
+            self._show_layer(activate)
+        iface.mapCanvas().refresh()
+
+    def _show_layer(self, activate):
         self.timer.stop()
         d = self.dialog
         project = QgsProject.instance()
         root = project.layerTreeRoot()
-        canvas = d.basin.iface.mapCanvas()
         layer = project.mapLayer(self.layer_id) if self.layer_id else None
         mode = d.background.currentData()
         name = 'Morfología · '+d.mode.currentText()
@@ -217,8 +237,5 @@ class MorphologyLayer:
         if base:
             base.setItemVisibilityChecked(mode=='satellite')
         if activate:
-            if hasattr(d.basin.iface,'setActiveLayer'):
-                d.basin.iface.setActiveLayer(layer)
             d.qgis.setText('Ver en QGIS ✓')
             d.qgis.setToolTip('Capa en planta vinculada a la selección de morfología.')
-        canvas.refresh()

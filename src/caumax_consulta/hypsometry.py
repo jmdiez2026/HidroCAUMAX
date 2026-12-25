@@ -856,20 +856,13 @@ class HypsometricWidget(QWidget):
         if selection is None or not data['available']:
             return ''
         elevation, fraction = selection
-        area = (f'{fraction:.3f} (a/A)' if data['dimensionless']
-                else f'{fraction * data["area_km2"]:.3f} km²')
-        return (f'Altitud: {elevation:.2f} m · Área acumulada: {area}'.replace('.', ',') + '.')
-
-    def _map_selection_details(self):
-        elevation, fraction = self._selected_elevation_fraction()
-        curve = self.analysis.diagnostics['hypsometric_curve']
-        area = fraction * float(curve['area_km2'])
+        area = fraction * data['area_km2']
         total = _finite((getattr(self.analysis, 'values', {}) or {}).get('area_km2'))
         if total is None or total <= 0:
-            total = float(curve['area_km2'])
-        percentage = area / total * 100
-        return (f'Altitud: {elevation:.2f} m\nÁrea sobre la cota: {area:.3f} km²\n'
-                f'{percentage:.2f} % de la cuenca').replace('.', ',')
+            total = data['area_km2']
+        relative = f' · {fraction:.3f} (a/A)' if data['dimensionless'] else ''
+        return (f'Altitud: {elevation:.2f} m · Área sobre la cota: {area:.3f} km²'
+                f' · {100 * area / total:.2f} % de la cuenca{relative}').replace('.', ',') + '.'
 
     def _select_from_map(self, pos):
         if not self._dem_path or not self.plot_data()['available']:
@@ -914,7 +907,7 @@ class HypsometricWidget(QWidget):
         self._cancel_selection()
         self._set_elevation_selection(int(index), elevation_and_fraction)
         if map_point is not None:
-            self._map_selection.set_point(map_point, self.analysis.crs_wkt, self._map_selection_details())
+            self._map_selection.set_point(map_point, self.analysis.crs_wkt)
         summary = self._selection_summary()
         self.canvas.update()
         self.selection_label.show()
@@ -952,7 +945,7 @@ class HypsometricWidget(QWidget):
             return
         anchor = task.result.get('anchor')
         if anchor is not None:
-            self._map_selection.set_point(anchor, task.result['anchor_crs_wkt'], self._map_selection_details())
+            self._map_selection.set_point(anchor, task.result['anchor_crs_wkt'])
         if task.result.get('count', 0) <= 0:
             try:
                 Path(path).unlink(missing_ok=True)

@@ -1,9 +1,8 @@
-"""Observe ordinary map clicks and display a transient hypsometric callout."""
+"""Observe ordinary map clicks and mark the selected hypsometric point."""
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QObject, Qt
-from qgis.PyQt.QtGui import QColor, QFont, QPen
-from qgis.PyQt.QtWidgets import QGraphicsRectItem, QGraphicsSimpleTextItem
+from qgis.PyQt.QtGui import QColor
 from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsCsException, QgsPointXY, QgsProject)
 from qgis.gui import QgsMapToolPan, QgsVertexMarker
@@ -17,8 +16,7 @@ class HypsometryMapSelection(QObject):
         self.owner = owner
         self.on_click = on_click
         self.canvas = self.viewport = self._press = None
-        self.marker = self.background = self.label = None
-        self._selected = self._map_point = None
+        self.marker = self._selected = None
 
     def bind(self, canvas):
         if self.canvas is canvas:
@@ -30,14 +28,12 @@ class HypsometryMapSelection(QObject):
         self.viewport = canvas.viewport()
         self.viewport.installEventFilter(self)
         canvas.destinationCrsChanged.connect(self._render)
-        canvas.extentsChanged.connect(self._position_label)
 
     def unbind(self):
         self.clear()
         self._press = None
         if self.canvas is not None and not sip.isdeleted(self.canvas):
             self.canvas.destinationCrsChanged.disconnect(self._render)
-            self.canvas.extentsChanged.disconnect(self._position_label)
         if self.viewport is not None and not sip.isdeleted(self.viewport):
             self.viewport.removeEventFilter(self)
         self.canvas = self.viewport = None
@@ -73,29 +69,28 @@ class HypsometryMapSelection(QObject):
         operation = QgsCoordinateTransform(canvas_crs, native, QgsProject.instance())
         return operation.transform(self.canvas.getCoordinateTransform().toMapCoordinates(pos.x(), pos.y()))
 
-    def set_point(self, xy, crs_wkt, details):
-        self._selected = xy, crs_wkt, details
+    def set_point(self, xy, crs_wkt):
+        self._selected = xy, crs_wkt
         self._render()
 
     def clear(self):
         self._selected = None
-        self._remove_items()
+        self._remove_marker()
 
-    def _remove_items(self):
-        remove_overlay(self.background)
+    def _remove_marker(self):
         remove_overlay(self.marker)
-        self.marker = self.background = self.label = self._map_point = None
+        self.marker = None
 
     def _render(self):
-        self._remove_items()
+        self._remove_marker()
         if self._selected is None or self.canvas is None or sip.isdeleted(self.canvas):
             return
         try:
-            xy, crs_wkt, details = self._selected
+            xy, crs_wkt = self._selected
             native = QgsCoordinateReferenceSystem.fromWkt(crs_wkt)
             target = self.canvas.mapSettings().destinationCrs()
             operation = QgsCoordinateTransform(native, target, QgsProject.instance())
-            self._map_point = point = operation.transform(QgsPointXY(*xy))
+            point = operation.transform(QgsPointXY(*xy))
             self.marker = marker = register_overlay(self.canvas, QgsVertexMarker(self.canvas))
             marker.setCenter(point)
             marker.setColor(QColor('#C15E12'))
@@ -104,42 +99,5 @@ class HypsometryMapSelection(QObject):
             marker.setIconSize(10)
             marker.setPenWidth(2)
             marker.setAcceptedMouseButtons(Qt.NoButton)
-
-            background = QGraphicsRectItem()
-            self.canvas.scene().addItem(background)
-            self.background = register_overlay(self.canvas, background)
-            background.setZValue(marker.zValue() + 1)
-            background.setBrush(QColor('white'))
-            background.setPen(QPen(QColor('#C15E12'), 1))
-            background.setAcceptedMouseButtons(Qt.NoButton)
-            self.label = label = QGraphicsSimpleTextItem(details, background)
-            font = QFont(self.owner.font())
-            font.setPixelSize(12)
-            label.setFont(font)
-            label.setBrush(QColor('#203449'))
-            label.setPos(6, 4)
-            label.setAcceptedMouseButtons(Qt.NoButton)
-            self._position_label()
         except (RuntimeError, ValueError, TypeError, QgsCsException):
-            self._remove_items()
-
-    def _position_label(self):
-        if self.background is None or sip.isdeleted(self.background):
-            return
-        pixel = self.canvas.getCoordinateTransform().transform(self._map_point)
-        x, y = pixel.x(), pixel.y()
-        viewport = self.viewport.rect()
-        font = self.label.font()
-        for pixels in range(12, 7, -1):
-            font.setPixelSize(pixels)
-            self.label.setFont(font)
-            box = self.label.boundingRect().adjusted(0, 0, 12, 8)
-            if box.width() + 8 <= viewport.width():
-                break
-        self.background.setRect(box)
-        # Leave the space above and to the right for the existing profile label.
-        x = x - 12 - box.width() if x - 12 - box.width() >= 4 else x + 12
-        position = self.canvas.mapToScene(viewport.topLeft())
-        x = max(4, min(x, viewport.width() - box.width() - 4))
-        y = max(4, min(y + 10, viewport.height() - box.height() - 4))
-        self.background.setPos(position.x() + x, position.y() + y)
+            self._remove_marker()

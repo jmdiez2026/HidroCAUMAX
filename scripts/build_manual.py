@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.325'
+REVISION = '1.0.326'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -288,7 +288,7 @@ CHAPTERS = [
  ]),
  ('Hipsometría y curvas de nivel', [
    ('Curva Hipsométrica', 'La curva relaciona la altitud con el área acumulada por encima de esa cota. El eje vertical muestra las cotas mínima y máxima de la cuenca en sus extremos. <b>Adimensional</b> expresa ambas magnitudes de forma relativa. El índice hipsométrico compara la cota media con el rango altitudinal.'),
-   ('Seleccionar una cota', 'Haz clic en la curva o, con la herramienta de desplazamiento de QGIS, en una celda válida del MDT dentro de la cuenca. El gráfico marca la cota y el mapa muestra la altitud, el área acumulada por encima de esa cota en km² y su porcentaje de la superficie total de la cuenca. En amarillo se resaltan las celdas situadas a la cota elegida o por debajo de ella. Al iniciar <b>Flujo D8</b> con una cota seleccionada, los aportes arrancan en las celdas resaltadas y siguen la red hasta el cierre.'),
+   ('Seleccionar una cota', 'Haz clic en la curva o en una celda válida del MDT dentro de la cuenca con la herramienta de desplazamiento de QGIS. Junto al gráfico se indican la cota, el área por encima en km² y su porcentaje. En el mapa se marcan el punto y las celdas situadas a esa cota o por debajo, en amarillo. <b>Flujo D8</b> sigue los aportes de esas celdas hasta el cierre.'),
    ('Transparencia del resaltado', 'La transparencia aumenta de 0 a 100 % hacia la derecha. Si enseñas el mapa junto con el gráfico, ajusta el deslizador para conservar legibles los cauces y el fondo.'),
    ('Curvas de Nivel, Intervalo y Etiquetas', 'Marca <b>Curvas de Nivel</b> para dibujar las líneas del MDT activo dentro de la divisoria. <b>Intervalo</b> fija la equidistancia vertical, de 10 m al abrir el diálogo. Usa las flechas o escribe otro valor. <b>Etiquetas</b> indica en QGIS la altitud de las curvas principales cada cinco intervalos. Si ninguna de esas cotas cruza la cuenca, se rotula una curva intermedia disponible. Al desmarcar <b>Curvas de Nivel</b> se retiran las líneas. Las curvas y el área resaltada se agrupan en <b>HidroCAUMAX · Hipsometría</b> al principio del árbol de capas de QGIS.'),
  ]),
@@ -297,7 +297,7 @@ CHAPTERS = [
    ('Capas del curso en QGIS', 'En el mapa, el curso total <b>L</b> se muestra en cian y el tramo <b>10–85 %</b> en verde oscuro, con círculos amarillos en los extremos. Ambas líneas tienen el mismo grosor. Activa cada capa en el árbol de QGIS para mostrarla.'),
    ('Pendiente por celda y medias', 'Marca <b>Pendiente</b> para mostrar valores en m/m. La pendiente local divide el desnivel hacia aguas arriba por la distancia horizontal entre los centroides contiguos. En los extremos se usa el vecino disponible. J y J10-85 promedian las pendientes válidas de todo L o de las celdas que caen dentro del tramo. El tiempo de concentración utiliza el desnivel entre los extremos del recorrido correspondiente.'),
    ('Tramo seleccionado y doble clic', 'Haz clic en el perfil o sobre el curso principal del mapa. El tramo entre el cierre y el punto seleccionado aparece en violeta en ambas vistas. Haz doble clic dentro de cualquiera de las dos gráficas para quitar el tramo, los marcadores y el sombreado amarillo que seleccionaste por altitud. Las curvas de nivel y las opciones de los gráficos se conservan.'),
-   ('Lectura y Excel', 'Pasa el cursor por el perfil para consultar abscisado, altitud y pendiente. <b>Exportar XLS</b> guarda las tablas y sus gráficos vinculados. El formato predeterminado es XLSX.'),
+   ('Lectura y Excel', 'Consulta el abscisado, la altitud y la pendiente junto al perfil. El mapa señala el tramo. <b>Exportar XLS</b> guarda las tablas y los gráficos vinculados en formato XLSX.'),
  ]),
  ('Generar capas Esri-D8 y configurar el cálculo', [
    ('Abrir Generación capas resolución mejorada', 'En <b>Método Racional</b>, pulsa <b>Generar capas D8</b> en la fila inferior GEA, a la izquierda de <b>Guardar Divisoria</b>. Este botón azul oscuro abre el mismo panel que el acceso de la cabecera del análisis. Elige la resolución en el panel que se abre. En <b>SNCZI-Análisis Cuenca</b>, selecciona el MDT y abre el panel con <b>Generar capas D8</b>. En el panel, pulsa <b>Generar capas D8</b> para obtener terreno, direcciones y red. <b>Mostrar red</b> controla la visibilidad de los cauces en QGIS.'),
@@ -866,12 +866,12 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
 ]))
 ADDITIONS.append(('Morfología avanzada de la cuenca', [
     para('Abre <b>Morfometría → Morfología avanzada de la cuenca</b> desde cierre libre, Método racional o Caudales máximos. La vista usa la divisoria activa.'),
-    Image(str(FIGURES / 'morfologia-avanzada.png'), width=390, height=390 * 900 / 1430),
+    Image(str(FIGURES / 'morfologia-avanzada.png'), width=374, height=374 * 900 / 1430),
     para('Define las franjas y las curvas de nivel', 'h2'),
     para('En <b>Altitud</b>, <b>Pendiente D8</b> o <b>TRI de Riley</b>, escribe la <b>Amplitud</b> y pulsa Intro. El límite superior entra en la franja siguiente, salvo el máximo final. <b>Auto</b> recupera las clases automáticas. Elige la magnitud del gráfico junto a la variable.'),
     para('Activa <b>Curvas de nivel</b> e indica la equidistancia en metros. Se interpolan sobre la muestra del MDT del visor. Las áreas de la tabla y del CSV se calculan con la malla original.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),
-    para('Elige <b>Altimetría 3D</b> o un fondo 2D. Pasa el ratón para localizar una clase y pulsa el mapa, la gráfica o la tabla para fijarla. <b>Ver en QGIS</b> abre la capa vinculada. Activa <b>Seleccionar en QGIS</b> para fijar la selección pulsando esa capa. Desactiva el botón para volver a la herramienta anterior.'),
+    para('En <b>Cuenca delineado</b>, el visor enlaza QGIS al abrirse. Pulsa en QGIS, la vista 2D o 3D, la gráfica o la tabla. El mapa conserva el encuadre. Pulsa <b>Esc</b> en QGIS o desmarca <b>Seleccionar en QGIS</b> para recuperar la herramienta anterior. En SNCZI e IC-5.2, usa <b>Ver en QGIS</b> y <b>Seleccionar en QGIS</b>.'),
     para('En <b>Geomorphons</b>, los códigos 1 a 10 de la gráfica corresponden a las formas de la tabla. El cálculo usa ocho direcciones, un radio de cinco celdas y 1° de planitud. Elige hectáreas, metros cuadrados o porcentaje válido.'),
     para('En <b>Pfafstetter · MITECO</b>, el WMS identifica la cuenca y subcuenca del cierre. <b>Entorno WMS</b> muestra los ríos cercanos. El WFS aporta las geometrías que se recortan a la divisoria. En la fila 2 del ejemplo, el Guadarrama recorre 2.774,98 m dentro de ella.'),
     para('<b>Análisis IA</b> muestra un resumen local de la selección. Solo <b>Enviar resumen a la IA</b> comparte ese texto con Pollinations, sin mapas ni coordenadas. Contrasta los resultados en QGIS.'),

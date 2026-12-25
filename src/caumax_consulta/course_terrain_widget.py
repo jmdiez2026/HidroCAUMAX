@@ -7,12 +7,11 @@ import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QFont, QFontInfo, QFontMetrics, QPainter, QPainterPath, QPen
-from qgis.PyQt.QtWidgets import (QCheckBox, QGraphicsRectItem, QGraphicsSimpleTextItem,
-                               QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QStyle, QToolTip,
-                               QVBoxLayout, QWidget)
+from qgis.PyQt.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QStyle,
+                                 QToolTip, QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsCsException, QgsGeometry, QgsPointXY, QgsProject, QgsTask, QgsWkbTypes)
-from qgis.gui import QgsRubberBand, QgsVertexMarker
+from qgis.gui import QgsMapToolPan, QgsRubberBand, QgsVertexMarker
 
 from .chart_export import ChartExport
 from .chart_workbook import Chart, Series
@@ -556,12 +555,24 @@ class CourseTerrainWidget(QWidget):
         self.plot.update()
 
     def eventFilter(self, watched, event):
-        if watched is self._viewport and self.isVisible() and self.isEnabled() and len(self.visible):
-            if event.type() == QEvent.MouseButtonPress:
-                self._press = event.pos() if event.button() == Qt.LeftButton else None
-            elif event.type() == QEvent.MouseButtonRelease:
+        kind = event.type()
+        if (watched is self._viewport and kind in (QEvent.MouseButtonPress, QEvent.MouseMove,
+                                                   QEvent.MouseButtonRelease, QEvent.MouseButtonDblClick)):
+            tool = self._canvas.mapTool()
+            if (not self.isVisible() or not self.isEnabled() or not len(self.visible)
+                    or tool is not None and not isinstance(tool, QgsMapToolPan)
+                    or kind == QEvent.MouseButtonDblClick):
+                self._press = None
+            elif kind == QEvent.MouseButtonPress:
+                self._press = (event.pos() if event.button() == Qt.LeftButton
+                               and event.modifiers() == Qt.NoModifier else None)
+            elif kind == QEvent.MouseMove and self._press is not None:
+                if (event.pos() - self._press).manhattanLength() > 4:
+                    self._press = None
+            elif kind == QEvent.MouseButtonRelease:
                 press, self._press = self._press, None
-                if press is not None and event.button() == Qt.LeftButton and (event.pos() - press).manhattanLength() <= 4:
+                if (press is not None and event.button() == Qt.LeftButton
+                        and event.modifiers() == Qt.NoModifier and (event.pos() - press).manhattanLength() <= 4):
                     self._select_map(event.pos())
         return super().eventFilter(watched, event)
 
@@ -623,15 +634,6 @@ class CourseTerrainWidget(QWidget):
             marker.setIconType(QgsVertexMarker.ICON_CROSS)
             marker.setIconSize(15)
             marker.setPenWidth(3)
-            background = QGraphicsRectItem(marker)
-            background.setPos(10, -52)
-            background.setBrush(QColor('white'))
-            background.setPen(QPen(QColor('#b75617'), 1))
-            background.setAcceptedMouseButtons(Qt.NoButton)
-            label = QGraphicsSimpleTextItem(self.details(self.selected), background)
-            label.setAcceptedMouseButtons(Qt.NoButton)
-            label.setPos(6, 4)
-            background.setRect(label.boundingRect().adjusted(0, 0, 12, 8))
         except (RuntimeError, ValueError, TypeError, QgsCsException):
             remove_overlay(self._marker)
             remove_overlay(self._highlight)
