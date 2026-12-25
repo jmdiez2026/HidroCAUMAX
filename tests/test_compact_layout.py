@@ -11,6 +11,7 @@ from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QGroupBox
 
 import test_drainage_dialog as fixture
+from caumax_consulta.basin_dialog import BasinDialog
 
 
 OPTIONS = [dict(key=key,resolution=float(key),available=key in ('500','25','5'),
@@ -71,6 +72,31 @@ class CompactLayoutTests(unittest.TestCase):
         for box in boxes:
             self.assertGreaterEqual(box.width(),box.minimumSizeHint().width())
             self.assertLessEqual(box.geometry().right(),widget.width())
+
+    def test_free_basin_contour_controls_fit_with_the_finer_choices(self):
+        query = replace(self.fixture.query, flow=None, period=None, source_kind='free_basin')
+        with patch.object(BasinDialog, '_start'):
+            dialog = BasinDialog(query, self.fixture.iface)
+        self.fixture.dialogs.append(dialog)
+        dialog.setAttribute(Qt.WA_DontShowOnScreen)
+        dialog._initial_placement_done = True
+        dialog.resize(880, 720)
+        dialog.show()
+        options = [dict(key=key, resolution=float(key), available=True)
+                   for key in ('200', '100', '25', '5', '2', '1', '0.5')]
+        dialog._active_resolution_key = '200'
+        dialog._resolution_options(options)
+        QTest.qWait(100)
+        dialog._fit_rows()
+        self.assertEqual(list(dialog.resolution_checkboxes), ['200', '25', '5', '2', '1'])
+        self.assertTrue(dialog.resolution_checkboxes['200'].isChecked())
+        self.assertEqual(dialog._resolution_layout_columns, 6)
+        self.assertEqual((dialog.contour_transparency.minimum(), dialog.contour_transparency.maximum()), (0, 100))
+        self.assertLess(dialog.contour_transparency.width(), self.dialog.contour_transparency.width())
+
+        dialog._active_resolution_key = '0.5'  # Older projects can still use their active terrain.
+        dialog._resolution_options(options)
+        self.assertIsNone(dialog._resolution_buttons.checkedButton())
 
     def test_first_header_line_keeps_mdt_and_exact_point_without_overlap(self):
         dialog = self.dialog

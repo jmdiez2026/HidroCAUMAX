@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado → Análisis de cuenca**, el deslizador de transparencia junto a **Ver Malla** ocupa menos espacio y la resolución seleccionable más fina es **1 m**, según la cobertura.
+
 - Si fallan las teselas de **Google Terrain** al cargar la cartografía de inicio o en **Cuenca delineado**, se activa **Relieve sombreado · Topónimos IGN**. El lienzo usa **EPSG:25830** y conserva el centro geográfico y la escala. **Limpiar** conserva el fondo de inicio cuando se ha activado el relieve del IGN. El grupo **CAUMAX_CAPAS** queda activado al cargarlo y cada capa conserva su visibilidad.
 
 - Al cargar la cartografía de inicio en un lienzo sin encuadre, QGIS sitúa la vista sobre la Península y Baleares para mostrar Google Terrain. Si ya hay una vista de trabajo, la carga conserva su encuadre.

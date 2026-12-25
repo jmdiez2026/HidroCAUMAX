@@ -226,6 +226,7 @@ class FreeBasinChain(unittest.TestCase):
         self.assertEqual(layout.indexOf(dialog.smoothing_status),
                          layout.indexOf(dialog._resolution_checks_widget) + 1)
         self.assertIs(dialog.contour_transparency.parentWidget(), dialog.cell_grid_check.parentWidget())
+        self.assertEqual(dialog.contour_transparency.maximumWidth(), 56)
         self.assertEqual(dialog._resolution_action_buttons[2:5],
                          (dialog.d8_open_button, dialog.export_closure_button, dialog.export_button))
         labels = {button.text() for button in group.findChildren(QPushButton)}
@@ -277,7 +278,7 @@ class FreeBasinChain(unittest.TestCase):
             d = plugin._free_basin_ready(free_basin_products.build_layers(self.source, self.directory))
             self._wait(d)
             self.assertEqual(d._active_resolution_key, '25')
-            self.assertEqual(set(d.resolution_checkboxes), {'25', '5', '2', '1', '0.5'})
+            self.assertEqual(set(d.resolution_checkboxes), {'25', '5', '2', '1'})
             self.assertIsNone(d.findChild(QPushButton, 'HidroCAUMAXAfinarMDT'))
             self.assertIsNone(d.query.flow)
             self._check_free_tabs(d)

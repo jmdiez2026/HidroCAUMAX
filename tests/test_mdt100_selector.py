@@ -19,10 +19,12 @@ class ResolutionSelectorTests(unittest.TestCase):
         row.resize(548, 90)
         options = [dict(key=key, resolution=float(key), available=True, status='4 × 4 MDT25')
                    for key in ('500', '100', '25', '5', '2', '0.5')]
+        grid = QCheckBox('Ver Malla', row)
         state = SimpleNamespace(
+            query=SimpleNamespace(source_kind='caumax_raster'), _resolution_grid_control=grid,
             _resolution_discovering=False, _responsive_rational=False, _po_mdt_pending=False,
             _resolution_checks_widget=row, _resolution_checks_layout=QGridLayout(row),
-            _resolution_buttons=QButtonGroup(row), cell_grid_check=QCheckBox('Ver Malla', row),
+            _resolution_buttons=QButtonGroup(row), cell_grid_check=grid,
             _saving_project=False, _resolution_pending=False, _active_resolution_key='100',
             _resolution_controller=SimpleNamespace(options=options, busy=False),
             d8_resolution_combo=QComboBox(), _select_resolution=Mock(),

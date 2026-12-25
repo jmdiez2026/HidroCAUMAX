@@ -646,7 +646,7 @@ class BasinDialog(QDialog):
         self.contour_transparency = QSlider(Qt.Horizontal, smoothing)
         self.contour_transparency.setRange(0, 100)
         self.contour_transparency.setValue(80)
-        self.contour_transparency.setFixedWidth(94)
+        self.contour_transparency.setFixedWidth(56 if free_basin else 94)
         self.contour_transparency.setToolTip('Transparencia del relleno de la cuenca: 80 %')
         self.contour_transparency.valueChanged.connect(self._contour_transparency_changed)
         self.smooth_check = QCheckBox('Suavizada', smoothing)
@@ -3965,8 +3965,8 @@ class BasinDialog(QDialog):
                 box.deleteLater()
         self.resolution_checkboxes = {}
         self._resolution_layout_columns = None
-        hidden = '100' if is_free_basin_query(self.query) else '0.5'
-        displayed = [option for option in options if str(option['key']) != hidden]
+        hidden = {'100', '0.5'} if is_free_basin_query(self.query) else {'0.5'}
+        displayed = [option for option in options if str(option['key']) not in hidden]
         mdt2 = next((option for option in displayed if option['key'] == '2'), None)
         mdt5 = next((option for option in displayed if option['key'] == '5'), None)
         if mdt2 is not None and mdt5 is not None:
