@@ -15,3 +15,4 @@
 ## Publicación en GitHub
 
 - Publica los cambios solicitados para HidroCAUMAX en el repositorio `jmdiez2026/HidroCAUMAX` cuando estén validados. Si el cambio se instala en QGIS, usa la publicación del complemento y comprueba el índice que consulta «Actualizar». Sigue cualquier excepción que indique el usuario.
+- Para cada actualización validada del complemento, incrementa la revisión de `src/caumax_consulta/metadata.txt` y publica en `main` para activar GitHub Actions. Deja que ese proceso genere y publique el paquete para QGIS. Omite la generación y entrega local del ZIP salvo petición expresa del usuario.
