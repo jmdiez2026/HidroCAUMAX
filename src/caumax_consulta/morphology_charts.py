@@ -6,9 +6,10 @@ import math
 
 import numpy as np
 from qgis.PyQt.QtCore import QPointF, QRectF, Qt
-from qgis.PyQt.QtGui import (QColor, QFont, QImage, QPainter, QPdfWriter, QPen, QPolygonF)
+from qgis.PyQt.QtGui import (QColor, QFont, QImage, QPainter, QPdfWriter, QPen, QPolygonF, QTransform)
 
 from .hypsometry import curve_plot_data
+from .pfafstetter import MODE, METRICS
 
 
 _PALETTE = ('#165678','#127c8b','#259893','#57ad8b','#8bc17c','#bed581',
@@ -112,7 +113,27 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
     colors = _ramp(len(field.area),False)
     opacity = (.18 if dimensions or network else (.86 if perspective else .56)) if backdrop else (
         .34 if network else .8 if dimensions else 1.)
-    if above is not None:
+    if network:
+        result = data.official
+        if result and result.picture:
+            bounds = mapped_rect(result.bounds,rect,scale,((west+east)/2,(south+north)/2))
+            p.setOpacity(.72 if backdrop else 1.)
+            p.setRenderHint(QPainter.SmoothPixmapTransform,True)
+            if bounds.width()<700 and not backdrop:
+                for dx,dy in ((.6,0),(-.6,0),(0,.6),(0,-.6)):
+                    p.drawImage(bounds.translated(dx,dy),result.picture)
+            p.drawImage(bounds,result.picture)
+            p.setRenderHint(QPainter.SmoothPixmapTransform,False)
+            p.setOpacity(1.)
+        if result and result.rows:
+            transform = QTransform(scale,0,0,-scale,rect.left()-scale*west,rect.top()+scale*north)
+            for i,(shape,col) in enumerate(zip(result.paths,_ramp(len(result.rows),True))):
+                fill = QColor(HIGHLIGHT if selected==i else '#e1eaeb' if selected>=0 else col)
+                fill.setAlpha(205 if selected==i else 155)
+                p.setPen(QPen(QColor('#1e5361'),1.))
+                p.setBrush(fill)
+                p.drawPath(transform.map(shape))
+    elif above is not None:
         # The curve is cumulative. Show every mapped cell at or above this
         # elevation, even when the histogram was reclassified independently.
         grid = np.where(field.image>0,1+(data.elevations>=above).astype(np.uint8),0)
@@ -123,8 +144,11 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
         from .morphology_contours import draw_contours
         bounds = mapped_rect(data.terrain.extent,rect,scale,((west+east)/2,(south+north)/2))
         draw_contours(p,bounds,contours,basin_rect=rect,perspective=perspective)
-    if network and data.orders:
-        _draw_classes(p,rect,data.network,_ramp(len(data.orders),True),selected,1.)
+    if network and result:
+        for i,row in enumerate(result.rows):
+            for line in row.lines:
+                path(line,'#ffffff',3.6)
+                path(line,'#06377a' if selected in (-1,i) else '#81a9c5',3.3 if selected==i else 2.2)
     for ring in data.outline:
         if backdrop:
             path(ring,'#ffffff',3.2)
@@ -150,7 +174,7 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
 
 def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle=0):
     field = field or data.distributions[0]
-    colors = _ramp(len(data.orders),True) if network else _ramp(len(field.area),False)
+    colors = _ramp(len(field.area),False)
     if backdrop:
         p.fillRect(QRectF(box.right()-36,box.top()+4,30,46),QColor(255,255,255,215))
         p.fillRect(QRectF(box.left(),box.bottom()-40,box.width(),40),QColor(255,255,255,225))
@@ -178,16 +202,18 @@ def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle
         dist = max(x*unit for x in (1,2,5) if x*unit<=target)
         p.drawLine(QPointF(x,y),QPointF(x+dist*scale,y))
         p.drawText(QRectF(x,y-20,110,17),Qt.AlignLeft,fmt(dist)+' m')
-    if not network or data.orders:
+    if network:
+        _font(p,11,True)
+        p.drawText(QRectF(box.center().x(),y-12,box.width()*.5-10,23),
+                   Qt.AlignRight|Qt.AlignVCenter,'Pfafstetter · MITECO')
+    else:
         start = box.right()-box.width()*.42
         step = box.width()*.38/len(colors)
         for i,col in enumerate(colors):
             p.fillRect(QRectF(start+i*step,y-10,step+.2,8),col)
         _font(p,11)
-        low,high = (('Orden 1',str(len(data.orders))) if network else
-                    (fmt(field.edges[0]),fmt(field.edges[-1])+' '+field.unit))
-        p.drawText(QRectF(start,y,84,17),Qt.AlignLeft,low)
-        p.drawText(QRectF(start,y,step*len(colors),17),Qt.AlignRight,high)
+        p.drawText(QRectF(start,y,84,17),Qt.AlignLeft,fmt(field.edges[0]))
+        p.drawText(QRectF(start,y,step*len(colors),17),Qt.AlignRight,fmt(field.edges[-1])+' '+field.unit)
 
 
 
@@ -238,7 +264,8 @@ def _axes(p,box,rect,x_range,y_range,x_title,y_title,network,count):
         return rect.bottom()-rect.height()*(v-bottom)/(top-bottom)
     _font(p,11)
     if network:
-        xticks,xunit,xstep = [(i,str(i)) for i in range(1,count+1)],'',1
+        xstep = max(1,math.ceil(count*38/rect.width()))
+        xticks,xunit = [(i,str(i)) for i in range(1,count+1,xstep)],''
     else:
         density = rect.width()/44
         xticks,xunit,xstep = axis_ticks(left,right,density)
@@ -246,8 +273,6 @@ def _axes(p,box,rect,x_range,y_range,x_title,y_title,network,count):
         if width > rect.width()*xstep/(right-left):
             xticks,xunit,xstep = axis_ticks(left,right,rect.width()/(width*1.3))
     yticks,yunit,ystep = axis_ticks(bottom,top,rect.height()/25)
-    if y_title == 'Cursos' and ystep < 1:
-        yticks,yunit,ystep = [(i,str(i)) for i in range(math.ceil(bottom),int(top)+1)],'',1
     for ticks,step,low,high,horizontal in ((xticks,xstep,left,right,True),
                                             (yticks,ystep,bottom,top,False)):
         for value,label in ticks:
@@ -263,8 +288,12 @@ def _axes(p,box,rect,x_range,y_range,x_title,y_title,network,count):
             else:
                 p.drawText(QRectF(box.left()+16,y(value)-8,rect.left()-box.left()-24,16),
                            Qt.AlignVCenter|Qt.AlignRight,label)
-        divisions = 1 if horizontal and network else 5
         p.setPen(QPen(QColor('#668291'),1))
+        if horizontal and network:
+            for value,_ in ticks:
+                p.drawLine(QPointF(x(value),rect.bottom()),QPointF(x(value),rect.bottom()+5))
+            continue
+        divisions = 5
         for i in range(math.ceil(low/step*divisions-1e-8),math.floor(high/step*divisions+1e-8)+1):
             value = i*step/divisions
             length = 5 if i%divisions==0 else 2
@@ -292,9 +321,9 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
         p.setRenderHint(QPainter.Antialiasing)
         p.fillRect(box,QColor('white'))
         rect = box.adjusted(64,14,-20,-40)
-        network = mode=='Red D8'
+        network = mode==MODE
         bars = network or field is not None
-        error = 'Sin tramos para el umbral seleccionado'
+        error = 'No hay subcuencas disponibles.' if data.official else 'Abre Pfafstetter para consultar el MITECO.'
         lower = 0.
         if mode=='Hipsometría':
             curve = curve_plot_data(analysis,relative)
@@ -316,13 +345,17 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
             left,right = xs[0],xs[-1]
             x_title,y_title = 'Distancia longitudinal (m)',metric or 'Anchura (m)'
         elif network:
-            values = [length/1000 for _,_,length in data.orders]
-            if metric=='Cursos':
-                values = [n for _,n,_ in data.orders]
-            elif metric=='Media (m)':
-                values = [length/n if n else 0 for _,n,length in data.orders]
+            rows = data.official.rows if data.official else ()
+            values = [row.inside_m2/1e4 for row in rows]
+            if metric==METRICS[1]:
+                values = [100*row.inside_m2/data.area for row in rows]
+            elif metric==METRICS[2]:
+                values = [row.length_m for row in rows]
+                if rows and not any(values):
+                    values = []
+                    error = 'Sin longitud de cauce oficial dentro de la divisoria.'
             left,right = .5,len(values)+.5
-            x_title,y_title = 'Orden de Strahler',metric or 'Longitud (km)'
+            x_title,y_title = 'N.º de fila de la subcuenca',metric or METRICS[0]
         else:
             values = 100*field.area/field.valid_m2
             if metric in ('Área (ha)','Área (m²)'):
@@ -363,7 +396,7 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
         else:
             step = rect.width()/len(values)
             colors = _ramp(len(values),network)
-            gap = min(1.,step*.12)
+            gap = max(1.,(step-95)/2) if network and step>95 else min(1.,step*.12)
             points = [QPointF(rect.left()+(i+.5)*step,y(v)) for i,v in enumerate(values)]
             for i,pt in enumerate(points):
                 p.fillRect(QRectF(rect.left()+i*step+gap,pt.y(),max(1.,step-2*gap),rect.bottom()-pt.y()),
@@ -396,9 +429,17 @@ def export_csv(path, data, analysis):
         curve = analysis.diagnostics.get('hypsometric_curve',{})
         for pair in zip(curve.get('fraction',[]),curve.get('elevation_m',[])):
             line(*pair)
-        line('Orden de Strahler','Cursos','Longitud (m)')
-        for row in data.orders:
-            line(*row)
+        line('Pfafstetter modificado · MITECO','Cuenca principal en el cierre',
+             data.official.principal if data.official else 'Sin consultar')
+        if data.official:
+            line('Subcuenca de tramo en el cierre',data.official.subbasin)
+            if data.official.notice:
+                line('Aviso',data.official.notice)
+            line('Fila','Nombre','Río','Subcuenca de tramo','Contiene cierre','Área oficial (km²)',
+                 'Área en la divisoria (m²)','% de la divisoria','Cauce en la divisoria (m)')
+            for i,row in enumerate(data.official.rows,1):
+                line(i,row.name,row.river,row.code,'Sí' if row.outlet else 'No',row.area_km2,
+                     row.inside_m2,100*row.inside_m2/data.area,row.length_m)
         line('Distancia al origen (m)','Ancho (m)','X1','Y1','X2','Y2')
         for x,w,a,z in data.sections:
             line(x,w,*a,*z)
@@ -450,19 +491,28 @@ def _pdf(path,data,analysis,contours=None):
             draw_plot(p,QRectF(413,top+14,400,236),data,analysis,field.name,field)
             _font(p,14)
             p.drawText(29,top+278,f'Media {fmt(field.mean)} {field.unit}    ·    Desviación típica {fmt(field.deviation)} {field.unit}    ·    Cobertura válida {fmt(100*field.valid_m2/data.area,2)} %')
-        header('Hipsometría y red de drenaje',3)
+        header('Hipsometría y clasificación Pfafstetter del MITECO',3)
         draw_plot(p,QRectF(25,132,790,330),data,analysis,'Hipsometría',None)
         draw_map(p,QRectF(25,483,380,320),data,network=True,contours=contours)
-        draw_plot(p,QRectF(410,483,400,320),data,analysis,'Red D8',None)
-        _font(p,15,True)
-        p.drawText(30,844,'Umbral de inicio de cauce   '+fmt(data.threshold)+' m²')
-        _font(p,14)
-        p.drawText(30,875,'Orden                  Cursos               Longitud total (m)               Longitud media (m)')
-        for i,(order,count,length) in enumerate(data.orders):
-            for x,v in zip((30,175,320,555),(str(order),str(count),fmt(length),fmt(length/count if count else None))):
-                p.drawText(x,900+18*i,v)
+        draw_plot(p,QRectF(410,483,400,320),data,analysis,MODE,None)
+        _font(p,14,True)
+        result = data.official
+        title = 'Consulta Pfafstetter en Morfología para incluir los datos del MITECO.'
+        if result:
+            title = '   /   '.join(filter(None,(result.principal,result.subbasin))) or 'Sin identificación en el cierre.'
+        p.drawText(28,835,p.fontMetrics().elidedText(title,Qt.ElideRight,780))
+        if result:
+            _font(p,12)
+            if result.notice:
+                p.drawText(QRectF(28,843,780,45),Qt.TextWordWrap,result.notice)
+            p.drawText(28,905,'Fila         Río                                              Código del río         Subcuenca                Área (ha)        Cauce (m)')
+            for i,row in enumerate(result.rows[:10],1):
+                vals = (str(i),row.name,row.river,row.code,fmt(row.inside_m2/1e4,5),fmt(row.length_m,2))
+                for x,width,value in zip((28,80,303,446,605,706),(50,218,140,155,96,103),vals):
+                    p.drawText(x,908+i*19,p.fontMetrics().elidedText(value,Qt.ElideRight,width))
+            p.drawText(28,1125,'Superficie y longitud recortadas a la divisoria. El CSV incluye todas las filas y el área oficial.')
         _font(p,12)
-        p.drawText(30,1171,'La red procede del MDT y del umbral elegido. Verifica los cauces sobre cartografía o en campo.')
+        p.drawText(28,1164,'Fuente · MITECO, clasificación Pfafstetter modificada. El umbral D8 solo afecta a los indicadores locales.')
     finally:
         p.end()
 

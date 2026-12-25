@@ -4,9 +4,11 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 [Manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.304**. -->
+<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.305**. -->
 
 ## Novedades de la versión 1.0.5
+
+- En **Morfología avanzada de la cuenca → Pfafstetter · MITECO**, consulta la cuenca principal, las subcuencas y los ríos de la clasificación oficial española. El WMS identifica el cierre y dibuja el entorno. Las geometrías WFS permiten medir en QGIS la superficie y la longitud de cauce dentro de la divisoria. Pulsa una barra, una fila o el mapa para localizar el tramo. En la vista 3D independiente, usa **Hidrología → Consultar Pfafstetter**.
 
 - En **Morfología avanzada de la cuenca**, elige la amplitud por variable y la equidistancia de las curvas de nivel. Pulsa una zona en 3D o 2D, el gráfico o la tabla para ver la misma selección en las tres vistas y la capa de QGIS. Los ejes muestran títulos y marcas enteras. **Análisis IA** permite revisar el resumen local antes de decidir si lo envías a Pollinations.
 
@@ -29,7 +31,7 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 - El archivo `.hidrocuenca` conserva el MDT activo y el último cálculo IC-5.2 de esa divisoria. Si cambias el P₀, la lluvia o el período, pulsa **Método racional** para actualizar el caudal.
 - **Usar cuenca delineada** en los dos menús de la barra identifica el área y el MDT. En el Método racional, **Guardar** y **Análisis Cuenca** conservan el proyecto de origen. El ajuste de HidroMET y la consulta puntual de las capas del SNCZI se guardan por separado. **Guardar Divisoria** identifica la celda del MDT cuando se puede verificar.
 - **Satélite** permite aplicar el P₀ supervisado al análisis coincidente. **Hidrograma** recupera el episodio vinculado a la cuenca abierta y guarda los cambios del análisis junto con la simulación.
-- En **Morfometría → Morfología avanzada de la cuenca**, mide el eje y las anchuras, selecciona intervalos de altitud, pendiente y TRI en el mapa y compara la hipsometría y los órdenes de Strahler de la red D8. Puedes exportar PDF y CSV desde los tres accesos al análisis.
+- En **Morfometría → Morfología avanzada de la cuenca**, mide el eje y las anchuras, selecciona intervalos de altitud, pendiente y TRI en el mapa y compara la hipsometría y la clasificación Pfafstetter modificada del MITECO. Puedes exportar PDF y CSV desde los tres accesos al análisis.
 - En **Lluvias Máximas**, elige el período y el escenario del CEDEX. **Aplicar Ccc al Método Racional** guarda la elección para el próximo cálculo de cierre libre. **Capas de máximos** consulta el SNCZI en las coordenadas del cierre y muestra el perfil de la cuenca. Si el punto carece de dato, el cierre y el caudal IC-5.2 se conservan.
 - El cierre libre admite también **1 m** donde haya datos originales disponibles y **0,5 m** si existe cobertura del servicio o se aporta un MDT local de esa resolución.
 - **MDT de 2×2 m** busca hojas del CNIG en Descargas y en la carpeta de resultados MDT02. Comprueba los servicios autonómicos según la zona. Usa cotas de 2 m en Castilla y León, Navarra y Cataluña, y la media de cuatro cotas de 1 m en Andalucía, Euskadi y la Comunitat Valenciana. Si falta cobertura, consulta el aviso de hojas MTN25 y pulsa **Abrir MDT02 del CNIG…**. Tras descargarlas, vuelve a marcar 2 m o selecciona los archivos manualmente.
@@ -137,7 +139,7 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-<!-- La versión v1.0.304 se distribuye -->
+<!-- La versión v1.0.305 se distribuye -->
 El complemento se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
@@ -145,12 +147,12 @@ El complemento se distribuye en el canal **estable** (`experimental=False`). El 
 Si ya usas HidroCAUMAX, pulsa **Actualizar** en su barra de herramientas de QGIS. El complemento oficial CAUMAX se instala y administra por separado.
 
 <!--
-Descargas de la versión **v1.0.304**:
+Descargas de la versión **v1.0.305**:
 -->
 **Descargas para la versión 1.0.5**
 
 - [Instalador de Windows con desinstalador (1.0.292)](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.292/HidroCAUMAX_v1_0_292_Setup.exe).
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.304/HidroCAUMAX_v1_0_304.zip).
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.305/HidroCAUMAX_v1_0_305.zip).
 
 **Instalación y desinstalación en Windows**
 
@@ -236,7 +238,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.304
+python scripts/build_release.py --output dist --tag v1.0.305
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -244,8 +246,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_304.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.304 --reuse-zip dist/HidroCAUMAX_v1_0_304.zip --installer dist/HidroCAUMAX_v1_0_304_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_305.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.305 --reuse-zip dist/HidroCAUMAX_v1_0_305.zip --installer dist/HidroCAUMAX_v1_0_305_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

@@ -229,7 +229,7 @@ def _tables(folder, data):
                 ('Cota mínima', 'minZ', 'm'), ('Cota máxima', 'maxZ', 'm'), ('Cota media', 'meanZ', 'm'),
                 ('Cota de cierre', 'closingZ', 'm'), ('Integral hipsométrica', 'integral', ''),
                 ('Pendiente media', 'meanSlope', '%'), ('Longitud de la red D8', 'lengthKm', 'km'),
-                ('Tramos D8', 'streams', ''), ('Orden máximo de Strahler', 'maxOrder', ''),
+                ('Tramos D8', 'streams', ''),
                 ('Área mínima de inicio de cauce', 'thresholdM2', 'm²')):
             writer.writerow([label, data[key], unit])
 
@@ -272,10 +272,10 @@ def write_scene(path, dem, hydro, layers, title, outline, vector_area, cancel, p
                 minZ=zmin, maxZ=zmax, meanZ=mean, closingZ=int(cm[hydro['outlet_rc']])/100,
                 integral=(mean-zmin)/(zmax-zmin) if zmax > zmin else None,
                 lengthKm=float(hydro['stream_length_m'])/1000, streams=int(hydro['stream_count']),
-                maxOrder=int(hydro['order'].max()), thresholdM2=int(hydro['threshold'])*step**2,
+                thresholdM2=int(hydro['threshold'])*step**2,
                 method=hydro['method'], source=f'HidroCAUMAX · MDT {step:g} m · '+source,
                 outline=outline, path=hydro['path'], outlet=hydro['outlet'])
-    metrics = dict(data)
+    metrics = dict(data, maxOrder=int(hydro['order'].max()))
     for k in ('outline', 'path'):
         metrics.pop(k)
     data['original'] = original

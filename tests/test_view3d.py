@@ -22,7 +22,7 @@ class View3DTests(unittest.TestCase):
         holder = self.holder = fixture.ActiveBasinLayersTests()
         holder.setUp()
         self.addCleanup(holder.doCleanups)
-        self.root = Path(holder.storage.name) / 'VISTA3D'
+        self.root = holder.fixture.folder / 'VISTA3D'
         variants = self.variants = holder.cached_resolution_variants()
         dem = holder.fixture.folder / 'source5.tif'
         dataset = gdal.GetDriverByName('GTiff').Create(str(dem), 41, 41, 1, gdal.GDT_Float32)

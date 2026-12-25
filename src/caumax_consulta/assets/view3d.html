@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://earth-search.aws.element84.com https://sentinel-cogs.s3.us-west-2.amazonaws.com; base-uri 'none'"><title>HidroCAUMAX · Vista 3D</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://earth-search.aws.element84.com https://sentinel-cogs.s3.us-west-2.amazonaws.com https://gis.miteco.gob.es/geoserver/agua/wms; base-uri 'none'"><title>HidroCAUMAX · Vista 3D</title>
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:dark;--ink:#f7f6ec;--muted:#b3c9cd;--mint:#bce6cf;--orange:#ffb552;--cyan:#67dafe;--panel:#0d2029f5;--line:#c3e4ed30;--pad:clamp(22px,3.2vw,72px);--edge:clamp(16px,2.4vw,48px)}
@@ -124,7 +124,10 @@ body.closeup #actions button:hover{background:#335463}
 #waterVal{font-size:14px;color:#c3f1d8;min-height:23px;margin:6px 0;font-weight:500;font-variant-numeric:tabular-nums}
 #hypso{width:100%;height:clamp(125px,25vh,235px);cursor:crosshair;touch-action:none}
 #water .row:last-child{margin-top:16px}
-#waterCsv{border:1px solid var(--line)}
+#waterCsv,#pfafQuery{border:1px solid var(--line)}
+#pfafRow{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;margin-top:12px}
+#pfafQuery{color:var(--mint);font-size:13px;font-weight:600}
+#pfafResult{flex:1 1 190px;overflow-wrap:anywhere;line-height:1.45}
 #showLong{color:#102b32;background:var(--mint);font-weight:600}
 #swipe{position:absolute;width:0;left:50%;pointer-events:none;top:17%;bottom:22%;text-align:center}
 #divider{height:100%;width:2px;box-shadow:0 0 3px #000;position:absolute;left:-1px;background:#fcfcf6ec}
@@ -197,10 +200,9 @@ button:disabled{opacity:.42;cursor:not-allowed}
 @@VIEW_PANELS@@
 <dialog id="water">
 <div class="row"><h2>Hidrología de la cuenca</h2><button id="waterClose" data-i="close" title="Cerrar hidrología"></button></div>
-<div class="metricsGrid">
-
-
-</div>
+<div class="metricsGrid"></div>
+<div id="pfafRow"><button id="pfafQuery" aria-describedby="pfafResult">Consultar Pfafstetter</button>
+<span class="source" id="pfafResult" role="status">Consulta opcional en línea. Envía al MITECO la ubicación del cierre de esta vista.</span></div>
 <h3>Curva hipsométrica</h3>
 <p>Porcentaje de la superficie de la cuenca que queda por encima de cada cota.</p>
 <canvas id="hypso" tabindex="0" aria-label="Curva hipsométrica. Mueve el puntero o pulsa las flechas para recorrerla."></canvas>
@@ -401,7 +403,7 @@ $('sceneData').textContent='';
 // Keep the pristine UI for saving the chosen pair as another portable HTML.
 const documentShell='<!doctype html>\n'+document.documentElement.outerHTML;
 const {title,w,h,x0,y0,loZ,hiZ,area,minZ,maxZ,meanZ,meanSlope,integral,thresholdM2,
-       lengthKm,maxOrder,streams,method,closingZ,dates,scenes,ortho,years,source}=data3D;
+       lengthKm,streams,method,closingZ,dates,scenes,ortho,years,source}=data3D;
 const cell=Number(data3D.pixelSizeMetres||5),cellKm=cell/1000;
 $('demResolution').textContent='MDT '+cell+' × '+cell+' m';
 const fmt=(x,d=2)=>Number(x).toLocaleString('es-ES',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -418,10 +420,49 @@ $('sources').textContent=source+(ortho?' · '+pnoaCredit:'');
 
 $('warnings').textContent=data3D.warnings.join(' ');
 for(const [metric,value] of [['Superficie',fmt(area,3)+' km²'],['Altitud media',fmt(meanZ)+' m'],['Pendiente media',fmt(meanSlope)+' %'],
- ['Red D8',fmt(lengthKm,3)+' km'],['Densidad de drenaje',fmt(lengthKm/area,3)+' km/km²'],['Orden de Strahler',maxOrder]]){
+ ['Red D8',fmt(lengthKm,3)+' km'],['Densidad de drenaje',fmt(lengthKm/area,3)+' km/km²'],['Tramos D8',streams]]){
  const el=document.createElement('div'),strong=document.createElement('strong');
  el.textContent=metric; strong.textContent=value; el.append(strong);document.querySelector('.metricsGrid').append(el);
 }
+// Query the two official polygons only on request, independently of local D8.
+function pfafLabels(text){
+ if(/^no features were found/i.test(text.trim()))return 'Sin cobertura del MITECO en este cierre.';
+ if(!text.startsWith('Results for FeatureType'))throw Error();
+ const rows=text.split(/^-{3,}\r?$/m).map(chunk=>Object.fromEntries(
+   [...chunk.matchAll(/^(cod_mar|nom_rio|cod_pfafrio|cod_pfafcuen)[ \t]*=[ \t]*(.*)$/gm)]
+    .map(([,key,value])=>[key,value.trim()])));
+ function label(key){
+  const found=rows.filter(row=>key in row);
+  if(!found.length)return 'sin identificar';
+  if(found.length>1)return 'varias coincidencias en el límite';
+  const row=found[0];
+  if(!/^[AM]$/.test(row.cod_mar)||!/^\d+$/.test(row[key]))return 'sin código válido';
+  return [row.nom_rio,row.cod_mar+row[key]].filter(Boolean).join(' · ');
+ }
+ return 'MITECO · Cuenca '+label('cod_pfafrio')+' / Subcuenca de tramo '+label('cod_pfafcuen');
+}
+if(data3D.pfafstetter)$('pfafResult').textContent=data3D.pfafstetter;
+$('pfafQuery').onclick=async()=>{
+ const button=$('pfafQuery'),status=$('pfafResult'),[x,y]=data3D.outlet;
+ const layers='cuencas_rios_comp_pfaf,subcuencas_pfaf_cx';
+ const query=new URLSearchParams({service:'WMS',version:'1.1.1',request:'GetFeatureInfo',
+  layers,query_layers:layers,styles:'',format:'image/png',srs:'EPSG:25830',
+  bbox:[x-.5,y-.5,x+.5,y+.5].join(','),width:101,height:101,x:50,y:50,
+  info_format:'text/plain',feature_count:4,propertyName:'(cod_mar,nom_rio,cod_pfafrio)(cod_mar,nom_rio,cod_pfafcuen)'});
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+ button.disabled=true;status.textContent='Consultando el cierre en el MITECO…';
+ try{
+  const response=await fetch('https://gis.miteco.gob.es/geoserver/agua/wms?'+query,
+    {signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer'});
+  if(!response.ok)throw Error();
+  data3D.pfafstetter=pfafLabels(await response.text());
+  status.textContent=data3D.pfafstetter;
+ }catch{
+  status.textContent=(data3D.pfafstetter?data3D.pfafstetter+' · ':'')+'No se pudo consultar el MITECO. Comprueba la conexión y vuelve a intentarlo.';
+ }finally{
+  clearTimeout(timer);button.disabled=false;
+ }
+};
 $('aerial').disabled=!ortho;
 if(!ortho)$('aerial').title='No se dispone de ortofoto para esta vista.';
 

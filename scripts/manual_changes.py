@@ -251,7 +251,7 @@ def pages():
             h('Cómo recuperar una ventana minimizada en Windows'),
             p('Al minimizar la consulta o el análisis, arrastra la barra por el título. Usa la chincheta para fijarla o soltarla. Haz doble clic en el título para restaurar la ventana.'),
             h('Vista 3D y cálculo hidráulico'),
-            p('En vistas nuevas, <b>Inicio</b> restablece la escala vertical real (1×). Para actualizar un HTML antiguo, genera la vista de nuevo.'),
+            p('<b>Inicio</b> restaura la escala vertical 1×. En <b>Hidrología → Consultar Pfafstetter</b>, el WMS del MITECO identifica el cierre. Regenera los HTML antiguos.'),
             p('Antes de cambiar de cuenca guarda el episodio desde <b>Hidrograma ModClark</b>. Para <b>13. Hidráulica</b>, conserva el MDT del tramo, la red de drenaje, las condiciones de contorno y la entrada del modelo. El Método Racional usa Qp. Clark y ModClark transfieren Q(t).'),
             h('Cómo actualizar el complemento'),
             p('Guarda el proyecto y espera a que terminen las tareas. Pulsa <b>Actualizar</b>. Tras verificar e instalar la descarga, el complemento limpia las capas y vuelve a abrirse. Consulta la guía local en <b>Ayuda → Manual de Usuario</b>.'),

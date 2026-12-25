@@ -8,6 +8,7 @@ from qgis.PyQt.QtWidgets import QWidget
 from .map_services import GOOGLE_SERVICE, build_xyz_uri
 from .morphology_charts import mapped_rect, map_key, paint_layers
 from .morphology_relief import image, Perspective
+from .pfafstetter import MODE
 
 
 def satellite():
@@ -25,7 +26,7 @@ def options(d):
     above = None
     if mode=='Hipsometría' and d.selected>=0:
         above = d.analysis.diagnostics['hypsometric_curve']['elevation_m'][d.selected]
-    return d.field,mode=='Dimensiones',mode=='Red D8',d.selected,section,above
+    return d.field,mode=='Dimensiones',mode==MODE,d.selected,section,above
 
 
 class BasinMap(QWidget):
@@ -46,9 +47,14 @@ class BasinMap(QWidget):
         self.fit()
 
     def fit(self):
+        self.in_context = False
         self.zoom = 1.
         self.offset = QPointF()
         self.refresh()
+
+    def context(self):
+        self.fit()
+        self.in_context = True
 
     def orbit(self):
         self.angle = (self.angle+45)%360
@@ -115,7 +121,11 @@ class BasinMap(QWidget):
             return
         mode = d.mode.currentText()
         field = d.field or d.data.distributions[0]
-        grid = d.data.network if mode=='Red D8' else field.image
+        if mode==MODE:
+            if d.data.official:
+                return d.data.official.locate(x,y,3/self.frame()[0])
+            return
+        grid = field.image
         index = int(grid[int(v*grid.shape[0]),int(u*grid.shape[1])])-1
         if index < 0:
             return
@@ -152,6 +162,10 @@ class BasinMap(QWidget):
     def refresh(self,*_):
         self.stop()
         d = self.dialog
+        if d.background.currentData()=='3d' and self.in_context:
+            self.in_context = False
+            self.offset = QPointF()
+            self.zoom = 1.
         if d.data and d.background.currentData()=='satellite':
             self.message = 'Cargando Google Satellite…'
             self.timer.start(220)
@@ -161,7 +175,9 @@ class BasinMap(QWidget):
         self.update()
 
     def frame(self):
-        left,bottom,right,top = self.dialog.data.extent
+        data = self.dialog.data
+        left,bottom,right,top = (data.official.bounds if self.in_context and data.official
+                                 and data.official.picture else data.extent)
         scale = self.zoom*min((self.width()-48)/(right-left),(self.height()-76)/(top-bottom))
         return scale,((left+right)/2-self.offset.x()/scale,(top+bottom)/2+(self.offset.y()+12)/scale)
 

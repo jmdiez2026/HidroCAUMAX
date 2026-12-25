@@ -58,6 +58,7 @@ class Morphology:
     note: str
     terrain: object = None
     elevations: np.ndarray = None
+    official: object = None
 
 
 def _rings(geometry):
@@ -349,9 +350,9 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
         ('Rugosidad de Melton','',values.get('melton'),'Desnivel / √A en unidades coherentes'),
         ('Curso principal','km',main,'Trayectoria D8 más larga hasta el cierre'),
         ('Sinuosidad del curso','',1000*main/chord if chord and main else None,'Recorrido / distancia recta entre sus extremos'),
-        ('Longitud de la red','km',length_net/1000,'Tramos entre centros D8 con aporte superior o igual al umbral'),
+        ('Longitud de la red D8 local','km',length_net/1000,'Tramos entre centros D8 con aporte superior o igual al umbral'),
         ('Densidad de drenaje','km/km²',1000*length_net/area,'Longitud de red / superficie'),
-        ('Frecuencia de cursos','n/km²',total*1e6/area,'Cursos por orden de Strahler / superficie'),
+        ('Frecuencia de cursos','n/km²',total*1e6/area,'Cursos de la red local D8 / superficie'),
         ('Área conectada al cierre','%',100*connected/area,'Puede disminuir al suavizar el contorno'),
     ]
     for field in fields:

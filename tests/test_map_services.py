@@ -312,6 +312,63 @@ class ReferenceLayerTests(unittest.TestCase):
         self.assertEqual(uri.param('zmax'), '19')
         self.assertEqual(uri.param('crs'), 'EPSG:3857')
 
+    def test_official_pfafstetter_catalogue_and_wms_parameters(self):
+        service = maps.PFAFSTETTER_SERVICE
+        self.assertIn(service, maps.REFERENCE_SERVICES)
+        self.assertFalse(service.visible)
+        self.assertEqual(service.service_id, 'pfafstetter_basins')
+        expected = {
+            'rios_comp_pfaf': '',
+            'subcuencas_pfaf_cx': 'subcuencas_pfaf_cx_estilo',
+            'subcuencas_rios_comp_pfaf': 'subcuencas_rios_comp_pfaf_estilo',
+            'cuencas_rios_comp_pfaf': 'cuencas_rios_comp_pfaf_estilo',
+        }
+        self.assertEqual([s.layer_id for s in service.layers], list(expected))
+        for layer in service.layers:
+            self.assertFalse(layer.visible)
+            uri = QgsDataSourceUri()
+            uri.setEncodedUri(maps.build_wms_uri(service, layer))
+            self.assertEqual(uri.param('url'), 'https://gis.miteco.gob.es/geoserver/agua/wms')
+            self.assertEqual(uri.param('layers'), layer.layer_id)
+            self.assertEqual(uri.param('styles'), expected[layer.layer_id])
+            self.assertEqual(uri.param('crs'), 'EPSG:25830')
+            self.assertEqual(uri.param('version'), '1.3.0')
+            self.assertEqual(uri.param('format'), 'image/png')
+            self.assertEqual(uri.param('transparent'), 'true')
+
+    def test_pfafstetter_upgrade_keeps_flat_segments_and_user_visibility(self):
+        old = next(s for s in maps.WMS_SERVICES if s.service_id == 'pfafstetter')
+        self.assertEqual(old.layers[0].layer_id, 'river_segments')
+        maps.load_reference_layers(self.project, services=(old,), layer_factory=self.layer_factory)
+        segments = self.groups()[1]['pfafstetter']
+        segments.setItemVisibilityChecked(True)
+        service = maps.PFAFSTETTER_SERVICE
+        loader = self.make_loader()
+        loader.services = (old, service)
+        with patch.object(maps.QgsApplication, 'taskManager') as manager:
+            self.assertTrue(loader.upgrade_reference_catalogue())
+            task, = loader._tasks
+            manager.return_value.addTask.assert_called_once_with(task)
+            self.assertTrue(task.run())
+            task.finished(True)
+            self.assertFalse(loader.upgrade_reference_catalogue())
+        _, groups = self.groups()
+        self.assertIs(groups['pfafstetter'], segments)
+        self.assertTrue(segments.isVisible())
+        group = groups[service.service_id]
+        self.assertFalse(group.itemVisibilityChecked())
+        self.assertFalse(group.isMutuallyExclusive())
+        self.assertEqual([node.name() for node in group.children()], [s.title for s in service.layers])
+        self.assertFalse(any(node.itemVisibilityChecked() for node in group.children()))
+        group.setItemVisibilityChecked(True)
+        for node in group.children()[:2]:
+            node.setItemVisibilityChecked(True)
+            self.assertIn('MITECO', node.layer().metadata().abstract())
+        report = maps.load_reference_layers(self.project, services=loader.services,
+                                            layer_factory=self.layer_factory)
+        self.assertEqual((report.added, report.existing, report.failed), (0, 5, 0))
+        self.assertEqual([node.isVisible() for node in group.children()], [True, True, False, False])
+
     def test_groups_default_visibility_repeat_and_foreign_content_are_preserved(self):
         foreign_group = self.project.layerTreeRoot().addGroup(maps.ROOT_TITLE)
         foreign = QgsVectorLayer('Point?crs=EPSG:25830', 'Capa del usuario', 'memory')

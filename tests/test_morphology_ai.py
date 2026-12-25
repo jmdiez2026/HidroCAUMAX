@@ -12,6 +12,7 @@ from test_ai_analysis import FakeManager, FakeReply, response
 from caumax_consulta import ai_analysis
 from caumax_consulta.basin_morphology import _distribution
 from caumax_consulta.morphology_ai import MorphologyAI, summary
+from caumax_consulta.pfafstetter import METRICS, MODE, Official
 
 
 class MorphologyAITests(unittest.TestCase):
@@ -32,18 +33,23 @@ class MorphologyAITests(unittest.TestCase):
         self.addCleanup(d.deleteLater)
         d.ai = QPushButton()
         d.mode = QComboBox()
-        d.mode.addItems(['Altitud','TRI de Riley','Pendiente D8','Dimensiones','Hipsometría','Red D8'])
+        d.mode.addItems(['Altitud','TRI de Riley','Pendiente D8','Dimensiones','Hipsometría',MODE])
         d.relative = QCheckBox()
         d.plot_metric = QComboBox()
-        d.plot_metric.addItems(['% válido','Área (ha)','Anchura (m)','Cursos'])
+        d.plot_metric.addItems(['% válido','Área (ha)','Anchura (m)',*METRICS])
         d.selected = 0
         d.dimension_row = -1
         d.contours = SimpleNamespace(interval=2.5)
         d.analysis = SimpleNamespace(cell_width=2., cell_height=2., touches_boundary=True,
             diagnostics=dict(hypsometric_curve=dict(fraction=[0.,.5,1.], elevation_m=[744.,741.,740.]),
                              location='SECRET'), values=dict(hypsometric=.45, private='SECRET'))
-        d.data = SimpleNamespace(area=16., note='SECRET', threshold=8., connected=12.,
-            dimensions=[('Longitud desde el cierre','m',4.,'SECRET')], orders=[(1,2,6.)],
+        official = Official(principal='SECRET',notice='SECRET',rows=(
+            SimpleNamespace(name='Río SECRET',river='A123465',code='M874542',area_km2=3.25,
+                            inside_m2=12.,length_m=3.75,outlet=True),
+            SimpleNamespace(name='SECRET',river='A678052',code='M148577',area_km2=None,
+                            inside_m2=4.,length_m=0.,outlet=False)))
+        d.data = SimpleNamespace(area=16., note='SECRET', official=official,
+            dimensions=[('Longitud desde el cierre','m',4.,'SECRET')],
             sections=[(2.,3.,(345678,987654),(345679,987655))], outlet=(345678,987654))
         d.field = _distribution('Altitud','m',np.array([[740.,741.],[741.,744.]]),
                                 np.ones((2,2),bool),None,4.,1,width=2.)
@@ -57,7 +63,7 @@ class MorphologyAITests(unittest.TestCase):
                 ('TRI de Riley','Área (ha)','2 intervalos · amplitud 2 m'),
                 ('Pendiente D8','Área (ha)','740 a 742 %'),
                 ('Dimensiones','Anchura (m)','anchura 3 m'),
-                ('Red D8','Cursos','Selección · Orden 1 · 2 cursos'),
+                (MODE,METRICS[0],'Selección · Fila 1 · contiene el cierre'),
                 ('Hipsometría','', 'Selección · 0 % de superficie acumulada por encima de 744 m')):
             with self.subTest(mode=mode):
                 d.mode.setCurrentText(mode)
@@ -74,6 +80,57 @@ class MorphologyAITests(unittest.TestCase):
         d.mode.setCurrentText('Dimensiones')
         d.dimension_row, d.selected = 0, -1
         self.assertIn('Selección · Longitud desde el cierre', summary(d))
+
+    def test_pfafstetter_summary_only_includes_numeric_measurements_and_row_numbers(self):
+        d = self.d
+        d.mode.setCurrentText(MODE)
+        d.field = None
+        for metric in METRICS:
+            d.plot_metric.setCurrentText(metric)
+            text = summary(d)
+            self.assertIn(metric,text)
+            self.assertIn('malla D8',text)
+            self.assertIn('cobertura 100 % · longitud interior total 3,75 m',text)
+            self.assertIn('área oficial 3,25 km²',text)
+            self.assertIn('área interior 12 m² (0,0012 ha)',text)
+            self.assertIn('75 % de la cuenca analizada',text)
+            self.assertIn('cauce interior 3,75 m',text)
+            self.assertIn('Fila 2 · área interior 4 m²',text)
+            self.assertIn('cauce interior 0 m',text)
+        d.selected = 1
+        self.ai.show()
+        self.assertEqual(self.manager.requests, [])
+        self.ai.send.click()
+        self.app.processEvents()
+        payload = json.loads(self.manager.requests[0][1])
+        self.assertIn('Selección · Fila 2',payload['messages'][1]['content'])
+        for secret in ('SECRET','A123465','M874542','A678052','M148577','345678','987654'):
+            self.assertNotIn(secret,json.dumps(payload))
+
+    def test_no_pfafstetter_measurements_disables_submission(self):
+        d = self.d
+        d.mode.setCurrentText(MODE)
+        d.plot_metric.setCurrentText(METRICS[0])
+        self.ai.show()
+        for missing in (None,Official(principal='SECRET')):
+            d.data.official = missing
+            self.ai.reset()
+            self.assertFalse(self.ai.send.isEnabled())
+            self.assertFalse(self.ai.preview.toPlainText())
+            self.assertTrue(self.ai.status.text())
+        self.assertEqual(self.manager.requests,[])
+
+    def test_many_pfafstetter_rows_still_include_the_selected_small_subbasin(self):
+        d = self.d
+        d.mode.setCurrentText(MODE)
+        d.plot_metric.setCurrentText(METRICS[0])
+        one,two = d.data.official.rows
+        d.data.official.rows = (one,)*100+(two,)
+        d.data.area = 1204.
+        d.selected = 100
+        text = summary(d)
+        self.assertIn('Selección · Fila 101 · área interior 4 m²',text)
+        self.assertLess(len(text.splitlines()),25)
 
     def test_consent_exact_preview_and_invalidation(self):
         ai = self.ai

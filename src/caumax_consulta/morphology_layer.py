@@ -11,6 +11,7 @@ from .morphology_charts import mapped_rect, paint_layers
 from .morphology_map import options, satellite
 from .morphology_relief import image
 from .storage_layout import results_directory
+from .pfafstetter import MODE
 
 
 def render_plan(dialog, destination):
@@ -19,7 +20,12 @@ def render_plan(dialog, destination):
     mode = dialog.background.currentData()
     west,south,east,north = data.extent
     span = max(east-west,north-south)
-    margin = .12*span
+    if dialog.mode.currentText()==MODE and data.official and data.official.picture:
+        west,south,east,north = data.official.bounds
+        span = max(east-west,north-south)
+        margin = 0.
+    else:
+        margin = .12*span
     scale = 1024/span
     w = round((east-west+2*margin)*scale)
     h = round((north-south+2*margin)*scale)
@@ -95,7 +101,9 @@ class MorphologyLayer:
             row = d.selected
             if d.mode.currentText()=='Dimensiones':
                 row += len(d.data.dimensions)
-            if d.mode.currentText()=='Hipsometría':
+            if d.mode.currentText()==MODE:
+                name += ' · '+d.data.official.rows[row].code
+            elif d.mode.currentText()=='Hipsometría':
                 name += ' ≥ '+d.table.item(row,1).text()+' m'
             else:
                 name += ' · '+d.table.item(row,0).text()

@@ -215,6 +215,22 @@ _AGRO_LAYERS = (
 )
 
 
+# Keep the existing flat river-segments layer and its project ownership intact.
+# Draw river lines above the successively larger official catchment polygons.
+PFAFSTETTER_SERVICE = WmsServiceSpec(
+    'pfafstetter_basins', 'Cuencas y ríos · Pfafstetter',
+    'https://gis.miteco.gob.es/geoserver/agua/wms',
+    tuple(WmsLayerSpec(name, title, name, style, visible=False)
+          for name, title, style in (
+              ('rios_comp_pfaf', 'Ríos completos', ''),
+              ('subcuencas_pfaf_cx', 'Subcuencas de tramos de río', 'subcuencas_pfaf_cx_estilo'),
+              ('subcuencas_rios_comp_pfaf', 'Subcuencas de ríos completos', 'subcuencas_rios_comp_pfaf_estilo'),
+              ('cuencas_rios_comp_pfaf', 'Cuencas de ríos principales', 'cuencas_rios_comp_pfaf_estilo'))),
+    visible=False,
+    description='Cartografía oficial del MITECO según la clasificación Pfafstetter modificada. '
+                'Permite comparar la divisoria activa con las cuencas y subcuencas de referencia.')
+
+
 WMS_SERVICES = (
     WmsServiceSpec('snczi', 'Peligrosidad de inundación · SNCZI',
         'https://servicios.idee.es/wms-inspire/riesgos-naturales/inundaciones',
@@ -229,6 +245,7 @@ WMS_SERVICES = (
         (WmsLayerSpec('river_segments', 'Tramos de ríos · Pfafstetter',
                       'rios_pfaf_cx', 'generic'),),
         description='Fuente: MITECO. Clasificación Pfafstetter de los tramos de ríos.'),
+    PFAFSTETTER_SERVICE,
     WmsServiceSpec('agroclima', 'Caracterización agroclimática',
         'https://wms.mapama.gob.es/sig/Agricultura/CaractAgroClimaticas',
         tuple(WmsLayerSpec(key, 'Clasificación climática de Papadakis' if key == 'papadakis' else name,
@@ -1035,7 +1052,8 @@ class ReferenceLayerLoader(QObject):
                    for group in root.findGroups(recursive=True)):
             return False
         keys = _owned_layers(self.project)
-        new_services = {CLIMATE_SERVICE.service_id, WEATHER_SERVICE.service_id, 'corine'}
+        new_services = {CLIMATE_SERVICE.service_id, WEATHER_SERVICE.service_id,
+                        PFAFSTETTER_SERVICE.service_id, 'corine'}
         _root_group(self.project, create=False)
         if not any((service.service_id,spec.layer_id) not in keys
                    or _legacy_corine_source(keys[(service.service_id,spec.layer_id)], service, spec)

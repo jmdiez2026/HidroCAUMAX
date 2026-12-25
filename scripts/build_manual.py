@@ -32,8 +32,8 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.304'
-REVIEW_DATE = '24/12/2026'
+REVISION = '1.0.305'
+REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
     (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/arialbd.ttf')),
@@ -123,7 +123,7 @@ CHAPTERS = [
  ('Capas de referencia y cartografía', [
    ('Activación y leyendas', 'En <b>Complementos → HidroCAUMAX</b> pulsa <b>Cargar o retirar capas HidroCAUMAX</b>. A continuación, el grupo <b>HidroCAUMAX · Capas de referencia</b> aparece marcado y plegado. Pulsa la flecha para desplegarlo. El grupo permanece abierto aunque sigan llegando capas. Plegarlo conserva la visibilidad de las capas que hayas activado. Activa <b>HYSOGs250m · Grupos hidrológicos</b> en el árbol para ver su leyenda. El GeoTIFF de España se incluye en el complemento y puede consultarse sin conexión. La imagen de satélite se sitúa fuera del grupo de referencias.'),
    ('Consultar una capa sin hacer clic', 'Deja el puntero quieto <b>un segundo</b> sobre una celda ráster o una entidad vectorial de HidroCAUMAX. El aviso muestra el nombre de la capa y el valor o los atributos del elemento. Si coinciden varias capas visibles, selecciona en el panel de QGIS la que quieras consultar. Si no hay datos en ella, se busca en las demás por orden de dibujo. Los fondos cartográficos que solo sirven imágenes quedan fuera de esta consulta.'),
-   ('Catálogo', 'Incluye estaciones de precipitación AEMET, extensión de zonas inundables y peligrosidad SNCZI, Google Satellite y Terrain, tramos de ríos Pfafstetter, caracterización agroclimática, IGME, Corine Land Cover, HYSOGs250m y los rásteres locales P₀ España (CLC2000) de <b>100 m</b> de AdrLBallesteros y <b>500 m</b> de MITECO/CEDEX. La última referencia es <b>Factor R · Erosividad de la lluvia · INES</b>, un ráster numérico oficial con la rampa <b>cpt-city ncl/precip2_17lev</b>. Cada recurso tiene una fuente, escala, fecha y cobertura propias.'),
+   ('Catálogo', 'Incluye estaciones de precipitación AEMET, extensión de zonas inundables y peligrosidad SNCZI, Google Satellite y Terrain, cuencas, subcuencas y ríos Pfafstetter del MITECO, caracterización agroclimática, IGME, Corine Land Cover, HYSOGs250m y los rásteres locales P₀ España (CLC2000) de <b>100 m</b> de AdrLBallesteros y <b>500 m</b> de MITECO/CEDEX. La última referencia es <b>Factor R · Erosividad de la lluvia · INES</b>, un ráster numérico oficial con la rampa <b>cpt-city ncl/precip2_17lev</b>. Cada recurso tiene una fuente, escala, fecha y cobertura propias.'),
    ('Comportamiento WMS/XYZ', 'Las capas de servicios remotos solicitan imágenes de la zona y escala visibles cuando están activadas. Si una referencia aparece vacía, comprueba la conexión, cobertura del servicio, escala y visibilidad en el árbol de QGIS.'),
    ('Redes de referencia', 'La <b>red superior a 50 km²</b> se muestra en violeta/rosa intenso. La red de cuencas menores de 50 km² conserva su tratamiento independiente. No deben confundirse sus geometrías al establecer el cierre o al generar capas D8.'),
    ('No destrucción', 'Al retirar las referencias se conservan los archivos originales, los productos exportados y las capas ajenas que el usuario haya añadido por su cuenta.'),
@@ -862,14 +862,14 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
 ]))
 ADDITIONS.append(('Morfología avanzada de la cuenca', [
     para('Abre <b>Morfometría → Morfología avanzada de la cuenca</b> desde cierre libre, Método racional o Caudales máximos. La vista usa la divisoria activa.'),
-    Image(str(FIGURES / 'morfologia-avanzada.png'), width=390, height=390 * 730 / 1060),
+    Image(str(FIGURES / 'morfologia-avanzada.png'), width=390, height=390 * 900 / 1430),
     para('Define las franjas y las curvas de nivel', 'h2'),
     para('En <b>Altitud</b>, <b>Pendiente D8</b> o <b>TRI de Riley</b>, escribe la <b>Amplitud</b> y pulsa Intro. Con 5 m se agrupan cotas de 715 a 720 m, de 720 a 725 m, etc. El límite superior entra en la franja siguiente, salvo el máximo final. <b>Auto</b> recupera las clases automáticas. Elige la magnitud del gráfico junto a la variable. Los ejes usan marcas enteras y muestran el factor de escala cuando hace falta.'),
     para('Activa <b>Curvas de nivel</b> e indica la equidistancia en metros. Se interpolan sobre la muestra del MDT del visor. Las áreas de la tabla y del CSV se calculan con la malla original.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),
-    para('Elige <b>Altimetría 3D</b> o un fondo 2D. Google Satellite requiere internet. Usa la rueda, arrastra, pulsa <b>Girar</b> o <b>Encajar</b>. Pasa el ratón para consultar valores y pulsa en cualquiera de las tres vistas para marcar una franja, sección, cota u orden. <b>Ver en QGIS</b> vincula una capa gráfica en planta y conserva la última vista al cerrar.'),
-    para('En <b>Dimensiones</b>, las secciones siguen a los indicadores. En <b>Hipsometría</b>, prueba <b>Adimensional</b>. En <b>Red D8</b>, ajusta el umbral y pulsa <b>Recalcular red</b>. Exporta el PDF o el CSV.'),
-    para('<b>Análisis IA</b> muestra un resumen local de la selección. Solo <b>Enviar resumen a la IA</b> comparte ese texto con Pollinations, sin mapas ni coordenadas. Comprueba la respuesta con los resultados de QGIS.'),
+    para('Elige <b>Altimetría 3D</b> o un fondo 2D. Usa la rueda, arrastra, pulsa <b>Girar</b> o <b>Encajar</b>. Pulsa el mapa, una barra o una fila para marcar la misma zona en las tres vistas. <b>Ver en QGIS</b> vincula una capa en planta que se conserva al cerrar.'),
+    para('En <b>Pfafstetter · MITECO</b>, el WMS identifica la cuenca y la subcuenca del cierre. <b>Entorno WMS</b> muestra los ríos cercanos. Las geometrías WFS se recortan a la divisoria. En la fila 2 del ejemplo, el Guadarrama recorre 2.774,98 m dentro de ella. Un tramo puede quedar fuera aunque su subcuenca entre. Pulsa <b>Actualizar MITECO</b> para repetir la consulta antes de exportar PDF o CSV.'),
+    para('<b>Análisis IA</b> muestra un resumen local de la selección. Solo <b>Enviar resumen a la IA</b> comparte ese texto con Pollinations, sin mapas ni coordenadas. Contrasta los resultados en QGIS.'),
 ]))
 ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('Usa la divisoria activa para comparar la lluvia histórica y los escenarios de cambio climático antes de abrir el Método racional.'),
@@ -967,7 +967,7 @@ for num, (name, entries, *tables) in enumerate(CHAPTERS, 1):
         for target, label in [
             ('Cuenca hidrográfica con cierre libre', 'Delimitar desde cualquier punto de Google Terrain'),
             ('Del cierre libre al caudal y al hidrograma', 'Usar la misma divisoria en los demás cálculos'),
-            ('Morfología avanzada de la cuenca', 'Medir anchuras y explorar frecuencias, pendientes, TRI y red D8'),
+            ('Morfología avanzada de la cuenca', 'Explorar anchuras, altitud, pendiente, TRI y cuencas Pfafstetter'),
             ('Lluvias y cambio climático en cierre libre', 'Comparar escenarios del CEDEX en la divisoria activa'),
             ('Método Racional IC-5.2 en modo normal', 'Calcular una cuenca pequeña fuera de la red negra con MDT25'),
             ('Resolución MDT y hojas nativas de 2 m', 'Obtener una malla de 100 m a partir del MDT25'),

@@ -11,6 +11,8 @@ from qgis.PyQt.QtTest import QTest
 
 import test_drainage_dialog as fixture
 from caumax_consulta.morphology_charts import HIGHLIGHT
+from caumax_consulta.pfafstetter import MODE, Official
+from caumax_consulta.pfafstetter_data import PfafstetterRecord
 
 
 class MorphologyLinkTests(unittest.TestCase):
@@ -73,6 +75,17 @@ class MorphologyLinkTests(unittest.TestCase):
         QTest.mouseClick(d.map,Qt.LeftButton,pos=self.position(d,row,col))
         self.assertTrue(d.table.selectedItems())
 
+    def sample_classification(self,d):
+        x,y,xx,yy = d.data.extent
+        def piece(left,right,code,at_outlet):
+            ring = ((left,y),(right,y),(right,yy),(left,yy),(left,y))
+            return PfafstetterRecord('Río de prueba','A1004',code,2.,(right-left)*(yy-y),
+                                     0.,at_outlet,((ring,),),())
+        d.data.official = d.official = Official(rows=(piece(x,x+25,'A10041',False),
+                                                    piece(x+25,xx,'A10042',True)),
+                                              principal='Duero · A1004',subbasin='Río de prueba · A10042')
+        d.official.prepare()
+
     def test_map_to_table_and_table_to_map_in_both_methods(self):
         for basin in self.dialogs:
             with self.subTest(method=basin.query.source_kind):
@@ -114,7 +127,11 @@ class MorphologyLinkTests(unittest.TestCase):
                 self.assertEqual(d.selected,7)
                 d.table.selectRow(1)
                 self.assertEqual((d.selected,d.dimension_row),(-1,1))
-                d.mode.setCurrentText('Red D8')
+                self.sample_classification(d)
+                d.mode.setCurrentText(MODE)
+                self.assertEqual(d.mode.findText('Red D8'),-1)
+                self.assertFalse(d.threshold.isVisible())
+                self.assertIn('A10042',d.status.text())
                 self.click_cell(d,0,0)
                 self.assertEqual(d.selected,0)
                 self.click_cell(d,1,1)
@@ -154,6 +171,17 @@ class MorphologyLinkTests(unittest.TestCase):
                 d.show_contours.setChecked(False)
                 self.wait(d)
                 self.assertEqual(snapshot(layer),fixed)
+                self.assertEqual(layer.id(),d.link.layer_id)
+                self.sample_classification(d)
+                d.mode.setCurrentText(MODE)
+                d.table.selectRow(0)
+                self.wait(d)
+                self.assertIn('A10041',layer.name())
+                marked = snapshot(layer)
+                d.table.selectRow(1)
+                self.wait(d)
+                self.assertIn('A10042',layer.name())
+                self.assertNotEqual(marked[1],snapshot(layer)[1])
                 self.assertEqual(layer.id(),d.link.layer_id)
                 d.close()
                 basin.close()
@@ -201,7 +229,8 @@ class MorphologyLinkTests(unittest.TestCase):
                 d = self.open_viewer(basin)
                 d.interval.setValue(2.)
                 self.wait(d)
-                for mode in ('Altitud','TRI de Riley','Pendiente D8','Red D8','Dimensiones','Hipsometría'):
+                self.sample_classification(d)
+                for mode in ('Altitud','TRI de Riley','Pendiente D8',MODE,'Dimensiones','Hipsometría'):
                     d.mode.setCurrentText(mode)
                     d.chart.grab()
                     hit = d.chart.hit

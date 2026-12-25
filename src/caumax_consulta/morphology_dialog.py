@@ -15,6 +15,7 @@ from .morphology_contours import build_contours
 from .drainage_threshold import recommended_threshold
 from .morphology_charts import draw_plot, export, fmt, _ramp
 from .morphology_map import BasinMap
+from .pfafstetter import MODE, METRICS, Official, OfficialTask
 
 
 class _Compute(QgsTask):
@@ -116,6 +117,7 @@ class MorphologyDialog(QDialog):
         self.contours = None
         self.widths = {}
         self.description = ''
+        self.official_task = self.official = None
         self.metrics = {}
         self.basin = parent
         root = QVBoxLayout(self)
@@ -125,6 +127,7 @@ class MorphologyDialog(QDialog):
         controls = QHBoxLayout()
         self.mode = QComboBox(self)
         self.mode.setMinimumWidth(146)
+        self.mode.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.mode.currentIndexChanged.connect(self.render_data)
         controls.addWidget(self.mode)
         self.relative = QCheckBox('Adimensional',self)
@@ -136,7 +139,17 @@ class MorphologyDialog(QDialog):
         controls.addWidget(self.plot_metric)
         controls.addWidget(self.relative)
         controls.addStretch()
-        controls.addWidget(QLabel('Inicio de cauce'))
+        self.requery = QPushButton('Actualizar MITECO',self)
+        self.requery.setToolTip('Consultar de nuevo las cuencas y los tramos Pfafstetter oficiales.')
+        self.requery.clicked.connect(self.load_official)
+        self.context = QPushButton('Entorno WMS',self)
+        self.context.setToolTip('Ver los ríos y cuencas del entorno en el mapa oficial 2D.')
+        self.context.clicked.connect(self.show_context)
+        for control in (self.context,self.requery):
+            controls.addWidget(control)
+            control.hide()
+        self.start_label = QLabel('Inicio de cauce D8')
+        controls.addWidget(self.start_label)
         self.threshold = QDoubleSpinBox(self)
         self.threshold.setDecimals(2)
         self.threshold.setSuffix(' m²')
@@ -238,6 +251,8 @@ class MorphologyDialog(QDialog):
         root.addWidget(self.split,1)
         self.status = QLabel(self)
         self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.PlainText)
+        self.legend.setTextFormat(Qt.PlainText)
         self.status.setMinimumHeight(52)
         self.status.setStyleSheet('background:#e8f4f3;color:#14414a;padding:6px;')
         root.addWidget(self.status)
@@ -270,6 +285,90 @@ class MorphologyDialog(QDialog):
             button.setAutoDefault(False)
         self.finished.connect(self.stop)
 
+    def show_context(self):
+        if self.data and self.data.official and self.data.official.picture:
+            self.background.setCurrentIndex(0)
+            self.map.context()
+
+    def load_official(self):
+        if not self.data or self.official_task is not None:
+            return
+        self.requery.setEnabled(False)
+        self.official_task = OfficialTask(self.analysis,self.data.extent,self.official_finished)
+        self.status.setText('Consultando ríos y cuencas del MITECO…')
+        if not QgsApplication.taskManager().addTask(self.official_task):
+            self.official_finished(self.official_task,False)
+
+    def official_finished(self,task,success):
+        if self.official_task is not task:
+            return
+        self.official_task = None
+        self.requery.setEnabled(True)
+        if (not self.data or not self.isVisible() or self.basin._disposed or
+                task.analysis is not self.basin.analysis or task.analysis is not self.analysis):
+            return
+        result = task.result if success else Official(notice='Consulta cancelada. Pulsa Actualizar MITECO.')
+        result.prepare()
+        self.data.official = self.official = result
+        self.map.cache = None
+        if self.link:
+            self.link.new_grid()
+        if self.mode.currentText()==MODE:
+            self.render_data()
+
+    def official_rows(self):
+        result = self.data.official
+        rows = result.rows if result else ()
+        self._rows(['Río y código','Subcuenca','Área (ha)','Cauce (m)'],[
+            (r.name+'\n'+r.river,r.code,fmt(r.inside_m2/1e4,5),fmt(r.length_m,2)) for r in rows])
+        self.table.verticalHeader().show()
+        # Give the name any remaining space, keeping the three numeric/code
+        # columns visible. Full river names are available in the tooltip.
+        self.table.setWordWrap(False)
+        self.table.horizontalHeader().setMinimumSectionSize(
+            self.table.fontMetrics().horizontalAdvance('A1004831141')+10)
+        self.table.horizontalHeaderItem(2).setToolTip('Superficie de la subcuenca dentro de la divisoria activa')
+        self.table.horizontalHeaderItem(3).setToolTip('Longitud del tramo oficial dentro de la divisoria activa')
+        self.table.verticalHeader().setDefaultSectionSize(2*self.table.fontMetrics().height()+6)
+        for i,r in enumerate(rows):
+            item = self.table.item(i,1)
+            if not r.polygons:
+                item.setToolTip('El cauce cruza la divisoria. Su subcuenca queda fuera.')
+            else:
+                item.setToolTip('Subcuenca oficial · '+r.code+' · '+fmt(r.area_km2,5)+' km²'+
+                                (' · Contiene el cierre' if r.outlet else ''))
+            if r.outlet:
+                font = item.font()
+                font.setBold(True)
+                item.setFont(font)
+        self.context.setEnabled(bool(result and result.picture))
+        self.legend.setText('Cada barra corresponde a una fila. Las áreas y longitudes se recortan a la divisoria.')
+        if result is None:
+            self.legend.setText('Consultando la cartografía oficial del MITECO…')
+            self.status.setText('Consultando la cartografía oficial del MITECO…')
+            return
+        parts = []
+        if result.principal:
+            parts.append('Cuenca principal en el cierre · '+result.principal)
+        codes = [r for r in rows if r.outlet]
+        for r in codes:
+            parts.append('Subcuenca · '+r.name+' · '+r.code)
+            if r.area_km2 is not None:
+                parts.append('Área oficial '+fmt(r.area_km2,4)+' km²')
+        wms_codes = {label.split(' · ')[-1] for label in result.subbasin.split(' / ')}
+        if result.subbasin and wms_codes!={r.code for r in codes}:
+            parts.append('Subcuenca WMS · '+result.subbasin)
+        if not rows:
+            self.legend.setText('Sin mediciones de intersección disponibles. Consulta el aviso del servicio.')
+        if rows:
+            coverage = 100*sum(r.inside_m2 for r in rows)/self.data.area
+            parts.append('Cobertura '+fmt(coverage,2)+' %')
+            if not any(r.length_m for r in rows) and result.picture:
+                self.legend.setText('Ningún tramo oficial cruza la divisoria. Pulsa Entorno WMS para ver los ríos cercanos.')
+        if result.notice:
+            parts.append(result.notice)
+        self.status.setText('    |    '.join(parts) or 'Sin clasificación oficial para esta zona.')
+
     def show_qgis(self):
         if not self.data:
             return
@@ -285,6 +384,11 @@ class MorphologyDialog(QDialog):
     def stop(self,*_):
         self.map.stop()
         self.interpretation.stop()
+        if self.official_task is not None:
+            self.official_task.callback = None
+            self.official_task.cancel()
+            self.official_task = None
+            self.requery.setEnabled(True)
         if self.task is not None:
             self.task.callback = None
             self.task.cancel()
@@ -303,9 +407,11 @@ class MorphologyDialog(QDialog):
             self.apply.setEnabled(False)
             return
         if self.analysis is basin.analysis and (self.data is not None or self.task is not None):
+            if self.mode.currentText()==MODE and not self.official:
+                self.load_official()
             return
         self.stop()
-        self.link = self.contours = None
+        self.link = self.contours = self.official = None
         self.widths = {}
         self.show_contours.setChecked(False)
         self.map.fit()
@@ -379,6 +485,7 @@ class MorphologyDialog(QDialog):
             self.status.setText(task.error or 'Cálculo cancelado.')
             return
         self.data = task.result
+        self.data.official = self.official
         if not self.mode.count():
             west,south,east,north = self.data.extent
             self.map.angle = -67 if north-south > east-west else -22
@@ -401,7 +508,7 @@ class MorphologyDialog(QDialog):
         self.mode.blockSignals(True)
         self.mode.clear()
         self.mode.addItems(['Dimensiones',*[f.name for f in self.data.distributions],
-                            'Hipsometría','Red D8'])
+                            'Hipsometría',MODE])
         self.mode.setCurrentText(previous or "Altitud")
         self.mode.blockSignals(False)
         self.render_data()
@@ -489,12 +596,22 @@ class MorphologyDialog(QDialog):
         self.chart.hit = None
         mode=self.mode.currentText()
         self.field=next((f for f in data.distributions if f.name==mode),None)
+        for control in (self.start_label,self.threshold,self.apply):
+            control.setVisible(mode!=MODE)
+        for control in (self.context,self.requery):
+            control.setVisible(mode==MODE)
+        if mode!=MODE and self.map.in_context:
+            self.map.fit()
+        self.table.setWordWrap(True)
+        self.table.horizontalHeader().setMinimumSectionSize(-1)
+        self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(26)
         self.relative.setVisible(mode=='Hipsometría')
         self.plot_metric.setVisible(mode!='Hipsometría')
         self.plot_metric.blockSignals(True)
         self.plot_metric.clear()
         self.plot_metric.addItems({'Dimensiones':['Anchura (m)','Anchura (km)'],
-                                   'Red D8':['Longitud (km)','Cursos','Media (m)']}.get(
+                                   MODE:METRICS}.get(
                                        mode,['% válido','Área (ha)','Área (m²)']))
         self.plot_metric.setCurrentText(self.metrics.get(mode,''))
         self.plot_metric.blockSignals(False)
@@ -515,14 +632,8 @@ class MorphologyDialog(QDialog):
             self.legend.setText('● Naranja · cierre     ▲ Cota máxima     Azul · curso principal\n'
                                 'Discontinua · eje desde el mínimo     Granate · anchura máxima')
             self.status.setText(data.note+' Pulsa en el gráfico para recorrer las secciones.')
-        elif mode=='Red D8':
-            self._rows(['Orden','Cursos','Total (m)','Media (m)'],
-                       [(i,n,fmt(v,1),fmt(v/n if n else None,1)) for i,n,v in data.orders])
-            self.legend.setText('Orden de Strahler sobre el relieve. Selecciona una barra para aislar un orden.')
-            self.status.setText(f'Umbral aplicado de {fmt(data.threshold)} m². '
-                f'Área conectada al cierre del {fmt(100*data.connected/data.area,2)} %. '
-                'Dos afluentes del mismo orden máximo elevan el orden en una unidad. '
-                'La densidad depende del umbral. Esta red representa el drenaje potencial del MDT.')
+        elif mode==MODE:
+            self.official_rows()
         elif mode=='Hipsometría':
             curve=self.analysis.diagnostics.get('hypsometric_curve',{})
             self._rows(['Superficie superior (%)','Cota (m)'],
@@ -553,6 +664,8 @@ class MorphologyDialog(QDialog):
         self.chart.update()
         if self.link and self.data:
             self.link.schedule()
+        if mode==MODE and not self.official:
+            self.load_official()
 
     def clear_highlight(self):
         self.render_data()
@@ -604,10 +717,10 @@ class MorphologyDialog(QDialog):
         elif index>=0 and self.mode.currentText()=='Hipsometría':
             self.legend.setText('Terreno ≥ '+self.table.item(index,1).text()+' m · '+
                                 self.table.item(index,0).text()+' % de superficie por encima')
-        elif index>=0:
-            self.legend.setText('Orden '+self.table.item(index,0).text()+' · '+
-                                self.table.item(index,1).text()+' cursos · '+
-                                self.table.item(index,2).text()+' m')
+        elif index>=0 and self.mode.currentText()==MODE:
+            row = self.data.official.rows[index]
+            self.legend.setText(row.name+' · '+row.river+' · Subcuenca '+row.code+
+                                ' · '+fmt(row.inside_m2/1e4,5)+' ha y '+fmt(row.length_m,2)+' m de cauce dentro')
         self.map.update()
         self.chart.update()
         if self.link and self.data:
