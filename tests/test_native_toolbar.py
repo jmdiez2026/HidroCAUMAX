@@ -114,6 +114,11 @@ class ToolbarTests(unittest.TestCase):
         self.assertEqual(p.free_basin_action.iconText(), 'Cuenca hidrográfica')
         self.assertFalse(p.free_basin_action.icon().isNull())
         self.iface.addPluginToMenu.assert_any_call(p.MENU, p.free_basin_action)
+        self.iface.addPluginToMenu.assert_any_call(p.MENU, p.free_basin_qgis_action)
+        watershed = p._toolbar.widgetForAction(p.free_basin_action)
+        self.assertIs(watershed.defaultAction(), p.free_basin_action)
+        self.assertEqual(watershed.popupMode(), QToolButton.MenuButtonPopup)
+        self.assertEqual(watershed.menu().actions(), [p.free_basin_action, p.free_basin_qgis_action])
         for action, caption in (
                 (p.max_flow_action, 'Cuenca > 50 km²'),
                 (p.rational_menu_action, 'Cuenca ≤ 50 km²')):
@@ -132,6 +137,31 @@ class ToolbarTests(unittest.TestCase):
             self.assertFalse(action.icon().isNull(), action.text())
             self.assertTrue(action.toolTip())
             self.assertIs(p._toolbar.widgetForAction(action).defaultAction(), action)
+
+    def test_selectors_open_from_their_toolbar_actions_and_switch_once(self):
+        from qgis.gui import QgsMapCanvas, QgsMapToolPan
+
+        plugin = self.plugin
+        canvas = QgsMapCanvas(self.window)
+        self.iface.mapCanvas = lambda: canvas
+        pan = QgsMapToolPan(canvas)
+        canvas.setMapTool(pan)
+        with patch('caumax_consulta.free_basin_dialog.BASEMAPS', (('Sin fondo', ''),)):
+            plugin.free_basin_action.trigger()
+            internal = plugin._free_basin_picker
+            self.assertFalse(internal.project_canvas)
+            self.assertIsNot(internal.canvas, canvas)
+            self.assertIs(canvas.mapTool(), pan)
+            plugin.free_basin_qgis_action.trigger()
+            project = plugin._free_basin_picker
+            self.assertTrue(project.project_canvas)
+            self.assertTrue(internal._disposed)
+            self.assertIs(project.canvas, canvas)
+            self.assertIs(canvas.mapTool(), project._pick_tool)
+            plugin.free_basin_action.trigger()
+            self.assertTrue(project._disposed)
+            self.assertFalse(plugin._free_basin_picker.project_canvas)
+            self.assertIs(canvas.mapTool(), pan)
 
     def test_open_satellite_file_from_menu_does_not_require_a_basin(self):
         from caumax_consulta import satellite_dialog

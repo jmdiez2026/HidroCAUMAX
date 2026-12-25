@@ -1,17 +1,18 @@
-"""Independent QGIS map picker for an arbitrary watershed outlet."""
+"""Pick an arbitrary watershed outlet on the internal map or QGIS's canvas."""
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 import math
 
-from qgis.PyQt.QtCore import Qt, pyqtSignal
+from qgis.PyQt import sip
+from qgis.PyQt.QtCore import QSignalBlocker, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
                                  QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar,
                                  QSizePolicy, QVBoxLayout, QWidget)
-from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsSettings,
-                       QgsCoordinateTransform, QgsDataSourceUri, QgsGeometry, QgsPointXY, QgsProject,
+from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsSettings,
+                       QgsCoordinateTransform, QgsCsException, QgsGeometry, QgsPointXY, QgsProject,
                        QgsRasterLayer, QgsRectangle, QgsTask, QgsVectorLayer, QgsWkbTypes)
 from qgis.gui import (QgsMapCanvas, QgsMapToolEmitPoint, QgsMapToolPan, QgsMessageBar,
                       QgsProjectionSelectionWidget, QgsRubberBand, QgsVertexMarker)
@@ -19,7 +20,8 @@ from qgis.gui import (QgsMapCanvas, QgsMapToolEmitPoint, QgsMapToolPan, QgsMessa
 from .continuous_d8_outlet import OutletChoiceRequired
 from .free_basin import build_free_basin
 from .supervised_outlet import ReviewNeeded, ReviewSession
-from .free_basin_points import PointSource, check_shp_projection, read_coordinates
+from .free_basin_points import PointSource, check_shp_projection, read_coordinates, to_map_point
+from .free_basin_project_map import ProjectOutletTool, ProjectPickerLayers, google_basemap
 from .locality_search import LocalitySearch
 from .storage_layout import results_directory
 
@@ -90,39 +92,49 @@ class FreeBasinTask(QgsTask):
 class FreeBasinDialog(QDialog):
     """All outlet sources share the same projected coordinates and D8 task."""
 
-    def __init__(self, iface, on_result, parent=None):
+    def __init__(self, iface, on_result, parent=None, *, project_canvas=False):
         super().__init__(parent or iface.mainWindow())
         self.iface, self.on_result = iface, on_result
+        self.project_canvas = project_canvas
+        self.working_crs = QgsCoordinateReferenceSystem(CRS)
         self.setObjectName('HidroCAUMAXDelineadoCuenca')
-        self.setWindowTitle('HidroCAUMAX · Cuenca hidrográfica')
+        self.setWindowTitle('HidroCAUMAX · Cuenca hidrográfica' +
+                            (' en QGIS' if project_canvas else ''))
         self.setAttribute(Qt.WA_DeleteOnClose)
-        self.resize(960, 680)
+        if not project_canvas:
+            self.resize(960, 680)
         self._task = None
         self._disposed = False
         self._base = None
         self._references = []
         self._reference = None
         self._marker = None
+        self._marked_point = None
         self._picked = None
         self._review = None
+        self._supervised_review = None
         self._comparison = ()
+        self._previous_tool = None
         layout = QVBoxLayout(self)
         self.messages = QgsMessageBar(self)
         layout.addWidget(self.messages)
         row = QHBoxLayout()
         row.addWidget(QLabel('Fondo'))
         self.background = QComboBox(self)
+        if project_canvas:
+            self.background.addItem('Capas de QGIS', None)
         for label, style in BASEMAPS:
             self.background.addItem(label, style)
         row.addWidget(self.background)
         peninsula = QPushButton('Península', self)
-        peninsula.clicked.connect(lambda: self._overview())
+        peninsula.clicked.connect(self._overview)
         row.addWidget(peninsula)
-        self.canvas = QgsMapCanvas(self)
-        self.canvas.setCanvasColor(QColor('#f2f4f4'))
-        self.canvas.setDestinationCrs(QgsCoordinateReferenceSystem(CRS))
-        # Reuse the production CartoCiudad lookup, pointing its navigation at
-        # this dialog's canvas rather than at the main QGIS project.
+        self.canvas = iface.mapCanvas() if project_canvas else QgsMapCanvas(self)
+        self._project_map = ProjectPickerLayers(self.canvas) if project_canvas else None
+        if not project_canvas:
+            self.canvas.setCanvasColor(QColor('#f2f4f4'))
+            self.canvas.setDestinationCrs(self.working_crs)
+        # CartoCiudad navigates on the same canvas where the outlet is picked.
         adapter = SimpleNamespace(mapCanvas=lambda: self.canvas, messageBar=lambda: self.messages)
         self.locality = LocalitySearch(adapter, self)
         self.locality.field.setFixedWidth(192)
@@ -197,7 +209,8 @@ class FreeBasinDialog(QDialog):
         self.delineate_button.clicked.connect(self._delineate_input)
         inputs.addWidget(self.delineate_button)
         layout.addWidget(self.entry)
-        layout.addWidget(self.canvas, 1)
+        if not project_canvas:
+            layout.addWidget(self.canvas, 1)
         self.instruction = QLabel(self)
         self.instruction.setWordWrap(True)
         layout.addWidget(self.instruction)
@@ -246,8 +259,8 @@ class FreeBasinDialog(QDialog):
         self.keep_grid = QCheckBox(self)
         self.keep_grid.hide()
         layout.addWidget(self.keep_grid)
-        attribution = QLabel('Cartografía: © Google y proveedores de imágenes · Búsqueda: CartoCiudad (IGN)', self)
-        layout.addWidget(attribution)
+        self.attribution = QLabel('Mapas © Google y sus proveedores · Búsqueda CartoCiudad (IGN)', self)
+        layout.addWidget(self.attribution)
         bottom = QHBoxLayout()
         self.status = QLabel('Esperando un clic en el mapa.', self)
         self.status.setWordWrap(True)
@@ -265,17 +278,32 @@ class FreeBasinDialog(QDialog):
         bottom.addWidget(close)
         layout.addLayout(bottom)
         self._pan_tool = QgsMapToolPan(self.canvas)
-        self._pick_tool = QgsMapToolEmitPoint(self.canvas)
+        self._pick_tool = ProjectOutletTool(self.canvas) if project_canvas else QgsMapToolEmitPoint(self.canvas)
         self._pick_tool.canvasClicked.connect(self._click)
         self._modes.buttonClicked.connect(self._set_mode)
         self.canvas.xyCoordinates.connect(self._position)
         for button in self.findChildren(QPushButton):
             button.setAutoDefault(False)
         self.background.currentIndexChanged.connect(self._change_background)
+        if project_canvas:
+            self.canvas.mapToolSet.connect(self._tool_changed)
+            self.canvas.destinationCrsChanged.connect(self._redraw_markers)
+            QgsProject.instance().aboutToBeCleared.connect(self.reject)
         self._set_pick(True)
         self._change_background()
+        if not project_canvas:
+            self._initial_extent()
+        else:
+            self.resize(max(750, self.sizeHint().width()), self.sizeHint().height())
+        self.finished.connect(self.dispose)
+
+    @property
+    def busy(self):
+        return self._task is not None or self._review is not None or self._supervised_review is not None
+
+    def _initial_extent(self):
         try:
-            main = iface.mapCanvas()
+            main = self.iface.mapCanvas()
             extent = QgsCoordinateTransform(main.mapSettings().destinationCrs(),
                 self.canvas.mapSettings().destinationCrs(), QgsProject.instance()).transformBoundingBox(main.extent())
             if (extent.isEmpty() or not extent.intersects(QgsRectangle(*PENINSULA))
@@ -285,10 +313,16 @@ class FreeBasinDialog(QDialog):
             extent = QgsRectangle(*PENINSULA)
         self.canvas.setExtent(extent)
         self.canvas.refresh()
-        self.finished.connect(self.dispose)
 
     def _overview(self):
-        self.canvas.setExtent(QgsRectangle(*PENINSULA))
+        try:
+            self._frame(QgsRectangle(*PENINSULA), self.working_crs)
+        except QgsCsException:
+            self.status.setText('No se pudo encuadrar la Península en el SRC de QGIS.')
+
+    def _frame(self, extent, crs):
+        transform = QgsCoordinateTransform(crs, self.canvas.mapSettings().destinationCrs(), QgsProject.instance())
+        self.canvas.setExtent(transform.transformBoundingBox(extent))
         self.canvas.refresh()
 
     def show_reference(self, result):
@@ -302,7 +336,11 @@ class FreeBasinDialog(QDialog):
         self.keep_grid.setToolTip('A 25 o 5 m, se amplía la cobertura si el nuevo cierre lo necesita. '
             'Desmarca esta opción para usar la fuente de drenaje seleccionada.')
         self._set_mode(self._modes.checkedButton())
-        self._references.extend(layers)
+        if self.project_canvas:
+            for layer in layers:
+                self._project_map.add_reference(layer)
+        else:
+            self._references.extend(layers)
         self._refresh_layers()
         self.canvas.setExtent(framed_extent(layers[1], self.canvas))
         self.canvas.refresh()
@@ -328,7 +366,7 @@ class FreeBasinDialog(QDialog):
         self._set_mode(self.pick_button if enabled else self.pan_button)
 
     def _set_mode(self, button):
-        if self._disposed or self._task is not None:
+        if self._disposed or self.busy:
             return
         button.setChecked(True)
         manual, shape = button is self.coord_button, button is self.point_button
@@ -342,7 +380,7 @@ class FreeBasinDialog(QDialog):
         self.entry.setVisible(manual or shape)
         self.delineate_button.setEnabled(True)
         self.zoom_button.setEnabled(True)
-        self.canvas.setMapTool(self._pick_tool if button is self.pick_button else self._pan_tool)
+        self._set_tool(self._pick_tool if button is self.pick_button else self._pan_tool)
         self._clear_preview()
         self._refresh_layers()
         if manual:
@@ -354,19 +392,43 @@ class FreeBasinDialog(QDialog):
                                      '«Delinear cuenca» para usar su posición exacta.')
             self._point_changed()
         elif button is self.pick_button:
-            self.instruction.setText('Acércate con la rueda y haz clic en el punto de cierre. '
+            self.instruction.setText(('Usa el mapa principal de QGIS y haz clic en el punto de cierre. '
+                if self.project_canvas else 'Acércate con la rueda y haz clic en el punto de cierre. ') +
                 'Al terminar el cálculo D8 se abrirá Análisis de cuenca. Allí podrás cambiar el MDT '
                 'y usar la misma divisoria en Satélite e Hidrograma.')
-            self.status.setText('Esperando un clic en el mapa.')
+            self.status.setText('Esperando un clic en QGIS.' if self.project_canvas
+                                else 'Esperando un clic en el mapa.')
         else:
             self.instruction.setText('Arrastra para desplazarte y usa la rueda para acercarte. '
                                      'Vuelve a «Con el ratón» para elegir el cierre.')
             self.status.setText('Desplazamiento activo.')
 
+    def _set_tool(self, tool):
+        current = self.canvas.mapTool()
+        if self.project_canvas and current not in (self._pick_tool, self._pan_tool):
+            self._previous_tool = current
+        self.canvas.setMapTool(tool)
+
+    def _tool_changed(self, current, previous):
+        if (previous is self._pick_tool and current not in (self._pick_tool, self._pan_tool)
+                and not self.busy and not self._disposed):
+            self.status.setText('Pulsa «Con el ratón» para volver a seleccionar en QGIS.')
+
+    def _resume_project_click(self):
+        if self.project_canvas and self.pick_button.isChecked() and self.canvas.mapTool() is self._pan_tool:
+            self._set_tool(self._pick_tool)
+
     def _position(self, point):
-        if (self._task is None and self._review is None and not self._disposed
-                and not self.entry.isVisible()):
-            self.position_label.setText(f'X {point.x():.2f}   Y {point.y():.2f}   ·   EPSG:25830')
+        if self.busy or self._disposed or self.entry.isVisible():
+            return
+        if self.project_canvas:
+            if self.canvas.mapTool() not in (self._pick_tool, self._pan_tool):
+                return
+            try:
+                point = self._from_canvas(point)
+            except ValueError:
+                return
+        self.position_label.setText(f'X {point.x():.2f}   Y {point.y():.2f}   ·   EPSG:25830')
 
     def _crs_changed(self, crs):
         self.x_field.setPlaceholderText('Longitud (°)' if crs.isGeographic() else 'X')
@@ -374,14 +436,15 @@ class FreeBasinDialog(QDialog):
         self._clear_preview()
 
     def _clear_preview(self, *_):
-        if not self._disposed and self._task is None and self._review is None:
+        if not self._disposed and not self.busy:
             if self._marker is not None:
                 self._marker.hide()
+            self._marked_point = None
             self.position_label.setText('ETRS89 / UTM 30N')
             self.status.clear()
 
     def _point_error(self, message):
-        if not self._disposed and self._task is None:
+        if not self._disposed and not self.busy:
             self._clear_preview()
             if self.point_button.isChecked():
                 self.delineate_button.setEnabled(False)
@@ -389,8 +452,7 @@ class FreeBasinDialog(QDialog):
             self.status.setText(message)
 
     def _point_changed(self):
-        if (self._disposed or self._task is not None or self._review is not None
-                or not self.point_button.isChecked()):
+        if self._disposed or self.busy or not self.point_button.isChecked():
             return
         self._refresh_layers()
         self._clear_preview()
@@ -399,15 +461,22 @@ class FreeBasinDialog(QDialog):
 
     def _change_background(self, *_):
         style = self.background.currentData()
+        if self.project_canvas:
+            try:
+                self._project_map.change_background(self.background.currentText(), style)
+            except ValueError as error:
+                with QSignalBlocker(self.background):
+                    self.background.setCurrentIndex(0)
+                self._project_map.change_background(self.background.currentText(), None)
+                self.status.setText(str(error))
+                style = None
+            text = 'Mapas © Google y sus proveedores' if style else 'Cartografía de las capas de QGIS'
+            self.attribution.setText(text + ' · Búsqueda CartoCiudad (IGN)')
+            return
         previous_base = self._base
         self._base = None
         if style:
-            uri = QgsDataSourceUri()
-            uri.setParam('type', 'xyz')
-            uri.setParam('url', 'https://mt1.google.com/vt/lyrs=' + style + '&x={x}&y={y}&z={z}')
-            uri.setParam('zmin', '0')
-            uri.setParam('zmax', '20')
-            layer = QgsRasterLayer(bytes(uri.encodedUri()).decode('utf-8'), self.background.currentText(), 'wms')
+            layer = google_basemap(self.background.currentText(), style)
             if layer.isValid():
                 self._base = layer
             else:
@@ -418,17 +487,20 @@ class FreeBasinDialog(QDialog):
 
     def _refresh_layers(self):
         layer = self.points.layers.currentLayer() if self.point_button.isChecked() else None
+        if self.project_canvas:
+            self._project_map.show_point_layer(layer)
+            return
         self.canvas.setLayers(([layer] if layer is not None else []) +
                               self._references + ([self._base] if self._base is not None else []))
         self.canvas.refresh()
 
     def _coordinates(self):
         return read_coordinates(self.x_field.text(), self.y_field.text(), self.coord_crs.crs(),
-                                self.canvas.mapSettings().destinationCrs())
+                                self.working_crs)
 
     def _input_point(self):
         if self.point_button.isChecked():
-            return self.points.point(self.canvas.mapSettings().destinationCrs())
+            return self.points.point(self.working_crs)
         return self._coordinates()
 
     def _preview(self, point):
@@ -436,31 +508,30 @@ class FreeBasinDialog(QDialog):
             raise ValueError('El cierre queda fuera del ámbito peninsular. Comprueba el SRC y el orden X, Y.')
         x, y = point.x(), point.y()
         self._mark(point)
-        self.canvas.setExtent(QgsRectangle(x-750, y-750, x+750, y+750))
-        self.canvas.refresh()
+        self._frame(QgsRectangle(x-750, y-750, x+750, y+750), self.working_crs)
         self.status.setText('Punto localizado. Pulsa «Delinear cuenca» para calcular la divisoria.')
 
     def _locate(self, *_):
         try:
             self._preview(self._input_point())
             return True
-        except (ValueError, RuntimeError) as error:
+        except (ValueError, RuntimeError, QgsCsException) as error:
             self._point_error(str(error))
             return False
 
     def _zoom_coordinates(self, *_):
         try:
             self._preview(self._coordinates())
-        except (ValueError, RuntimeError) as error:
+        except (ValueError, RuntimeError, QgsCsException) as error:
             self._point_error(str(error))
 
     def _delineate_input(self, *_):
-        if self._disposed or self._task is not None:
+        if self._disposed or self.busy:
             return
         try:
             point = self._input_point()
             self._preview(point)
-        except (ValueError, RuntimeError) as error:
+        except (ValueError, RuntimeError, QgsCsException) as error:
             self._point_error(str(error))
             return
         self._start(point)
@@ -494,32 +565,64 @@ class FreeBasinDialog(QDialog):
         else:
             extent.scale(1.12)
         self._set_pick(True)
-        self._references.insert(0, layer)
+        if self.project_canvas:
+            self._project_map.add_reference(layer)
+        else:
+            self._references.insert(0, layer)
         self._refresh_layers()
         self.canvas.setExtent(extent)
         self.canvas.refresh()
         self.status.setText('Capa localizada. Haz clic para elegir el cierre.')
 
     def _click(self, point, button):
-        if (self._disposed or self._task is not None or self._review is not None
+        if (self._disposed or self.busy
                 or button != Qt.LeftButton or not self.pick_button.isChecked()):
             return
+        if self.project_canvas:
+            if self.canvas.mapTool() is not self._pick_tool:
+                return
+            try:
+                point = self._from_canvas(point)
+            except ValueError as error:
+                self.status.setText(str(error))
+                return
         self._start(point)
 
+    def _from_canvas(self, point):
+        return to_map_point(point, self.canvas.mapSettings().destinationCrs(), self.working_crs)
+
+    def _to_canvas(self, point):
+        return to_map_point(point, self.working_crs, self.canvas.mapSettings().destinationCrs())
+
     def _mark(self, point):
+        centre = self._to_canvas(point)
         if self._marker is None:
             self._marker = QgsVertexMarker(self.canvas)
             self._marker.setColor(QColor('#fa341c'))
             self._marker.setIconType(QgsVertexMarker.ICON_CROSS)
             self._marker.setIconSize(17)
             self._marker.setPenWidth(3)
-        self._marker.setCenter(QgsPointXY(point))
+        self._marked_point = QgsPointXY(point)
+        self._marker.setCenter(centre)
         self._marker.show()
         self.position_label.setText(f'X {point.x():.3f}   Y {point.y():.3f}   ·   EPSG:25830')
 
+    def _redraw_markers(self):
+        try:
+            if self._marked_point is not None:
+                self._marker.setCenter(self._to_canvas(self._marked_point))
+                self._marker.show()
+            if self._review is not None:
+                self._place_comparison()
+        except ValueError as error:
+            for item in (self._marker, *self._comparison):
+                if item is not None:
+                    item.hide()
+            self.status.setText(str(error))
+
     def _busy(self, busy):
         for control in (self.entry, self.methods, self.keep_grid, self.open_file, self.source_row):
-            control.setEnabled(not busy and self._review is None)
+            control.setEnabled(not busy and self._review is None and self._supervised_review is None)
         self.cancel_button.setEnabled(busy)
         self.progress.setVisible(busy)
 
@@ -537,8 +640,8 @@ class FreeBasinDialog(QDialog):
             self.coord_crs.setCrs(QgsCoordinateReferenceSystem(CRS))
             self.x_field.setText(repr(x))
             self.y_field.setText(repr(y))
-        self._mark(point)
         try:
+            self._mark(point)
             directory = (resume.directory if resume else
                          results_directory('DelineadoCuenca', uuid4().hex[:12], create=True))
             task = self._task = FreeBasinTask(x, y, directory, self._completed, standalone=True,
@@ -550,12 +653,15 @@ class FreeBasinDialog(QDialog):
             task.progress_text.connect(self._progress)
             self.progress.setValue(0)
             self._busy(True)
+            if self.project_canvas and self.canvas.mapTool() is self._pick_tool:
+                self._set_tool(self._pan_tool)
             self.status.setText('Delineando el punto seleccionado…')
             if not QgsApplication.taskManager().addTask(task):
                 raise RuntimeError('No se pudo iniciar el cálculo de la cuenca.')
         except Exception as error:
             self._task = None
             self._busy(False)
+            self._resume_project_click()
             self.status.setText(str(error))
 
     def _progress(self, text, value):
@@ -575,18 +681,11 @@ class FreeBasinDialog(QDialog):
         self._task = None
         self._busy(False)
         if task.isCanceled():
+            self._resume_project_click()
             self.status.setText('Cálculo cancelado. Selecciona de nuevo el cierre.')
             return
         if getattr(task, 'network', None) is not None:
-            from .supervised_outlet_dialog import choose_outlet
-            chosen = choose_outlet(task.network, self)
-            if self._disposed:
-                return
-            if chosen is None:
-                self.status.setText('Ajuste cancelado. Elige otro punto de cierre.')
-                return
-            task.session.chosen = chosen
-            self._start(QgsPointXY(task.x, task.y), resume=task)
+            self._review_network(task)
             return
         if task.choice is not None:
             self._show_review(task, task.choice.suggestion, task.choice.original_area_m2)
@@ -596,14 +695,20 @@ class FreeBasinDialog(QDialog):
             previous = task.review
             if previous is not None:
                 self._show_review(*previous)
+            else:
+                self._resume_project_click()
             self.status.setText(message)
             return
         suggestion = getattr(task.result, 'outlet_suggestion', None)
         if task.suggest_outlet and suggestion is not None:
             analysis = task.result.analysis
             crs = QgsCoordinateReferenceSystem.fromWkt(analysis.crs_wkt)
-            transform = QgsCoordinateTransform(crs, self.canvas.destinationCrs(), QgsProject.instance())
-            point = transform.transform(QgsPointXY(suggestion.x, suggestion.y))
+            try:
+                point = to_map_point(QgsPointXY(suggestion.x, suggestion.y), crs, self.working_crs)
+            except ValueError as error:
+                self._resume_project_click()
+                self.status.setText(str(error))
+                return
             suggestion = replace(suggestion, x=point.x(), y=point.y())
             self._show_review(task, suggestion, analysis.area_m2)
             return
@@ -621,11 +726,49 @@ class FreeBasinDialog(QDialog):
                 result = replace(result, terrain=replace(result.terrain, analysis=analysis))
         self._open_result(result)
 
+    def _review_network(self, task):
+        from .supervised_outlet_dialog import OutletReviewDialog, choose_outlet
+
+        if not self.project_canvas:
+            self._resume_network(task, choose_outlet(task.network, self))
+            return
+        dialog = OutletReviewDialog(task.network, self, project_map=self.canvas)
+        self._supervised_review = dialog
+        self._busy(False)
+        self.status.setText('Revisa la propuesta de cierre sobre el mapa de QGIS.')
+        dialog.finished.connect(lambda code: self._network_review_finished(task, dialog, code))
+        dialog.show()
+        dialog.raise_()
+
+    def _network_review_finished(self, task, dialog, code):
+        if self._supervised_review is not dialog:
+            return
+        self._supervised_review = None
+        dialog.deleteLater()
+        self._busy(False)
+        self._resume_network(task, dialog.point if code == QDialog.Accepted else None)
+
+    def _resume_network(self, task, chosen):
+        if self._disposed:
+            return
+        if chosen is None:
+            self._resume_project_click()
+            self.status.setText('Ajuste cancelado. Elige otro punto de cierre.')
+            return
+        task.session.chosen = chosen
+        self._start(QgsPointXY(task.x, task.y), resume=task)
+
     def _open_result(self, result):
         self.progress.setValue(100)
+        if self.project_canvas:
+            # Publishing may reuse a project basemap. Detach the temporary one first.
+            with QSignalBlocker(self.background):
+                self.background.setCurrentIndex(0)
+            self._project_map.restore_background()
         try:
             self.on_result(result)
         except Exception as error:
+            self._resume_project_click()
             self.status.setText('No se ha podido abrir el análisis: ' + str(error))
             return
         self.accept()
@@ -633,20 +776,25 @@ class FreeBasinDialog(QDialog):
     def _show_review(self, task, suggestion, original_area_m2):
         self._review = (task, suggestion, original_area_m2)
         original = QgsPointXY(task.x, task.y)
-        proposed = QgsPointXY(suggestion.x, suggestion.y)
-        self._mark(original)
+        try:
+            self._mark(original)
+            original_on_map = self._to_canvas(original)
+            proposed_on_map = self._to_canvas(QgsPointXY(suggestion.x, suggestion.y))
+        except ValueError as error:
+            self._dismiss_review()
+            self.status.setText(str(error))
+            return
         marker = QgsVertexMarker(self.canvas)
         marker.setColor(QColor('#075ba7'))
         marker.setIconType(QgsVertexMarker.ICON_CIRCLE)
         marker.setIconSize(17)
         marker.setPenWidth(3)
-        marker.setCenter(proposed)
         line = QgsRubberBand(self.canvas, QgsWkbTypes.LineGeometry)
         line.setColor(QColor('#075ba7'))
         line.setLineStyle(Qt.DashLine)
         line.setWidth(2)
-        line.setToGeometry(QgsGeometry.fromPolylineXY([original, proposed]), None)
         self._comparison = (marker, line)
+        self._place_comparison(original_on_map, proposed_on_map)
         candidate = f'{suggestion.area_m2/1e6:.3f}'.replace('.', ',')
         original_area = (f'{original_area_m2:,.0f} m²' if original_area_m2 < 10000
                          else f'{original_area_m2/1e6:.3f} km²').replace(',', ' ').replace('.', ',')
@@ -656,15 +804,30 @@ class FreeBasinDialog(QDialog):
             f'Aportación estimada en la zona comprobada: {candidate} km² o más.')
         self.review_panel.show()
         extent = self.canvas.extent()
-        if (not extent.contains(original) or not extent.contains(proposed)
-                or suggestion.distance_m < 40*self.canvas.mapUnitsPerPixel()):
-            extent = QgsRectangle(original, proposed)
+        if (not extent.contains(original_on_map) or not extent.contains(proposed_on_map)
+                or original_on_map.distance(proposed_on_map) < 40*self.canvas.mapUnitsPerPixel()):
+            extent = QgsRectangle(original, QgsPointXY(suggestion.x, suggestion.y))
             extent.grow(max(25., suggestion.distance_m))
-            self.canvas.setExtent(extent)
-            self.canvas.refresh()
-        self.canvas.setMapTool(self._pan_tool)
+            try:
+                self._frame(extent, self.working_crs)
+            except QgsCsException:
+                # The two locations are already visible as map graphics.
+                pass
+        if not self.project_canvas or self.canvas.mapTool() is self._pick_tool:
+            self._set_tool(self._pan_tool)
         self._busy(False)
         self.status.setText('Compara los dos puntos y elige el cierre.')
+
+    def _place_comparison(self, original=None, proposed=None):
+        if original is None:
+            task, suggestion, _ = self._review
+            original = self._to_canvas(QgsPointXY(task.x, task.y))
+            proposed = self._to_canvas(QgsPointXY(suggestion.x, suggestion.y))
+        marker, line = self._comparison
+        marker.setCenter(proposed)
+        marker.show()
+        line.setToGeometry(QgsGeometry.fromPolylineXY([original, proposed]), None)
+        line.show()
 
     def _dismiss_review(self):
         for item in self._comparison:
@@ -693,14 +856,37 @@ class FreeBasinDialog(QDialog):
         if self._disposed:
             return
         self._disposed = True
+        review, self._supervised_review = self._supervised_review, None
+        if review is not None:
+            review.reject()
+            review.deleteLater()
         self._dismiss_review()
         self.locality.dispose()
         if self._task is not None:
             self._task.callback = None
             self._task.cancel()
             self._task = None
-        self.canvas.stopRendering()
-        self.canvas.setLayers([])
+        if self.project_canvas:
+            project = QgsProject.instance()
+            project.aboutToBeCleared.disconnect(self.reject)
+            self.canvas.xyCoordinates.disconnect(self._position)
+            self.canvas.destinationCrsChanged.disconnect(self._redraw_markers)
+            self.canvas.mapToolSet.disconnect(self._tool_changed)
+            current = self.canvas.mapTool()
+            if current in (self._pick_tool, self._pan_tool):
+                if self._previous_tool is not None and not sip.isdeleted(self._previous_tool):
+                    self.canvas.setMapTool(self._previous_tool)
+                else:
+                    self.canvas.unsetMapTool(current)
+            if self._marker is not None:
+                self.canvas.scene().removeItem(self._marker)
+                self._marker = None
+            self._pick_tool.deleteLater()
+            self._pan_tool.deleteLater()
+            self._project_map.dispose()
+        else:
+            self.canvas.stopRendering()
+            self.canvas.setLayers([])
         self.points.dispose()
         self._references.clear()
         self._base = None

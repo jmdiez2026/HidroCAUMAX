@@ -1,0 +1,197 @@
+"""Both canvases feed the same outlet task and keep the live QGIS project usable."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+from qgis.PyQt.QtCore import QEvent, QPoint, Qt
+from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QMainWindow
+from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsPointXY,
+                       QgsProject, QgsRectangle, QgsVectorLayer)
+from qgis.gui import QgsLayerTreeMapCanvasBridge, QgsMapCanvas, QgsMapToolPan
+
+from caumax_consulta import free_basin_dialog as picker
+from caumax_consulta.continuous_d8_outlet import OutletSuggestion
+from caumax_consulta.free_basin_project_map import google_basemap
+from caumax_consulta.supervised_outlet import Network, ReviewSession
+
+
+class ProjectMapPickerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QgsApplication.instance() or QgsApplication([], False)
+        cls.app.initQgis()
+
+    def setUp(self):
+        self.project = QgsProject.instance()
+        self.previous_crs = self.project.crs()
+        self.main = QMainWindow()
+        self.canvas = QgsMapCanvas(self.main)
+        self.main.setCentralWidget(self.canvas)
+        self.main.resize(960, 680)
+        self.main.show()
+        self.working = QgsCoordinateReferenceSystem('EPSG:25830')
+        self.viewport = QgsCoordinateReferenceSystem('EPSG:3857')
+        self.canvas.setDestinationCrs(self.viewport)
+        self.to_view = QgsCoordinateTransform(self.working, self.viewport, self.project)
+        self.outlet = QgsPointXY(400500, 4600500)
+        self.canvas.setExtent(self.to_view.transformBoundingBox(QgsRectangle(400000, 4600000, 401000, 4601000)))
+        self.initial_tool = QgsMapToolPan(self.canvas)
+        self.canvas.setMapTool(self.initial_tool)
+        self.bridge = QgsLayerTreeMapCanvasBridge(self.project.layerTreeRoot(), self.canvas)
+        self.bridge.setAutoSetupOnFirstLayer(False)
+        self.iface = SimpleNamespace(mainWindow=lambda: self.main, mapCanvas=lambda: self.canvas)
+        self.dialog = picker.FreeBasinDialog(self.iface, Mock(), project_canvas=True)
+        self.dialog.d8_source.setCurrentIndex(self.dialog.d8_source.findData('supervised'))
+        self.dialog.show()
+        self.app.processEvents()
+
+    def tearDown(self):
+        if not self.dialog._disposed:
+            self.dialog.close()
+        self.bridge.deleteLater()
+        self.main.close()
+        self.main.deleteLater()
+        self.app.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    def test_click_on_main_map_uses_original_coordinates_and_preserves_pan_tool(self):
+        d = self.dialog
+        self.assertIs(d.canvas, self.canvas)
+        self.assertFalse(d.findChildren(QgsMapCanvas))
+        self.assertFalse(d.isModal())
+        self.assertEqual(self.project.crs(), self.previous_crs)
+        self.assertEqual(self.canvas.mapSettings().destinationCrs(), self.viewport)
+        pos = d._pick_tool.toCanvasCoordinates(self.to_view.transform(self.outlet))
+        exact = QgsCoordinateTransform(self.viewport, self.working, self.project).transform(
+            d._pick_tool.toMapCoordinates(pos))
+        with (TemporaryDirectory() as folder,
+              patch.object(picker, 'results_directory', return_value=Path(folder)),
+              patch.object(picker.QgsApplication, 'taskManager', return_value=Mock()) as manager):
+            QTest.mouseClick(self.canvas.viewport(), Qt.RightButton, pos=pos)
+            self.assertIsNone(d._task)
+            QTest.mousePress(self.canvas.viewport(), Qt.LeftButton, pos=pos)
+            QTest.mouseRelease(self.canvas.viewport(), Qt.LeftButton, pos=pos+QPoint(40, 0))
+            self.assertIsNone(d._task)
+            QTest.mouseClick(self.canvas.viewport(), Qt.LeftButton, pos=pos)
+            task = d._task
+            self.assertIsNotNone(task, d.status.text())
+            self.assertAlmostEqual(task.x, exact.x(), places=6)
+            self.assertAlmostEqual(task.y, exact.y(), places=6)
+            self.assertAlmostEqual(d._marker.center().x(), self.to_view.transform(exact).x(), places=6)
+            self.assertIs(self.canvas.mapTool(), d._pan_tool)
+            manager.return_value.addTask.assert_called_once_with(task)
+            d.cancel_button.click()
+            task.finished(False)
+            self.assertIs(self.canvas.mapTool(), d._pick_tool)
+        d.close()
+        self.assertIs(self.canvas.mapTool(), self.initial_tool)
+        self.assertIsNone(d._marker)
+
+    def test_keeps_qgis_tool_selected_by_user_and_can_rearm(self):
+        d = self.dialog
+        current = QgsMapToolPan(self.canvas)
+        self.canvas.setMapTool(current)
+        self.assertIn('Con el ratón', d.status.text())
+        d._click(self.to_view.transform(self.outlet), Qt.LeftButton)
+        self.assertIsNone(d._task)
+        d.pick_button.click()
+        self.assertIs(self.canvas.mapTool(), d._pick_tool)
+        d.close()
+        self.assertIs(self.canvas.mapTool(), current)
+
+    def test_manual_coordinates_use_working_crs_and_locate_in_qgis(self):
+        d = self.dialog
+        d.coord_button.click()
+        d.x_field.setText('400500,3')
+        d.y_field.setText('4600500,5')
+        d.zoom_button.click()
+        expected = self.to_view.transform(QgsPointXY(400500.3, 4600500.5))
+        self.assertAlmostEqual(self.canvas.extent().center().x(), expected.x(), delta=1)
+        self.assertEqual(d._marker.center(), expected)
+        with patch.object(d, '_start') as start:
+            d.delineate_button.click()
+        start.assert_called_once_with(QgsPointXY(400500.3, 4600500.5))
+        self.canvas.setDestinationCrs(self.working)
+        self.assertEqual(d._marker.center(), QgsPointXY(400500.3, 4600500.5))
+
+    def test_supervised_review_uses_main_map_and_resumes_the_same_task(self):
+        d = self.dialog
+        start = (400517., 4600500.)
+        north, east, down = (400517., 4600525.), (400542., 4600500.), (400517., 4600475.)
+        network = Network((400519., 4600500.), start, 25.,
+                          {north: 26000., east: 30000., start: 60000., down: 62000.},
+                          {north: start, east: start, start: down}, 0, self.working.toWkt())
+        task = SimpleNamespace(x=network.original[0], y=network.original[1], network=network,
+                               session=ReviewSession(), isCanceled=lambda: False)
+        d._task = task
+        d._set_tool(d._pan_tool)
+        d._completed(task, False)
+        review = d._supervised_review
+        self.assertIsNotNone(review)
+        self.assertIs(review.canvas, self.canvas)
+        self.assertFalse(review.findChildren(QgsMapCanvas))
+        self.assertFalse(review.isModal())
+        self.assertFalse(d.methods.isEnabled())
+        self.assertEqual(review.marker_outlet.center(), self.to_view.transform(QgsPointXY(*start)))
+        review.branch.setCurrentIndex(0)
+        review.up.click()
+        self.assertEqual(review.point, east)
+        review.down.click()
+        self.assertEqual(review.point, start)
+        review.down.click()
+        self.assertEqual(review.point, down)
+        with patch.object(d, '_start') as resume:
+            review.confirm.click()
+        self.assertEqual(task.session.chosen, down)
+        resume.assert_called_once_with(QgsPointXY(*network.original), resume=task)
+        self.assertIsNone(d._supervised_review)
+        self.assertIsNone(review.streams.scene())
+        self.assertTrue(d.methods.isEnabled())
+
+    def test_official_outlet_review_draws_and_cleans_graphics_on_main_map(self):
+        d = self.dialog
+        suggestion = OutletSuggestion(400530., 4600500., 30., 3500000.)
+        task = SimpleNamespace(x=self.outlet.x(), y=self.outlet.y(), result=None)
+        d._show_review(task, suggestion, 6250.)
+        self.assertEqual(d._marker.center(), self.to_view.transform(self.outlet))
+        marker, line = d._comparison
+        self.assertEqual(marker.center(), self.to_view.transform(QgsPointXY(suggestion.x, suggestion.y)))
+        self.assertIs(line.scene(), self.canvas.scene())
+        self.canvas.setDestinationCrs(self.working)
+        self.assertEqual(marker.center(), QgsPointXY(suggestion.x, suggestion.y))
+        self.assertEqual(d._marker.center(), self.outlet)
+        with patch.object(d, '_start') as resume:
+            d.use_channel_button.click()
+        self.assertEqual(resume.call_args.args[0], QgsPointXY(suggestion.x, suggestion.y))
+        self.assertFalse(resume.call_args.kwargs['suggest_outlet'])
+        self.assertIsNone(marker.scene())
+        self.assertIsNone(line.scene())
+
+    def test_dialog_detaches_only_its_references_and_reuses_visible_google_terrain(self):
+        d = self.dialog
+        root = self.project.layerTreeRoot()
+        terrain = google_basemap('Google Terrain', 'p')
+        user_layer = QgsVectorLayer('LineString?crs=EPSG:25830', 'Mis capas', 'memory')
+        ref = QgsVectorLayer('Point?crs=EPSG:25830', 'Cierres de referencia', 'memory')
+        terrain_id, user_id, ref_id = terrain.id(), user_layer.id(), ref.id()
+        self.project.addMapLayers([terrain, user_layer])
+        self.addCleanup(self.project.removeMapLayers, [terrain_id, user_id])
+        d.background.setCurrentIndex(d.background.findData('p'))
+        self.assertIsNone(d._project_map.basemap_id)
+        self.assertTrue(root.findLayer(terrain_id).isVisible())
+        # Keep the test local while checking the QgsProject visibility and ownership.
+        d._project_map.add_reference(ref)
+        d.background.setCurrentIndex(d.background.findData(''))
+        self.assertFalse(root.findLayer(terrain_id).isVisible())
+        self.assertTrue(root.findLayer(user_id).isVisible())
+        d.close()
+        self.assertTrue(root.findLayer(terrain_id).isVisible())
+        self.assertIs(self.project.mapLayer(user_id), user_layer)
+        self.assertIsNone(self.project.mapLayer(ref_id))
+        self.assertIsNone(root.findGroup('HidroCAUMAX · Referencias del cierre'))
+
+
+if __name__ == '__main__':
+    unittest.main()
