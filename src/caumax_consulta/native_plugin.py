@@ -379,21 +379,68 @@ class NativeCaumaxPlugin(QObject):
             toolbar.deleteLater()
 
 
-    def _open_free_basin(self, *_, reference=None):
+    def _open_free_basin(self, *_):
         if not self._enabled:
             return False
         if self._free_basin_picker is None:
             from .free_basin_dialog import FreeBasinDialog
-            picker = FreeBasinDialog(self.iface, self._free_basin_ready, project_canvas=True)
+            picker = FreeBasinDialog(self.iface, self._free_basin_ready, project_canvas=True,
+                                     on_clear=self._erase_free_delineations)
             picker.setWindowIcon(self.free_basin_action.icon())
             self._free_basin_picker = picker
             picker.finished.connect(lambda *_: self._forget_free_picker(picker))
-        if reference is not None and reference.path.is_file() and not self._free_basin_picker.busy:
-            self._free_basin_picker.show_reference(reference)
         self._free_basin_picker.show()
         self._free_basin_picker.raise_()
         self._free_basin_picker.activateWindow()
         return True
+
+    def _erase_free_delineations(self, *, new=False, expected=None):
+        from qgis.core import QgsProject
+        from .free_basin_cleanup import (PENDING_BOUNDARIES, PROJECT_ENTRY, pending_work,
+                                         remove_delineation_layers, select_delineations)
+        from .free_basin_files import plan_free_basin_files, remove_free_basin_files
+
+        dialog = self._active_free_basin()
+        if expected is not None and dialog is not expected:
+            return False
+        picker = self._free_basin_picker
+        project = QgsProject.instance()
+        messages = self.iface.messageBar()
+        if ((picker is not None and picker.busy) or pending_work(project)
+                or (dialog is not None and (dialog._saving_project or dialog._resolution_pending))):
+            messages.pushWarning('Borrar delineado', 'Termina o cancela el cálculo o el guardado en curso.')
+            return False
+
+        references = picker.delineation_reference_ids if picker is not None else ()
+        removed, kept, groups, jobs, keys = select_delineations(project, dialog, references)
+        if any(layer.isEditable() and layer.isModified() for layer in removed):
+            messages.pushWarning('Borrar delineado', 'Guarda o descarta las ediciones pendientes de la divisoria.')
+            return False
+        source = project.fileName()
+        files = plan_free_basin_files(removed, kept, jobs, keys,
+                                      protected_paths=(source,) if source else ())
+        ids = {layer.id() for layer in removed}
+        del removed, kept  # Release the providers before unlinking on Windows.
+        if picker is not None and not picker.reset_delineation():
+            return False
+        if dialog is not None:
+            dialog._delineation_cleared = True
+            dialog.dispose()
+            dialog.close()
+            self._forget('free_basin', dialog)
+        remove_delineation_layers(project, ids, groups, self.iface.mapCanvas())
+        failed = remove_free_basin_files(files)
+        if failed:
+            project.writeEntry('HidroCAUMAX', PROJECT_ENTRY, sorted(map(str, jobs)))
+            project.writeEntry('HidroCAUMAX', PENDING_BOUNDARIES, sorted(keys))
+            messages.pushWarning('Borrar delineado',
+                f'{len(failed)} archivos siguen en uso o han cambiado. Puedes volver a pulsar «Borrar delineado».')
+        else:
+            project.removeEntry('HidroCAUMAX', PROJECT_ENTRY)
+            project.removeEntry('HidroCAUMAX', PENDING_BOUNDARIES)
+            if ids or files.paths:
+                messages.pushSuccess('HidroCAUMAX', 'Delineado borrado.')
+        return self._open_free_basin() if new else True
 
     def _forget_free_picker(self, picker):
         if self._free_basin_picker is picker:
@@ -423,8 +470,10 @@ class NativeCaumaxPlugin(QObject):
                              initial_analysis=result.analysis if result else None)
         try:
             dialog.setWindowIcon(self.free_basin_action.icon())
-            dialog.set_new_selection_handler(lambda: self._open_free_basin(
-                reference=dialog._resolution_controller.watersheds.get(dialog._active_resolution_key)))
+            dialog.set_new_selection_handler(lambda: self._erase_free_delineations(new=True, expected=dialog))
+            dialog.clear_delineation_button.clicked.connect(
+                lambda: self._erase_free_delineations(expected=dialog))
+            dialog.clear_delineation_button.setEnabled(True)
             if not picker_background:
                 terrain_background(QgsProject.instance())
             if result is not None:

@@ -108,9 +108,11 @@ class FreeBasinTask(QgsTask):
 class FreeBasinDialog(QDialog):
     """All outlet sources share the same projected coordinates and D8 task."""
 
-    def __init__(self, iface, on_result, parent=None, *, project_canvas=False):
+    def __init__(self, iface, on_result, parent=None, *, project_canvas=False, on_clear=None):
         super().__init__(parent or iface.mainWindow())
         self.iface, self.on_result = iface, on_result
+        self.on_clear = on_clear
+        self.clear_delineation_button = None
         self.project_canvas = project_canvas
         self.working_crs = QgsCoordinateReferenceSystem(CRS)
         self.setObjectName('HidroCAUMAXDelineadoCuenca')
@@ -237,6 +239,14 @@ class FreeBasinDialog(QDialog):
             navigation.addSpacing(modes.itemAt(0).sizeHint().width()+modes.itemAt(1).sizeHint().width()+2*modes.spacing())
             navigation.addWidget(self.pan_button)
             navigation.addWidget(overview)
+            clear = self.clear_delineation_button = QPushButton('Borrar delineado', self)
+            clear.setIcon(picker_icon('borrar-delineado'))
+            clear.setIconSize(overview.iconSize())
+            clear.setFixedHeight(overview.sizeHint().height())
+            clear.setToolTip('Quitar el delineado y elegir otro cierre sin cambiar la vista del mapa')
+            clear.setEnabled(callable(self.on_clear))
+            clear.clicked.connect(self._request_clear)
+            navigation.addWidget(clear)
             navigation.addStretch()
             layout.addLayout(navigation)
         else:
@@ -480,6 +490,38 @@ class FreeBasinDialog(QDialog):
     def busy(self):
         return self._task is not None or self._review is not None or self._supervised_review is not None
 
+    @property
+    def delineation_reference_ids(self):
+        return frozenset(self._project_map.delineation_ids) if self.project_canvas else frozenset()
+
+    def _request_clear(self):
+        if not self._disposed and not self.busy and callable(self.on_clear):
+            self.on_clear()
+
+    def reset_delineation(self):
+        """Return to pan after the plugin clears the basin, preserving the map and input layers."""
+        if self._disposed or self.busy or not self.project_canvas:
+            return False
+        self._reference = self._picked = self._marked_point = None
+        self.keep_grid.setChecked(False)
+        self.keep_grid.hide()
+        self.keep_grid.setText('')
+        self.keep_grid.setToolTip('')
+        if self._marker is not None:
+            if not sip.isdeleted(self._marker):
+                self.canvas.scene().removeItem(self._marker)
+            self._marker = None
+        self.review_panel.hide()
+        self.review_text.clear()
+        self.progress.reset()
+        self.x_field.clear()
+        self.y_field.clear()
+        self.coord_crs.setCrs(self.working_crs)
+        # A normal mode change removes a temporary copy of the input SHP.
+        self._set_mode(self.pan_button, refresh_layers=False)
+        self._project_map.clear_delineation_references()
+        return True
+
     def _initial_extent(self):
         try:
             main = self.iface.mapCanvas()
@@ -517,7 +559,7 @@ class FreeBasinDialog(QDialog):
         self._set_mode(self._modes.checkedButton())
         if self.project_canvas:
             for layer in layers:
-                self._project_map.add_reference(layer)
+                self._project_map.add_reference(layer, delineation=True)
         else:
             self._references.extend(layers)
         self._refresh_layers()
@@ -562,7 +604,7 @@ class FreeBasinDialog(QDialog):
     def _set_pick(self, enabled):
         self._set_mode(self.pick_button if enabled else self.pan_button)
 
-    def _set_mode(self, button):
+    def _set_mode(self, button, *, refresh_layers=True):
         if self._disposed or self.busy:
             return
         button.setChecked(True)
@@ -579,7 +621,8 @@ class FreeBasinDialog(QDialog):
         self.zoom_button.setEnabled(True)
         self._set_tool(self._pick_tool if button is self.pick_button else self._pan_tool)
         self._clear_preview()
-        self._refresh_layers()
+        if refresh_layers:
+            self._refresh_layers()
         if self.project_canvas:
             self.instruction.setVisible(manual or shape)
         if manual:
@@ -834,6 +877,8 @@ class FreeBasinDialog(QDialog):
         for control in (self.entry, self.methods, self.keep_grid, self.open_file, self.source_row):
             if control is not None:
                 control.setEnabled(not busy and self._review is None and self._supervised_review is None)
+        if self.clear_delineation_button is not None:
+            self.clear_delineation_button.setEnabled(not busy and not self.busy and callable(self.on_clear))
         self.cancel_button.setEnabled(busy)
         self.progress.setVisible(busy)
 
@@ -868,6 +913,9 @@ class FreeBasinDialog(QDialog):
             if self.project_canvas and self.canvas.mapTool() is self._pick_tool:
                 self._set_tool(self._pan_tool)
             self.status.setText('Delineando el punto seleccionado…')
+            if self.project_canvas:
+                from .free_basin_cleanup import remember_work
+                remember_work(task, directory)
             if not QgsApplication.taskManager().addTask(task):
                 raise RuntimeError('No se pudo iniciar el cálculo de la cuenca.')
         except Exception as error:

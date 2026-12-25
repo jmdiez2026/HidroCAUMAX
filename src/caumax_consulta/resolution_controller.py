@@ -815,6 +815,8 @@ class ResolutionController(QObject):
                     return dict(network=request.network, session=session)
 
             self._start('Cuenca hidrográfica · MDT ' + key + ' m', reviewed_operation, kind, key)
+            from .free_basin_cleanup import remember_work
+            remember_work(self._task, directory)
             return
         option=self._source_option(key) if source is None else source
         if key == '100' and '25' in self.variants and self._base_key != '25':

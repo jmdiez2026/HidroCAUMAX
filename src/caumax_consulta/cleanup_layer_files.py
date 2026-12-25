@@ -100,9 +100,19 @@ def _family(path):
         yield path.with_suffix('.csvt')
 
 
+def _package_has_journal(path):
+    for suffix in ('-wal', '-journal', '-shm'):
+        try:
+            path.with_name(path.name + suffix).lstat()
+        except FileNotFoundError:
+            continue
+        return True
+    return False
+
+
 def _whole_package(path, selected):
     # A connection or an unfinished transaction can hide changes from an immutable reader.
-    if any(Path(str(path) + ext).exists() for ext in ('-wal', '-journal', '-shm')):
+    if _package_has_journal(path):
         return False
     db = sqlite3.connect(path.as_uri() + '?mode=ro&immutable=1', uri=True)
     try:
@@ -199,12 +209,17 @@ def plan_layer_files(removed_layers, kept_layers, root, *, protected_paths=()):
                 datasets.setdefault(linked, set()).add(None)
         except (OSError, RuntimeError, TypeError, ValueError, ElementTree.ParseError):
             continue
+    return _plan_datasets(datasets, root, protected)
+
+
+def _plan_datasets(datasets, root, protected, *, package_check=_whole_package):
+    """Record current identities of checked datasets and their file families."""
     families = []
     for path, selected in datasets.items():
         try:
-            if not _plain(path) or path in protected:
+            if not _inside(path, root) or path in protected or not _plain(path):
                 continue
-            if path.suffix.lower() == '.gpkg' and not _whole_package(path, selected):
+            if path.suffix.lower() == '.gpkg' and not package_check(path, selected):
                 continue
             family = {}
             for file in _family(path):
@@ -243,8 +258,7 @@ def remove_layer_files(paths, root):
                     pending.discard(path)
             if any(family[p] != stamp for p, stamp in remaining.items()):
                 continue
-            if main in remaining and main.suffix.lower() == '.gpkg' and any(
-                    Path(str(main) + ext).exists() for ext in ('-wal', '-journal', '-shm')):
+            if main in remaining and main.suffix.lower() == '.gpkg' and _package_has_journal(main):
                 continue
             for path, stamp in remaining.items():
                 try:

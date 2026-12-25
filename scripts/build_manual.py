@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.321'
+REVISION = '1.0.322'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -845,18 +845,19 @@ ADDITIONS = application_pages() + hydrograph_pages() + hydraulics_pages() + sios
 ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('En <b>Cuenca delineado</b>, elige <b>Supervisado · Resolución adaptativa</b>. La exploración parte de 100 m y pasa a 200 o 500 m cuando el coste de la siguiente ventana lo requiere. Hasta 50 km² propone el cierre a 25 m. Para cuencas mayores propone la malla explorada.'),
     para('1. Marca el punto de cierre', 'h2'),
-    para('<b>Cuenca delineado</b> abre en la esquina superior derecha de QGIS. <b>Vista inicial</b> encuadra España peninsular. Indica el cierre <b>Con el ratón</b>, por <b>Coordenadas</b> o con un <b>SHP de puntos</b>. Pulsa <b>Esc</b> para volver a <b>Desplazar</b>.'),
+    para('<b>Cuenca delineado</b> abre en la esquina superior derecha de QGIS. <b>Vista inicial</b> encuadra España peninsular. Indica el cierre <b>Con el ratón</b>, por <b>Coordenadas</b> o con un <b>SHP de puntos</b>. Pulsa <b>Esc</b> para volver a <b>Desplazar</b>. <b>Borrar delineado</b> deja el mapa listo para otro cierre.'),
     para('En <b>Fondo</b>, si fallan las teselas de <b>Google Terrain</b>, se activa <b>Relieve sombreado · Topónimos IGN</b>. El lienzo usa <b>EPSG:25830</b> y conserva el centro geográfico y la escala. <b>Clasificación Cuencas</b> permite ver los tramos en cian y las subcuencas en rosa.'),
     Image(str(FIGURES / 'cierre-libre-qgis.png'), width=365, height=365*904/1536),
     para('2. Revisa el cauce y confirma', 'h2'),
     para('Si el clic cae en una celda lateral, la exploración comprueba si su D8 desemboca cerca en un cauce con mayor aporte. La línea amarilla une el clic y el cierre. Mueve el punto con <b>Aguas arriba</b> o <b>Aguas abajo</b> y pulsa <b>Aceptar cierre</b>.'),
     para('3. Cambia la resolución en Análisis de cuenca', 'h2'),
     para('En <b>Resolución MDT</b>, desde MDT500 puedes elegir MDT200 antes de intentar 25 m. Para cuencas menores elige 25 m, 5 m, 2 m o 1 m según la cobertura. La cuenca activa se conserva hasta validar la nueva. Se descartan cuencas de menos de ocho celdas. En un refinamiento grande a 25 m, si ambas divisorias comparten al menos el 90 % de cada superficie y hay cobertura completa, basta una ventana fina.'),
-    para('Pulsa <b>i</b> en <b>Red de drenaje</b> para comparar los tres procedimientos. La casilla para conservar el MDT aparece al elegir <b>Calcular desde MDT05</b> cuando ya tienes una malla de 5 m reutilizable.'),
+    para('Pulsa <b>i</b> en <b>Red de drenaje</b> para comparar los tres procedimientos.'),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
-    para('En <b>Cuenca delineado → Análisis de cuenca</b>, ajusta la transparencia junto a <b>Ver Malla</b>. Bajo el resumen, <b>Nuevo punto cierre</b> abre el selector y <b>Guardar cierre</b> y <b>Guardar divisoria</b> están junto a <b>Exportar D8</b>. Encontrarás <b>Suavizado divisoria</b> debajo de esos botones, antes de la zona de progreso.'),
-    Image(str(FIGURES / 'caudal-cierre-libre.png'), width=350, height=350 * 745 / 740),
+    para('En <b>Cuenca delineado → Análisis de cuenca</b>, ajusta la transparencia junto a <b>Ver Malla</b>. <b>Guardar cierre</b> y <b>Guardar divisoria</b> están junto a <b>Exportar D8</b>. <b>Suavizado divisoria</b> está debajo de esos botones, antes de la zona de progreso.'),
+    Image(str(FIGURES / 'caudal-cierre-libre.png'), width=310, height=310 * 745 / 740),
+    para('<b>Nuevo punto cierre</b> borra las capas y los archivos de trabajo y abre el selector. <b>Borrar delineado</b> limpia ambos diálogos sin mover el mapa. Los proyectos <b>.hidrocuenca</b>, las exportaciones y las capas compartidas se conservan.'),
     para('En <b>Módulos HidroCAUMAX</b>, un cierre en la red negra de CAUMAX (10–50 km²) habilita <b>Método racional</b> si la divisoria activa es inferior a 50 km². En la red violeta (>50 km²), pulsa <b>Capas de máximos</b> para consultar el SNCZI y recorrer el perfil del cauce. Fuera de la red, ambos botones quedan desactivados.'),
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),

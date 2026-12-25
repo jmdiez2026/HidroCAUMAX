@@ -1,5 +1,6 @@
 """An arbitrary outlet, its D8 network and its consumers in a clean QGIS project."""
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -7,7 +8,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 from osgeo import gdal, ogr
-from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsFeature, QgsGeometry,
+from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsFeature, QgsGeometry, QgsPointXY,
                        QgsProject, QgsRectangle, QgsVectorLayer)
 from qgis.gui import QgsMapCanvas, QgsMessageBar
 from qgis.PyQt.QtTest import QTest
@@ -227,10 +228,12 @@ class FreeBasinChain(unittest.TestCase):
                          layout.indexOf(dialog._resolution_checks_widget) + 1)
         self.assertIs(dialog.contour_transparency.parentWidget(), dialog.cell_grid_check.parentWidget())
         self.assertEqual(dialog.contour_transparency.maximumWidth(), 56)
-        self.assertEqual(dialog._resolution_action_buttons[2:5],
+        self.assertIs(dialog._resolution_action_buttons[2], dialog.clear_delineation_button)
+        self.assertEqual(dialog._resolution_action_buttons[3:6],
                          (dialog.d8_open_button, dialog.export_closure_button, dialog.export_button))
         labels = {button.text() for button in group.findChildren(QPushButton)}
         self.assertIn('Nuevo punto cierre', labels)
+        self.assertIn('Borrar delineado', labels)
         self.assertTrue(labels.isdisjoint({'Borrar', 'MDT local…', 'Afinar MDT…'}))
         self.assertEqual(dialog.pin_button.iconSize().width(), 14)
         modules = dialog.maximum_button.parentWidget()
@@ -249,6 +252,106 @@ class FreeBasinChain(unittest.TestCase):
         with patch.object(dialog, '_new_selection_handler', return_value=True):
             dialog.new_selection_button.click()
         self.assertTrue(dialog.resolution_status.isHidden())
+
+    def test_clear_and_new_outlet_remove_the_free_basin_work_and_keep_the_map(self):
+        from caumax_consulta.basin_dialog import BasinDialog
+        from caumax_consulta.boundary_layers import BoundaryLayers, boundary_key
+        from caumax_consulta.caumax_bridge import NativeQuery
+        from caumax_consulta.free_basin_cleanup import COURSE, remember_work
+        from caumax_consulta.free_basin_dialog import ProjectPickerLayers
+        from caumax_consulta.watershed_layers import add_to_project
+
+        window = QMainWindow()
+        self.addCleanup(window.deleteLater)
+        canvas = QgsMapCanvas(window)
+        canvas.setDestinationCrs(self.crs)
+        canvas.setExtent(QgsRectangle(399000, 4648000, 401000, 4651000))
+        canvas.setRotation(11)
+        canvas.freeze(True)
+        bar = QgsMessageBar(window)
+        iface = SimpleNamespace(mapCanvas=lambda:canvas, mainWindow=lambda:window, messageBar=lambda:bar)
+        plugin = NativeCaumaxPlugin(iface)
+        plugin._enabled = True
+        plugin.free_basin_action = plugin.satellite_action = plugin.clark_action = plugin.hydraulics_action = QAction(window)
+        start_layers = set(self.project.mapLayers())
+        self.addCleanup(lambda: self.project.removeMapLayers(list(set(self.project.mapLayers()) - start_layers)))
+        self.addCleanup(lambda: self.project.removeEntry('HidroCAUMAX', 'delineado/directorios'))
+        root = self.directory/'results'
+        with (patch('caumax_consulta.storage_layout.results_root', return_value=root),
+              patch('caumax_consulta.free_basin_files.results_root', return_value=root),
+              patch.object(ProjectPickerLayers, 'set_classification')):
+            try:
+                plugin._open_free_basin()
+                picker = plugin._free_basin_picker
+                self.app.processEvents()
+                overview = next(button for button in picker.findChildren(QPushButton) if button.text() == 'Vista inicial')
+                clear = picker.clear_delineation_button
+                self.assertFalse(clear.icon().isNull())
+                self.assertEqual(clear.height(), overview.height())
+                self.assertGreater(clear.geometry().left(), overview.geometry().right())
+                map_before = QgsRectangle(canvas.extent()), canvas.rotation(), canvas.mapSettings().destinationCrs()
+
+                kept = self.project.addMapLayer(QgsVectorLayer('LineString', 'Red ajena', 'memory'))
+                kept_id = kept.id()
+                for index in range(2):
+                    with self.subTest(operation=index):
+                        job = root/'DelineadoCuenca'/f'{index+1:012x}'
+                        job.mkdir(parents=True)
+                        dem = Path(copyfile(self.source.dem_path, job/'mdt.tif'))
+                        d8 = Path(copyfile(self.source.directions_path, job/'d8.tif'))
+                        source = SimpleNamespace(analysis=self.source.analysis, dem_path=dem,
+                                                 directions_path=d8, metadata={})
+                        product = free_basin_products.build_layers(source, job)
+                        query = NativeQuery(None, None, *self.click, self.crs, str(d8), str(dem),
+                                            'Cierre libre', source_kind='free_basin')
+                        add_to_project(iface, product, query)
+                        key = boundary_key(source.analysis, query)
+                        boundary = QgsGeometry()
+                        boundary.fromWkb(bytes(source.analysis.geometry_wkb))
+                        outlines = BoundaryLayers()
+                        outlines.update(source.analysis, query, boundary, None, degree=3,
+                                        visibility={'original': True})
+                        outline = Path(outlines.layers['original'].source().split('|', 1)[0])
+                        self.assertTrue(outline.exists())
+                        root_node = self.project.layerTreeRoot()
+                        course_group = root_node.addGroup('HidroCAUMAX · Curso principal [· cierre libre]')
+                        course_group.setCustomProperty(COURSE, 'course-' + key)
+                        course = self.project.addMapLayer(QgsVectorLayer('LineString', 'Curso principal', 'memory'), False)
+                        course.setCustomProperty(COURSE, 'course-' + key)
+                        course_group.addLayer(course)
+                        previous = root/'DelineadoCuenca'/f'{index+10:012x}'
+                        previous.mkdir()
+                        old_dem = Path(copyfile(dem, previous/'mdt.tif'))
+                        remember_work(SimpleNamespace(), previous)
+                        exported = job/'Copia.hidrocuenca'
+                        exported.write_bytes(b'archivo guardado')
+                        picker.show_reference(product)
+                        picker.x_field.setText('400300')
+                        picker._mark(QgsPointXY(*self.click))
+                        if index == 0:
+                            clear.click()
+                        else:
+                            with patch.object(BasinDialog, '_start'):
+                                analysis_dialog = plugin._show_free_analysis(query, picker_background=True)
+                            analysis_dialog.analysis = source.analysis
+                            analysis_dialog.new_selection_button.click()
+                            self.assertIsNone(plugin._active_free_basin())
+                            self.assertTrue(picker.isVisible())
+                        self.app.processEvents()
+                        self.assertEqual(set(self.project.mapLayers()) - start_layers, {kept_id})
+                        self.assertFalse(dem.exists())
+                        self.assertFalse(d8.exists())
+                        self.assertFalse(product.path.exists())
+                        self.assertFalse(outline.exists())
+                        self.assertFalse(old_dem.exists())
+                        self.assertTrue(exported.exists())
+                        self.assertIsNone(picker._reference)
+                        self.assertIsNone(picker._marker)
+                        self.assertEqual(picker.x_field.text(), '')
+                        self.assertIs(canvas.mapTool(), picker._pan_tool)
+                        self.assertEqual((canvas.extent(), canvas.rotation(), canvas.mapSettings().destinationCrs()), map_before)
+            finally:
+                plugin._close_dialogs()
 
     def test_active_grid_goes_to_both_tools_and_survives_reopen(self):
         from caumax_consulta import native_layers_view

@@ -818,7 +818,12 @@ class BasinDialog(QDialog):
         self.outlet_adjust_button = self.clear_delineation_button = None
         if free_basin:
             self.new_selection_button.setToolTip(
-                'Elegir otro punto de la malla actual o iniciar un nuevo cierre libre con el MDT25.')
+                'Borrar los delineados de trabajo e iniciar una cuenca con un nuevo punto de cierre.')
+            self.clear_delineation_button = QPushButton('Borrar delineado', resolution_group)
+            self.clear_delineation_button.setObjectName('HidroCAUMAXBorrarDelineado')
+            self.clear_delineation_button.setToolTip(
+                'Retirar del mapa y del disco las capas y los archivos de trabajo del delineado.')
+            self.clear_delineation_button.setEnabled(False)
         else:
             self.outlet_adjust_button = QPushButton('Ajuste de punto', resolution_group)
             self.outlet_adjust_button.setToolTip(
@@ -864,7 +869,9 @@ class BasinDialog(QDialog):
         styles = [
             (self.new_selection_button, 'nueva_seleccion_mapa_renovar.svg'),
         ]
-        if not free_basin:
+        if free_basin:
+            styles.append((self.clear_delineation_button, 'outlet/borrar-delineado.svg'))
+        else:
             styles.extend(((self.outlet_adjust_button, 'ajuste_cierre_modelo4.svg'),
                            (self.clear_delineation_button, 'borrar_delineado_modelo1.svg')))
         if self.d8_open_button is not None:
@@ -2058,6 +2065,10 @@ class BasinDialog(QDialog):
                 self._terrain_layers = TerrainLayers(self.iface, retain_variants=True)
             try:
                 self._terrain_layers.update(self.analysis, self.query)
+                if is_free_basin_query(self.query):
+                    from .free_basin_cleanup import tag_layer
+                    for layer in self._terrain_layers.layers:
+                        tag_layer(layer, self.query)
                 if self._terrain_layers.note:
                     self.status.setText(self.status.text() + '\n' + self._terrain_layers.note)
             except Exception as error:
@@ -2070,6 +2081,10 @@ class BasinDialog(QDialog):
                     from .course_layers import CourseLayers
                     self._course_layers = CourseLayers(self.iface)
                 self._course_layers.update(self.analysis, self.query)
+                if is_free_basin_query(self.query):
+                    from .free_basin_cleanup import tag_layer
+                    for layer in self._course_layers.layers.values():
+                        tag_layer(layer, self.query)
                 if self._course_layers.note:
                     self.status.setText(self.status.text() + '\n' + self._course_layers.note)
         self._display_drainage_layers()
@@ -5247,6 +5262,10 @@ class BasinDialog(QDialog):
             self._boundary_layers.update(self.analysis, self.query, original,
                 self.preview_geometries.get('suavizada'), degree=self.smoothing_degree.value(),
                 visibility={'original': self.original_check.isChecked(), 'suavizada': self.smooth_check.isChecked()})
+            if is_free_basin_query(self.query):
+                from .free_basin_cleanup import tag_layer
+                for layer in self._boundary_layers.layers.values():
+                    tag_layer(layer, self.query)
         except Exception as error:
             self.status.setText(self.status.text() + '\nNo se ha podido conservar la divisoria como capa: ' + str(error))
 

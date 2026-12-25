@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>Borrar delineado: mapa con papelera</title>
+  <path d="M4 13 18 8 33 13 48 8v33l-15 5-15-5-14 5Z" fill="#d5f4fa" stroke="#084f89" stroke-width="3.3" stroke-linejoin="round"/>
+  <path d="M18 10v30m15-25v24" fill="none" stroke="#37a2c6" stroke-width="2.5"/>
+  <path d="m11 23 6-5 5 3 6-2 5 7-5 5-5 7-7-3-7-5Z" fill="#c5e8b4" stroke="#278041" stroke-width="3.1" stroke-linejoin="round"/>
+  <path d="M35 37h24l-3 20q0 2-2 2H40q-2 0-2-2Z" fill="#ffdddd" stroke="#a42536" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M32 36h29m-19-2v-4h10v4m-9 9 1 9m7-9-1 9" fill="none" stroke="#a42536" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado**, **Nuevo punto cierre** limpia el delineado anterior y sus archivos de trabajo y abre el selector. **Borrar delineado** ejecuta la misma limpieza desde el selector y **Análisis de cuenca**, dejando el mapa listo para otra selección. Se conservan los proyectos `.hidrocuenca` guardados, las exportaciones y las capas de referencia o compartidas.
+
 - En **Cuenca delineado → Análisis de cuenca**, **Suavizado divisoria** se sitúa debajo de los botones de acción y encima de la zona de progreso.
 
 - En **Cuenca delineado → Análisis de cuenca**, el deslizador de transparencia junto a **Ver Malla** ocupa menos espacio y la resolución seleccionable más fina es **1 m**, según la cobertura.

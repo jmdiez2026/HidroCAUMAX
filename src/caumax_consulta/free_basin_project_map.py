@@ -80,6 +80,7 @@ class ProjectPickerLayers:
         self.canvas = canvas
         self.project = QgsProject.instance()
         self.reference_ids = set()
+        self.delineation_ids = set()
         self.points_id = None
         self.points_source = None
         self.basemap_id = None
@@ -89,7 +90,7 @@ class ProjectPickerLayers:
         self.terrain_status = terrain_status
         self.terrain_watch = TerrainFallback(canvas, self._active_terrain, self._use_relief, self._find_relief)
 
-    def add_reference(self, layer):
+    def add_reference(self, layer, *, delineation=False):
         root = self.project.layerTreeRoot()
         if any(node.isVisible() and node.layer() and
                (node.layer().providerType(), node.layer().source()) == (layer.providerType(), layer.source())
@@ -101,6 +102,8 @@ class ProjectPickerLayers:
         register_layer(self.project, layer, False)
         self.group.addLayer(layer)
         self.reference_ids.add(layer.id())
+        if delineation:
+            self.delineation_ids.add(layer.id())
         if root.hasCustomLayerOrder():
             order = [other for other in root.customLayerOrder() if other.id() != layer.id()]
             root.setCustomLayerOrder([layer, *order])
@@ -236,6 +239,19 @@ class ProjectPickerLayers:
         if layer_id and self.project.mapLayer(layer_id):
             self.project.removeMapLayer(layer_id)
         self.reference_ids.discard(layer_id)
+        self.delineation_ids.discard(layer_id)
+
+    def _remove_empty_group(self):
+        group = self.group
+        if group is not None and not sip.isdeleted(group) and group.parent() and not group.children():
+            group.parent().removeChildNode(group)
+            self.group = None
+
+    def clear_delineation_references(self):
+        """Only layers added by show_reference belong to the previous basin."""
+        for layer_id in tuple(self.delineation_ids):
+            self._remove(layer_id)
+        self._remove_empty_group()
 
     def restore_background(self):
         self.terrain_id = None
@@ -254,7 +270,5 @@ class ProjectPickerLayers:
         self.terrain_watch.deleteLater()
         for layer_id in tuple(self.reference_ids):
             self._remove(layer_id)
-        group = self.group
-        if group is not None and not sip.isdeleted(group) and group.parent() and not group.children():
-            group.parent().removeChildNode(group)
+        self._remove_empty_group()
         self.group = self.points_source = self.points_id = None

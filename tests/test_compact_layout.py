@@ -100,6 +100,10 @@ class CompactLayoutTests(unittest.TestCase):
         self.assertEqual(layout.indexOf(smoothing), after_actions + 1)
         self.assertEqual(layout.indexOf(dialog.resolution_status), after_actions + 2)
         self.assertLess(layout.indexOf(smoothing), layout.indexOf(dialog.resolution_progress))
+        buttons = dialog._resolution_action_buttons
+        self.assertEqual(buttons[1:3], (dialog.new_selection_button, dialog.clear_delineation_button))
+        self.assertEqual(buttons[1].height(), buttons[2].height())
+        self.assertFalse(buttons[2].icon().isNull())
 
         dialog._active_resolution_key = '0.5'  # Older projects can still use their active terrain.
         dialog._resolution_options(options)
