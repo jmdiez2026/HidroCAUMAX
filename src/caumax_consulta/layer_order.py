@@ -65,24 +65,29 @@ def ensure_results_above_official(project):
     if children == others[:position] + owned + others[position:]:
         return
     for node in owned:
-        # QGIS takeChild also detaches descendants. Retain their exact objects,
-        # and keep a temporary clone in the tree so the registry bridge never
-        # interprets the move as deleting the associated map layers.
-        descendants = []
-        def remember(parent):
-            nested = list(parent.children())
-            if nested:
-                descendants.append((parent, nested))
-                for child in nested:
-                    remember(child)
-        remember(node)
-        placeholder = node.clone()
-        root.insertChildNode(root.children().index(official), placeholder)
-        root.takeChild(node)
-        for parent, nested in reversed(descendants):
-            parent.insertChildNodes(0, nested)
-        root.insertChildNode(root.children().index(placeholder), node)
-        root.removeChildNode(placeholder)
+        move_root_node_before(root, node, official)
+
+
+def move_root_node_before(root, node, before):
+    """Move a tree node without losing registry entries or references to its children."""
+    # QGIS takeChild also detaches descendants. Retain their exact objects,
+    # and keep a temporary clone in the tree so the registry bridge never
+    # interprets the move as deleting the associated map layers.
+    descendants = []
+    def remember(parent):
+        nested = list(parent.children())
+        if nested:
+            descendants.append((parent, nested))
+            for child in nested:
+                remember(child)
+    remember(node)
+    placeholder = node.clone()
+    root.insertChildNode(root.children().index(before), placeholder)
+    node.parent().takeChild(node)
+    for parent, nested in reversed(descendants):
+        parent.insertChildNodes(0, nested)
+    root.insertChildNode(root.children().index(placeholder), node)
+    root.removeChildNode(placeholder)
 
 
 def result_index(root, rank):
@@ -123,16 +128,21 @@ def retire_other_result_groups(project, active, owner_property):
         if any(layer.isEditable() for layer in owned):
             continue
         project.removeMapLayers([layer.id() for layer in owned])
-        if sip.isdeleted(group) or group.parent() is None:
-            continue
-        parent = group.parent()
-        position = parent.children().index(group)
-        for child in list(group.children()):
-            replacement = child.clone()
-            replacement.setItemVisibilityChecked(child.itemVisibilityChecked() and group.itemVisibilityChecked())
-            parent.insertChildNode(position, replacement)
-            position += 1
-        parent.removeChildNode(group)
+        ungroup_retired_result(group)
+
+
+def ungroup_retired_result(group):
+    """Keep any user layers in a retired group, with their effective visibility."""
+    if sip.isdeleted(group) or group.parent() is None:
+        return
+    parent = group.parent()
+    position = parent.children().index(group)
+    for child in list(group.children()):
+        replacement = child.clone()
+        replacement.setItemVisibilityChecked(child.itemVisibilityChecked() and group.itemVisibilityChecked())
+        parent.insertChildNode(position, replacement)
+        position += 1
+    parent.removeChildNode(group)
 
 
 def activate_result_group(project, active, owner_property):

@@ -2065,10 +2065,6 @@ class BasinDialog(QDialog):
                 self._terrain_layers = TerrainLayers(self.iface, retain_variants=True)
             try:
                 self._terrain_layers.update(self.analysis, self.query)
-                if is_free_basin_query(self.query):
-                    from .free_basin_cleanup import tag_layer
-                    for layer in self._terrain_layers.layers:
-                        tag_layer(layer, self.query)
                 if self._terrain_layers.note:
                     self.status.setText(self.status.text() + '\n' + self._terrain_layers.note)
             except Exception as error:

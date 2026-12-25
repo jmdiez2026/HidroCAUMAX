@@ -306,6 +306,10 @@ class FreeBasinChain(unittest.TestCase):
                                             'Cierre libre', source_kind='free_basin')
                         add_to_project(iface, product, query)
                         key = boundary_key(source.analysis, query)
+                        root_node = self.project.layerTreeRoot()
+                        d8_group = root_node.children()[-2]
+                        self.assertTrue(d8_group.name().startswith('Cuenca hidrográfica · D8'))
+                        self.assertFalse(d8_group.itemVisibilityChecked())
                         boundary = QgsGeometry()
                         boundary.fromWkb(bytes(source.analysis.geometry_wkb))
                         outlines = BoundaryLayers()
@@ -313,7 +317,6 @@ class FreeBasinChain(unittest.TestCase):
                                         visibility={'original': True})
                         outline = Path(outlines.layers['original'].source().split('|', 1)[0])
                         self.assertTrue(outline.exists())
-                        root_node = self.project.layerTreeRoot()
                         course_group = root_node.addGroup('HidroCAUMAX · Curso principal [· cierre libre]')
                         course_group.setCustomProperty(COURSE, 'course-' + key)
                         course = self.project.addMapLayer(QgsVectorLayer('LineString', 'Curso principal', 'memory'), False)
@@ -326,6 +329,9 @@ class FreeBasinChain(unittest.TestCase):
                         exported = job/'Copia.hidrocuenca'
                         exported.write_bytes(b'archivo guardado')
                         picker.show_reference(product)
+                        QTest.qWait(20)
+                        self.assertIs(root_node.children()[-2], d8_group)
+                        self.assertFalse(d8_group.itemVisibilityChecked())
                         picker.x_field.setText('400300')
                         picker._mark(QgsPointXY(*self.click))
                         if index == 0:

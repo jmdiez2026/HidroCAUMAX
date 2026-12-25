@@ -6,8 +6,9 @@ from uuid import uuid4
 from qgis.PyQt import sip
 from qgis.core import QgsCoordinateReferenceSystem, QgsGeometry, QgsProject, QgsWkbTypes
 
-from .layer_order import create_result_group, ensure_results_above_official, retire_other_result_groups
-from .dem_display import apply_terrain_style, RESOLUTION_PROPERTY
+from .layer_order import (create_result_group, ensure_results_above_official, retire_other_result_groups,
+                          ungroup_retired_result)
+from .dem_display import apply_terrain_style, RESOLUTION_PROPERTY, SOURCE_PROPERTY
 from .map_canvas import register_layer
 
 
@@ -87,6 +88,32 @@ def _set_basin_context(layers, context):
                 layer.setCustomProperty(key, value)
 
 
+def _retire_free_terrain(project, active, current_layers=()):
+    from .free_basin_cleanup import RESULT, working_directory
+    from .free_relief_files import RELIEF_FILE_PROPERTY, plan_relief_files, remove_relief_files
+
+    root = project.layerTreeRoot()
+    active_ids = {layer.id() for layer in current_layers}
+    removed, kept = [], []
+    for layer in project.mapLayers().values():
+        eligible = False
+        if layer.customProperty(_TERRAIN_OWNER, ''):
+            source = layer.customProperty(SOURCE_PROPERTY, '') or layer.source()
+            eligible = (layer.customProperty(RESULT, False) or layer.customProperty(RELIEF_FILE_PROPERTY, False)
+                        or working_directory(source) is not None)
+        (removed if eligible and layer.id() not in active_ids else kept).append(layer)
+    ids = {layer.id() for layer in removed}
+    groups = [group for group in root.findGroups(recursive=True) if group is not active
+              and group.customProperty(_TERRAIN_OWNER, '')
+              and (group.customProperty(RESULT, False) or any(node.layerId() in ids for node in group.findLayers()))]
+    files = plan_relief_files(removed, kept) if removed else None
+    del removed, kept
+    project.removeMapLayers(list(ids))
+    for group in reversed(groups):
+        ungroup_retired_result(group)
+    return remove_relief_files(files) if files is not None else ()
+
+
 class TerrainLayers:
     """Keep the active colored DEM and hillshade as normal project layers."""
 
@@ -111,7 +138,7 @@ class TerrainLayers:
         self.layers = []
         self._signature = None
 
-    def _select_retained_variant(self, project, group, layers, signature, resolution):
+    def _select_retained_variant(self, project, group, layers, signature, resolution, *, free_basin):
         if self._resolution != resolution or self._group is None or sip.isdeleted(self._group):
             for node in group.findLayers():
                 node.setItemVisibilityChecked(True)
@@ -129,7 +156,11 @@ class TerrainLayers:
             group.setItemVisibilityChecked(visible)
         self.layers, self._group, self._signature = layers, group, signature
         self._resolution = resolution
-        retire_other_result_groups(project, group, _TERRAIN_OWNER)
+        if free_basin:
+            if _retire_free_terrain(project, group, layers):
+                self.note = 'El archivo del relieve anterior sigue en uso y se ha conservado.'
+        else:
+            retire_other_result_groups(project, group, _TERRAIN_OWNER)
         self._variants = {signature[:3]: dict(layers=layers, group=group)}
         return list(layers)
 
@@ -149,7 +180,8 @@ class TerrainLayers:
                             and layer.customProperty(_TERRAIN_OWNER) == self.owner_key
                             and project.mapLayer(layer.id()) is layer), context)
         resolution = (analysis.cell_width, analysis.cell_height)
-        if _native_resolution(*resolution):
+        free_basin = getattr(query, 'source_kind', '') == 'free_basin'
+        if _native_resolution(*resolution) and not free_basin:
             remove_native_terrain(project)
             if self.retain_variants:
                 retire_other_result_groups(project, None, _TERRAIN_OWNER)
@@ -160,9 +192,12 @@ class TerrainLayers:
         path = Path(query.dem_path)
         self.note = ''
         if not path.is_file():
-            if not self.retain_variants:
+            if not self.retain_variants and not free_basin:
                 self._discard_layers()
             else:
+                if free_basin:
+                    _retire_free_terrain(project, None)
+                    self._variants.clear()
                 self.layers, self._group, self._signature = [], None, None
                 self._resolution = None
             self.note = ('La consulta conserva los resultados y su captura; el MDT no está '
@@ -171,30 +206,50 @@ class TerrainLayers:
         stat = path.stat()
         elevation_range = (analysis.z_min, analysis.z_max)
         signature = (str(path.resolve()), stat.st_size, stat.st_mtime_ns, elevation_range)
-        if self.retain_variants:
+        if self.retain_variants or free_basin:
             key = signature[:3]
             previous = self._variants.get(key)
             if previous and not sip.isdeleted(previous['group']) and all(
                                 not sip.isdeleted(layer) and project.mapLayer(layer.id()) is layer
                                 for layer in previous['layers']):
                 return self._select_retained_variant(project, previous['group'], previous['layers'],
-                                                     signature, resolution)
+                                                     signature, resolution, free_basin=free_basin)
             from .dem_display import build_terrain_layers
-            layers = build_terrain_layers(str(path), elevation_range=elevation_range)
+            display = None
+            if free_basin:
+                from .free_basin_cleanup import RESULT
+                from .free_relief_files import RELIEF_FILE_PROPERTY, create_relief_file
+                try:
+                    display = create_relief_file(path)
+                except (OSError, RuntimeError, ValueError):
+                    self.note = 'No se pudo crear el archivo de relieve. QGIS usa el MDT directamente.'
+            try:
+                layers = build_terrain_layers(str(path), elevation_range=elevation_range, display_path=display)
+            except Exception:
+                if display is not None:
+                    display.unlink(missing_ok=True)
+                raise
             _set_basin_context(layers, context)
             group = create_result_group(project,
                 f'HidroCAUMAX · MDT {analysis.cell_width:g} × {analysis.cell_height:g} m · Relieve', 30)
             group.setCustomProperty(_TERRAIN_OWNER, self.owner_key)
+            if free_basin:
+                group.setCustomProperty(RESULT, True)
             group.setExpanded(False)
             group.setItemVisibilityChecked(False)
             for index, layer in enumerate(layers):
                 layer.setCustomProperty(_TERRAIN_OWNER, self.owner_key)
+                if free_basin:
+                    layer.setCustomProperty(RESULT, True)
+                    if display is not None:
+                        layer.setCustomProperty(RELIEF_FILE_PROPERTY, True)
                 register_layer(project, layer, False)
                 node = group.insertLayer(index, layer)
                 node.setItemVisibilityChecked(False)
                 node.setExpanded(False)
             ensure_results_above_official(project)
-            return self._select_retained_variant(project, group, layers, signature, resolution)
+            return self._select_retained_variant(project, group, layers, signature, resolution,
+                                                 free_basin=free_basin)
         if self._resolution != resolution and self._group is not None and not sip.isdeleted(self._group):
             self._group.setItemVisibilityChecked(False)
         self._resolution = resolution

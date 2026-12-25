@@ -1,6 +1,8 @@
 """Show standalone watershed layers in the picker or keep them in the QGIS project."""
-from qgis.core import (QgsFillSymbol, QgsLineSymbol, QgsMarkerSymbol,
+from qgis.PyQt.QtCore import QTimer
+from qgis.core import (QgsFillSymbol, QgsLayerTreeGroup, QgsLineSymbol, QgsMarkerSymbol,
                        QgsProject, QgsRasterLayer, QgsVectorLayer)
+from .layer_order import move_root_node_before
 from .map_canvas import register_layer
 
 
@@ -28,6 +30,62 @@ def map_layers(result):
 OWNER = 'HidroCAUMAX/free_basin'
 
 
+class _D8Position(QTimer):
+    """Coalesce asynchronous root insertions, leaving checkbox changes alone."""
+
+    # The Python layer tree wrapper can be collected while QGIS still owns the
+    # C++ root. Retain the Python timer and slots until that root is destroyed.
+    _watchers = {}
+
+    def __init__(self, root):
+        super().__init__(root)
+        self._watchers[root] = self
+        self.destroyed.connect(lambda: _D8Position._watchers.pop(root, None))
+        self.ids = set()
+        self.setSingleShot(True)
+        self.timeout.connect(self.place)
+        root.addedChildren.connect(self._queue)
+        root.removedChildren.connect(self._queue)
+
+    def _queue(self, node, *_):
+        if self.ids and node is self.parent():
+            self.start(0)
+
+    def place(self):
+        # A previous group may have been destroyed before this queued callback.
+        # Resolve live nodes afresh from IDs, never from a saved SIP wrapper.
+        root = self.parent()
+        group = next((node for node in root.children()
+                      if isinstance(node, QgsLayerTreeGroup) and node.customProperty(OWNER, '')
+                      and any(n.layerId() in self.ids for n in node.findLayers())), None)
+        if group is None:
+            self.ids.clear()
+            return
+        others = [node for node in root.children() if node is not group]
+        if not others:
+            return
+        last = others[-1]
+        if root.children()[-2] is not group:
+            move_root_node_before(root, group, last)
+        if root.hasCustomLayerOrder():
+            # Only reposition generated layers. Do not reorder user layers or bases.
+            owned = [n.layer() for n in group.findLayers()
+                     if n.layer() and n.layer().customProperty(OWNER, '') == group.customProperty(OWNER)]
+            below = {n.layerId() for n in (last.findLayers() if isinstance(last, QgsLayerTreeGroup) else [last])}
+            current = root.customLayerOrder()
+            remaining = [layer for layer in current if layer not in owned]
+            index = next((i for i, layer in enumerate(remaining) if layer.id() in below), len(remaining))
+            updated = remaining[:index] + owned + remaining[index:]
+            if current != updated:
+                root.setCustomLayerOrder(updated)
+
+
+def _place_d8(root, group):
+    order = _D8Position._watchers.get(root) or _D8Position(root)
+    order.ids = {n.layerId() for n in group.findLayers() if n.layer() and n.layer().customProperty(OWNER, '')}
+    order.place()
+
+
 def restored_product(project, dialog):
     """Reuse the verified local GeoPackage when the user returns to this resolution."""
     from pathlib import Path
@@ -35,6 +93,7 @@ def restored_product(project, dialog):
     from .free_basin_products import Watershed
     from .boundary_layers import boundary_key
     key = boundary_key(dialog.analysis, dialog.query)
+    root = QgsProject.instance().layerTreeRoot()
     for info in project.map_data['layers']:
         props = info['properties']
         if props.get(OWNER) != key or props.get('HidroCAUMAX/free_table') != 'red_d8':
@@ -42,6 +101,20 @@ def restored_product(project, dialog):
         path = Path(info['path'])
         if not path.resolve().is_relative_to(Path(project.folder).resolve()):
             continue
+        # Match the restored network, even if a previous calculation has
+        # the same outlet and grid or the saved group was nested.
+        for group in root.findGroups(recursive=True):
+            if group.customProperty(OWNER, '') != key:
+                continue
+            if not any(n.layer() and (n.layerId() == info['id'] or
+                       n.layer().customProperty('HidroCAUMAX/project_original_id', '') == info['id'])
+                       for n in group.findLayers()):
+                continue
+            group.setItemVisibilityChecked(False)
+            if group.parent() is not root:
+                move_root_node_before(root, group, root.children()[-1])
+            _place_d8(root, group)
+            break
         terrain = SimpleNamespace(analysis=dialog.analysis, directions_path=dialog.query.directions_path,
                                   dem_path=dialog.query.dem_path)
         return Watershed(terrain, path, float(props.get('HidroCAUMAX/free_threshold', 0)),
@@ -103,7 +176,6 @@ def add_to_project(iface, result, query):
     project = QgsProject.instance()
     canvas = iface.mapCanvas()
     root = project.layerTreeRoot()
-    from qgis.core import QgsLayerTreeGroup
     previous = [node for node in root.children()
                 if isinstance(node, QgsLayerTreeGroup) and node.customProperty(OWNER, '')]
     step = f'{result.analysis.cell_width:g}'.replace('.', ',')
@@ -119,7 +191,8 @@ def add_to_project(iface, result, query):
     point.setCustomProperty('HidroCAUMAX/free_table', 'cierre')
     network.setCustomProperty('HidroCAUMAX/free_table', 'red_d8')
     network.setCustomProperty('HidroCAUMAX/free_threshold', result.threshold_m2)
-    group = root.insertGroup(0, f'Cuenca hidrográfica · D8 · {step} m')
+    group = root.insertGroup(max(0, len(root.children())-1), f'Cuenca hidrográfica · D8 · {step} m')
+    group.setItemVisibilityChecked(False)
     group.setCustomProperty(OWNER, key)
     added = []
     try:
@@ -131,9 +204,6 @@ def add_to_project(iface, result, query):
             node = group.addLayer(layer)
             node.setItemVisibilityChecked(layer is not directions)
             node.setExpanded(False)
-        if root.hasCustomLayerOrder():
-            order = [layer for layer in root.customLayerOrder() if layer.id() not in added]
-            root.setCustomLayerOrder([point, network, directions] + order)
     except Exception:
         project.removeMapLayers(added)
         root.removeChildNode(group)
@@ -145,4 +215,5 @@ def add_to_project(iface, result, query):
         project.removeMapLayers(ids)
         if not old.children():
             root.removeChildNode(old)
+    _place_d8(root, group)
     canvas.refresh()

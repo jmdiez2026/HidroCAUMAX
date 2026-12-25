@@ -142,6 +142,60 @@ class TerrainLayersTests(unittest.TestCase):
         self.assertTrue(all(Path(x.source()).resolve()==new_path.resolve() for x in changed))
         self.assertIn('5 × 5 m', obj._group.name())
 
+    def test_free_terrain_replaces_the_display_file_and_keeps_native_grids(self):
+        obj = self.controller()
+        obj.retain_variants = True
+        root = self.project.layerTreeRoot()
+        paths = {25: self.path, 5: self.dem('mdt5.tif', 5), 500: self.dem('mdt500.tif', 500)}
+        original_bytes = {key: source.read_bytes() for key, source in paths.items()}
+        results = Path(self.temp.name) / 'results'
+        previous = None
+        with patch('caumax_consulta.free_relief_files.results_root', return_value=results):
+            for resolution in (25, 5, 25, 500):
+                with self.subTest(resolution=resolution):
+                    query = SimpleNamespace(dem_path=str(paths[resolution]), source_kind='free_basin')
+                    analysis = SimpleNamespace(z_min=100., z_max=200., cell_width=resolution, cell_height=resolution)
+                    layers = obj.update(analysis, query)
+                    self.assertEqual(len(layers), 2)
+                    display = Path(layers[0].source())
+                    self.assertEqual(Path(layers[1].source()), display)
+                    self.assertEqual(display.suffix, '.vrt')
+                    self.assertTrue(display.is_file())
+                    self.assertFalse(obj._group.isVisible())
+                    self.assertEqual([group for group in root.findGroups() if group.customProperty('HidroCAUMAX/terrain_owner')],
+                                     [obj._group])
+                    if previous is not None:
+                        old_file, old_ids = previous
+                        self.assertFalse(old_file.exists())
+                        self.assertFalse(old_ids.intersection(self.project.mapLayers()))
+                    self.assertEqual(obj.update(analysis, query), layers)
+                    previous = display, {layer.id() for layer in layers}
+                    if resolution == 25:
+                        # Ownership survives dragging the result outside its group in QGIS.
+                        node = obj._group.findLayer(layers[0].id())
+                        root.addChildNode(node.clone())
+                        obj._group.removeChildNode(node)
+
+        self.assertEqual({key: source.read_bytes() for key, source in paths.items()}, original_bytes)
+
+    def test_a_portable_free_terrain_view_uses_the_native_dem_and_reuses_layers(self):
+        from caumax_consulta.project_map import capture_map, restore_map
+
+        obj = self.controller()
+        obj.retain_variants = True
+        query = SimpleNamespace(dem_path=str(self.path), source_kind='free_basin')
+        results = Path(self.temp.name) / 'results'
+        with patch('caumax_consulta.free_relief_files.results_root', return_value=results):
+            layers = obj.update(self.analysis, query)
+            active_ids = {layer.id() for layer in layers}
+            data = capture_map(self.project, Path(self.temp.name) / 'archive')
+            self.assertEqual({info['path'] for info in data['layers']}, {str(self.path.resolve())})
+            for info in data['layers']:
+                info['id'] = 'another-project-' + info['id']
+            restored = restore_map(self.project, data)
+            self.assertEqual({layer.id() for layer in restored}, active_ids)
+            self.assertEqual(set(self.project.mapLayers()) - self.initial_ids, active_ids)
+
     def test_new_terrain_precedes_official_with_custom_drawing_order_enabled(self):
         root = self.project.layerTreeRoot()
         official = root.addGroup('CAUMAX_CAPAS')

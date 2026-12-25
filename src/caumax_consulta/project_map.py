@@ -34,7 +34,7 @@ _OWNERS = set(OWNERS) | set(OWNER_PROPERTIES) | {
     _PREFIX + 'manual_point', _PREFIX + 'hydrology_clipped',
 }
 _PROPERTIES = _OWNERS | {_PREFIX + name for name in (
-    'free_table', 'free_threshold',
+    'free_table', 'free_threshold', 'free_delineation_result',
     'soil_basin_clip/manual', 'boundary_kind', 'boundary_query', 'boundary_updated_ns', 'boundary_default_collapsed',
     'drainage_role', 'drainage_published', 'satellite_product_id', 'order_rank', 'manual_mode', 'return_period',
     'po_style', 'po_supervised', 'ramp_key', 'ramp_kind', 'ramp_display_range_mm', 'ccc_ramp',
@@ -421,6 +421,9 @@ def capture_map(project, folder, dialog=None):
         elif isinstance(layer, QgsRasterLayer) and provider == 'gdal':
             if source.suffix.lower() not in ('.tif', '.tiff', '.vrt'):
                 continue
+            if source.suffix.lower() == '.vrt':
+                from .free_relief_files import relief_source
+                source = relief_source(layer, source)
             kind, path = 'raster', _raster_path(source, folder)
             opacity = layer.renderer().opacity() if layer.renderer() else 1.
         else:
@@ -527,6 +530,13 @@ def _same_object(layer, candidate, props, info):
     if (layer.source().split('|', 1)[0] == info['path']
             or info.get('clip_path') and info['clip_path'] == layer.customProperty(_CLIP, '')):
         return True
+    role = props.get('hidrocaumax/dem_display_role')
+    if role and role == info['properties'].get('hidrocaumax/dem_display_role'):
+        from .free_relief_files import relief_source
+        try:
+            return relief_source(layer, layer.source()) == Path(info['path'])
+        except (OSError, ValueError):
+            return False
     if (_PREFIX + 'boundary_owner' in roles
             and props.get(_PREFIX + 'boundary_kind') == info['properties'].get(_PREFIX + 'boundary_kind')
             and props[_PREFIX + 'boundary_owner'] == info['properties'][_PREFIX + 'boundary_owner']):

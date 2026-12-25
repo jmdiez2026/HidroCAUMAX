@@ -8,8 +8,9 @@ from xml.etree import ElementTree
 
 from .cleanup_layer_files import (
     _inside, _package_has_journal, _plain, _plan_datasets, _protected, _source,
-    remove_layer_files,
 )
+from .free_relief_files import (_RELIEF_DIRECTORY, _relief_datasets, _remember_relief_contents,
+                                remove_relief_files)
 from .storage_layout import results_root
 
 
@@ -141,6 +142,7 @@ def plan_free_basin_files(removed_layers, kept_layers, job_sources, boundary_key
         protected = _protected(kept_layers, protected_paths)
     except (OSError, RuntimeError, TypeError, ValueError, ElementTree.ParseError):
         return FreeBasinFilePlan(_plan_datasets({}, root, set()), ())
+    removed_layers = tuple(removed_layers)
     jobs = set()
     delineations = root / 'DelineadoCuenca'
     for layer in removed_layers:
@@ -156,7 +158,10 @@ def plan_free_basin_files(removed_layers, kept_layers, job_sources, boundary_key
             job = _owned_job(Path(source), delineations)
             if job is not None:
                 jobs.add(job)
-    datasets, directories = {}, {}
+    reliefs = (_relief_datasets(removed_layers, root)
+               if root not in protected and root / _RELIEF_DIRECTORY not in protected else {})
+    datasets = dict(reliefs)
+    directories = {}
     for job in sorted(jobs):
         if any(parent in protected for parent in job.parents):
             continue
@@ -168,14 +173,15 @@ def plan_free_basin_files(removed_layers, kept_layers, job_sources, boundary_key
                 for kind in ('original', 'suavizada'):
                     for extension in ('.shp', '.gpkg'):
                         datasets[boundary_folder / (f'{key}_{kind}' + extension)] = {'divisoria'}
-    files = _plan_datasets(datasets, root, protected, package_check=_generated_package)
+    files = _remember_relief_contents(
+        _plan_datasets(datasets, root, protected, package_check=_generated_package), reliefs)
     stamp_order = sorted(directories.items(), key=lambda entry: (len(entry[0].parts), entry[0]), reverse=True)
     return FreeBasinFilePlan(files, tuple(stamp_order))
 
 
 def remove_free_basin_files(plan):
     """Unlink unchanged planned files after their providers and workers close."""
-    pending = remove_layer_files(plan._files, plan._files.root)
+    pending = remove_relief_files(plan._files)
     for directory, stamp in plan._directory_stamps:
         try:
             if _directory_stamp(directory) == stamp:

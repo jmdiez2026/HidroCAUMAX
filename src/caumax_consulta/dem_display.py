@@ -1,8 +1,8 @@
 """Native DEM hypsometry and live terrain shading.
 
-Both unregistered layers read the same actual GeoTIFF. QGIS derives hillshade
-on demand at the requested map scale; no background image, resampled DEM or
-hillshade file is generated. Styling never changes hydrological elevations.
+Both unregistered layers read the same native GeoTIFF, directly or through
+an equivalent virtual raster. QGIS derives hillshade at the requested scale.
+Styling never changes hydrological elevations.
 """
 
 import math
@@ -203,7 +203,7 @@ def _elevation_range(dataset, supplied):
     return float(np.min(values[valid])), float(np.max(values[valid]))
 
 
-def build_terrain_layers(dem_path, *, elevation_range=None):
+def build_terrain_layers(dem_path, *, elevation_range=None, display_path=None):
     """Return [hillshade, hypsometry] in map drawing order, without registration.
 
     The GeoTIFF must have a projected metric north-up grid and metre heights.
@@ -212,6 +212,7 @@ def build_terrain_layers(dem_path, *, elevation_range=None):
     Missing limits fall back to sampling; invalid limits raise ValueError.
     A flat DEM has one uniform colour, not an invented altitudinal variation.
     The caller owns layer registration, visibility, replacement and removal.
+    An optional display VRT changes only the provider URI.
     """
     source = Path(dem_path).expanduser().resolve()
     if not source.is_file():
@@ -233,9 +234,10 @@ def build_terrain_layers(dem_path, *, elevation_range=None):
     # thread-local, restored immediately, and not a global QGIS/GDAL setting.
     previous_pam = gdal.GetThreadLocalConfigOption("GDAL_PAM_ENABLED")
     gdal.SetThreadLocalConfigOption("GDAL_PAM_ENABLED", "NO")
+    display_source = str(display_path or source)
     try:
-        colours = QgsRasterLayer(str(source), f"HidroCAUMAX · Altitud MDT {size}", "gdal", options)
-        hillshade = QgsRasterLayer(str(source), f"HidroCAUMAX · Relieve MDT {size}", "gdal", options)
+        colours = QgsRasterLayer(display_source, f"HidroCAUMAX · Altitud MDT {size}", "gdal", options)
+        hillshade = QgsRasterLayer(display_source, f"HidroCAUMAX · Relieve MDT {size}", "gdal", options)
     finally:
         gdal.SetThreadLocalConfigOption("GDAL_PAM_ENABLED", previous_pam)
     if not colours.isValid() or not hillshade.isValid():

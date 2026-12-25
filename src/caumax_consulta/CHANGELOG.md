@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado**, QGIS conserva las capas de relieve y altitud del MDT activo. Ambas usan un VRT que apunta al terreno en caché. Al cambiar de resolución se elimina el archivo de visualización anterior y el terreno sigue disponible. El grupo **D8** aparece desmarcado en penúltimo lugar, debajo de los resultados. Márcalo en QGIS para mostrarlo.
+
 - En **Cuenca delineado**, **Nuevo punto cierre** limpia el delineado anterior y sus archivos de trabajo y abre el selector. **Borrar delineado** ejecuta la misma limpieza desde el selector y **Análisis de cuenca**, dejando el mapa listo para otra selección. Se conservan los proyectos `.hidrocuenca` guardados, las exportaciones y las capas de referencia o compartidas.
 
 - En **Cuenca delineado → Análisis de cuenca**, **Suavizado divisoria** se sitúa debajo de los botones de acción y encima de la zona de progreso.
