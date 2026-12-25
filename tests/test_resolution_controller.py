@@ -138,6 +138,7 @@ class ResolutionControllerTests(unittest.TestCase):
         self.assertIn('200', [row['key'] for row in controller.options if row['available']])
         with patch.object(controller, '_start') as start, \
                 patch('caumax_consulta.storage_layout.results_root', return_value=self.folder), \
+                patch('caumax_consulta.free_basin_cleanup.remember_work'), \
                 patch('caumax_consulta.free_basin_products.delineate') as delineate:
             self.assertTrue(controller.select('200'))
             operation = start.call_args.args[1]
@@ -146,6 +147,28 @@ class ResolutionControllerTests(unittest.TestCase):
         self.assertIs(delineate.call_args.kwargs['reference'], self.base)
         self.assertEqual(delineate.call_args.kwargs['step'], 200.)
         self.assertEqual(delineate.call_args.kwargs['review_session'].previous_area, self.base.area_m2)
+
+    def test_free_100_and_500_select_and_retry_against_the_current_basin(self):
+        self.base = sample(25.)
+        controller = self.controller(replace(self.query, source_kind='free_basin'))
+        self.assertEqual([o['key'] for o in controller.options], ['500', '100', '25', '5', '2'])
+        active = sample(5.)
+        controller.active_key = '5'
+        controller.variants['5'] = dict(controller.variants['25'], analysis=active)
+        for key in ('500', '100'):
+            with self.subTest(resolution=key), \
+                    patch.object(controller, '_start') as start, \
+                    patch('caumax_consulta.storage_layout.results_root', return_value=self.folder), \
+                    patch('caumax_consulta.free_basin_cleanup.remember_work'), \
+                    patch('caumax_consulta.free_basin_products.delineate') as delineate:
+                self.assertTrue(controller.select(key))
+                start.call_args.args[1](lambda: False, lambda *_: None)
+                self.assertIs(delineate.call_args.kwargs['reference'], active)
+                self.assertEqual(delineate.call_args.kwargs['step'], float(key))
+                controller._failed_key(key, 'Error de descarga.')
+                option = next(option for option in controller.options if option['key'] == key)
+                self.assertTrue(option['available'])
+                self.assertEqual(controller.active_key, '5')
 
     def discover(self,c):
         c.discover()

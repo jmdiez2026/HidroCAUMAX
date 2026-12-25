@@ -436,7 +436,7 @@ class FreeBasinChain(unittest.TestCase):
             finally:
                 plugin._close_dialogs()
 
-    def test_active_grid_goes_to_both_tools_and_survives_reopen(self):
+    def _free_analysis_plugin(self):
         from caumax_consulta import native_layers_view
         window = QMainWindow()
         canvas = QgsMapCanvas(window)
@@ -460,11 +460,59 @@ class FreeBasinChain(unittest.TestCase):
                            side_effect=AssertionError('unexpected CAUMAX dialog'))):
             mock.start()
             self.addCleanup(mock.stop)
+        return plugin, window, held
+
+    def test_legacy_fine_grid_reopens_unchanged_until_a_coarse_grid_is_chosen(self):
+        from caumax_consulta.caumax_bridge import NativeQuery
+        from caumax_consulta.portable_project import save_saved_basin
+
+        plugin, window, held = self._free_analysis_plugin()
+        self.addCleanup(window.close)
+        self.enterContext(patch('caumax_consulta.portable_project.results_directory', return_value=self.directory))
+        for step, target in ((1, 100), (0.5, 500)):
+            with self.subTest(step=step):
+                source = self.grid(step)
+                query = NativeQuery(None, None, *self.click, self.crs, source.directions_path,
+                                    source.dem_path, 'Cierre libre', source_kind='free_basin')
+                variant = dict(analysis=source.analysis, query=query,
+                               smoothing_state=dict(original_checked=True, smooth_checked=False, degree=3))
+                key = str(step)
+                option = dict(key=key, resolution=step, label='MDT ' + key, provider='IGN', available=True)
+                state = dict(active_key=key, options=[option], variants={key: variant})
+                legacy = SimpleNamespace(**variant, resolution_state=state)
+                saved = save_saved_basin(legacy, self.directory / f'legacy-{key}.hidrocuenca')
+                project = unpack_project(saved)
+                try:
+                    with patch.object(free_basin, 'build_free_basin', return_value=self.grid(target)) as build:
+                        dialog = open_native_session(plugin, project.saved, project=project)
+                        self._wait(dialog)
+                        build.assert_not_called()
+                        self.assertEqual(dialog._active_resolution_key, key)
+                        self.assertEqual(dialog.analysis.cell_width, step)
+                        self.assertEqual(tuple(dialog.resolution_checkboxes), ('500', '100', '25', '5', '2'))
+                        self.assertIsNone(dialog._resolution_buttons.checkedButton())
+                        dialog.resolution_checkboxes[str(target)].click()
+                        self._wait(dialog)
+                        build.assert_called_once()
+                        self.assertEqual(build.call_args.kwargs['step'], target)
+                        self.assertEqual(build.call_args.args[:2], self.click)
+                        self.assertEqual(dialog.analysis.cell_width, target)
+                        self.assertTrue(dialog.resolution_checkboxes[str(target)].isChecked())
+                finally:
+                    plugin._close_dialogs()
+                    self.project.removeMapLayers(list(set(self.project.mapLayers()) - held))
+                    QTest.qWait(80)
+
+    def test_active_grid_goes_to_both_tools_and_survives_reopen(self):
+        plugin, window, held = self._free_analysis_plugin()
         try:
             d = plugin._free_basin_ready(free_basin_products.build_layers(self.source, self.directory))
             self._wait(d)
             self.assertEqual(d._active_resolution_key, '25')
-            self.assertEqual(set(d.resolution_checkboxes), {'25', '5', '2', '1'})
+            self.assertEqual(tuple(d.resolution_checkboxes), ('500', '100', '25', '5', '2'))
+            for key in ('500', '100'):
+                self.assertTrue(d.resolution_checkboxes[key].isEnabled())
+                self.assertEqual(d.resolution_checkboxes[key].text(), f'{key}mx{key}m')
             self.assertIsNone(d.findChild(QPushButton, 'HidroCAUMAXAfinarMDT'))
             self.assertIsNone(d.query.flow)
             self._check_free_tabs(d)

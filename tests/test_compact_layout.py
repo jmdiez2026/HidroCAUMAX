@@ -73,7 +73,7 @@ class CompactLayoutTests(unittest.TestCase):
             self.assertGreaterEqual(box.width(),box.minimumSizeHint().width())
             self.assertLessEqual(box.geometry().right(),widget.width())
 
-    def test_free_basin_contour_controls_fit_with_the_finer_choices(self):
+    def test_free_basin_contour_controls_fit_with_the_resolution_choices(self):
         query = replace(self.fixture.query, flow=None, period=None, source_kind='free_basin')
         with patch.object(BasinDialog, '_start'):
             dialog = BasinDialog(query, self.fixture.iface)
@@ -83,14 +83,19 @@ class CompactLayoutTests(unittest.TestCase):
         dialog.resize(880, 720)
         dialog.show()
         options = [dict(key=key, resolution=float(key), available=True)
-                   for key in ('200', '100', '25', '5', '2', '1', '0.5')]
+                   for key in ('500', '200', '100', '25', '5', '2', '1', '0.5')]
         dialog._active_resolution_key = '200'
         dialog._resolution_options(options)
         QTest.qWait(100)
         dialog._fit_rows()
-        self.assertEqual(list(dialog.resolution_checkboxes), ['200', '25', '5', '2', '1'])
+        self.assertEqual(list(dialog.resolution_checkboxes), ['500', '200', '100', '25', '5', '2'])
         self.assertTrue(dialog.resolution_checkboxes['200'].isChecked())
-        self.assertEqual(dialog._resolution_layout_columns, 6)
+        grid = dialog._resolution_checks_widget
+        boxes = tuple(dialog.resolution_checkboxes.values())
+        grid.layout().activate()
+        for box in boxes:
+            self.assertGreaterEqual(box.width(), box.minimumSizeHint().width())
+            self.assertLessEqual(box.geometry().right(), grid.width())
         self.assertEqual((dialog.contour_transparency.minimum(), dialog.contour_transparency.maximum()), (0, 100))
         self.assertLess(dialog.contour_transparency.width(), self.dialog.contour_transparency.width())
         layout = dialog.resolution_group.layout()

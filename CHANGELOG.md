@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado → Análisis de cuenca**, el selector ofrece **500, 100, 25, 5 y 2 m**, además de **200 m** cuando el delineado parte de MDT500. El MDT500 es nativo del IGN y el de 100 m promedia bloques de **4 × 4 celdas del MDT25**. Los proyectos anteriores recuperan su resolución guardada, incluidas las mallas de 1 y 0,5 m.
+
 - En **Cuenca delineado**, **SHP de puntos** se abre dentro del selector. El cierre elegido se muestra con un marcador temporal en el mapa, sin incorporar capas ni grupos de referencia. Al abrir proyectos QGIS, se retiran los grupos antiguos **HidroCAUMAX · Referencias del cierre** creados por el selector y se conservan los archivos de origen.
 
 - En **Cuenca delineado**, QGIS conserva las capas de relieve y altitud del MDT activo. Ambas usan un VRT que apunta al terreno en caché. Al cambiar de resolución se elimina el archivo de visualización anterior y el terreno sigue disponible. El grupo **D8** aparece desmarcado en penúltimo lugar, debajo de los resultados. Márcalo en QGIS para mostrarlo.

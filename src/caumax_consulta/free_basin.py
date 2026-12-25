@@ -274,7 +274,7 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
     session = preview_session or review_session
     options = session.options if session else {}
     previous_signature = None
-    previous_dem = session.native if session and step == 25 else None
+    previous_dem = session.native if session and step in (25, 100) else None
     previous_gap = None
     attempt = 0
     preview_outlet = None
@@ -319,12 +319,15 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             publish(tag + (' · leyendo hojas' if local_paths else ' · descargando'), 5 + .40 * p)
 
         if review_session and attempt == 1 and review_session.dem is not None:
-            dem = previous_dem = review_session.dem
-        elif preview_session is not None and step == 100.:
+            dem = review_session.dem
+            if step != 100:
+                previous_dem = dem
+        elif step == 100:
             from .supervised_outlet import preliminary_grid
             previous_dem = preliminary_grid(option, bounds, wkt, destination,
                                             cancelled, progress, previous_dem)
-            preview_session.native = previous_dem
+            if session is not None:
+                session.native = previous_dem
             dem = destination
         elif local_paths:
             from .local_mdt2 import prepare_local_mdt2

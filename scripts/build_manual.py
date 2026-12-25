@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.324'
+REVISION = '1.0.325'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -251,7 +251,7 @@ CHAPTERS = [
    ('Qué se actualiza en modo automático', 'Al cambiar el MDT o el P₀, el Método Racional actualiza las variables y el caudal. Si el P₀ está pendiente, espera y comprueba la cobertura. <b>Morfometría</b> aporta el área y <b>Tc(L)</b>. La cruz verde indica el punto más alejado.'),
    ('Relieve y altitud en el mapa', 'QGIS sustituye las capas de relieve y altitud al cambiar de malla y las retira al volver a 500 m. Los rásteres de origen se conservan.'),
    ('Cobertura oficial de 25 y 5 m', 'El complemento consulta la cobertura IGN/CNIG mediante la API de coberturas de IDEE. Si hay datos válidos para la zona, descarga y prepara el terreno a su resolución nativa. El estado y el texto de ayuda de cada casilla muestran la disponibilidad.'),
-   ('Mallas finas', 'En cierre libre, el ICGC ofrece celdas nativas de <b>2 m y 1 m</b> en Cataluña. También hay MDT02 en Castilla y León y Navarra. En Andalucía, Euskadi y la Comunitat Valenciana puedes usar cotas nativas de 1 m o agregarlas a 2 m. El programa recorta los datos al ámbito de cálculo y verifica la cobertura completa.'),
+   ('Mallas finas', 'Para el <b>MDT de 2 m</b> se usan cotas nativas en Cataluña, Castilla y León y Navarra. En Andalucía, Euskadi y la Comunitat Valenciana se agregan cotas de 1 m a 2 m. El programa recorta los datos al ámbito de cálculo y verifica la cobertura completa.'),
    ('Hojas del CNIG para la Península', 'Si falta cobertura, anota las hojas MTN25 que indica el aviso y pulsa <b>Abrir MDT02 del CNIG…</b>. Descárgalas en <b>Descargas</b> con los nombres originales del <link href="https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt02-segunda-cobertura" color="#006F9B"><u>Centro de Descargas</u></link> y vuelve a marcar 2 m. Si cambiaste los nombres o la carpeta, pulsa <b>Elegir archivos MDT02…</b> y selecciona todos los GeoTIFF o COG necesarios.'),
    ('Si falta cobertura', 'Incluye las hojas vecinas para cubrir el margen de cálculo. El programa comprueba las cotas y la resolución. Si falta terreno o cancelas, se conserva la cuenca anterior.'),
  ]),
@@ -852,14 +852,14 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('2. Revisa el cauce y confirma', 'h2'),
     para('Si el clic cae en una celda lateral, el D8 busca un cauce cercano con mayor aporte. La línea amarilla une el clic y el cierre. Ajusta con <b>Aguas arriba</b> o <b>Aguas abajo</b> y pulsa <b>Aceptar cierre</b>.'),
     para('3. Cambia la resolución en Análisis de cuenca', 'h2'),
-    para('En <b>Resolución MDT</b>, puedes pasar de 500 a 200 m antes de probar 25 m. En cuencas menores, elige 25, 5, 2 o 1 m según cobertura. La cuenca activa se conserva hasta validar la nueva y se descartan resultados de menos de ocho celdas. Para refinar a 25 m una cuenca grande, basta una ventana fina si hay cobertura completa y el solape alcanza el 90 % de ambas divisorias.'),
+    para('Elige <b>500, 100, 25, 5 o 2 m</b>, o <b>200 m</b> si partes de MDT500. Los 500 m son del IGN y los 100 m promedian bloques de <b>4 × 4</b> del MDT25. Se conserva la cuenca hasta validar la nueva, con un mínimo de ocho celdas. Para refinar a 25 m basta una ventana fina si hay cobertura completa y un solape del 90 % de ambas divisorias.'),
     para('Pulsa <b>i</b> en <b>Red de drenaje</b> para comparar los métodos. En QGIS, activa el grupo <b>D8</b> desmarcado en penúltimo lugar para verlo.'),
     para('El relieve y la altitud usan un VRT que enlaza al MDT en caché. Al cambiar de resolución se retira el archivo de visualización anterior.'),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('En <b>Cuenca delineado → Análisis de cuenca</b>, ajusta la transparencia junto a <b>Ver Malla</b>. <b>Guardar cierre</b> y <b>Guardar divisoria</b> están junto a <b>Exportar D8</b>. <b>Suavizado divisoria</b> está debajo de esos botones, antes de la zona de progreso.'),
     Image(str(FIGURES / 'caudal-cierre-libre.png'), width=310, height=310 * 745 / 740),
-    para('<b>Nuevo punto cierre</b> borra las capas y los archivos de trabajo y abre el selector. <b>Borrar delineado</b> limpia ambos diálogos sin mover el mapa. Los proyectos <b>.hidrocuenca</b>, las exportaciones y las capas compartidas se conservan.'),
+    para('<b>Nuevo punto cierre</b> borra las capas y los archivos de trabajo y abre el selector. <b>Borrar delineado</b> limpia ambos diálogos sin mover el mapa. Se conservan las exportaciones y las capas compartidas. Los proyectos <b>.hidrocuenca</b> mantienen su resolución, incluidas las antiguas de 1 y 0,5 m.'),
     para('En <b>Módulos HidroCAUMAX</b>, un cierre en la red negra de CAUMAX (10–50 km²) habilita <b>Método racional</b> si la divisoria activa es inferior a 50 km². En la red violeta (>50 km²), pulsa <b>Capas de máximos</b> para consultar el SNCZI y recorrer el perfil del cauce. Fuera de la red, ambos botones quedan desactivados.'),
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),

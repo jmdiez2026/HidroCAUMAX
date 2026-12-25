@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
+from osgeo import gdal, ogr, osr
 
 from caumax_consulta import free_basin
 from caumax_consulta.free_basin import build_free_basin
@@ -113,6 +114,87 @@ class FreeBasinTests(unittest.TestCase):
         self.assertEqual(free_basin._preview_resolution((0, 0, 36000, 36000), 100), 200)
         self.assertEqual(free_basin._preview_resolution((0, 0, 210000, 210000), 200), 500)
 
+    def test_explicit_100_and_500_m_builds_keep_the_selected_dem_and_d8_cell_size(self):
+        from caumax_consulta import dem_hydrology, dem_provider
+        from caumax_consulta.grid import cell_at_point
+
+        x, y = self.x, self.y
+        crs = osr.SpatialReference()
+        crs.ImportFromEPSG(25830)
+        wkt = crs.ExportToWkt()
+
+        def elevations(east, north):
+            east, north = (east - x) / 100, (north - y) / 100
+            return 500 + 2 * east + north + (east**2 + north**2) / 100
+
+        def download(option, bounds, wkt, destination, **_kwargs):
+            step = option.resolution_m
+            left, bottom, right, top = bounds
+            cols, rows = round((right-left) / step), round((top-bottom) / step)
+            dataset = gdal.GetDriverByName('GTiff').Create(str(destination), cols, rows, 1, gdal.GDT_Float32)
+            dataset.SetProjection(wkt)
+            dataset.SetGeoTransform((left, step, 0, top, 0, -step))
+            east = left + (np.arange(cols) + .5) * step
+            north = top - (np.arange(rows) + .5) * step
+            dataset.GetRasterBand(1).WriteArray(elevations(east[None, :], north[:, None]))
+            dataset = None
+            return destination
+
+        def grass_output(_engine, terrain, destination, _work, _cancelled):
+            # Supply a fixed 12-cell catchment in each expanded extent. Only
+            # the external GRASS process is replaced, not D8 conversion or analysis.
+            dem = gdal.Open(str(terrain))
+            left, step, _, top, _, _ = dem.GetGeoTransform()
+            cols, rows = dem.RasterXSize, dem.RasterYSize
+            cell = cell_at_point(x, y, left, top-rows*step, left+cols*step, top, cols, rows)
+            row, col = cell.row, cell.col
+            codes = np.zeros((rows, cols), dtype=np.uint8)
+            codes[row-3:row+1, col-1] = 8  # GRASS east, towards the outlet column.
+            codes[row-3:row+1, col+1] = 4  # GRASS west.
+            codes[row-3:row, col] = 6      # GRASS south, towards the outlet row.
+            output = gdal.GetDriverByName('GTiff').Create(str(destination), cols, rows, 1, gdal.GDT_Byte)
+            output.SetProjection(dem.GetProjection())
+            output.SetGeoTransform(dem.GetGeoTransform())
+            output.GetRasterBand(1).WriteArray(codes)
+            output = dem = None
+
+        for requested, native in ((100., 25.), (500., 500.)):
+            with self.subTest(requested=requested):
+                left, top = x // requested * requested, (y // requested + 1) * requested
+                xmin, xmax = left-requested, left+2*requested
+                ymin, ymax = top-requested, top+3*requested
+                footprint = ogr.CreateGeometryFromWkt(f'POLYGON (({xmin} {ymin}, {xmax} {ymin}, '
+                    f'{xmax} {ymax}, {xmin} {ymax}, {xmin} {ymin}))')
+                reference = SimpleNamespace(geometry_wkb=footprint.ExportToWkb(), crs_wkt=wkt,
+                    selected_x=x, selected_y=y, cell_width=25.)
+                option = SimpleNamespace(available=True, resolution_m=native)
+                with (patch.object(free_basin, 'discover_resolutions', return_value=[option]) as discover,
+                      patch.object(free_basin, 'download_dem', side_effect=download),
+                      patch.object(dem_provider, 'download_dem', side_effect=download),
+                      patch.object(free_basin, '_preview_resolution', side_effect=AssertionError),
+                      patch.object(dem_hydrology, 'availability_engine', return_value={'available': True, 'kind': 'grass'}),
+                      patch.object(dem_hydrology, '_run_grass', side_effect=grass_output)):
+                    result = build_free_basin(x, y, self.cache.name, reference=reference,
+                                             step=requested, standalone=True)
+                self.assertEqual(discover.call_args.kwargs['resolutions'], (native,))
+                self.assertEqual((result.cell_width, result.cell_height), (requested, requested))
+                self.assertEqual((result.selected_x, result.selected_y), (x, y))
+                self.assertEqual((result.outlet_x, result.outlet_y),
+                                 (left + requested/2, top - requested/2))
+                self.assertEqual(result.cell_count, 12)
+                self.assertEqual(result.area_m2, 12 * requested**2)
+                with (gdal.Open(result.dem_path) as dem, gdal.Open(result.directions_path) as d8):
+                    transform = dem.GetGeoTransform()
+                    self.assertEqual((transform[1], transform[5]), (requested, -requested))
+                    self.assertEqual(d8.GetGeoTransform(), transform)
+                    native_offsets = np.arange(native/2, requested, native)
+                    east = transform[0] + native_offsets
+                    north = transform[3] - native_offsets
+                    mean = elevations(east[None, :], north[:, None]).mean()
+                    actual = dem.GetRasterBand(1).ReadAsArray(0, 0, 1, 1)[0, 0]
+                    self.assertAlmostEqual(actual, mean, delta=.0001)
+                    self.assertIn('ESRI', d8.GetMetadataItem('D8_CONVENTION'))
+
     def test_large_verified_result_opens_review_without_downloading_a_fine_grid(self):
         session = ReviewSession()
         session.preview = SimpleNamespace(analysis=SimpleNamespace(area_m2=51e6, cell_count=5100))
@@ -123,8 +205,6 @@ class FreeBasinTests(unittest.TestCase):
         self.assertEqual(accept.call_args.args[:3], (session.preview, (self.x, self.y), session))
 
     def test_equal_areas_at_refinement_are_insufficient_if_the_outlines_differ(self):
-        from osgeo import ogr, osr
-
         crs = osr.SpatialReference()
         crs.ImportFromEPSG(25830)
         def reference(left):

@@ -19,6 +19,9 @@ from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsTask
 
 
 _STANDARD_RESOLUTIONS=(100.0,25.0,5.0,2.0,.5)
+_FREE_COARSE_RESOLUTIONS = {'500', '100'}
+_FREE_RESOLUTIONS = _FREE_COARSE_RESOLUTIONS | {'25', '5', '2'}
+_FREE_LEGACY_RESOLUTIONS = {'1', '0.5'}
 _MDT100_LABEL = 'MDT de 100 m · Derivado del MDT25 por media 4×4'
 
 
@@ -409,13 +412,16 @@ class ResolutionController(QObject):
         self.active_key=self._base_key
         self.variants={self._base_key:{'analysis':base_analysis,'query':base_query,
                                       'smoothing_state':None,'metadata':{'provider':self._base_option()['provider']}}}
-        self.options=[self._base_option()]+[
-            {'key':_key(r),'resolution':r,'label':_MDT100_LABEL if r == 100 else f'MDT de {_key(r)} m',
-             'provider':'','available':False,'status':'Pendiente de consultar cobertura',
-             'metadata_url':'','url':''}
-            for r in _STANDARD_RESOLUTIONS if _key(r)!=self._base_key]
         self._option_objects={}
         self._mdt2_source=None
+        if self.free_basin:
+            self._free_options()
+        else:
+            self.options=[self._base_option()]+[
+                {'key':_key(r),'resolution':r,'label':_MDT100_LABEL if r == 100 else f'MDT de {_key(r)} m',
+                 'provider':'','available':False,'status':'Pendiente de consultar cobertura',
+                 'metadata_url':'','url':''}
+                for r in _STANDARD_RESOLUTIONS if _key(r)!=self._base_key]
         if parent is not None:
             parent.destroyed.connect(self.dispose)
 
@@ -487,9 +493,10 @@ class ResolutionController(QObject):
     def _free_option(self, key):
         cached = key in getattr(self, 'variants', {}) or key == self._base_key
         product = self.watersheds.get(key)
-        source = product.provider if product else 'IGN/CNIG' if key in ('200', '25', '5') else ''
-        return dict(key=key, resolution=float(key), label=f'MDT de {key} m', provider=source,
-                    available=cached or key in ('200', '25', '5', '2', '1', '0.5'),
+        source = product.provider if product else 'IGN/CNIG' if key in ('500', '200', '100', '25', '5') else ''
+        label = _MDT100_LABEL if key == '100' else f'MDT de {key} m'
+        return dict(key=key, resolution=float(key), label=label, provider=source,
+                    available=cached or key in _FREE_RESOLUTIONS or key == '200',
                     status=('Divisoria disponible' if cached else
                             'Se comprobará la cobertura al elegir esta resolución'),
                     metadata_url='', url='')
@@ -497,7 +504,7 @@ class ResolutionController(QObject):
     def _free_options(self):
         # A terrain request checks coverage at the click, not the centre of a
         # bounding rectangle which may be offshore. No additional downloads on open.
-        keys = {'25', '5', '2', '1', '0.5', *self.variants}
+        keys = _FREE_RESOLUTIONS | self.variants.keys()
         if float(self._base_key) > 200.:
             keys.add('200')
         self.options = [self._free_option(k) for k in sorted(keys, key=float, reverse=True)]
@@ -640,7 +647,8 @@ class ResolutionController(QObject):
             self.requested_key=key
             self._start_cached_refinement(key,'select')
             return True
-        if self.free_basin and (key in ('25', '5', '2', '1', '0.5') or (key == '200' and option is not None)):
+        if self.free_basin and (key in _FREE_RESOLUTIONS or key in _FREE_LEGACY_RESOLUTIONS
+                                or (key == '200' and option is not None)):
             self.cancel()
             self.requested_key=key
             self._start_build(key, 'select')
@@ -780,7 +788,8 @@ class ResolutionController(QObject):
             from .storage_layout import results_directory
             reference = None if key == '25' else self.variants.get('25', {}).get('analysis', self.base_analysis)
             active = self.variants[self.active_key]['analysis']
-            if key in ('25', '200') and active.cell_width > float(key) and active.diagnostics.get('supervised_outlet'):
+            if (key in _FREE_COARSE_RESOLUTIONS or (key in ('25', '200') and active.cell_width > float(key)
+                                          and active.diagnostics.get('supervised_outlet'))):
                 reference = active
             if reference is None:
                 from .continuous_d8 import _reference, transform_point
@@ -1005,7 +1014,8 @@ class ResolutionController(QObject):
         self.last_errors[key]=text
         for item in self.options:
             if item['key']==key and key not in self.variants:
-                item['available']=bool(self.outlet_selection_context)
+                item['available'] = bool(self.outlet_selection_context) or (
+                    self.free_basin and key in _FREE_COARSE_RESOLUTIONS)
                 item['status']=text
         self._on_options(deepcopy(self.options))
         self._on_error(text)

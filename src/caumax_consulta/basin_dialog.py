@@ -3979,7 +3979,7 @@ class BasinDialog(QDialog):
                 box.deleteLater()
         self.resolution_checkboxes = {}
         self._resolution_layout_columns = None
-        hidden = {'100', '0.5'} if is_free_basin_query(self.query) else {'0.5'}
+        hidden = {'1', '0.5'} if is_free_basin_query(self.query) else {'0.5'}
         displayed = [option for option in options if str(option['key']) not in hidden]
         mdt2 = next((option for option in displayed if option['key'] == '2'), None)
         mdt5 = next((option for option in displayed if option['key'] == '5'), None)
@@ -4524,9 +4524,9 @@ class BasinDialog(QDialog):
             if local_mdt2 and choice is not None:
                 choice.setChecked(True)
         self._close_outlet_selection()
-        # A finer MDT can fail while coverage is being checked. Keep current
+        # A different MDT can fail while coverage is being checked. Keep current
         # workers and layers until the replacement has been validated.
-        defer_switch = key in ('2', '1', '0.5') or (key in ('200', '25', '5') and
+        defer_switch = key in ('2', '1', '0.5') or (key in ('500', '200', '100', '25', '5') and
                                                     is_free_basin_query(self.query))
         if not defer_switch or key == self._active_resolution_key:
             self._leave_resolution(key)
@@ -4591,9 +4591,9 @@ class BasinDialog(QDialog):
                       and key != self._active_resolution_key
                       and not self._outlet_apply_pending and not self._resolution_loading else {})
         previous_quantiles = self.quantiles_widget.snapshot() or {}
-        finer_free_switch = (key == '5' and is_free_basin_query(query) and self._resolution_pending
+        deferred_free_switch = (key in ('500', '100', '5') and is_free_basin_query(query) and self._resolution_pending
                              and key != self._active_resolution_key)
-        if finer_free_switch or (key in ('2', '1', '0.5') and request is not None):
+        if deferred_free_switch or (key in ('2', '1', '0.5') and request is not None):
             self._leave_resolution(key)
         # A manual outlet can replace the current resolution in the controller.
         # Do not write the previous basin/smoothing back over that new result.
