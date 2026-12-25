@@ -93,6 +93,13 @@ class CompactLayoutTests(unittest.TestCase):
         self.assertEqual(dialog._resolution_layout_columns, 6)
         self.assertEqual((dialog.contour_transparency.minimum(), dialog.contour_transparency.maximum()), (0, 100))
         self.assertLess(dialog.contour_transparency.width(), self.dialog.contour_transparency.width())
+        layout = dialog.resolution_group.layout()
+        smoothing = dialog.original_check.parentWidget()
+        after_actions = next(i for i in range(layout.count())
+                             if layout.itemAt(i).layout() is dialog._resolution_actions_layout)
+        self.assertEqual(layout.indexOf(smoothing), after_actions + 1)
+        self.assertEqual(layout.indexOf(dialog.resolution_status), after_actions + 2)
+        self.assertLess(layout.indexOf(smoothing), layout.indexOf(dialog.resolution_progress))
 
         dialog._active_resolution_key = '0.5'  # Older projects can still use their active terrain.
         dialog._resolution_options(options)

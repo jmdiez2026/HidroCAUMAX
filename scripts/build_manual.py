@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.320'
+REVISION = '1.0.321'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -855,7 +855,7 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('Pulsa <b>i</b> en <b>Red de drenaje</b> para comparar los tres procedimientos. La casilla para conservar el MDT aparece al elegir <b>Calcular desde MDT05</b> cuando ya tienes una malla de 5 m reutilizable.'),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
-    para('En <b>Cuenca delineado → Análisis de cuenca</b>, ajusta la transparencia con el deslizador compacto junto a <b>Ver Malla</b>. Debajo verás el resumen. <b>Nuevo punto cierre</b> abre el selector. <b>Guardar cierre</b> y <b>Guardar divisoria</b> están al lado de <b>Exportar D8</b>.'),
+    para('En <b>Cuenca delineado → Análisis de cuenca</b>, ajusta la transparencia junto a <b>Ver Malla</b>. Bajo el resumen, <b>Nuevo punto cierre</b> abre el selector y <b>Guardar cierre</b> y <b>Guardar divisoria</b> están junto a <b>Exportar D8</b>. Encontrarás <b>Suavizado divisoria</b> debajo de esos botones, antes de la zona de progreso.'),
     Image(str(FIGURES / 'caudal-cierre-libre.png'), width=350, height=350 * 745 / 740),
     para('En <b>Módulos HidroCAUMAX</b>, un cierre en la red negra de CAUMAX (10–50 km²) habilita <b>Método racional</b> si la divisoria activa es inferior a 50 km². En la red violeta (>50 km²), pulsa <b>Capas de máximos</b> para consultar el SNCZI y recorrer el perfil del cauce. Fuera de la red, ambos botones quedan desactivados.'),
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),

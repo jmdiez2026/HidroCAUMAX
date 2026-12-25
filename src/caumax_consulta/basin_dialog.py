@@ -887,6 +887,8 @@ class BasinDialog(QDialog):
                                      self._resolution_animation_slot[0], self._resolution_animation_column,
                                      Qt.AlignRight | Qt.AlignVCenter)
         resolution_layout.addLayout(resolution_actions)
+        if free_basin:
+            resolution_layout.addWidget(smoothing)
         self.resolution_checkboxes = {}
         self._resolution_buttons = QButtonGroup(self)
         self._resolution_buttons.setExclusive(True)
@@ -913,7 +915,8 @@ class BasinDialog(QDialog):
         self.resolution_refresh_button.clicked.connect(self._refresh_resolutions)
         self.resolution_refresh_button.hide()
         header_layout.addWidget(resolution_group)
-        header_layout.addWidget(smoothing)
+        if not free_basin:
+            header_layout.addWidget(smoothing)
         # The maximum-flow query already owns its verified outlet, native 500 m
         # watershed and fine-resolution variants. Reuse that same controller for
         # Esri-D8: never borrow the independent rational-method context.
