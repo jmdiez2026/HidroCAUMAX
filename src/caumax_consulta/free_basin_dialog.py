@@ -507,12 +507,12 @@ class FreeBasinDialog(QDialog):
         from .watershed_layers import framed_extent, map_layers
         layers = map_layers(result)
         self._reference = result
-        precomputed = result.analysis.diagnostics.get('dem_hydrology', {}).get('precomputed_d8')
+        can_keep_grid = self._can_keep_reference_grid()
         self.keep_grid.setText(f'Conservar MDT de {result.analysis.cell_width:g} m y su red D8')
-        self.keep_grid.setChecked(not precomputed)
-        self.keep_grid.setVisible(not precomputed)
-        self.keep_grid.setToolTip('A 25 o 5 m, se amplía la cobertura si el nuevo cierre lo necesita. '
-            'Desmarca esta opción para usar la fuente de drenaje seleccionada.')
+        self.keep_grid.setChecked(can_keep_grid)
+        self.keep_grid.setVisible(can_keep_grid)
+        self.keep_grid.setToolTip('Reutiliza el MDT y sus direcciones D8. '
+                                  'La cobertura se amplía si el nuevo cierre lo necesita y hay datos.')
         self._set_mode(self._modes.checkedButton())
         if self.project_canvas:
             for layer in layers:
@@ -523,6 +523,16 @@ class FreeBasinDialog(QDialog):
         self.canvas.setExtent(framed_extent(layers[1], self.canvas))
         self.canvas.refresh()
         self.status.setText('La red azul y la divisoria anterior sirven de referencia. Elige el nuevo cierre.')
+
+    def _can_keep_reference_grid(self):
+        if self._reference is None:
+            return False
+        analysis = self._reference.analysis
+        if analysis.diagnostics.get('dem_hydrology', {}).get('precomputed_d8'):
+            return False
+        return (not self.project_canvas
+                or (self.d8_source.currentData() == 'mdt5'
+                    and math.isclose(analysis.cell_width, 5.) and math.isclose(analysis.cell_height, 5.)))
 
     def _choose_d8_file(self):
         path, _ = QFileDialog.getOpenFileName(self, 'Red de direcciones Esri D8', self._d8_path,
@@ -536,6 +546,7 @@ class FreeBasinDialog(QDialog):
         mode = self.d8_source.currentData()
         if hasattr(self, 'keep_grid'):
             self.keep_grid.setChecked(False)
+            self.keep_grid.setVisible(self._can_keep_reference_grid())
         QgsSettings().setValue('HidroCAUMAX/continuousD8ModeV2', mode)
         self.d8_file.setVisible(mode == 'local_d8')
         self.d8_file.setToolTip(self._d8_path or 'Direcciones Esri D8 en su malla nativa, con toda la cabecera.')
@@ -661,7 +672,7 @@ class FreeBasinDialog(QDialog):
                 self.status.setText(str(error))
                 style = None
             if style in RELIEF_SOURCES:
-                text = 'Relieve © ' + RELIEF_SOURCES[style][1]
+                text = 'Relieve y cartografía © ' + RELIEF_SOURCES[style][1]
             else:
                 text = 'Mapas © Google y sus proveedores' if style else ''
             self.attribution.setText(text)
@@ -846,8 +857,9 @@ class FreeBasinDialog(QDialog):
             self._mark(point)
             directory = (resume.directory if resume else
                          results_directory('DelineadoCuenca', uuid4().hex[:12], create=True))
+            reference = self._reference if self.keep_grid.isChecked() and self._can_keep_reference_grid() else None
             task = self._task = FreeBasinTask(x, y, directory, self._completed, standalone=True,
-                reference=self._reference if self.keep_grid.isChecked() else None,
+                reference=reference,
                 source=mode, d8_path=self._d8_path if mode == 'local_d8' else None,
                 suggest_outlet=suggest_outlet and mode != 'supervised',
                 session=resume.session if resume else None)

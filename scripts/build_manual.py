@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.310'
+REVISION = '1.0.311'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -846,13 +846,13 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('En <b>Cuenca delineado</b>, elige <b>Supervisado · 100 → 25 m</b>. La primera malla usa medias de 4 × 4 cotas del MDT25. La segunda reutiliza esas cotas, amplía el terreno si hace falta y calcula el drenaje D8.'),
     para('1. Marca el punto de cierre', 'h2'),
     para('<b>Cuenca delineado</b> abre en la esquina superior derecha de QGIS. <b>Vista inicial</b> encuadra España peninsular. Indica el cierre <b>Con el ratón</b>, por <b>Coordenadas</b> o con un <b>SHP de puntos</b>. Pulsa <b>Esc</b> para volver a <b>Desplazar</b>.'),
-    para('En <b>Fondo</b> puedes usar <b>Capas de GIS</b>, Google o dos relieves. <b>Clasificación Cuencas</b> abre los tramos oficiales en cian y los límites de subcuencas en rosa. Elige <b>Ríos y Cuencas</b> para ver ambas capas o <b>No</b> para ocultarlas.'),
+    para('El <b>Relieve sombreado</b> del IGN muestra topónimos, vías y ríos. <b>Clasificación Cuencas</b> ofrece los tramos en cian y las subcuencas en rosa. Con <b>Ríos y Cuencas</b> ves las dos capas.'),
     Image(str(FIGURES / 'cierre-libre-qgis.png'), width=365, height=365*904/1536),
     para('2. Revisa el cauce y confirma', 'h2'),
     para('La línea amarilla discontinua une la cruz del clic con el círculo del cierre. Compara <b>Área estimada</b> con <b>Área de referencia previa</b>. Usa <b>Aguas arriba</b> o <b>Aguas abajo</b> para recorrer el cauce. En una confluencia, elige el ramal. Pulsa <b>Aceptar cierre</b> o <b>Cancelar</b>.'),
     para('3. Cambia la resolución en Análisis de cuenca', 'h2'),
     para('En <b>Resolución MDT</b>, marca 5 m o 2 m según la cobertura. Revisa el nuevo cierre. La cuenca activa se conserva hasta que se valida la nueva. Se descartan cuencas de menos de ocho celdas. Al afinar, el área debe quedar entre la mitad y el doble de la anterior y el solape debe cubrir al menos el 50 % de la cuenca menor.'),
-    para('En <b>Red de drenaje</b>, pulsa el icono <b>i</b> para ver cómo funcionan <b>Supervisado</b>, <b>Oficial MITECO</b> y <b>Calcular desde MDT05</b>, y cuándo conviene usar cada uno.'),
+    para('Pulsa <b>i</b> en <b>Red de drenaje</b> para comparar los tres procedimientos. La casilla para conservar el MDT aparece al elegir <b>Calcular desde MDT05</b> cuando ya tienes una malla de 5 m reutilizable.'),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('En el ejemplo de Artana, comprueba el área del MDT25 en <b>Morfometría</b>. Elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. La cuarta pestaña es <b>Agroclimático</b>. Abre <b>Método racional</b> desde esta ventana para calcular el caudal.'),

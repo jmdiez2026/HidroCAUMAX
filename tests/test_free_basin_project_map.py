@@ -107,9 +107,9 @@ class ProjectMapPickerTests(unittest.TestCase):
 
     def test_project_controls_and_escape_from_dialog_and_map(self):
         d = self.dialog
-        self.assertEqual([d.background.itemText(i) for i in range(d.background.count())][:5],
-                         ['Capas de GIS','Google Satellite','Google Terrain','Google Hybrid','Google Road'])
-        self.assertEqual(d.background.count(),7)
+        self.assertEqual([d.background.itemText(i) for i in range(d.background.count())],
+                         ['Capas de GIS', 'Google Satellite', 'Google Terrain', 'Google Hybrid', 'Google Road',
+                          'Relieve sombreado · Topónimos IGN'])
         self.assertEqual(d.classification.currentText(),'Tramos de ríos')
         self.assertEqual([d.d8_source.itemData(i) for i in range(d.d8_source.count())],
                          ['supervised', 'mdd25', 'mdt5'])
@@ -157,6 +157,33 @@ class ProjectMapPickerTests(unittest.TestCase):
             self.assertIn(label, document.toPlainText())
         self.assertIn('guia-red-de-drenaje.png', document.toHtml())
         self.assertEqual(d.d8_source.currentData(), 'supervised')
+
+    def test_retaining_the_grid_requires_the_mdt05_mode_and_a_calculated_five_metre_grid(self):
+        d = self.dialog
+        basin = SimpleNamespace(analysis=SimpleNamespace(
+            cell_width=5., cell_height=5., diagnostics={'dem_hydrology': {}}))
+        with (patch('caumax_consulta.watershed_layers.map_layers', return_value=(object(), object())),
+              patch('caumax_consulta.watershed_layers.framed_extent', return_value=self.canvas.extent()),
+              patch.object(d._project_map, 'add_reference')):
+            d.show_reference(basin)
+            self.assertFalse(d.keep_grid.isVisible())
+            self.assertFalse(d.keep_grid.isChecked())
+            d.d8_source.setCurrentIndex(d.d8_source.findData('mdt5'))
+            self.assertTrue(d.keep_grid.isVisible())
+            d.show_reference(basin)
+            self.assertTrue(d.keep_grid.isChecked())
+            d.d8_source.setCurrentIndex(d.d8_source.findData('mdd25'))
+            self.assertFalse(d.keep_grid.isVisible())
+            self.assertFalse(d.keep_grid.isChecked())
+
+            d.d8_source.setCurrentIndex(d.d8_source.findData('mdt5'))
+            basin.analysis.diagnostics['dem_hydrology']['precomputed_d8'] = True
+            d.show_reference(basin)
+            self.assertFalse(d.keep_grid.isVisible())
+            basin.analysis.diagnostics['dem_hydrology'].clear()
+            basin.analysis.cell_width = basin.analysis.cell_height = 25.
+            d.show_reference(basin)
+            self.assertFalse(d.keep_grid.isVisible())
 
     def test_classification_visibility_retains_project_layers(self):
         d = self.dialog
@@ -267,7 +294,7 @@ class ProjectMapPickerTests(unittest.TestCase):
         d._project_map.add_reference(ref)
         with patch('caumax_consulta.free_basin_project_map.relief_layer',
                    return_value=QgsVectorLayer('Point?crs=EPSG:25830','Relieve','memory')):
-            d.background.setCurrentIndex(d.background.findData('ign_elevation'))
+            d.background.setCurrentIndex(d.background.findData('ign_hillshade'))
         self.assertFalse(root.findLayer(terrain_id).isVisible())
         self.assertTrue(root.findLayer(user_id).isVisible())
         d.close()

@@ -8,8 +8,7 @@ from .map_services import PFAFSTETTER_SERVICE
 
 
 RELIEF_SOURCES = {
-    'ign_elevation': ('Relieve altimétrico · IGN', 'Instituto Geográfico Nacional'),
-    'esri_hillshade': ('Relieve sombreado · Esri', 'Esri y proveedores del World Hillshade'),
+    'ign_hillshade': ('Relieve sombreado · Topónimos IGN', 'Instituto Geográfico Nacional'),
 }
 CLASSIFICATION_OPTIONS = (
     ('Tramos de ríos', ('rivers',)),
@@ -34,13 +33,9 @@ def map_layer(title, attribution, **params):
 
 def relief_layer(key):
     title, attribution = RELIEF_SOURCES[key]
-    if key == 'ign_elevation':
-        return map_layer(title, attribution, url='https://servicios.idee.es/wms-inspire/mdt',
-                         layers='EL.ElevationGridCoverage', styles='Elevaciones',
-                         format='image/png', crs='EPSG:25830')
-    return map_layer(title, attribution, type='xyz', zmin='0', zmax='16',
-                     url='https://server.arcgisonline.com/ArcGIS/rest/services/'
-                         'Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}')
+    return map_layer(title, attribution, url='https://www.ign.es/wms-inspire/ign-base',
+                     layers='IGNBaseTodo-nofondo', styles='default', format='image/png',
+                     crs='EPSG:4258', IgnoreGetMapUrl='1')
 
 
 def classification_layer(key):

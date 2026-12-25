@@ -1,10 +1,12 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- **Relieve sombreado · Topónimos IGN** combina el sombreado, los nombres de lugares, las vías y la hidrografía. La casilla para conservar la malla de 5 m aparece al elegir **Calcular desde MDT05** si ya hay una red calculada en esa resolución.
+
 - **Red de drenaje** muestra un engranaje para **Supervisado**, un edificio público para **Oficial MITECO** y una lupa sobre la malla para **Calcular desde MDT05**. Pulsa **i** para abrir la guía ilustrada y comparar el delineado directo con el refinado.
 
 - En **Cuenca delineado**, los pasos tienen encabezados en negrita y las dos frases del segundo paso quedan alineadas. Los botones de cierre son verdes y más bajos. En **Análisis de cuenca**, la resolución se elige directamente en **Resolución MDT**. **Red de drenaje** ofrece **Supervisado**, **Oficial MITECO** y **Calcular desde MDT05**.
 
-- **Cuenca delineado** abre en la esquina superior derecha de la ventana de QGIS. **Vista inicial** encuadra España peninsular. El mapa empieza en **Desplazar**. Pulsa **Con el ratón** para marcar el cierre y **Esc** para volver a la mano. **Clasificación Cuencas** muestra los tramos en cian y las subcuencas en rosa desde el WMS del MITECO. El fondo admite las capas del proyecto, Google y los relieves del IGN y Esri.
+- **Cuenca delineado** abre en la esquina superior derecha de la ventana de QGIS. **Vista inicial** encuadra España peninsular. El mapa empieza en **Desplazar**. Pulsa **Con el ratón** para marcar el cierre y **Esc** para volver a la mano. **Clasificación Cuencas** muestra los tramos en cian y las subcuencas en rosa desde el WMS del MITECO. El fondo admite las capas del proyecto, Google y el relieve sombreado del IGN con topónimos y vías.
 
 - **Revisar cierre** muestra los símbolos del mapa en la leyenda. Una línea amarilla discontinua une el clic con el cierre propuesto y se actualiza al recorrer el cauce. Las áreas y el desplazamiento usan coma decimal. Los cinco botones llevan iconos y **Cancelar** queda a la derecha.
 
