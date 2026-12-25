@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.318'
+REVISION = '1.0.319'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -71,7 +71,7 @@ if regular.name == 'DejaVuSans.ttf':
 # Títulos = páginas: el visor de ayuda muestra una miniatura por página.
 CHAPTERS = [
  ('Introducción y alcance', [
-   ('Objetivo', 'HidroCAUMAX amplía <b>CAUMAX 3.0</b> en QGIS. Permite delimitar una cuenca con un clic en Google Terrain, caracterizarla y calcular caudales e hidrogramas.'),
+   ('Objetivo', 'HidroCAUMAX amplía <b>CAUMAX 3.0</b> en QGIS. Permite delimitar una cuenca con un clic en el mapa, caracterizarla y calcular caudales e hidrogramas.'),
    ('Dos procesos hidrológicos', 'La <b>consulta de capas de caudales máximos</b> utiliza la cartografía oficial de caudales y sus periodos de retorno. El <b>Método Racional</b> determina el caudal de cálculo a partir de las variables del emplazamiento. Cada proyecto identifica el método y conserva sus resultados.'),
    ('Archivos', 'Los datos originales se conservan. Se generan aparte el MDT, las direcciones D8, la red y la divisoria. Consulta <b>Carpetas y organización de resultados</b> para localizar los proyectos y las exportaciones.'),
    ('Escoge el modo de trabajo', 'En el <b>modo normal</b> puedes marcar un cierre en la red o activar <b>Cuenca pequeña · MDT25</b> para delimitar la cuenca de un arroyo fuera de la red negra. Para introducir tus propios datos, pulsa <b>Modo Manual</b> bajo el logotipo GEA. Puedes calcular sin punto o consultar los datos de su entorno. Prueba el <b>Ejemplo con seis bloques de cinco minutos</b>.'),
@@ -88,7 +88,7 @@ CHAPTERS = [
  ('Instalación y barra de herramientas', [
    ('1. Prepara el perfil', 'En QGIS 3.34 a 3.99 instala y activa <b>CAUMAX 3.0</b> e <b>HidroCAUMAX</b> en el mismo perfil. Si ya tienes CAUMAX, conserva tu copia.'),
    ('2. Instala los complementos', 'Si necesitas CAUMAX, descarga el <link href="https://ceh.cedex.es/caumax/caumax_v30.zip" color="#006F9B"><u>ZIP oficial del CEDEX</u></link>. Para HidroCAUMAX, usa el ZIP de la <link href="https://github.com/jmdiez2026/HidroCAUMAX/releases/latest" color="#006F9B"><u>última publicación</u></link>. En <b>Complementos → Administrar e instalar complementos → Instalar a partir de ZIP</b>, selecciona cada ZIP sin descomprimir. Comprueba la activación en <b>Instalados</b>.'),
-   ('3. Carga la cartografía', 'Pulsa <b>HidroCAUMAX v.1.0</b> para cargar <b>CAUMAX_CAPAS</b>, <b>HidroCAUMAX · Capas de referencia</b> y <b>Google Terrain</b>. Si el mapa aún no tiene encuadre, sitúa la vista sobre la Península y Baleares. Si Google no sirve teselas, en <b>Cuenca delineado → Fondo</b> puedes elegir <b>Relieve sombreado · Topónimos IGN</b>.'),
+   ('3. Carga la cartografía', 'Pulsa <b>HidroCAUMAX v.1.0</b> para cargar <b>CAUMAX_CAPAS</b>, <b>HidroCAUMAX · Capas de referencia</b> y <b>Google Terrain</b>. El grupo <b>CAUMAX_CAPAS</b> queda activado. Si fallan las teselas de Terrain, se activa <b>Relieve sombreado · Topónimos IGN</b>. El lienzo usa <b>EPSG:25830</b> y conserva el centro geográfico y la escala de la vista. Si aún no hay vista, encuadra la Península y Baleares.'),
    ('Barra principal', 'Para abrir el asistente de un tramo fluvial, ve a <b>Complementos → HidroCAUMAX → 13. Hidráulica…</b>.'),
    ('Acciones de la barra', None),
  ], [
@@ -97,7 +97,7 @@ CHAPTERS = [
    ('Hidrograma ModClark', 'Abre una cuenca, elige lluvia sintética o manual y guarda el episodio de Clark, ModClark o ambos en el mismo archivo .hidrocuenca.'),
    ('Satélite', 'Pulsa «Indicar con ratón (500x500m)» o «Abrir proyecto». Puedes trabajar sin abrir Análisis Cuenca.'),
    ('Abrir', 'Limpia el mapa antes de elegir el proyecto. Si cancelas, los archivos se conservan.'),
-   ('Limpiar','Conserva los dos grupos de inicio y Google Terrain. Pide confirmación para retirar las demás capas y borrar sus archivos locales.'),
+   ('Limpiar','Conserva los dos grupos de inicio y el fondo activo, sea Google Terrain o el relieve del IGN. Pide confirmación para retirar las demás capas y borrar sus archivos locales.'),
    ('Actualizar','Comprueba si hay una versión compatible y permite instalarla.'),
    ('Ayuda','Abre el manual sin conexión o consulta Acerca de HidroCAUMAX.'),
    ('Buscar localidad','Localiza el municipio en el mapa.'),
@@ -436,7 +436,7 @@ CHAPTERS = [
  ]),
  ('Actualizar, limpiar y resolver incidencias', [
    ('Actualizar', 'Pulsa <b>Actualizar</b> en la barra o en el aviso de QGIS. El botón <b>HidroCAUMAX v.1.0</b> también inicia esta acción antes de cargar las capas oficiales. Si hay una actualización compatible, se descarga el paquete, se comprueba su integridad y se instala. Espera al aviso <b>Actualización de HidroCAUMAX completada</b>. Si hay un cálculo activo, termina o cancela el trabajo antes de volver a intentarlo.'),
-   ('Limpiar en la barra principal', 'Se mantienen <b>CAUMAX_CAPAS</b>, <b>HidroCAUMAX · Capas de referencia</b> y <b>Google Terrain</b>. Las demás capas se retiran de QGIS, incluidas las añadidas manualmente. Guarda antes las ediciones pendientes. En <b>Detalles</b> revisa las capas y los archivos vinculados dentro de <b>C:\\HidroCAUMAX</b>. <b>Limpiar y borrar</b> elimina esos archivos de forma irreversible. Se conservan los externos, los compartidos con capas que permanecen y los archivos ajenos a la operación. <b>Cancelar</b> conserva todo.<br/><b>Abrir</b> hace la <b>misma limpieza directa</b> que <b>Limpiar capas</b> de los diálogos. Mantiene los archivos en disco y las capas ajenas.'),
+   ('Limpiar en la barra principal', 'Se mantienen <b>CAUMAX_CAPAS</b>, <b>HidroCAUMAX · Capas de referencia</b> y el fondo de inicio activo, sea <b>Google Terrain</b> o <b>Relieve sombreado · Topónimos IGN</b>. Las demás capas se retiran de QGIS, incluidas las añadidas manualmente. Guarda antes las ediciones pendientes. En <b>Detalles</b> revisa las capas y los archivos vinculados dentro de <b>C:\\HidroCAUMAX</b>. <b>Limpiar y borrar</b> elimina esos archivos de forma irreversible. Se conservan los externos, los compartidos con capas que permanecen y los archivos ajenos a la operación. <b>Cancelar</b> conserva todo.<br/><b>Abrir</b> hace la <b>misma limpieza directa</b> que <b>Limpiar capas</b> de los diálogos. Mantiene los archivos en disco y las capas ajenas.'),
    ('Resolución de fallos', 'Si un MDT 5 m no genera productos, revisa cobertura, descargas, cierre, CRS y TauDEM. Si faltan direcciones, comprueba que la exportación ESRI D8 ha terminado. Si no aparece una capa WMS, comprueba red, zona, escala y visibilidad.'),
    ('Al comunicar un error', 'Indica la versión de QGIS y CAUMAX, las coordenadas X/Y, el CRS, la resolución, la acción ejecutada y el texto del aviso. Para un problema de D8, incluye también el umbral y si ocurrió durante la descarga, el cálculo o la exportación.'),
    ('Ayuda sin conexión', 'Abre <b>Ayuda → Manual de Usuario</b>. Pulsa <b>Abrir el índice</b> en la portada y elige un capítulo con un clic. También puedes usar el desplegable <b>Página</b>. <b>Abrir PDF</b> abre el documento con sus enlaces en el lector del equipo.'),
@@ -846,7 +846,7 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('En <b>Cuenca delineado</b>, elige <b>Supervisado · Resolución adaptativa</b>. La exploración parte de 100 m y pasa a 200 o 500 m cuando el coste de la siguiente ventana lo requiere. Hasta 50 km² propone el cierre a 25 m. Para cuencas mayores propone la malla explorada.'),
     para('1. Marca el punto de cierre', 'h2'),
     para('<b>Cuenca delineado</b> abre en la esquina superior derecha de QGIS. <b>Vista inicial</b> encuadra España peninsular. Indica el cierre <b>Con el ratón</b>, por <b>Coordenadas</b> o con un <b>SHP de puntos</b>. Pulsa <b>Esc</b> para volver a <b>Desplazar</b>.'),
-    para('El <b>Relieve sombreado</b> del IGN muestra topónimos, vías y ríos. <b>Clasificación Cuencas</b> ofrece los tramos en cian y las subcuencas en rosa. Con <b>Ríos y Cuencas</b> ves las dos capas.'),
+    para('En <b>Fondo</b>, si fallan las teselas de <b>Google Terrain</b>, se activa <b>Relieve sombreado · Topónimos IGN</b>. El lienzo usa <b>EPSG:25830</b> y conserva el centro geográfico y la escala. <b>Clasificación Cuencas</b> permite ver los tramos en cian y las subcuencas en rosa.'),
     Image(str(FIGURES / 'cierre-libre-qgis.png'), width=365, height=365*904/1536),
     para('2. Revisa el cauce y confirma', 'h2'),
     para('Si el clic cae en una celda lateral, la exploración comprueba si su D8 desemboca cerca en un cauce con mayor aporte. La línea amarilla une el clic y el cierre. Mueve el punto con <b>Aguas arriba</b> o <b>Aguas abajo</b> y pulsa <b>Aceptar cierre</b>.'),
@@ -967,7 +967,7 @@ for num, (name, entries, *tables) in enumerate(CHAPTERS, 1):
     if name == 'Introducción y alcance':
         story.append(para('Accesos rápidos a las novedades', 'h2'))
         for target, label in [
-            ('Cuenca hidrográfica con cierre libre', 'Delimitar desde cualquier punto de Google Terrain'),
+            ('Cuenca hidrográfica con cierre libre', 'Delimitar la cuenca desde el mapa de QGIS'),
             ('Del cierre libre al caudal y al hidrograma', 'Usar la misma divisoria en los demás cálculos'),
             ('Morfología avanzada de la cuenca', 'Explorar anchuras, altitud, pendiente, TRI y cuencas Pfafstetter'),
             ('Lluvias y cambio climático en cierre libre', 'Comparar escenarios del CEDEX en la divisoria activa'),

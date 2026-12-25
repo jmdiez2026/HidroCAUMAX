@@ -307,6 +307,31 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.assertIsNone(self.project.mapLayer(ref_id))
         self.assertIsNone(root.findGroup('HidroCAUMAX · Referencias del cierre'))
 
+    def test_temporary_terrain_fallback_displays_relief_and_restores_project_choices(self):
+        dialog = self.dialog
+        root = self.project.layerTreeRoot()
+        satellite = google_basemap('Google Satellite', 's')
+        self.project.addMapLayer(satellite)
+        self.addCleanup(self.project.removeMapLayer, satellite.id())
+        dialog.background.setCurrentIndex(dialog.background.findData('p'))
+        picker = dialog._project_map
+        terrain_id = picker.basemap_id
+        terrain = self.project.mapLayer(terrain_id)
+        relief = QgsVectorLayer('Point?crs=EPSG:25830', 'Relieve sombreado · Topónimos IGN', 'memory')
+        relief_id = relief.id()
+        extent = QgsRectangle(self.canvas.extent())
+
+        picker._use_relief(terrain, relief)
+        self.assertEqual(self.canvas.extent(), extent)
+        self.assertEqual(dialog.background.currentData(), 'ign_hillshade')
+        self.assertIsNone(self.project.mapLayer(terrain_id))
+        self.assertTrue(root.findLayer(relief_id).isVisible())
+        self.assertFalse(root.findLayer(satellite.id()).isVisible())
+
+        dialog.close()
+        self.assertIsNone(self.project.mapLayer(relief_id))
+        self.assertTrue(root.findLayer(satellite.id()).isVisible())
+
 
 if __name__ == '__main__':
     unittest.main()

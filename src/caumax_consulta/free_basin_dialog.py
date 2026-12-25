@@ -11,7 +11,7 @@ from qgis.PyQt.QtGui import QColor, QIcon
 from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
                                  QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar,
                                  QSizePolicy, QToolButton, QVBoxLayout, QWidget)
-from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsSettings,
+from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsSettings,
                        QgsCoordinateTransform, QgsCsException, QgsGeometry, QgsPointXY, QgsProject,
                        QgsRasterLayer, QgsRectangle, QgsTask, QgsVectorLayer, QgsWkbTypes)
 from qgis.gui import (QgsMapCanvas, QgsMapToolEmitPoint, QgsMapToolPan, QgsMessageBar,
@@ -25,6 +25,7 @@ from .free_basin_project_map import ProjectOutletTool, ProjectPickerLayers, goog
 from .locality_search import LocalitySearch
 from .outlet_cartography import CLASSIFICATION_OPTIONS, RELIEF_SOURCES
 from .storage_layout import results_directory
+from .terrain_fallback import FALLBACK_MESSAGE, FALLBACK_UNAVAILABLE, RELIEF_KEY
 
 CRS = 'EPSG:25830'
 PENINSULA = (-90000, 3930000, 1090000, 4900000)
@@ -161,7 +162,7 @@ class FreeBasinDialog(QDialog):
         else:
             row.addWidget(overview)
         self.canvas = iface.mapCanvas() if project_canvas else QgsMapCanvas(self)
-        self._project_map = ProjectPickerLayers(self.canvas) if project_canvas else None
+        self._project_map = ProjectPickerLayers(self.canvas, self._terrain_status) if project_canvas else None
         if not project_canvas:
             self.canvas.setCanvasColor(QColor('#f2f4f4'))
             self.canvas.setDestinationCrs(self.working_crs)
@@ -696,6 +697,14 @@ class FreeBasinDialog(QDialog):
         self.canvas.setLayers(([layer] if layer is not None else []) +
                               self._references + ([self._base] if self._base is not None else []))
         self.canvas.refresh()
+
+    def _terrain_status(self, showing_relief):
+        if showing_relief:
+            with QSignalBlocker(self.background):
+                self.background.setCurrentIndex(self.background.findData(RELIEF_KEY))
+            self.attribution.setText('Relieve y cartografía © ' + RELIEF_SOURCES[RELIEF_KEY][1])
+        self.messages.pushMessage('HidroCAUMAX', FALLBACK_MESSAGE if showing_relief else FALLBACK_UNAVAILABLE,
+                                  level=Qgis.Info if showing_relief else Qgis.Warning, duration=8)
 
     def _coordinates(self):
         return read_coordinates(self.x_field.text(), self.y_field.text(), self.coord_crs.crs(),

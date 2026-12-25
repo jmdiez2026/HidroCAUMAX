@@ -6,7 +6,7 @@ from qgis.PyQt.QtWidgets import QMessageBox, QPushButton
 
 
 CLEAR_LAYERS_TOOLTIP = 'Retirar de QGIS los resultados y referencias de HidroCAUMAX. Conserva los archivos generados.'
-CLEAR_TOOLBAR_TOOLTIP = ('Conservar CAUMAX_CAPAS, HidroCAUMAX · Capas de referencia y Google Terrain. '
+CLEAR_TOOLBAR_TOOLTIP = ('Conservar CAUMAX_CAPAS, HidroCAUMAX · Capas de referencia y el fondo de inicio. '
                          'Retirar las demás capas y confirmar el borrado de sus archivos en la carpeta de resultados.')
 
 

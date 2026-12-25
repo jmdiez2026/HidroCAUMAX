@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- Si fallan las teselas de **Google Terrain** al cargar la cartografía de inicio o en **Cuenca delineado**, se activa **Relieve sombreado · Topónimos IGN**. El lienzo usa **EPSG:25830** y conserva el centro geográfico y la escala. **Limpiar** conserva el fondo de inicio cuando se ha activado el relieve del IGN. El grupo **CAUMAX_CAPAS** queda activado al cargarlo y cada capa conserva su visibilidad.
+
 - Al cargar la cartografía de inicio en un lienzo sin encuadre, QGIS sitúa la vista sobre la Península y Baleares para mostrar Google Terrain. Si ya hay una vista de trabajo, la carga conserva su encuadre.
 
 - En **Cuenca delineado → Supervisado**, la exploración pasa de 100 m a las mallas nativas del IGN de 200 o 500 m según la extensión y el coste de descarga. Si el clic cae junto a un cauce, sigue su conexión D8 antes de estimar el tamaño de la cuenca. Hasta 50 km² propone un cierre a 25 m. Las cuencas mayores conservan la malla explorada y se pueden afinar en **Análisis de cuenca → Resolución MDT**, con un paso a 200 m desde MDT500.

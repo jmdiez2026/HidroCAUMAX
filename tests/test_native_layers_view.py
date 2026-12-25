@@ -4,19 +4,21 @@ import unittest
 from unittest.mock import patch
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtCore import Qt, QUrl
 from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtNetwork import QNetworkReply, QNetworkRequest
 from qgis.PyQt.QtWidgets import QAction
-from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem,
+from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsPointXY, QgsProject, QgsRectangle, QgsVectorLayer, QgsUnitTypes,
                        QgsCategorizedSymbolRenderer, QgsRendererCategory,
                        QgsLineSymbol, QgsRenderContext)
-from qgis.gui import QgsMapCanvas
+from qgis.gui import QgsLayerTreeMapCanvasBridge, QgsMapCanvas
 import qgis.utils
 
 from caumax_consulta.native_layers_view import (NativeLayersView, terrain_background,
     TERRAIN_PROPERTY, style_query_network, NETWORK_PINK, NETWORK_LINE_WIDTH_MM,
     NETWORK_STYLE_REVISION)
+from caumax_consulta.terrain_fallback import FALLBACK_PROPERTY
 
 
 class NativeLayersViewTests(unittest.TestCase):
@@ -72,7 +74,26 @@ class NativeLayersViewTests(unittest.TestCase):
         self.assertEqual(self.canvas.mapSettings().destinationCrs().authid(), 'EPSG:25830')
         self.assertIs(self.project.mapLayer(self.layer.id()), self.layer)
 
-    def test_native_loader_frames_an_empty_canvas_in_its_existing_crs(self):
+    def test_explicit_load_reprojects_the_center_and_keeps_scale_and_rotation(self):
+        geographic = QgsCoordinateReferenceSystem('EPSG:4326')
+        working = QgsCoordinateReferenceSystem('EPSG:25830')
+        self.addCleanup(self.project.setCrs, self.project.crs())
+        self.project.setCrs(geographic)
+        self.canvas.setDestinationCrs(geographic)
+        self.canvas.setRotation(19)
+        self.canvas.setExtent(QgsRectangle(-3.9, 40.3, -3.7, 40.5))
+        scale = self.canvas.scale()
+        center = QgsCoordinateTransform(geographic, working, self.project).transform(self.canvas.center())
+        self.bridge.start()
+        self.action.trigger()
+        self.app.processEvents()
+        self.assertEqual(self.project.crs(), working)
+        self.assertEqual(self.canvas.mapSettings().destinationCrs(), working)
+        self.assertLess(self.canvas.center().distance(center), 0.1)
+        self.assertAlmostEqual(self.canvas.scale() / scale, 1, places=5)
+        self.assertEqual(self.canvas.rotation(), 19)
+
+    def test_native_loader_frames_an_empty_canvas_in_utm30(self):
         canvas = QgsMapCanvas()
         self.addCleanup(canvas.deleteLater)
         canvas.setAttribute(Qt.WA_DontShowOnScreen)
@@ -85,8 +106,10 @@ class NativeLayersViewTests(unittest.TestCase):
         self.bridge.start()
         self.action.trigger()
         self.app.processEvents()
-        self.assertTrue(canvas.extent().contains(QgsPointXY(-3.7, 40.4)))
-        self.assertEqual(canvas.mapSettings().destinationCrs(), crs)
+        working = QgsCoordinateReferenceSystem('EPSG:25830')
+        self.assertEqual(canvas.mapSettings().destinationCrs(), working)
+        transform = QgsCoordinateTransform(crs, working, self.project)
+        self.assertTrue(canvas.extent().contains(transform.transform(QgsPointXY(-3.7, 40.4))))
 
     def test_caumax_group_starts_collapsed_without_hiding_layers_or_other_groups(self):
         other = self.project.layerTreeRoot().addGroup('Otro grupo')
@@ -99,12 +122,15 @@ class NativeLayersViewTests(unittest.TestCase):
         self.assertFalse(self.group.isExpanded())
         self.assertTrue(self.group.findLayer(self.layer.id()).itemVisibilityChecked())
         self.assertTrue(other.isExpanded())
-        # Una segunda carga debe plegar otra vez el grupo, sin desactivar capas.
+        # A new load enables the group and keeps individual layer choices.
         self.group.setExpanded(True)
+        self.group.setItemVisibilityChecked(False)
+        self.group.findLayer(self.layer.id()).setItemVisibilityChecked(False)
         self.action.trigger()
         self.app.processEvents()
         self.assertFalse(self.group.isExpanded())
-        self.assertTrue(self.group.findLayer(self.layer.id()).itemVisibilityChecked())
+        self.assertTrue(self.group.isVisible())
+        self.assertFalse(self.group.findLayer(self.layer.id()).itemVisibilityChecked())
 
     def test_existing_project_and_later_navigation_do_not_reset_zoom(self):
         self.native_load()
@@ -118,6 +144,47 @@ class NativeLayersViewTests(unittest.TestCase):
         self.bridge._scan()
         self.app.processEvents()
         self.assertEqual(self.canvas.extent(), expected)
+
+    def test_denied_terrain_switches_once_without_moving_the_latest_view(self):
+        self.canvas.freeze(True)
+        root = self.project.layerTreeRoot()
+        bridge = QgsLayerTreeMapCanvasBridge(root, self.canvas)
+        bridge.setAutoSetupOnFirstLayer(False)
+        self.bridge.start()
+        self.action.trigger()
+        self.app.processEvents()
+        bridge.setCanvasLayers()
+        terrain = next(node for node in root.findLayers() if node.layer().customProperty(TERRAIN_PROPERTY, False))
+        terrain_id = terrain.layerId()
+        watch = self.bridge._terrain_watch
+
+        def reply(style, status, error, x=14):
+            request = QNetworkRequest(QUrl(f'https://mt1.google.com/vt/lyrs={style}&x={x}&y=11&z=5'))
+            return SimpleNamespace(request=lambda: request, error=lambda: error,
+                                   attribute=lambda _: status, rawHeader=lambda _: b'image/png')
+
+        watch._reply(reply('s', 403, QNetworkReply.ContentAccessDenied))
+        watch._reply(reply('p', 0, QNetworkReply.OperationCanceledError))
+        self.assertFalse(watch._settle.isActive())
+        watch._reply(reply('p', 403, QNetworkReply.ContentAccessDenied))
+        watch._reply(reply('p', 200, QNetworkReply.NoError, x=15))
+        with patch.object(QgsApplication, 'taskManager') as manager:
+            watch._use_relief()
+            manager.assert_not_called()
+            self.canvas.setExtent(QgsRectangle(350000, 4620000, 360000, 4630000))
+            watch._reply(reply('p', 403, QNetworkReply.ContentAccessDenied))
+            watch._use_relief()
+            watch._use_relief()
+            manager.return_value.addTask.assert_called_once()
+        self.canvas.setRotation(19)
+        self.canvas.setExtent(QgsRectangle(370000, 4630000, 380000, 4640000))
+        latest = QgsRectangle(self.canvas.extent()), self.canvas.scale(), self.canvas.rotation()
+        relief = QgsVectorLayer('Point?crs=EPSG:25830', 'Relieve sombreado · Topónimos IGN', 'memory')
+        watch._relief_ready(watch._task, relief)
+        self.assertFalse(root.findLayer(terrain_id).isVisible())
+        self.assertTrue(root.findLayer(relief.id()).isVisible())
+        self.assertTrue(relief.customProperty(FALLBACK_PROPERTY))
+        self.assertEqual((self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()), latest)
 
     def test_stopping_bridge_keeps_native_loader(self):
         self.bridge.start()

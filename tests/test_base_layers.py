@@ -14,6 +14,7 @@ from caumax_consulta.base_layers import ensure_base_layers, protected_nodes
 from caumax_consulta.map_services import ROOT_PROPERTY, ROOT_TITLE
 from caumax_consulta.native_layers_view import TERRAIN_PROPERTY
 from caumax_consulta.native_plugin import NativeCaumaxPlugin
+from caumax_consulta.terrain_fallback import FALLBACK_PROPERTY
 
 
 class BaseLayerTests(unittest.TestCase):
@@ -93,8 +94,10 @@ class BaseLayerTests(unittest.TestCase):
 
         click(self.plugin)
         bridge.setCanvasLayers()
-        self.assertEqual(canvas.mapSettings().destinationCrs(), terrain.crs())
-        transform = QgsCoordinateTransform(QgsCoordinateReferenceSystem('EPSG:4326'), terrain.crs(), self.project)
+        target = QgsCoordinateReferenceSystem('EPSG:25830')
+        self.assertEqual(canvas.mapSettings().destinationCrs(), target)
+        self.assertEqual(self.project.crs(), target)
+        transform = QgsCoordinateTransform(QgsCoordinateReferenceSystem('EPSG:4326'), target, self.project)
         self.assertTrue(canvas.extent().contains(transform.transform(QgsPointXY(-3.7, 40.4))))
         self.assertIn(terrain, canvas.layers())
 
@@ -104,7 +107,23 @@ class BaseLayerTests(unittest.TestCase):
         click(self.plugin)
         self.assertEqual(canvas.extent(), extent)
         self.assertEqual(canvas.rotation(), 24)
-        self.assertEqual(canvas.mapSettings().destinationCrs(), terrain.crs())
+        self.assertEqual(canvas.mapSettings().destinationCrs(), target)
+
+    def test_logo_and_cleanup_keep_the_active_ign_fallback(self):
+        click = NativeCaumaxPlugin._load_native_caumax_layers
+        click(self.plugin)
+        terrain = self.root.children()[-1]
+        terrain.setItemVisibilityChecked(False)
+        relief = self.add_layer(self.root, 'Relieve sombreado · Topónimos IGN')
+        relief.layer().setCustomProperty(FALLBACK_PROPERTY, True)
+        official = self.root.findGroup('CAUMAX_CAPAS')
+        official.setItemVisibilityChecked(False)
+        click(self.plugin)
+        ensure_base_layers(self.plugin, warn=False)
+        self.assertTrue(official.isVisible())
+        self.assertFalse(terrain.isVisible())
+        self.assertTrue(relief.isVisible())
+        self.assertEqual(protected_nodes(self.project)[-2:], (terrain, relief))
 
     def test_nested_entries_promoted_preserving_existing_layers(self):
         wrapper = self.root.addGroup('Análisis')

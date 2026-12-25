@@ -4,11 +4,11 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 [Manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.318**. -->
+<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.319**. -->
 
 ## Novedades de la versión 1.0.5
 
-- Al cargar la cartografía de inicio en un lienzo sin encuadre, QGIS sitúa la vista sobre la Península y Baleares para mostrar Google Terrain. Si ya hay una vista de trabajo, la carga conserva su encuadre.
+- Si fallan las teselas de **Google Terrain** al cargar la cartografía de inicio o en **Cuenca delineado**, HidroCAUMAX activa **Relieve sombreado · Topónimos IGN**. El lienzo usa **EPSG:25830** y conserva el centro geográfico y la escala. Si aún no hay vista, la cartografía de inicio encuadra la Península y Baleares.
 
 - **Cuenca delineado** abre en la esquina superior derecha de la ventana de QGIS. **Vista inicial** encuadra España peninsular. El mapa empieza en **Desplazar**. Pulsa **Con el ratón** para marcar el cierre y **Esc** para volver a la mano. **Clasificación Cuencas** muestra los tramos en cian y las subcuencas en rosa desde el WMS del MITECO. El fondo admite las capas del proyecto, Google y el relieve sombreado del IGN con topónimos y vías.
 
@@ -126,8 +126,8 @@ Al cambiar de fuente, la pestaña **Umbral Po** conserva en rojo y negrita las �
 - En **Pluviograma de cálculo**, pulsa **Guardar pluviograma** (nube con disquete) para guardar la lluvia sintética o manual en un XLS de dos columnas. **Abrir pluviograma** (nube con carpeta) recupera los intervalos en modo manual. La lectura del XLS requiere `xlrd` en el Python de QGIS.
 - Abre **13. Hidráulica** desde **Complementos → HidroCAUMAX**. Con el estudio abierto, elige el caudal punta del método racional para el perfil permanente o un hidrograma completo para simular una crecida. Define la longitud fluvial o marca un punto aguas abajo antes de preparar el MDT de 5 m y las secciones.
 - En la simulación transitoria, el control de tiempo sincroniza los perfiles con la extensión del agua, el calado y la velocidad en QGIS. Las velocidades se interpolan entre las medias de las secciones del modelo 1D. Revisa la geometría, los límites del tramo y la rugosidad de Manning. El MDT puede ocultar el lecho sumergido.
-- **HidroCAUMAX v.1.0** carga **CAUMAX_CAPAS**, **HidroCAUMAX · Capas de referencia** y **Google Terrain**. Una segunda pulsación reutiliza los grupos y el fondo. Para el primer grupo se necesita el complemento oficial CAUMAX.
-- **Limpiar** en la barra principal deja esas tres entradas y retira las demás capas del árbol, incluidas las añadidas manualmente. Guarda antes los cambios pendientes. En **Detalles** revisa las capas y los archivos vinculados dentro de `C:\HidroCAUMAX` antes de confirmar **Limpiar y borrar**. El borrado es irreversible. Se respetan los archivos externos, los compartidos con capas conservadas y los ficheros ajenos a la operación. **Cancelar** mantiene intactos el mapa y los archivos.
+- **HidroCAUMAX v.1.0** carga **CAUMAX_CAPAS**, **HidroCAUMAX · Capas de referencia** y el fondo de inicio. Una segunda pulsación reutiliza los grupos y el fondo. Para el primer grupo se necesita el complemento oficial CAUMAX.
+- **Limpiar** en la barra principal conserva esos dos grupos y el fondo activo, también si ha cambiado a **Relieve sombreado · Topónimos IGN**. Retira las demás capas del árbol, incluidas las añadidas manualmente. Guarda antes los cambios pendientes. En **Detalles** revisa las capas y los archivos vinculados dentro de `C:\HidroCAUMAX` antes de confirmar **Limpiar y borrar**. El borrado es irreversible. Se respetan los archivos externos, los compartidos con capas conservadas y los ficheros ajenos a la operación. **Cancelar** mantiene intactos el mapa y los archivos.
 
 El [manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) explica Satélite en las páginas 64 a 67, el pluviograma en la página 72, la hidráulica en la página 77 y las equivalencias de SIOSE a CLC para los cuatro grupos hidrológicos en las páginas 78 a 85.
 
@@ -154,7 +154,7 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-<!-- La versión v1.0.318 se distribuye -->
+<!-- La versión v1.0.319 se distribuye -->
 El complemento se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
@@ -162,12 +162,12 @@ El complemento se distribuye en el canal **estable** (`experimental=False`). El 
 Si ya usas HidroCAUMAX, pulsa **Actualizar** en su barra de herramientas de QGIS. El complemento oficial CAUMAX se instala y administra por separado.
 
 <!--
-Descargas de la versión **v1.0.318**:
+Descargas de la versión **v1.0.319**:
 -->
 **Descargas para la versión 1.0.5**
 
 - [Instalador de Windows con desinstalador (1.0.292)](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.292/HidroCAUMAX_v1_0_292_Setup.exe).
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.318/HidroCAUMAX_v1_0_318.zip).
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.319/HidroCAUMAX_v1_0_319.zip).
 
 **Instalación y desinstalación en Windows**
 
@@ -253,7 +253,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.318
+python scripts/build_release.py --output dist --tag v1.0.319
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -261,8 +261,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_318.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.318 --reuse-zip dist/HidroCAUMAX_v1_0_318.zip --installer dist/HidroCAUMAX_v1_0_318_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_319.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.319 --reuse-zip dist/HidroCAUMAX_v1_0_319.zip --installer dist/HidroCAUMAX_v1_0_319_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.
@@ -314,6 +314,6 @@ CAUMAX, QGIS, GRASS GIS, TauDEM y las cartografías oficiales son proyectos o re
 
 El nombre visible es **HidroCAUMAX v.1.0**. La barra muestra texto junto a todos los iconos y termina en **Ayuda**. Este botón abre un diálogo con las diez páginas del manual incluido, generado como PDF y disponible sin conexión. **Abrir PDF** abre el mismo documento en el lector del equipo. El PDF y sus vistas se incluyen en `docs/manual/`; `scripts/build_manual.py` permite regenerarlos a partir del contenido y las capturas de `docs/manual_sources/`.
 
-Al cargar las capas originales de CAUMAX se apaga **Mapas raster del IGN** y se activa **Google Terrain**, como fondo fuera de CAUMAX_CAPAS, manteniendo el encuadre inicial. Se reutiliza si ya existe. La capa vectorial denominada **Red > 50 km²** recibe rosa intenso `#ff1493`, sin cambiar sus geometrías, grosor ni las otras redes. El cambio se aplica también a la capa ya cargada al activar el plugin.
+Al cargar las capas originales de CAUMAX se apaga **Mapas raster del IGN** y se activa el fondo de inicio fuera de **CAUMAX_CAPAS**. Si fallan las teselas de **Google Terrain**, se muestra **Relieve sombreado · Topónimos IGN**. El lienzo usa **EPSG:25830** y conserva el centro geográfico y la escala de la vista. La capa vectorial denominada **Red > 50 km²** recibe rosa intenso `#ff1493`, sin cambiar sus geometrías, grosor ni las otras redes. El cambio se aplica también a la capa ya cargada al activar el plugin.
 
 El P0 incluido recibe automáticamente una rampa **RdYlGn rojo → amarillo → verde**, de 0 a 152, con **16 clases por cuantiles**, interpolación lineal y etiquetas enteras. La capa sigue apagada inicialmente. Google Satellite se sitúa debajo de Google Terrain, fuera del grupo general. Al abrir los grupos **Caracterización agroclimática** y **Peligrosidad de inundación · SNCZI** se muestran todas sus capas con las leyendas plegadas; cada leyenda puede abrirse individualmente después.

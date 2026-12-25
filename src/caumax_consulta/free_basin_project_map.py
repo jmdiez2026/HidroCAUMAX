@@ -1,5 +1,5 @@
 """Maps and map tools used by the free outlet picker on QGIS's main canvas."""
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt, pyqtSignal
@@ -9,6 +9,9 @@ from qgis.gui import QgsMapToolEmitPoint
 
 from .outlet_cartography import RELIEF_SOURCES, classification_layer, relief_layer
 from .map_canvas import register_layer
+from .native_layers_view import TERRAIN_PROPERTY
+from .terrain_fallback import (FALLBACK_PROPERTY, RELIEF_KEY, TEMPORARY_BASE_PROPERTY,
+                               TerrainFallback, google_parameters, use_terrain_crs)
 
 CLASSIFICATION_PROPERTY = 'HidroCAUMAX/outlet_pfafstetter'
 
@@ -66,32 +69,25 @@ def _google_style(layer):
     uri.setEncodedUri(layer.source())
     if uri.param('type') != 'xyz':
         return None
-    url = urlsplit(uri.param('url'))
-    if url.hostname not in ('mt.google.com', 'mt0.google.com', 'mt1.google.com',
-                            'mt2.google.com', 'mt3.google.com'):
-        return None
-    if url.path.startswith('/vt/lyrs='):
-        parameters = url.path.removeprefix('/vt/')
-    elif url.path in ('/vt', '/vt/'):
-        parameters = url.query
-    else:
-        return None
-    style = parse_qs(parameters).get('lyrs', [None])[0]
+    style = google_parameters(uri.param('url')).get('lyrs', [None])[0]
     return style if style in ('p', 'm', 'y', 's') else None
 
 
 class ProjectPickerLayers:
     """Temporary references and basemap choice scoped to one picker session."""
 
-    def __init__(self, canvas):
+    def __init__(self, canvas, terrain_status):
         self.canvas = canvas
         self.project = QgsProject.instance()
         self.reference_ids = set()
         self.points_id = None
         self.points_source = None
         self.basemap_id = None
+        self.terrain_id = None
         self.hidden_bases = set()
         self.group = None
+        self.terrain_status = terrain_status
+        self.terrain_watch = TerrainFallback(canvas, self._active_terrain, self._use_relief, self._find_relief)
 
     def add_reference(self, layer):
         root = self.project.layerTreeRoot()
@@ -128,24 +124,67 @@ class ProjectPickerLayers:
         self.restore_background()
         if style is None:
             return
+        if style in ('p', RELIEF_KEY):
+            use_terrain_crs(self.canvas, self.project)
         root = self.project.layerTreeRoot()
-        visible = [(node, _google_style(node.layer())) for node in root.findLayers()
-                   if node.isVisible()]
-        matching = any(code == style for _, code in visible)
-        if style and not matching:
+        visible = [(node, RELIEF_KEY if node.layer().customProperty(FALLBACK_PROPERTY, False)
+                    else _google_style(node.layer())) for node in root.findLayers()
+                   if node.isVisible() and node.layer() is not None]
+        matching = next((node.layer() for node, code in visible if code == style), None)
+        if matching is None:
             layer = relief_layer(style) if style in RELIEF_SOURCES else google_basemap(label, style)
-            if not layer.isValid():
+            if not layer.isValid() and style != 'p':
                 raise ValueError('No se pudo cargar el fondo. Revisa las capas de QGIS.')
-            register_layer(self.project, layer, False)
-            root.addLayer(layer)
-            self.basemap_id = layer.id()
-            if root.hasCustomLayerOrder():
-                order = [other for other in root.customLayerOrder() if other.id() != layer.id()]
-                root.setCustomLayerOrder([*order, layer])
+            self._add_basemap(layer)
+            matching = layer
         for node, code in visible:
             if code and code != style:
                 self.hidden_bases.add(node.layerId())
                 node.setItemVisibilityChecked(False)
+        if style == 'p' and not matching.customProperty(TERRAIN_PROPERTY, False):
+            self.terrain_id = matching.id()
+            self.terrain_watch.start()
+
+    def _add_basemap(self, layer):
+        root = self.project.layerTreeRoot()
+        layer.setCustomProperty(TEMPORARY_BASE_PROPERTY, True)
+        register_layer(self.project, layer, False)
+        root.addLayer(layer)
+        self.basemap_id = layer.id()
+        if root.hasCustomLayerOrder():
+            order = [other for other in root.customLayerOrder() if other != layer]
+            root.setCustomLayerOrder([*order, layer])
+
+    def _active_terrain(self):
+        node = self.project.layerTreeRoot().findLayer(self.terrain_id or '')
+        if node is not None and node.isVisible() and node.layer() is not None:
+            return node.layer()
+        return None
+
+    def _find_relief(self):
+        for layer_id in self.hidden_bases:
+            layer = self.project.mapLayer(layer_id)
+            if layer is not None and layer.customProperty(FALLBACK_PROPERTY, False):
+                return layer
+        return None
+
+    def _use_relief(self, terrain, relief):
+        if relief is not None:
+            use_terrain_crs(self.canvas, self.project)
+            if self.basemap_id == terrain.id():
+                self._remove(self.basemap_id)
+            else:
+                node = self.project.layerTreeRoot().findLayer(terrain.id())
+                self.hidden_bases.add(terrain.id())
+                node.setItemVisibilityChecked(False)
+            self.terrain_id = None
+            self.terrain_watch.stop()
+            node = self.project.layerTreeRoot().findLayer(relief.id())
+            if node is None:
+                self._add_basemap(relief)
+            else:
+                node.setItemVisibilityChecked(True)
+        self.terrain_status(relief is not None)
 
     def set_classification(self, keys, cancelled=lambda: False):
         if self.canvas.theme():
@@ -199,6 +238,8 @@ class ProjectPickerLayers:
         self.reference_ids.discard(layer_id)
 
     def restore_background(self):
+        self.terrain_id = None
+        self.terrain_watch.stop()
         self._remove(self.basemap_id)
         self.basemap_id = None
         root = self.project.layerTreeRoot()
@@ -210,6 +251,7 @@ class ProjectPickerLayers:
 
     def dispose(self):
         self.restore_background()
+        self.terrain_watch.deleteLater()
         for layer_id in tuple(self.reference_ids):
             self._remove(layer_id)
         group = self.group

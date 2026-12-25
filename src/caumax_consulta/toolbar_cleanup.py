@@ -37,7 +37,7 @@ def _confirm(parent, layers, files, root):
     question.setIcon(QMessageBox.Warning)
     question.setText(f'¿Retirar {len(layers)} capas de QGIS y borrar {len(files)} archivos del disco?')
     modified=[layer.name() for layer in layers if layer.isEditable() and layer.isModified()]
-    description=('Se conservan CAUMAX_CAPAS, HidroCAUMAX · Capas de referencia y Google Terrain. '
+    description=('Se conservan CAUMAX_CAPAS, HidroCAUMAX · Capas de referencia y el fondo de inicio. '
                  'Las demás capas se retirarán del árbol, incluidas las que añadiste manualmente. '
                  f'Solo se borrarán los archivos vinculados que se indican en Detalles, dentro de {root}. '
                  'Se perderán las capas temporales y los cambios sin guardar. Esta acción no se puede deshacer.')

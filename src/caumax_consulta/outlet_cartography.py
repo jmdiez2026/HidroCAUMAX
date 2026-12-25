@@ -4,6 +4,7 @@ from urllib.parse import quote, urlencode
 
 from qgis.core import QgsDataSourceUri, QgsRasterLayer
 
+from .command_crs import WORKING_CRS
 from .map_services import PFAFSTETTER_SERVICE
 
 
@@ -35,7 +36,7 @@ def relief_layer(key):
     title, attribution = RELIEF_SOURCES[key]
     return map_layer(title, attribution, url='https://www.ign.es/wms-inspire/ign-base',
                      layers='IGNBaseTodo-nofondo', styles='default', format='image/png',
-                     crs='EPSG:4258', IgnoreGetMapUrl='1')
+                     crs=WORKING_CRS, IgnoreGetMapUrl='1')
 
 
 def classification_layer(key):
