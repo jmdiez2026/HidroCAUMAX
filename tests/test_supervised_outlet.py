@@ -1,4 +1,5 @@
 """Supervised D8 picker: no tiny basins or jumps between branches."""
+from dataclasses import replace
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -6,6 +7,7 @@ from unittest.mock import patch
 import numpy as np
 from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsPointXY
 from qgis.gui import QgsMapCanvas
+from qgis.PyQt.QtGui import QPalette
 from qgis.PyQt.QtWidgets import QDialog, QMainWindow
 
 from caumax_consulta.supervised_outlet import network_at, validate_basin
@@ -78,17 +80,19 @@ class SupervisedOutletTests(unittest.TestCase):
         canvas = QgsMapCanvas(window)
         canvas.setDestinationCrs(crs)
         self.addCleanup(window.close)
-        dialog = OutletReviewDialog(self.network(80000), window, project_map=canvas)
+        network = replace(self.network(80000), previous_step=100)
+        dialog = OutletReviewDialog(network, window, project_map=canvas)
         self.addCleanup(dialog.close)
         dialog.show()
         self.app.processEvents()
         self.assertFalse(dialog.displacement.isVisible())
-        self.assertIn('Área de referencia previa 0,0800 km²', dialog.info.text())
+        self.assertIn('Área MDT100 0,0800 km²', dialog.info.text())
         self.assertIn('0,0375 km²', dialog.branch.itemText(0))
+        self.assertEqual(dialog.confirm.palette().color(QPalette.Button).name(), '#d7efdb')
 
         dialog.down.click()
         self.assertIn('25,0 m', dialog.info.text())
-        self.assertIn('Área estimada 0,0819 km²', dialog.info.text())
+        self.assertIn('Área MDT25 0,0819 km²', dialog.info.text())
         self.assertTrue(dialog.displacement.isVisible())
         self.assertEqual(dialog.displacement.asGeometry().asPolyline(),
                          [QgsPointXY(*self.click), QgsPointXY(*dialog.point)])
@@ -105,6 +109,17 @@ class SupervisedOutletTests(unittest.TestCase):
         buttons[-1].click()
         self.assertEqual(dialog.result(), QDialog.Rejected)
         self.assertIsNone(dialog.displacement.scene())
+
+    def test_refined_outlet_labels_follow_the_two_grid_sizes(self):
+        window = QMainWindow()
+        window.canvas = QgsMapCanvas(window)
+        window.canvas.setDestinationCrs(QgsCoordinateReferenceSystem('EPSG:25830'))
+        self.addCleanup(window.close)
+        network = replace(self.network(80000), step=.5, previous_step=2)
+        dialog = OutletReviewDialog(network, window, project_map=window.canvas)
+        self.addCleanup(dialog.reject)
+        self.assertIn('Área MDT0,5 0,0813 km²', dialog.info.text())
+        self.assertIn('Área MDT2 0,0800 km²', dialog.info.text())
 
     def test_equal_areas_on_different_branches_are_rejected(self):
         from osgeo import ogr

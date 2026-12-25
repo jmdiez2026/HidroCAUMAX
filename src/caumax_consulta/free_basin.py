@@ -118,6 +118,8 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             raise ValueError('La primera delimitación necesita el MDT25 oficial.')
     if reference is not None and (reference.selected_x, reference.selected_y) != (x, y):
         raise ValueError('La delimitación de referencia corresponde a otro cierre.')
+    if review_session is not None and review_session.previous_area and reference is not None:
+        review_session.previous_step = reference.cell_width
     if reference is None:
         bounds = free_basin_bounds(x, y)
         if step == 5:
@@ -169,8 +171,6 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
         option = next((o for o in options if o.resolution_m == native_step and o.available), None)
         if option is None and regional is None:
             reason = next((o.status for o in options if o.resolution_m == native_step), '')
-            if step < 25:
-                reason += ' Puedes abrir hojas GeoTIFF con «MDT local…».'
             raise ValueError(f'No se ha podido obtener el {label} oficial. ' + reason)
         if session:
             session.option = option, regional

@@ -32,7 +32,7 @@ def _place_on_caption(dialog, button):
 class AnalysisPinButton(QToolButton):
     """The host may be temporarily hidden by the map picker. Only closing counts."""
 
-    def __init__(self, parent, dialog, source, kind, *, default=True):
+    def __init__(self, parent, dialog, source, kind, *, default=True, icon_size=19):
         native = QApplication.platformName() == 'windows'
         super().__init__(dialog if native else parent)
         self._dialog = dialog
@@ -57,7 +57,7 @@ class AnalysisPinButton(QToolButton):
         self.setObjectName('HidroCAUMAXAnalysisPin')
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setIconSize(QSize(19, 19))
+        self.setIconSize(QSize(icon_size, icon_size))
         assets = Path(__file__).with_name('assets')
         icon = QIcon()
         icon.addFile(str(assets / 'analysis_pin.svg'), QSize(), QIcon.Normal, QIcon.On)

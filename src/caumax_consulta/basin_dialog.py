@@ -333,7 +333,8 @@ class BasinDialog(QDialog):
         # Showing a different page must not replace the user's window size.
         outer.setSizeConstraint(QLayout.SetNoConstraint)
         self.setMinimumSize(380, 280)
-        self._responsive_rational = is_rational_query(query) or is_free_basin_query(query)
+        free_basin = is_free_basin_query(query)
+        self._responsive_rational = is_rational_query(query) or free_basin
         self.analysis_header_scroll = QScrollArea(self)
         self.analysis_header_scroll.setFrameShape(QFrame.NoFrame)
         self.analysis_header_scroll.setWidgetResizable(True)
@@ -657,11 +658,11 @@ class BasinDialog(QDialog):
         degree_label = QLabel('Grado:', smoothing)
         # The blue cross is the accepted outlet of the currently displayed
         # basin, not the yellow originally clicked D8 selection.
-        self.export_closure_button = QPushButton('Guardar Cierre', smoothing)
+        self.export_closure_button = QPushButton('Guardar cierre' if free_basin else 'Guardar Cierre', smoothing)
         self.export_closure_button.setToolTip(
             'Guardar la posición exacta de la cruz azul como SHP de punto '
             'con círculo verde intenso en disco, sin añadirla a QGIS.')
-        self.export_button = QPushButton('Guardar Divisoria', smoothing)
+        self.export_button = QPushButton('Guardar divisoria' if free_basin else 'Guardar Divisoria', smoothing)
         self.export_button.setToolTip(
             'Guardar los polígonos de la divisoria activa como SHP o GPKG.')
         # Approved models: confirmed geographic outlet (3) and
@@ -681,9 +682,10 @@ class BasinDialog(QDialog):
             export_control.setEnabled(False)
         self.export_closure_button.clicked.connect(self._export_green_closure)
         self.export_button.clicked.connect(self._export)
-        self._smoothing_controls = (
-            self.original_check, self.transparency_label, self.contour_transparency,
-            self.smooth_check, degree_label, self.smoothing_degree)
+        self._smoothing_controls = (self.original_check, self.smooth_check, degree_label, self.smoothing_degree)
+        if not free_basin:
+            self._smoothing_controls = (self.original_check, self.transparency_label, self.contour_transparency,
+                                        self.smooth_check, degree_label, self.smoothing_degree)
         self._smoothing_controls_layout = controls
         controls.setSpacing(4)
         for control in self._smoothing_controls:
@@ -707,13 +709,14 @@ class BasinDialog(QDialog):
         self.smoothing_status.setContentsMargins(5, 3, 5, 3)
         self.smoothing_status.setStyleSheet('QLabel { background-color: #FFFFFF; border: 1px solid #C8CDD2; }')
         self.smoothing_status.setText('Original: rojo y malla de celdas.')
-        smoothing_details.addWidget(self.smoothing_status, 0, Qt.AlignTop)
-        export_column = QVBoxLayout()
-        export_column.setSpacing(2)
-        export_column.addWidget(self.export_closure_button)
-        export_column.addWidget(self.export_button)
-        smoothing_layout.addLayout(export_column)
-        smoothing_layout.setAlignment(export_column, Qt.AlignTop)
+        if not free_basin:
+            smoothing_details.addWidget(self.smoothing_status, 0, Qt.AlignTop)
+            export_column = QVBoxLayout()
+            export_column.setSpacing(2)
+            export_column.addWidget(self.export_closure_button)
+            export_column.addWidget(self.export_button)
+            smoothing_layout.addLayout(export_column)
+            smoothing_layout.setAlignment(export_column, Qt.AlignTop)
         for control in (self.original_check, self.smooth_check, self.smoothing_degree):
             control.setEnabled(False)
         self.original_check.toggled.connect(self._queue_smoothing)
@@ -727,33 +730,39 @@ class BasinDialog(QDialog):
         self._update_context()
         resolution_help.setWordWrap(True)
         resolution_layout.addWidget(resolution_help)
-        if is_free_basin_query(query):
-            links = QHBoxLayout()
+        self._modules_group = None
+        if free_basin:
+            self._caumax_file_layer = None
+            self._modules_group = QGroupBox('Módulos HidroCAUMAX', self)
+            modules = self._modules_group
+            links = QGridLayout(modules)
             links.setSpacing(3)
-            self.satellite_button = QPushButton('Satélite', resolution_group)
-            self.hydrograph_button = QPushButton('Hidrograma', resolution_group)
+            self.satellite_button = QPushButton('Satélite', modules)
+            self.hydrograph_button = QPushButton('Hidrograma', modules)
             self.hydrograph_button.setToolTip('Clark y ModClark con la divisoria activa.')
-            self.free_rational_button = QPushButton('Método racional', resolution_group)
+            self.free_rational_button = QPushButton('Método racional', modules)
             self.free_rational_button.setToolTip(
-                'Usar este cierre, MDT, D8 y P₀ en el cálculo IC-5.2 si el área y el Tc lo permiten.')
-            for button in (self.satellite_button, self.hydrograph_button, self.free_rational_button):
-                style_resolution_action(button, 'satellite.svg' if button is self.satellite_button
-                                        else 'rational_shortcut.svg' if button is self.free_rational_button
-                                        else 'free_basin_1.svg')
+                'Cierre en la red negra CAUMAX de 10 a 50 km². '
+                'El cálculo IC-5.2 comprueba también el área delineada y el Tc.')
+            self.maximum_button = QPushButton('Capas de máximos', modules)
+            self.maximum_button.setToolTip(
+                'Cierre en la red violeta CAUMAX de más de 50 km². '
+                'Consulta Qci-n del SNCZI en el cierre y a lo largo del curso principal.')
+            self.maximum_button.clicked.connect(self._open_free_maximum)
+            actions = ((self.satellite_button, 'satellite.svg'), (self.hydrograph_button, 'free_basin_1.svg'),
+                       (self.free_rational_button, 'rational_shortcut.svg'),
+                       (self.maximum_button, 'free_basin_1.svg'))
+            self._module_buttons = tuple(button for button, _ in actions)
+            self._module_columns = len(actions)
+            for index, (button, icon) in enumerate(actions):
+                style_resolution_action(button, icon)
                 button.setAutoDefault(False)
                 button.setEnabled(False)
-                links.addWidget(button)
-            self.maximum_button = QPushButton('Capas de máximos',resolution_group)
-            self.maximum_button.setAutoDefault(False)
-            self.maximum_button.setToolTip('Consultar Qci-n del SNCZI en este cierre y a lo largo del curso principal.')
-            self.maximum_button.clicked.connect(self._open_free_maximum)
-            style_resolution_action(self.maximum_button,'free_basin_1.svg')
-            links.addWidget(self.maximum_button)
-            links.addStretch()
-            resolution_layout.addLayout(links)
+                links.addWidget(button, 0, index, Qt.AlignLeft)
+            links.setColumnStretch(self._module_columns, 1)
         self.pin_button = AnalysisPinButton(
             resolution_group, self, source_window if independent_window else None,
-            'rational' if is_rational_query(query) else 'snczi')
+            'rational' if is_rational_query(query) else 'snczi', icon_size=14 if free_basin else 19)
         if not self.pin_button.isWindow():
             resolution_group.installEventFilter(self)
         self._resolution_checks_widget = QWidget(resolution_group)
@@ -766,6 +775,15 @@ class BasinDialog(QDialog):
         self.cell_grid_check = QCheckBox('Ver Malla', resolution_group)
         self.cell_grid_check.setChecked(True)
         self.cell_grid_check.toggled.connect(self._grid_visibility_changed)
+        self._resolution_grid_control = self.cell_grid_check
+        if free_basin:
+            self._resolution_grid_control = QWidget(self._resolution_checks_widget)
+            grid_display = QHBoxLayout(self._resolution_grid_control)
+            grid_display.setContentsMargins(0, 0, 0, 0)
+            grid_display.setSpacing(5)
+            for control in (self.cell_grid_check, self.transparency_label, self.contour_transparency):
+                grid_display.addWidget(control)
+            resolution_layout.addWidget(self.smoothing_status)
         resolution_actions = QGridLayout()
         resolution_actions.setContentsMargins(0, 0, 0, 0)
         resolution_actions.setHorizontalSpacing(3)
@@ -783,7 +801,7 @@ class BasinDialog(QDialog):
         from .view3d_controller import ViewController
         self._view3d = ViewController(self)
         self.view3d_button.clicked.connect(self._view3d.start)
-        self.new_selection_button = QPushButton('Nuevo punto', resolution_group)
+        self.new_selection_button = QPushButton('Nuevo punto cierre' if free_basin else 'Nuevo punto', resolution_group)
         self.new_selection_button.setObjectName('HidroCAUMAXNuevaSeleccion')
         self.new_selection_button.setToolTip(
             'Activa Seleccionar en mapa del Método Racional. Al elegir un cierre, '
@@ -794,25 +812,23 @@ class BasinDialog(QDialog):
             'punto válido, vuelve a calcular automáticamente la cuenca.')
         self.new_selection_button.clicked.connect(self._new_selection)
         self.new_selection_button.setEnabled(False)
-        self.outlet_adjust_button = QPushButton('Ajuste de punto', resolution_group)
-        self.outlet_adjust_button.setToolTip(
-            'Ajustar manualmente el punto de cierre con las direcciones o un clic en '
-            'el mapa; recalcula toda la cuenca al aplicar.')
-        self.outlet_adjust_button.setEnabled(False)
-        if is_free_basin_query(query):
+        self.outlet_adjust_button = self.clear_delineation_button = None
+        if free_basin:
             self.new_selection_button.setToolTip(
                 'Elegir otro punto de la malla actual o iniciar un nuevo cierre libre con el MDT25.')
-            self.outlet_adjust_button.setText('MDT local…')
-            self.outlet_adjust_button.setToolTip('Usar hojas GeoTIFF de 5 m, 2 m o más finas en el mismo cierre.')
-            self.outlet_adjust_button.clicked.connect(self._local_free_mdt)
         else:
+            self.outlet_adjust_button = QPushButton('Ajuste de punto', resolution_group)
+            self.outlet_adjust_button.setToolTip(
+                'Ajustar manualmente el punto de cierre con las direcciones o un clic en '
+                'el mapa; recalcula toda la cuenca al aplicar.')
+            self.outlet_adjust_button.setEnabled(False)
             self.outlet_adjust_button.clicked.connect(self._open_outlet_selection)
-        self.clear_delineation_button = QPushButton('Borrar', resolution_group)
-        self.clear_delineation_button.setToolTip(
-            'Retirar todas las capas de divisoria, MDT y curso principal generadas '
-            'en esta sesión; conserva los cálculos y las capas del usuario.')
-        self.clear_delineation_button.setEnabled(False)
-        self.clear_delineation_button.clicked.connect(self._clear_delineation)
+            self.clear_delineation_button = QPushButton('Borrar', resolution_group)
+            self.clear_delineation_button.setToolTip(
+                'Retirar todas las capas de divisoria, MDT y curso principal generadas '
+                'en esta sesión; conserva los cálculos y las capas del usuario.')
+            self.clear_delineation_button.setEnabled(False)
+            self.clear_delineation_button.clicked.connect(self._clear_delineation)
         # Both basin analyses use the header action while retaining their own
         # D8 query context and auxiliary window.
         maximum_flow_query = not self._responsive_rational
@@ -844,12 +860,14 @@ class BasinDialog(QDialog):
         self.flow_animation_button.clicked.connect(self._open_flow_animation)
         styles = [
             (self.new_selection_button, 'nueva_seleccion_mapa_renovar.svg'),
-            (self.outlet_adjust_button, 'ajuste_cierre_modelo4.svg'),
-            (self.clear_delineation_button, 'borrar_delineado_modelo1.svg'),
         ]
+        if not free_basin:
+            styles.extend(((self.outlet_adjust_button, 'ajuste_cierre_modelo4.svg'),
+                           (self.clear_delineation_button, 'borrar_delineado_modelo1.svg')))
         if self.d8_open_button is not None:
             styles.append((self.d8_open_button, D8_ACTION_ICON))
-        self._resolution_action_buttons = (self.view3d_button, *(button for button, _ in styles))
+        exports = (self.export_closure_button, self.export_button) if free_basin else ()
+        self._resolution_action_buttons = (self.view3d_button, *(button for button, _ in styles), *exports)
         for button, icon_name in styles:
             style_resolution_action(button, icon_name)
         self.view3d_button.setFont(self.new_selection_button.font())
@@ -999,6 +1017,8 @@ class BasinDialog(QDialog):
         self._report_contents = (self.project_save_row, self.open_project_button, self.report_button, buttons)
         self._report_columns = None
         self._layout_report_controls(4)
+        if free_basin:
+            outer.addWidget(self._modules_group)
         outer.addWidget(reports)
         self.analysis_tabs.setCurrentIndex(0)
         self.analysis_tabs.currentChanged.connect(self._show_analysis_tab)
@@ -1020,7 +1040,11 @@ class BasinDialog(QDialog):
         )
         for signal in self._preview_signals:
             signal.connect(self._preview)
-        QgsProject.instance().writeProject.connect(self._preserve_working_crops)
+        project = QgsProject.instance()
+        self._caumax_network_signals = (project.layersAdded, project.layersRemoved) if free_basin else ()
+        for signal in self._caumax_network_signals:
+            signal.connect(self._refresh_caumax_modules)
+        project.writeProject.connect(self._preserve_working_crops)
         # A change of point still invalidates SNCZI, even when pinned.
         if (parent is not None and not is_rational_query(query)
                 and saved_session is None):
@@ -1246,6 +1270,7 @@ class BasinDialog(QDialog):
             return
         if self._responsive_rational:
             self._fit_rational_width()
+        self._fit_module_controls()
         self._fit_report_controls()
         width = self._usable_body_width()
         self.hypsometry_widget.fit_width(width)
@@ -1326,6 +1351,27 @@ class BasinDialog(QDialog):
         for panel in (body, self.analysis_header):
             if panel.font() != font:
                 panel.setFont(font)
+
+    def _fit_module_controls(self):
+        group = self._modules_group
+        if group is None:
+            return
+        layout = group.layout()
+        available = self._usable_group_width(group)
+        spacing = layout.horizontalSpacing()
+        widths = [button.sizeHint().width() for button in self._module_buttons]
+        columns = next((count for count in (4, 2)
+                        if sum(max(widths[col::count]) for col in range(count))
+                        + spacing * (count - 1) <= available), 1)
+        if columns == self._module_columns:
+            return
+        layout.setColumnStretch(self._module_columns, 0)
+        for index, button in enumerate(self._module_buttons):
+            layout.removeWidget(button)
+            row, col = divmod(index, columns)
+            layout.addWidget(button, row, col, Qt.AlignLeft)
+        layout.setColumnStretch(columns, 1)
+        self._module_columns = columns
 
     def _fit_report_controls(self):
         available = self._usable_group_width(self._analysis_report_group)
@@ -1447,15 +1493,17 @@ class BasinDialog(QDialog):
             if self._disposed:
                 return
             if started:
-                self._set_resolution_status_text(
-                    'Método Racional: selecciona el nuevo cierre en el mapa. '
-                    'Cuando termine el cálculo, abre IC-5.2 Análisis Cuenca.'
-                    if is_rational_query(self.query) else
-                    'Selecciona el nuevo cierre en el visor Cuenca hidrográfica.'
-                    if is_free_basin_query(self.query) else
-                    'Nuevo punto activo: haz clic en el mapa de QGIS. '
-                    'CAUMAX consultará el caudal y HidroCAUMAX recalculará '
-                    'automáticamente la nueva cuenca.')
+                if is_free_basin_query(self.query):
+                    self.resolution_status.clear()
+                    self.resolution_status.hide()
+                else:
+                    self._set_resolution_status_text(
+                        'Método Racional: selecciona el nuevo cierre en el mapa. '
+                        'Cuando termine el cálculo, abre IC-5.2 Análisis Cuenca.'
+                        if is_rational_query(self.query) else
+                        'Nuevo punto activo: haz clic en el mapa de QGIS. '
+                        'CAUMAX consultará el caudal y HidroCAUMAX recalculará '
+                        'automáticamente la nueva cuenca.')
             else:
                 self._set_resolution_status_text(
                     'No se pudo activar la selección de punto en CAUMAX.')
@@ -1466,6 +1514,8 @@ class BasinDialog(QDialog):
         """Keep the smoothing controls and export labels legible as the dialog resizes."""
         self.original_check.setText('Contorno')
         self.original_check.setToolTip('Divisoria original · contorno de celdas')
+        if is_free_basin_query(self.query):
+            return
         group = self.export_button.parentWidget()
         controls = self._smoothing_controls
         buttons = (self.export_closure_button, self.export_button)
@@ -1552,11 +1602,11 @@ class BasinDialog(QDialog):
             self.context_mdt.setText('MDT activo: '+_compact_resolution(analysis.cell_width,analysis.cell_height))
         if is_free_basin_query(query):
             help_text = ('Cada MDT usa la celda que contiene el punto de cierre. La red azul sirve de referencia. '
-                         'Pulsa «Nuevo punto» para cambiar el cierre.')
+                         'Pulsa «Nuevo punto cierre» para cambiar el cierre.')
             reference = getattr(self._resolution_controller, 'variants', {}).get('25', {}).get('analysis')
             if analysis is not None and (analysis.cell_count < 10 or
                     (reference is not None and not 0.5 <= analysis.area_m2 / reference.area_m2 <= 2)):
-                help_text += (' ⚠ Revisa el cierre con «Nuevo punto». La celda puede estar fuera del cauce '
+                help_text += (' ⚠ Revisa el cierre con «Nuevo punto cierre». La celda puede estar fuera del cauce '
                               f'({analysis.cell_count} celdas aportantes).')
             self.resolution_help.setText(help_text)
         elif rational:
@@ -3627,7 +3677,7 @@ class BasinDialog(QDialog):
                 self._drainage_controller and self._drainage_controller.busy))
         if hasattr(self, 'd8_outlet_button'):
             self.d8_outlet_button.setEnabled(bool(
-                self.outlet_adjust_button.isEnabled()))
+                self.outlet_adjust_button and self.outlet_adjust_button.isEnabled()))
 
     def _refresh_drainage_controls(self):
         if hasattr(self, '_view3d'):
@@ -3890,7 +3940,7 @@ class BasinDialog(QDialog):
         while self._resolution_checks_layout.count():
             item = self._resolution_checks_layout.takeAt(0)
             box = item.widget()
-            if box is not None and box is not self.cell_grid_check:
+            if box is not None and box is not self._resolution_grid_control:
                 self._resolution_buttons.removeButton(box)
                 box.deleteLater()
         self.resolution_checkboxes = {}
@@ -3930,7 +3980,7 @@ class BasinDialog(QDialog):
             product = controller.watersheds.get(self._active_resolution_key) if controller else None
             distance = getattr(product, 'nearby_channel_distance', None)
             if distance is not None:
-                text += f'\nHay un cauce con mayor aportación a {distance:.0f} m. Revísalo con «Nuevo punto».'
+                text += f'\nHay un cauce con mayor aportación a {distance:.0f} m. Revísalo con «Nuevo punto cierre».'
             self._set_resolution_status_text(text)
 
     def _refresh_mdt2_choice(self):
@@ -3939,19 +3989,6 @@ class BasinDialog(QDialog):
             if box is not None:
                 box.setEnabled(self.analysis is not None and self._resolution_controller is not None
                                and not self._resolution_discovering and not self._saving_project)
-
-    def _local_free_mdt(self):
-        from .free_basin import local_resolution
-        paths, _ = QFileDialog.getOpenFileNames(self, 'MDT local de 5 m, 2 m o más fino', '',
-                                               'GeoTIFF o COG (*.tif *.tiff *.TIF *.TIFF)')
-        if not paths or self._disposed:
-            return
-        try:
-            step = local_resolution(paths[0])
-        except (ValueError, RuntimeError) as error:
-            QMessageBox.warning(self, 'MDT local', str(error))
-            return
-        self._select_resolution(format(step, '.12g'), local_mdt2=paths)
 
     def _choose_local_mdt2(self, status, key='2'):
         notice = QMessageBox(QMessageBox.Information, f'MDT de {key} m', str(status), parent=self)
@@ -3989,7 +4026,7 @@ class BasinDialog(QDialog):
 
     def _layout_resolution_options(self):
         """Wrap legacy resolution labels instead of clipping the checkbox text."""
-        controls = [self.cell_grid_check, *self.resolution_checkboxes.values()]
+        controls = [self._resolution_grid_control, *self.resolution_checkboxes.values()]
         columns = len(controls)
         available = (self._usable_group_width(self.resolution_group) if self._responsive_rational
                      else max(1, self._resolution_checks_widget.contentsRect().width()))
@@ -4084,12 +4121,14 @@ class BasinDialog(QDialog):
 
     def _refresh_outlet_button(self):
         controller = self._resolution_controller
-        self.outlet_adjust_button.setEnabled(bool(controller is not None and not getattr(controller, 'busy', False)
-            and not self._resolution_pending and not self._saving_project
-            and not self._basin_hydrology_busy()
-            and not (self._drainage_controller and self._drainage_controller.busy)))
-        self.clear_delineation_button.setEnabled(bool(self.analysis is not None
-            and not self._disposed and not self._saving_project and not self._delineation_cleared))
+        if self.outlet_adjust_button is not None:
+            self.outlet_adjust_button.setEnabled(bool(controller is not None and not getattr(controller, 'busy', False)
+                and not self._resolution_pending and not self._saving_project
+                and not self._basin_hydrology_busy()
+                and not (self._drainage_controller and self._drainage_controller.busy)))
+        if self.clear_delineation_button is not None:
+            self.clear_delineation_button.setEnabled(bool(self.analysis is not None
+                and not self._disposed and not self._saving_project and not self._delineation_cleared))
         self._refresh_flow_animation_button()
         if self._outlet_offer_pending:
             QTimer.singleShot(0, self._offer_outlet_selection)
@@ -4224,12 +4263,28 @@ class BasinDialog(QDialog):
         self._maximum_dialog.raise_()
         self._maximum_dialog.sync()
 
+    def _refresh_caumax_modules(self, *_):
+        if self._disposed or not hasattr(self, 'maximum_button'):
+            return
+        category = None
+        if self._flow_animation_available():
+            from .caumax_network import installed_network, outlet_class, project_network
+
+            project = QgsProject.instance()
+            layer = project_network(project)
+            if layer is None:
+                if self._caumax_file_layer is None:
+                    self._caumax_file_layer = installed_network()
+                layer = self._caumax_file_layer
+            category = outlet_class(layer, self.analysis, project)
+        self.maximum_button.setEnabled(category == 2)
+        self.free_rational_button.setEnabled(category == 1 and self.analysis.area_m2 < 50e6)
+
     def _refresh_flow_animation_button(self):
         self._view3d.refresh()
         ready = self._flow_animation_available()
         self.morphology_button.setEnabled(ready)
-        if hasattr(self, 'maximum_button'):
-            self.maximum_button.setEnabled(ready)
+        self._refresh_caumax_modules()
         for dialog in (self._morphology_dialog, self._maximum_dialog):
             if dialog is not None and dialog.isVisible():
                 dialog.sync()
@@ -5826,6 +5881,13 @@ class BasinDialog(QDialog):
             except (RuntimeError, TypeError):
                 pass
         self._preview_signals = ()
+        for signal in self._caumax_network_signals:
+            try:
+                signal.disconnect(self._refresh_caumax_modules)
+            except (RuntimeError, TypeError):
+                pass
+        self._caumax_network_signals = ()
+        self._caumax_file_layer = None
         try:
             QgsProject.instance().writeProject.disconnect(self._preserve_working_crops)
         except (RuntimeError, TypeError):

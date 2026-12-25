@@ -1,5 +1,9 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado → Análisis de cuenca**, el deslizador de transparencia está junto a **Ver Malla** y el resumen morfométrico, bajo la fila de resoluciones. **Guardar cierre** y **Guardar divisoria** siguen a **Exportar D8**. **Nuevo punto cierre** vuelve al selector. Se retiran **Borrar** y **MDT local…** del diálogo.
+- **Módulos HidroCAUMAX** reúne los accesos encima de **Manejo Proyecto**. En la red CAUMAX, el tramo negro habilita **Método racional** si la cuenca delineada es inferior a 50 km² y el violeta habilita **Capas de máximos**. Fuera de la red, siguen disponibles **Satélite** e **Hidrograma**.
+- En **Revisar cierre**, **Aceptar cierre** tiene fondo verde claro. La comparación identifica las dos resoluciones, **Área MDT25** y **Área MDT100** en el delineado supervisado inicial cuando hay referencia y las resoluciones correspondientes al afinar.
+
 - En **Análisis de cuenca → Resolución MDT**, se pueden descargar y componer cotas nativas del ICGC de **2 m, 1 m y 0,5 m** en Cataluña. Se comprueba la extensión completa y se revisa el cierre al refinar.
 
 - **Relieve sombreado · Topónimos IGN** combina el sombreado, los nombres de lugares, las vías y la hidrografía. La casilla para conservar la malla de 5 m aparece al elegir **Calcular desde MDT05** si ya hay una red calculada en esa resolución.

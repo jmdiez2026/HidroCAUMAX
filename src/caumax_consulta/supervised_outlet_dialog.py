@@ -61,8 +61,8 @@ class OutletReviewDialog(QDialog):
         self.marker_outlet = self.marker('#ef7000', QgsVertexMarker.ICON_CIRCLE, 19)
         self.info = QLabel(self)
         if network.previous_area:
-            self.info.setToolTip('El área de referencia previa se compara con la superficie '
-                                 'que drena hacia el cierre propuesto.')
+            self.info.setToolTip('La primera área corresponde al cierre propuesto con el MDT activo. '
+                                 'La segunda procede de la delimitación de referencia.')
         layout.addWidget(self.info)
         row = QHBoxLayout()
         layout.addLayout(row)
@@ -79,6 +79,13 @@ class OutletReviewDialog(QDialog):
             button.setIconSize(QSize(16, 16))
             button.setAutoDefault(False)
             row.addWidget(button)
+        self.confirm.setStyleSheet(
+            'QPushButton { background-color: #d7efdb; color: #174e34; border: 1px solid #78ad85; '
+            'border-radius: 3px; padding: 2px 6px; } '
+            'QPushButton:hover { background-color: #cae8d1; } '
+            'QPushButton:pressed { background-color: #b4dbbf; } '
+            'QPushButton:focus { border-color: #277346; } '
+            'QPushButton:disabled { background-color: #eef1ee; color: #707d73; border-color: #cdd7cf; }')
         self.up.clicked.connect(lambda: self.move_to(self.branch.currentData()))
         self.down.clicked.connect(lambda: self.move_to(network.downstream[self.point]))
         self.reset.clicked.connect(lambda: self.move_to(network.proposed))
@@ -120,9 +127,11 @@ class OutletReviewDialog(QDialog):
         estimated = format_decimal(area/1e6, '.4f')
         text = (f'{_legend_symbol("outlet-on-stream", 19)} Desplazamiento '
                 f'{_legend_symbol("displacement", 29)} {distance} m · '
-                f'Área estimada {estimated} km² · {round(area/net.step**2)} celdas')
+                f'Área MDT{format_decimal(net.step)} {estimated} km² · {round(area/net.step**2)} celdas')
         if net.previous_area:
-            text += f' · Área de referencia previa {format_decimal(net.previous_area/1e6, ".4f")} km²'
+            label = (f'Área MDT{format_decimal(net.previous_step)}'
+                     if net.previous_step is not None else 'Área de referencia')
+            text += f' · {label} {format_decimal(net.previous_area/1e6, ".4f")} km²'
         if not net.valid(point):
             text += '<br>Cambio de área excesivo. Revisa el ramal o cancela y elige otro punto.'
         self.info.setText(text)

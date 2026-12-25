@@ -7,7 +7,8 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 from osgeo import gdal, ogr
-from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsProject, QgsRectangle
+from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsFeature, QgsGeometry,
+                       QgsProject, QgsRectangle, QgsVectorLayer)
 from qgis.gui import QgsMapCanvas, QgsMessageBar
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QAction, QMainWindow, QPushButton
@@ -195,6 +196,59 @@ class FreeBasinChain(unittest.TestCase):
                     clear.assert_called_once()
                     climate.assert_called_once()
 
+    def _caumax_network(self, *segments):
+        layer = QgsVectorLayer('LineString?crs=EPSG:25830&field=sup:integer', 'Red 10 km²', 'memory')
+        features = []
+        for category, coordinates in segments:
+            feature = QgsFeature(layer.fields())
+            feature['sup'] = category
+            feature.setGeometry(QgsGeometry.fromWkt(f'LINESTRING ({coordinates})'))
+            features.append(feature)
+        self.assertTrue(layer.dataProvider().addFeatures(features)[0])
+        layer.updateExtents()
+        return layer
+
+    def test_caumax_class_uses_the_effective_closure_and_resolves_confluences(self):
+        from caumax_consulta.caumax_network import outlet_class
+
+        layer = self._caumax_network((1, '400000 4650000,400300 4650000'),
+                                     (2, '400300 4650000,400600 4650000'))
+        analysis = SimpleNamespace(crs_wkt=self.crs.toWkt(), cell_width=25, cell_height=25,
+                                   outlet_y=4650000, selected_x=400300, selected_y=4650000)
+        for x, expected in ((400250, 1), (400300, 2), (400350, 2), (399960, None)):
+            with self.subTest(x=x):
+                analysis.outlet_x = x
+                self.assertEqual(outlet_class(layer, analysis, self.project), expected)
+
+    def _check_free_controls(self, dialog):
+        group = dialog.resolution_group
+        layout = group.layout()
+        self.assertEqual(layout.indexOf(dialog.smoothing_status),
+                         layout.indexOf(dialog._resolution_checks_widget) + 1)
+        self.assertIs(dialog.contour_transparency.parentWidget(), dialog.cell_grid_check.parentWidget())
+        self.assertEqual(dialog._resolution_action_buttons[2:5],
+                         (dialog.d8_open_button, dialog.export_closure_button, dialog.export_button))
+        labels = {button.text() for button in group.findChildren(QPushButton)}
+        self.assertIn('Nuevo punto cierre', labels)
+        self.assertTrue(labels.isdisjoint({'Borrar', 'MDT local…', 'Afinar MDT…'}))
+        self.assertEqual(dialog.pin_button.iconSize().width(), 14)
+        modules = dialog.maximum_button.parentWidget()
+        self.assertEqual(modules.title(), 'Módulos HidroCAUMAX')
+        self.assertIs(dialog.free_rational_button.parentWidget(), modules)
+        self.assertIs(dialog.satellite_button.parentWidget(), modules)
+        self.assertIs(dialog.hydrograph_button.parentWidget(), modules)
+        self.assertEqual(dialog.layout().indexOf(modules) + 1,
+                         dialog.layout().indexOf(dialog._analysis_report_group))
+        original_size = dialog.size()
+        dialog.resize(380, original_size.height())
+        QTest.qWait(30)
+        self.assertTrue(all(button.width() >= button.minimumSizeHint().width()
+                            for button in dialog._module_buttons))
+        dialog.resize(original_size)
+        with patch.object(dialog, '_new_selection_handler', return_value=True):
+            dialog.new_selection_button.click()
+        self.assertTrue(dialog.resolution_status.isHidden())
+
     def test_active_grid_goes_to_both_tools_and_survives_reopen(self):
         from caumax_consulta import native_layers_view
         window = QMainWindow()
@@ -209,6 +263,7 @@ class FreeBasinChain(unittest.TestCase):
         plugin.free_basin_action = plugin.clark_action = plugin.satellite_action = QAction(window)
         held = set(self.project.mapLayers())
         for mock in (patch.object(native_layers_view, 'terrain_background'),
+                     patch('caumax_consulta.caumax_network.installed_network', return_value=None),
                      patch('caumax_consulta.igme_hydrogeology_controller.IgmeHydrogeologyController._calculate'),
                      patch('caumax_consulta.clc2000_controller.Clc2000Controller._calculate'),
                      patch.object(SatelliteDialog, '_reset_dates'),
@@ -225,6 +280,20 @@ class FreeBasinChain(unittest.TestCase):
             self.assertIsNone(d.findChild(QPushButton, 'HidroCAUMAXAfinarMDT'))
             self.assertIsNone(d.query.flow)
             self._check_free_tabs(d)
+            self._check_free_controls(d)
+            self.assertFalse(d.maximum_button.isEnabled())
+            self.assertFalse(d.free_rational_button.isEnabled())
+            x, y = d.analysis.outlet_x, d.analysis.outlet_y
+            line = f'{x - 100} {y},{x + 100} {y}'
+            black = self.project.addMapLayer(self._caumax_network((1, line)), False)
+            self.assertTrue(d.free_rational_button.isEnabled())
+            self.assertFalse(d.maximum_button.isEnabled())
+            self.project.removeMapLayer(black)
+            self.assertFalse(d.free_rational_button.isEnabled())
+            violet = self.project.addMapLayer(self._caumax_network((2, line)), False)
+            violet_id = violet.id()
+            self.assertTrue(d.maximum_button.isEnabled())
+            self.assertFalse(d.free_rational_button.isEnabled())
             self.assertTrue(d.report_button.isVisible())
             self.assertTrue(d.open_project_button.isVisible())
             from caumax_consulta.basin_hydrology import basin_fingerprint
@@ -311,7 +380,7 @@ class FreeBasinChain(unittest.TestCase):
             saved = d.save_project(self.directory / 'cuenca.hidrocuenca')
             plugin._release_satellite()
             plugin._close_dialogs()
-            self.project.removeMapLayers(list(set(self.project.mapLayers())-held))
+            self.project.removeMapLayers(list(set(self.project.mapLayers())-held-{violet_id}))
             for path in (self.source.dem_path, self.source.directions_path):
                 Path(path).rename(path+'.old')
             project = unpack_project(saved)

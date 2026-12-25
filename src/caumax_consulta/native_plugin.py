@@ -450,8 +450,10 @@ class NativeCaumaxPlugin(QObject):
                                          (dialog.free_rational_button, getattr(self, 'rational_menu_action', None), 'rational')):
                 if action is not None and not action.icon().isNull():
                     button.setIcon(action.icon())
-                button.setEnabled(True)
+                if tool != 'rational':
+                    button.setEnabled(True)
                 button.clicked.connect(lambda checked=False, name=tool: self._open_free_tool(dialog, name))
+            dialog._refresh_caumax_modules()
         except Exception:
             dialog.close()
             raise

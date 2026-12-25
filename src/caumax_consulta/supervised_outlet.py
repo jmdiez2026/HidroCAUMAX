@@ -1,6 +1,7 @@
 """Review an outlet on a bounded subset of the actual D8 network."""
 from dataclasses import dataclass
 import math
+from typing import Optional
 
 import numpy as np
 
@@ -40,6 +41,7 @@ class Network:
     downstream: dict
     previous_area: float
     wkt: str
+    previous_step: Optional[float] = None
 
     def upstream(self, point):
         return sorted((p for p, q in self.downstream.items() if q == point),
@@ -111,6 +113,7 @@ class ReviewSession:
 
     def __init__(self, previous_area=0):
         self.previous_area = previous_area
+        self.previous_step = None
         self.chosen = None
         self.preview = None
         self.extended_point = None
@@ -120,8 +123,9 @@ class ReviewSession:
 
     def select(self, path, selected, click, cancelled, progress):
         if self.chosen is None:
-            raise ReviewNeeded(review_network(path, selected, click, self.previous_area,
-                                              cancelled, progress))
+            network = review_network(path, selected, click, self.previous_area, cancelled, progress)
+            network.previous_step = self.previous_step
+            raise ReviewNeeded(network)
         return self.chosen
 
 

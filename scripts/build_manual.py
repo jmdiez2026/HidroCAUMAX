@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.312'
+REVISION = '1.0.313'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -92,7 +92,7 @@ CHAPTERS = [
    ('Barra principal', 'Para abrir el asistente de un tramo fluvial, ve a <b>Complementos → HidroCAUMAX → 13. Hidráulica…</b>.'),
    ('Acciones de la barra', None),
  ], [
-   ('Cuenca delineado', 'Marca la salida en el lienzo de QGIS. Desde el análisis abre Satélite, Hidrograma o Método racional.'),
+   ('Cuenca delineado', 'Marca la salida en el lienzo de QGIS. En el análisis, Módulos HidroCAUMAX reúne los accesos que admite el cierre.'),
    ('Cuenca', 'Abre el mapa de caudales máximos para más de 50 km². El Método Racional de CAUMAX 3.0 requiere un área inferior a 50 km².'),
    ('Hidrograma ModClark', 'Abre una cuenca, elige lluvia sintética o manual y guarda el episodio de Clark, ModClark o ambos en el mismo archivo .hidrocuenca.'),
    ('Satélite', 'Pulsa «Indicar con ratón (500x500m)» o «Abrir proyecto». Puedes trabajar sin abrir Análisis Cuenca.'),
@@ -849,17 +849,17 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('El <b>Relieve sombreado</b> del IGN muestra topónimos, vías y ríos. <b>Clasificación Cuencas</b> ofrece los tramos en cian y las subcuencas en rosa. Con <b>Ríos y Cuencas</b> ves las dos capas.'),
     Image(str(FIGURES / 'cierre-libre-qgis.png'), width=365, height=365*904/1536),
     para('2. Revisa el cauce y confirma', 'h2'),
-    para('La línea amarilla discontinua une la cruz del clic con el círculo del cierre. Compara <b>Área estimada</b> con <b>Área de referencia previa</b>. Usa <b>Aguas arriba</b> o <b>Aguas abajo</b> para recorrer el cauce. En una confluencia, elige el ramal. Pulsa <b>Aceptar cierre</b> o <b>Cancelar</b>.'),
+    para('La línea amarilla discontinua une la cruz del clic con el círculo del cierre. En el modo Supervisado, compara el <b>Área MDT25</b> con el <b>Área MDT100</b> cuando haya referencia. Usa <b>Aguas arriba</b> o <b>Aguas abajo</b> para recorrer el cauce. En una confluencia, elige el ramal. Confirma con el botón verde <b>Aceptar cierre</b>.'),
     para('3. Cambia la resolución en Análisis de cuenca', 'h2'),
     para('En <b>Resolución MDT</b>, marca 5 m o 2 m según la cobertura. Revisa el nuevo cierre. La cuenca activa se conserva hasta que se valida la nueva. Se descartan cuencas de menos de ocho celdas. Al afinar, el área debe quedar entre la mitad y el doble de la anterior y el solape debe cubrir al menos el 50 % de la cuenca menor.'),
     para('Pulsa <b>i</b> en <b>Red de drenaje</b> para comparar los tres procedimientos. La casilla para conservar el MDT aparece al elegir <b>Calcular desde MDT05</b> cuando ya tienes una malla de 5 m reutilizable.'),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
-    para('En el ejemplo de Artana, comprueba el área del MDT25 en <b>Morfometría</b>. Elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. La cuarta pestaña es <b>Agroclimático</b>. Abre <b>Método racional</b> desde esta ventana para calcular el caudal.'),
-    Image(str(FIGURES / 'caudal-cierre-libre.png'), width=256, height=256 * 925 / 610),
-    para('La última aplicación de la norma 5.2-IC dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. El cálculo automático exige área inferior a 50 km², Tc superior a 15 minutos y datos regionales válidos. Si cambias la lluvia, el período o el P₀, vuelve a pulsar <b>Método racional</b>. El proyecto guarda el último cálculo de la malla activa y el informe PDF identifica sus entradas.'),
-    para('Para simular otro episodio, pulsa <b>Hidrograma</b>. Puedes seguir con el pluviograma sintético o introducir lluvia manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, los dos botones de la barra general también toman esta cuenca. Comprueba el área y la resolución antes de continuar.'),
-    para('Pulsa <b>Capas de máximos</b> para consultar el SNCZI en el punto marcado y recorrer el perfil del cauce. Puede faltar el dato oficial o representar otra superficie aportante. El cálculo IC-5.2 se mantiene separado.'),
+    para('En <b>Cuenca delineado → Análisis de cuenca</b>, ajusta la transparencia junto a <b>Ver Malla</b>. Debajo verás el resumen. <b>Nuevo punto cierre</b> abre el selector. <b>Guardar cierre</b> y <b>Guardar divisoria</b> están al lado de <b>Exportar D8</b>.'),
+    Image(str(FIGURES / 'caudal-cierre-libre.png'), width=350, height=350 * 745 / 740),
+    para('En <b>Módulos HidroCAUMAX</b>, un cierre en la red negra de CAUMAX (10–50 km²) habilita <b>Método racional</b> si la divisoria activa es inferior a 50 km². En la red violeta (>50 km²), pulsa <b>Capas de máximos</b> para consultar el SNCZI y recorrer el perfil del cauce. Fuera de la red, ambos botones quedan desactivados.'),
+    para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
+    para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
 ]))
 ADDITIONS.append(('Morfología avanzada de la cuenca', [
     para('Abre <b>Morfometría → Morfología avanzada de la cuenca</b> desde cierre libre, Método racional o Caudales máximos. La vista usa la divisoria activa.'),
@@ -880,7 +880,7 @@ ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('2. Compara las alternativas de cambio climático', 'h2'),
     para('Para un periodo de 10 a 500 años, compara los dos escenarios RCP y los tres horizontes de la tabla Ccc. Comprueba qué superficie tiene dato oficial y en qué zonas se estima. Selecciona una fila y pulsa <b>Aplicar Ccc al Método Racional</b>. Si cambias de periodo, vuelve a elegir el escenario.'),
     para('3. Calcula y contrasta el resultado', 'h2'),
-    para('Pulsa <b>Método racional</b>. Comprueba el porcentaje Ccc, la lluvia corregida y el caudal. Para obtener el resultado histórico, vuelve al análisis, pulsa <b>Restaurar Ccc = 0,00 %</b> y abre otra vez el método. La lluvia de partida se conserva.'),
+    para('Abre <b>Método racional</b> desde el botón que habilita la red negra o elige <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. Comprueba el porcentaje Ccc, la lluvia corregida y el caudal. Para obtener el resultado histórico, vuelve al análisis, pulsa <b>Restaurar Ccc = 0,00 %</b> y abre otra vez el método.'),
     para('Ejemplo de Artana con MDT25', 'h2'),
     para('Con cierre en X = 734615 m e Y = 4420838 m (ETRS89 / UTM 30N), la divisoria tiene 0,76625 km². Para T = 25 años y P₀ = 8,10 mm, la lluvia de partida es 175,64 mm y el caudal es 17,42 m³/s.'),
     para('Al elegir RCP8.5 para 2071–2100, la tasa de la prueba es +13,16 %. La lluvia corregida alcanza 198,74 mm y el caudal asciende a 20,20 m³/s. Este escenario sirve para practicar la comparación. Elige el que corresponda a tu estudio.'),
@@ -896,7 +896,7 @@ ADDITIONS.append(('Un proyecto desde la divisoria hasta el hidrograma', [
     para('Satélite y simulación', 'h2'),
     para('Desde <b>Satélite</b>, aplica el P₀ supervisado al análisis que coincide en cierre, MDT y contorno. Abrir únicamente el archivo de cuenca en Satélite permite consultar la cuenca. Para modificarla, abre también su análisis. Guarda las imágenes y la revisión en el proyecto de satélite.'),
     para('En cierre libre, las pestañas de caudales y bloques se omiten. El aguacero sintético sigue disponible en Hidrograma. Con HidroMET activo, el pluviograma sintético usa el cuantil de la estación. En <b>Hidrograma</b>, revisa el P₀ y guarda el episodio en el mismo <b>.hidrocuenca</b>. Al reabrir el proyecto y pulsar Hidrograma recuperas la simulación. La lluvia manual queda aparte de los bloques sintéticos.'),
-    para('Con <b>Guardar Divisoria</b> puedes exportar el contorno, el punto indicado y el cierre. Si se puede verificar la malla, se incluyen la fila y la columna del MDT.'),
+    para('Con <b>Guardar divisoria</b> puedes exportar el contorno, el punto indicado y el cierre. Si se puede verificar la malla, se incluyen la fila y la columna del MDT.'),
 ]))
 TITLE_NAMES = ['Portada', 'Índice'] + [name for name, _, *rest in CHAPTERS + ADDITIONS]
 story = [
