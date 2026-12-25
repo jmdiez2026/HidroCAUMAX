@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.309'
+REVISION = '1.0.310'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -852,7 +852,7 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('La línea amarilla discontinua une la cruz del clic con el círculo del cierre. Compara <b>Área estimada</b> con <b>Área de referencia previa</b>. Usa <b>Aguas arriba</b> o <b>Aguas abajo</b> para recorrer el cauce. En una confluencia, elige el ramal. Pulsa <b>Aceptar cierre</b> o <b>Cancelar</b>.'),
     para('3. Cambia la resolución en Análisis de cuenca', 'h2'),
     para('En <b>Resolución MDT</b>, marca 5 m o 2 m según la cobertura. Revisa el nuevo cierre. La cuenca activa se conserva hasta que se valida la nueva. Se descartan cuencas de menos de ocho celdas. Al afinar, el área debe quedar entre la mitad y el doble de la anterior y el solape debe cubrir al menos el 50 % de la cuenca menor.'),
-    para('En <b>Red de drenaje</b>, <b>Oficial MITECO</b> sigue una red D8 ya calculada a 25 m en España. <b>Calcular desde MDT05</b> genera la red a 5 m con las cotas del terreno.'),
+    para('En <b>Red de drenaje</b>, pulsa el icono <b>i</b> para ver cómo funcionan <b>Supervisado</b>, <b>Oficial MITECO</b> y <b>Calcular desde MDT05</b>, y cuándo conviene usar cada uno.'),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('En el ejemplo de Artana, comprueba el área del MDT25 en <b>Morfometría</b>. Elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. La cuarta pestaña es <b>Agroclimático</b>. Abre <b>Método racional</b> desde esta ventana para calcular el caudal.'),

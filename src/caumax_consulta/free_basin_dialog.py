@@ -10,7 +10,7 @@ from qgis.PyQt.QtCore import QSignalBlocker, QSize, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QIcon
 from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
                                  QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar,
-                                 QSizePolicy, QVBoxLayout, QWidget)
+                                 QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsSettings,
                        QgsCoordinateTransform, QgsCsException, QgsGeometry, QgsPointXY, QgsProject,
                        QgsRasterLayer, QgsRectangle, QgsTask, QgsVectorLayer, QgsWkbTypes)
@@ -34,6 +34,11 @@ BASEMAPS = (('Google Terrain', 'p'), ('Google Road', 'm'),
 PROJECT_BASEMAPS = (('Capas de GIS', None), ('Google Satellite', 's'), ('Google Terrain', 'p'),
                     ('Google Hybrid', 'y'), ('Google Road', 'm'),
                     *((label, key) for key, (label, _) in RELIEF_SOURCES.items()))
+D8_CHOICES = (
+    ('Supervisado · 100 → 25 m · Ajustar al cauce', 'supervised'),
+    ('Oficial MITECO · 25 × 25 m (España)', 'mdd25'),
+    ('Calcular desde MDT05 · 5 × 5 m', 'mdt5'),
+)
 ICON_DIR = Path(__file__).parent / 'assets' / 'outlet'
 
 
@@ -313,13 +318,26 @@ class FreeBasinDialog(QDialog):
         sources.addWidget(QLabel('Red de drenaje', self))
         self.d8_source = QComboBox(self)
         self.d8_source.setObjectName('HidroCAUMAXD8Source')
-        self.d8_source.addItem('Supervisado · 100 → 25 m · Ajustar al cauce', 'supervised')
-        self.d8_source.addItem('Oficial MITECO · 25 × 25 m (España)', 'mdd25')
-        self.d8_source.addItem('Calcular desde MDT05 · 5 × 5 m', 'mdt5')
+        for label, key in D8_CHOICES:
+            if project_canvas:
+                self.d8_source.addItem(picker_icon(f'd8-{key}'), label, key)
+            else:
+                self.d8_source.addItem(label, key)
         if not project_canvas:
             self.d8_source.addItem('Red D8 local · 5 × 5 m o 25 × 25 m', 'local_d8')
             self.d8_source.addItem('Calcular desde MDT25 · 25 × 25 m', 'mdt25')
         sources.addWidget(self.d8_source)
+        if project_canvas:
+            self.d8_source.setIconSize(QSize(17, 17))
+            self.d8_help = QToolButton(self.source_row)
+            self.d8_help.setObjectName('HidroCAUMAXAyudaD8')
+            self.d8_help.setIcon(picker_icon('d8-info'))
+            self.d8_help.setIconSize(QSize(18, 18))
+            self.d8_help.setAutoRaise(True)
+            self.d8_help.setAccessibleName('Ayuda de Red de drenaje')
+            self.d8_help.setToolTip('Comparar las opciones de Red de drenaje')
+            self.d8_help.clicked.connect(self._show_d8_help)
+            sources.addWidget(self.d8_help)
         self.d8_file = QPushButton('Elegir ráster D8…', self)
         self.d8_file.clicked.connect(self._choose_d8_file)
         sources.addWidget(self.d8_file)
@@ -521,6 +539,15 @@ class FreeBasinDialog(QDialog):
         QgsSettings().setValue('HidroCAUMAX/continuousD8ModeV2', mode)
         self.d8_file.setVisible(mode == 'local_d8')
         self.d8_file.setToolTip(self._d8_path or 'Direcciones Esri D8 en su malla nativa, con toda la cabecera.')
+
+    def _show_d8_help(self):
+        from .outlet_drainage_help import DrainageHelpDialog
+
+        guide = DrainageHelpDialog(self)
+        try:
+            guide.exec_()
+        finally:
+            guide.deleteLater()
 
     def _set_pick(self, enabled):
         self._set_mode(self.pick_button if enabled else self.pan_button)

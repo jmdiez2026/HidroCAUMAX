@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- **Red de drenaje** muestra un engranaje para **Supervisado**, un edificio público para **Oficial MITECO** y una lupa sobre la malla para **Calcular desde MDT05**. Pulsa **i** para abrir la guía ilustrada y comparar el delineado directo con el refinado.
+
 - En **Cuenca delineado**, los pasos tienen encabezados en negrita y las dos frases del segundo paso quedan alineadas. Los botones de cierre son verdes y más bajos. En **Análisis de cuenca**, la resolución se elige directamente en **Resolución MDT**. **Red de drenaje** ofrece **Supervisado**, **Oficial MITECO** y **Calcular desde MDT05**.
 
 - **Cuenca delineado** abre en la esquina superior derecha de la ventana de QGIS. **Vista inicial** encuadra España peninsular. El mapa empieza en **Desplazar**. Pulsa **Con el ratón** para marcar el cierre y **Esc** para volver a la mano. **Clasificación Cuencas** muestra los tramos en cian y las subcuencas en rosa desde el WMS del MITECO. El fondo admite las capas del proyecto, Google y los relieves del IGN y Esri.

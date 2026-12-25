@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from qgis.PyQt.QtCore import QEvent, QPoint, Qt
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QLabel, QMainWindow, QPushButton
+from qgis.PyQt.QtWidgets import QLabel, QMainWindow, QPushButton, QTextBrowser
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsPointXY,
                        QgsProject, QgsRectangle, QgsVectorLayer)
 from qgis.gui import QgsLayerTreeMapCanvasBridge, QgsMapCanvas, QgsMapToolPan
@@ -142,6 +142,21 @@ class ProjectMapPickerTests(unittest.TestCase):
         QTest.keyClick(self.canvas.viewport(),Qt.Key_Escape)
         self.assertIs(self.canvas.mapTool(),d._pan_tool)
         self.assertTrue(d.isVisible())
+
+    def test_drainage_choices_show_icons_and_open_the_illustrated_guide(self):
+        d = self.dialog
+        self.assertTrue(all(not d.d8_source.itemIcon(i).isNull() for i in range(d.d8_source.count())))
+        self.assertFalse(d.d8_help.icon().isNull())
+        opened = []
+        with patch('caumax_consulta.outlet_drainage_help.DrainageHelpDialog.exec_',
+                   new=lambda guide: opened.append(guide)):
+            d.d8_help.click()
+        self.assertEqual(len(opened), 1)
+        document = opened[0].findChild(QTextBrowser)
+        for label in ('Supervisado', 'Oficial MITECO', 'Calcular desde MDT05', 'Resolución MDT'):
+            self.assertIn(label, document.toPlainText())
+        self.assertIn('guia-red-de-drenaje.png', document.toHtml())
+        self.assertEqual(d.d8_source.currentData(), 'supervised')
 
     def test_classification_visibility_retains_project_layers(self):
         d = self.dialog
