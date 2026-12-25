@@ -9,6 +9,7 @@ from qgis.PyQt.QtGui import QColor
 from qgis.core import (QgsColorRampShader, QgsDataProvider, QgsProject, QgsRasterLayer,
                        QgsRasterShader, QgsSingleBandPseudoColorRenderer)
 from .layer_order import EXPORT_OWNER_PROPERTY
+from .map_canvas import register_layer
 
 
 MAPS = ('Extensión del agua', 'Calado (m)', 'Velocidad media (m/s)')
@@ -119,7 +120,7 @@ class ReachMap:
             layer.setRenderer(_renderer(layer, index, self.limits[index]))
             if adding:
                 layer.setCustomProperty(EXPORT_OWNER_PROPERTY, 'HidroCAUMAX')
-                self.project.addMapLayer(layer, False)
+                register_layer(self.project, layer, False)
                 self.ids.append(layer.id())
                 self.group.addLayer(layer).setExpanded(False)
             layer.triggerRepaint()

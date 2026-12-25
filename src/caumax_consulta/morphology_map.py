@@ -151,9 +151,6 @@ class BasinMap(QWidget):
         self.dialog.preview_row(None)
         super().leaveEvent(event)
 
-    def mouseDoubleClickEvent(self,event):
-        self.fit()
-
     def showEvent(self,event):
         self.refresh()
 
@@ -173,8 +170,6 @@ class BasinMap(QWidget):
         d = self.dialog
         if d.background.currentData()=='3d' and self.in_context:
             self.in_context = False
-            self.offset = QPointF()
-            self.zoom = 1.
         if d.data and d.background.currentData()=='satellite':
             self.message = 'Cargando Google Satellite…'
             self.timer.start(220)

@@ -19,6 +19,7 @@ from .generated_cleanup import register_dataset
 from .igme_hydrogeology_source import IGME_ATTRIBUTION
 from .storage_layout import results_directory
 from .working_crops import remove_vector_crop, track_working_crop
+from .map_canvas import register_layer
 
 
 _BUFFER_METRES = 500
@@ -310,7 +311,7 @@ class IgmeHydrogeologyController(QObject):
         layer.setAttributionUrl(_CATALOG)
         layer.setCustomProperty(IGME_OWNER, kind)
         _style(layer, features, buffer=is_buffer)
-        self.project.addMapLayer(layer, False)
+        register_layer(self.project, layer, False)
         above = root.findLayer(self._layers.get('basin', '')) if is_buffer else None
         position = root.children().index(above) + 1 if above in root.children() else 0
         root.insertLayer(position, layer).setExpanded(False)

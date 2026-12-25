@@ -4,7 +4,7 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 [Manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.313**. -->
+<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.314**. -->
 
 ## Novedades de la versión 1.0.5
 
@@ -62,6 +62,10 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 ## P₀ con SIOSE AR
 
+Los recortes de P₀ se cargan como GeoTIFF en milímetros. El nombre de la capa indica el origen y el grupo hidrológico empleado, con el prefijo **HidroCAUMAX · Umbral Po interno**. Los sufijos son **CLC-IGME**, **CLC-HYSOGs**, **SIOSE-IGME** y **SIOSE-HYSOGs**.
+
+En SIOSE, **Editar** abre el editor del ráster celda a celda. **Rampa → Escala común de P₀…** permite comparar las fuentes con la misma paleta y límites en milímetros. Los polígonos del WFS quedan disponibles en el árbol de capas como inventario de partida.
+
 En **Umbral Po**, marca **HidroCAUMAX SIOSE-AR**. Si el servicio del IGN interrumpe la descarga, pulsa **Reintentar P₀**. El complemento conserva las páginas verificadas y vuelve a aumentar el tamaño de las peticiones cuando el servicio se recupera. Los recortes incompletos siguen pendientes hasta comprobar su cobertura.
 
 En **Ajustar uso**, revisa la campaña del cultivo declarado y el origen de la propuesta. En los herbáceos, una declaración SIGPAC por sí sola conserva la hipótesis inicial. Si coincide con la familia CLC2018, el resultado sigue siendo provisional. La tabla distingue la superficie a la que se asignan **0 mm en A, B, C y D**. Descuenta la franja exterior y pondera cada componente por su porcentaje en el polígono.
@@ -79,7 +83,7 @@ En **Satélite**, termina la supervisión y utiliza **Generar capa P₀ supervis
 - **Cortina**, **Lado a lado**, **P₀ inicial** y **P₀ supervisado** comparten escala y ampliación. En **Diferencia** los valores negativos indican que el umbral ha descendido.
 - **Zona** permite analizar la cuenca, la zona quemada y el resto cuando tienen superficie. Las medias ponderan el área válida común. Las celdas que cruzan el perímetro contribuyen a cada zona según el área que ocupan. **Tolerancia** fija el intervalo considerado estable en el resumen y en el CSV.
 - **Guardar P₀ inicial (.tif)** y **Guardar P₀ supervisado (.tif)** conservan toda la cuenca, la referencia espacial, la malla y los valores sin datos. Se puede guardar antes de adoptar el cambio.
-- Para cambiar el valor aplicado, pulsa **Aplicar P₀ supervisado** y confirma. Al finalizar el reprocesado, **Umbral Po** muestra la nueva media y QGIS activa **Umbral Po interno // Reclasificado · Recorte cuenca** en **HidroCAUMAX · Umbral Po**. La rampa de ceniza, rojos, ámbar y verdes representa el umbral en milímetros. Consulta la severidad del incendio en dNBR. Al restaurar el escenario inicial se recupera la paleta habitual.
+- Para cambiar el valor aplicado, pulsa **Aplicar P₀ supervisado** y confirma. Al finalizar el reprocesado, **Umbral Po** muestra la nueva media y QGIS activa la capa **Umbral Po interno CLC** con el sufijo **Reclasificado** en **HidroCAUMAX · Umbral Po**. La rampa de ceniza, rojos, ámbar y verdes representa el umbral en milímetros. Consulta la severidad del incendio en dNBR. Al restaurar el escenario inicial se recupera la paleta habitual.
 
 Al guardar el proyecto tras aplicar el P₀ supervisado, se conservan el perímetro, las fechas y la media revisada. El proyecto portátil **.hidrocuenca** incluye también el ráster. Para recuperar una revisión de una sesión anterior, usa **Abrir**, selecciona el ZIP o el archivo **revision.json** y vuelve a aplicar el P₀ en la misma cuenca.
 
@@ -144,7 +148,7 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-<!-- La versión v1.0.313 se distribuye -->
+<!-- La versión v1.0.314 se distribuye -->
 El complemento se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
@@ -152,12 +156,12 @@ El complemento se distribuye en el canal **estable** (`experimental=False`). El 
 Si ya usas HidroCAUMAX, pulsa **Actualizar** en su barra de herramientas de QGIS. El complemento oficial CAUMAX se instala y administra por separado.
 
 <!--
-Descargas de la versión **v1.0.313**:
+Descargas de la versión **v1.0.314**:
 -->
 **Descargas para la versión 1.0.5**
 
 - [Instalador de Windows con desinstalador (1.0.292)](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.292/HidroCAUMAX_v1_0_292_Setup.exe).
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.313/HidroCAUMAX_v1_0_313.zip).
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.314/HidroCAUMAX_v1_0_314.zip).
 
 **Instalación y desinstalación en Windows**
 
@@ -243,7 +247,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.313
+python scripts/build_release.py --output dist --tag v1.0.314
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -251,8 +255,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_313.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.313 --reuse-zip dist/HidroCAUMAX_v1_0_313.zip --installer dist/HidroCAUMAX_v1_0_313_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_314.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.314 --reuse-zip dist/HidroCAUMAX_v1_0_314.zip --installer dist/HidroCAUMAX_v1_0_314_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

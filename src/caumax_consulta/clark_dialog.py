@@ -24,6 +24,7 @@ from .clark_rain_table import RainTable,RainPreview
 from .clark_time_area import group_area
 from .clark_compare import ComparisonPanel
 from .clark_animation import AnimationPanel
+from .map_canvas import register_layer
 
 
 def _datetime(widget):
@@ -1659,7 +1660,7 @@ class ClarkDialog(QDialog):
                     return
                 layer.setCustomProperty('HidroCAUMAX/clark_modclark',True)
                 layer.setCustomProperty(EXPORT_OWNER_PROPERTY,'HidroCAUMAX')
-                project.addMapLayer(layer,False)
+                register_layer(project, layer, False)
                 group.insertLayer(0,layer)
             maximum=max(1e-9,maximum)
             ramp=QgsColorRampShader(0.,maximum)
@@ -1763,7 +1764,7 @@ class ClarkDialog(QDialog):
                 layer.setCustomProperty('HidroCAUMAX/clark_modclark',True)
                 from .layer_order import EXPORT_OWNER_PROPERTY
                 layer.setCustomProperty(EXPORT_OWNER_PROPERTY,'HidroCAUMAX')
-                project.addMapLayer(layer,False)
+                register_layer(project, layer, False)
                 node=group.insertLayer(0,layer);node.setExpanded(False);node.setItemVisibilityChecked(checked)
         if (folder/'ki_modclark_h.tif').is_file():
             layer=QgsRasterLayer(str(folder/'ki_modclark_h.tif'),'HidroCAUMAX · ModClark (distribuido) · Kᵢ (h)')
@@ -1771,14 +1772,13 @@ class ClarkDialog(QDialog):
                 layer.setCustomProperty('HidroCAUMAX/clark_modclark',True)
                 from .layer_order import EXPORT_OWNER_PROPERTY
                 layer.setCustomProperty(EXPORT_OWNER_PROPERTY,'HidroCAUMAX')
-                project.addMapLayer(layer,False)
+                register_layer(project, layer, False)
                 group.insertLayer(0,layer).setItemVisibilityChecked(False)
         if loaded:
             group.setItemVisibilityChecked(True)
             if active_layer is not None and hasattr(self.iface,'setActiveLayer'):
                 self.iface.setActiveLayer(active_layer)
             if active_layer is not None and hasattr(self.iface,'mapCanvas'):
-                self.iface.mapCanvas().setExtent(active_layer.extent())
                 self.iface.mapCanvas().refresh()
         self.status.setText('Isocronas cargadas directamente en QGIS. Las de Clark (discreto) son orientativas, no tiempos físicos.' if loaded else 'No se pudo cargar ninguna capa de isocronas.')
 

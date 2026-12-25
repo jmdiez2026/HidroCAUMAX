@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from osgeo import gdal, ogr, osr
 from qgis.core import QgsTask
+from .map_canvas import register_layer
 
 
 PO_EXPORT_FILENAME = 'Umbral Escorrentia Po.tif'
@@ -42,6 +43,13 @@ BUFFER_METRES_PROPERTY = 'HidroCAUMAX/hydrology_buffer_metres'
 CLIP_VIEW_FILES_PROPERTY = 'HidroCAUMAX/hydrology_clip_view_files'
 K_RENDERER_METADATA = 'HIDROCAUMAX_K_RENDERER_XML'
 PO_KINDS = ('po', 'po500', 'po_internal')
+SOIL_METHOD_METADATA = 'HIDROCAUMAX_SOIL_METHOD'
+SOIL_METHOD_PROPERTY = 'HidroCAUMAX/soil_method'
+
+
+def internal_po_layer_name(land_cover, method):
+    soil = {'igme': 'IGME', 'hysogs': 'HYSOGs'}.get(method)
+    return 'HidroCAUMAX · Umbral Po interno ' + land_cover + (f'-{soil}' if soil else '')
 
 
 def po_filename_for_grid(filename, raster_path):
@@ -206,6 +214,8 @@ def clip_po_to_basin(source_path, geometry_wkb, basin_crs_wkt, destination,
                         result.SetMetadataItem(key, value)
             result.SetMetadataItem('HIDROCAUMAX_PRODUCT', {'po': 'PO_BASIN_CLIP', 'po500': 'PO_BASIN_CLIP', 'po_internal': 'PO_INTERNAL_CLIP', 'pd': 'PD_BASIN_CLIP', 'k': 'K_BASIN_CLIP', 'r': 'R_BASIN_CLIP', 'ccc': 'CCC_BASIN_CLIP'}[kind])
             result.SetMetadataItem('HIDROCAUMAX_SOURCE', source)
+            if kind == 'po_internal' and (method := src.GetMetadataItem(SOIL_METHOD_METADATA)):
+                result.SetMetadataItem(SOIL_METHOD_METADATA, method)
             result.SetMetadataItem('HIDROCAUMAX_BASIN_FINGERPRINT',
                                    basin_clip_fingerprint(geometry_wkb, basin_crs_wkt))
             if buffer_metres:
@@ -542,7 +552,7 @@ def _store_k_renderer(path, xml):
 def publish_clipped_raster(path, kind='po', period=None, project=None, *,
                            register_generated=True, replace_previous=True,
                            view_geometry=None, show_buffer=True, style_limits=None,
-                           view_mdt_metres=None):
+                           view_mdt_metres=None, soil_method=None):
     """Show a generated or restored TIFF; register only newly generated files.
 
     A user-chosen exported GeoTIFF reopened from saved JSON must never be
@@ -555,7 +565,7 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         raise ValueError('El producto ráster no está identificado.')
     name = ('HidroCAUMAX · Umbral P₀ · Recorte cuenca' if kind == 'po' else
             'HidroCAUMAX · Umbral P₀ MITECO 500 m · Recorte cuenca' if kind == 'po500' else
-            'HidroCAUMAX · Umbral P₀ interno · Recorte cuenca' if kind == 'po_internal' else
+            internal_po_layer_name('CLC', soil_method) if kind == 'po_internal' else
             'HidroCAUMAX · Torrencialidad K (I1/Id) · Recorte cuenca' if kind == 'k' else
             'HidroCAUMAX · Erosividad R-USLE · Recorte cuenca' if kind == 'r' else
             'HidroCAUMAX · Ccc CEDEX · Recorte cuenca' if kind == 'ccc' else
@@ -566,6 +576,9 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     if dataset is None:
         raise ValueError('QGIS no puede abrir el ráster recortado.')
     edited = dataset.GetMetadataItem('HIDROCAUMAX_EDITED') == '1'
+    if kind == 'po_internal':
+        soil_method = dataset.GetMetadataItem(SOIL_METHOD_METADATA) or soil_method
+        name = internal_po_layer_name('CLC', soil_method)
     fingerprint = dataset.GetMetadataItem('HIDROCAUMAX_BASIN_FINGERPRINT')
     buffer_metres = crop_buffer_metres(dataset)
     buffered = buffer_metres > 0
@@ -591,6 +604,11 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
                      existing.customProperty('HidroCAUMAX/return_period') == int(period))):
             existing_node = project.layerTreeRoot().findLayer(existing.id())
             if existing_node is not None:
+                if kind == 'po_internal' and soil_method:
+                    existing.setCustomProperty(SOIL_METHOD_PROPERTY, soil_method)
+                    if existing.name().startswith(('HidroCAUMAX · Umbral P₀ interno',
+                                                   'HidroCAUMAX · Umbral Po interno CLC')):
+                        existing.setName(name + ' · Editado' if edited else name)
                 if kind in PO_KINDS:
                     existing.setCustomProperty(BUFFER_METRES_PROPERTY, buffer_metres)
                 if edited:
@@ -639,6 +657,8 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         raise ValueError('QGIS no puede abrir el ráster recortado.')
     if kind in PO_KINDS:
         layer.setCustomProperty(BUFFER_METRES_PROPERTY, buffer_metres)
+    if kind == 'po_internal' and soil_method:
+        layer.setCustomProperty(SOIL_METHOD_PROPERTY, soil_method)
     if view_files:
         layer.setCustomProperty(CLIP_PATH_PROPERTY, str(Path(path).absolute()))
         layer.setCustomProperty(BUFFER_BAND_PROPERTY, 2)
@@ -676,7 +696,7 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     if kind == 'pd':
         layer.setCustomProperty('HidroCAUMAX/return_period', int(period))
     set_buffer_visible(layer, show_buffer)
-    project.addMapLayer(layer, False)
+    register_layer(project, layer, False)
     if kind in ("po", "po500", "po_internal"):
         from .po_layer_group import insert
         node = insert(project, layer)

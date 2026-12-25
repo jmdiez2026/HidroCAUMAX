@@ -12,6 +12,7 @@ from qgis.PyQt.QtWidgets import (QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel,
 
 from .chart_export import ChartExport
 from .chart_workbook import Chart, Series
+from .map_canvas import register_layer
 
 
 def _set_contour_labeling(layer, interval, features, enabled):
@@ -676,7 +677,7 @@ class HypsometricWidget(QWidget):
         project = QgsProject.instance()
         root = project.layerTreeRoot()
         layer_id = layer.id()
-        if project.addMapLayer(layer, False) is None:
+        if register_layer(project, layer, False) is None:
             return False
         try:
             group = _hypsometry_group(root)

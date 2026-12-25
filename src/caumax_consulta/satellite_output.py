@@ -14,6 +14,7 @@ from .satellite_stats import summarize, weather_observation
 from . import satellite_difference
 
 from .satellite_palettes import DELTA, INDEX, WATER, palette
+from .map_canvas import register_layer
 
 NODATA = -9999.
 DEFAULT_TOLERANCE = .05
@@ -412,7 +413,7 @@ def publish(result, project=None, *, replace_previous=True):
     group.setCustomProperty(PRODUCT, product['id'])
     try:
         for i, layer in enumerate(layers):
-            if not project.addMapLayer(layer, False):
+            if not register_layer(project, layer, False):
                 raise ValueError('No se pudo incorporar la capa a QGIS.')
             node = group.addLayer(layer)
             node.setItemVisibilityChecked(i == 0)

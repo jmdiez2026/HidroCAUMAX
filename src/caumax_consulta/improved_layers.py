@@ -4,6 +4,7 @@ from pathlib import Path
 from qgis.core import QgsProject, QgsProviderRegistry, QgsProviderSublayerDetails, QgsVectorLayer, QgsWkbTypes
 
 from .improved_storage import export_directory, _plain, PO_CAUMAX_FILENAME, PO_FILENAME
+from .map_canvas import register_layer
 
 
 GROUP_NAME = 'HidroCAUMAX mejoradas'
@@ -100,7 +101,7 @@ def load_improved_layers(project=None):
                     if isinstance(layer, QgsVectorLayer) and layer.geometryType() == QgsWkbTypes.LineGeometry:
                         from .drainage_layers import network_symbol
                         layer.renderer().setSymbol(network_symbol())
-                    project.addMapLayer(layer, False)
+                    register_layer(project, layer, False)
                     node = group.addLayer(layer)
                     known[key] = node
                 node.setItemVisibilityChecked(path.name.casefold() == VISIBLE_FILE.casefold())

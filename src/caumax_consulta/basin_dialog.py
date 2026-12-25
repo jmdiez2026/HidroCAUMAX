@@ -3000,6 +3000,9 @@ class BasinDialog(QDialog):
         geometry = (self.analysis.geometry_wkb, self.analysis.crs_wkt)
         visible = (kind not in ('po', 'po500') and self._clip_uses_improved_mdt()
                    if use_buffer_default else widget.buffer_visible(kind))
+        if kind == 'po_internal':
+            info = (widget.snapshot() or {}).get('po_internal_info') or {}
+            options.setdefault('soil_method', info.get('soil_method'))
         layer = publish_clipped_raster(path, kind, period, view_geometry=geometry,
                                        show_buffer=visible, view_mdt_metres=self._po_reference_view_mdt(kind), **options)
         widget.set_clip_buffer_available(kind, layer.customProperty(BUFFER_BAND_PROPERTY, 0),
@@ -3040,10 +3043,13 @@ class BasinDialog(QDialog):
             layer.setName(f'HidroCAUMAX · P₀ externo · {name} · Recorte cuenca')
         if self._supervised_po_clip(kind):
             from .po_layer_group import place
+            from .po_clip import internal_po_layer_name, SOIL_METHOD_PROPERTY
             # This palette describes the supervised raster only. Leave the user's
             # normal palette and fixed limits intact for the original scenario.
             apply_raster_style(layer, kind=kind, key='burned')
-            layer.setName('Umbral Po interno // Reclasificado · Recorte cuenca')
+            soil_method = layer.customProperty(SOIL_METHOD_PROPERTY, '')
+            layer.setName(internal_po_layer_name('CLC', soil_method) + ' · Reclasificado'
+                          if soil_method else 'Umbral Po interno // Reclasificado · Recorte cuenca')
             layer.setCustomProperty('HidroCAUMAX/po_supervised', True)
             metadata = layer.metadata()
             metadata.setAbstract('Umbral de escorrentía P₀ en mm tras la supervisión del incendio. '
@@ -3092,6 +3098,17 @@ class BasinDialog(QDialog):
 
     def _reset_clip_scale(self, kind):
         self._change_clip_style(kind, self._clip_styles[kind]['key'], None)
+
+    def set_common_po_scale(self, key, limits):
+        for kind in ('po', 'po500', 'po_internal'):
+            self._clip_styles[kind] = {'key': key, 'fixed_range': list(limits)}
+            self.basin_hydrology_widget.set_clip_scale(kind, limits)
+            layer = self._active_clip_layer(kind)
+            if layer is not None:
+                self._apply_clip_style(layer, kind)
+        self._map_data = {}
+        self._restored = False
+        self._cache_variant_state()
 
     def _change_clip_style(self, kind, key, fixed_range):
         from .po_style import apply_raster_style

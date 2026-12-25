@@ -17,13 +17,14 @@ from qgis.PyQt.QtXml import QDomDocument
 from qgis.core import (
     QgsCategorizedSymbolRenderer, QgsCoordinateReferenceSystem, QgsGeometry, QgsHillshadeRenderer,
     QgsLayerTreeGroup, QgsMultiBandColorRenderer, QgsPalettedRasterRenderer,
-    QgsRasterLayer, QgsReadWriteContext, QgsRectangle, QgsSingleBandGrayRenderer,
+    QgsRasterLayer, QgsReadWriteContext, QgsSingleBandGrayRenderer,
     QgsSingleBandPseudoColorRenderer, QgsSingleSymbolRenderer,
     QgsVectorFileWriter, QgsVectorLayer,
 )
 
 from .basin_archive import OWNERS, _primitive
 from .delineation_cleanup import OWNER_PROPERTIES
+from .map_canvas import register_layer
 
 _PREFIX = 'HidroCAUMAX/'
 _ORIGINAL = _PREFIX + 'project_original_id'
@@ -612,7 +613,7 @@ def restore_map(project, data, iface=None, *, folder=None):
     for info, existing, candidate in prepared:
         parent = root if info['group'] is None else groups[info['group']]
         if existing is None:
-            layer = project.addMapLayer(candidate, False)
+            layer = register_layer(project, candidate, False)
             node = None
         else:
             layer = existing
@@ -633,14 +634,6 @@ def restore_map(project, data, iface=None, *, folder=None):
     merge_groups(project)
 
     canvas = _canvas(iface)
-    if data['crs']:
-        crs = QgsCoordinateReferenceSystem(data['crs'])
-        if crs.isValid():
-            project.setCrs(crs)
-            if canvas is not None:
-                canvas.setDestinationCrs(crs)
-    if canvas is not None and data['extent'] is not None:
-        canvas.setRotation(data['rotation'])
-        canvas.setExtent(QgsRectangle(*data['extent']))
+    if canvas is not None:
         canvas.refresh()
     return restored

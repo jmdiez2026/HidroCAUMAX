@@ -22,6 +22,7 @@ from .po_clip import (CLIP_VIEW_FILES_PROPERTY, PoClipTask, discard_crop_output,
                       export_clipped_raster, publish_clipped_raster)
 from .storage_layout import results_directory
 from .working_crops import retire_working_crop, track_working_crop
+from .map_canvas import register_layer
 
 OWNER = 'HidroCAUMAX/climate_ccc'
 TITLE = 'Efecto del Cambio Climático (CEDEX)'
@@ -673,7 +674,7 @@ class ClimateCedexPanel(QGroupBox):
             apply_ccc_style(layer, DEFAULT_RAMP)
             layer.setCustomProperty(OWNER, self._token)
             project = QgsProject.instance()
-            project.addMapLayer(layer, False)
+            register_layer(project, layer, False)
             node = project.layerTreeRoot().insertLayer(0, layer)
             if node is None:
                 raise RuntimeError('No se pudo incorporar la capa Ccc al mapa.')

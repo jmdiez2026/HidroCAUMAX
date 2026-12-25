@@ -1,4 +1,4 @@
-"""Native load command gets one overview; other navigation stays untouched."""
+"""Native load command adds styled layers without moving the map."""
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -7,14 +7,14 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import QAction
-from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
+from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem,
                        QgsProject, QgsRectangle, QgsVectorLayer, QgsUnitTypes,
                        QgsCategorizedSymbolRenderer, QgsRendererCategory,
                        QgsLineSymbol, QgsRenderContext)
 from qgis.gui import QgsMapCanvas
 import qgis.utils
 
-from caumax_consulta.native_layers_view import (IBERIA_BOUNDS, NativeLayersView, terrain_background,
+from caumax_consulta.native_layers_view import (NativeLayersView, terrain_background,
     TERRAIN_PROPERTY, style_query_network, NETWORK_PINK, NETWORK_LINE_WIDTH_MM,
     NETWORK_STYLE_REVISION)
 
@@ -62,19 +62,13 @@ class NativeLayersViewTests(unittest.TestCase):
             self.project.addMapLayer(self.layer, False)
             self.group.addLayer(self.layer)
 
-    def test_load_frames_iberia_after_loader_without_changing_crs_or_layers(self):
+    def test_load_keeps_the_current_extent_and_crs(self):
         self.bridge.start()
         self.assertEqual(self.canvas.extent(), self.original)
         self.action.trigger()
         self.app.processEvents()
         self.assertEqual(self.loaded, 1)
-        transform = QgsCoordinateTransform(QgsCoordinateReferenceSystem('EPSG:4326'),
-            self.canvas.mapSettings().destinationCrs(), self.project)
-        target = transform.transformBoundingBox(QgsRectangle(*IBERIA_BOUNDS))
-        actual = self.canvas.extent()
-        self.assertTrue(actual.contains(target))
-        self.assertAlmostEqual(actual.center().x(), target.center().x(), places=4)
-        self.assertAlmostEqual(actual.center().y(), target.center().y(), places=4)
+        self.assertEqual(self.canvas.extent(), self.original)
         self.assertEqual(self.canvas.mapSettings().destinationCrs().authid(), 'EPSG:25830')
         self.assertIs(self.project.mapLayer(self.layer.id()), self.layer)
 
@@ -109,7 +103,7 @@ class NativeLayersViewTests(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(self.canvas.extent(), expected)
 
-    def test_disabled_bridge_cancels_queued_zoom_and_keeps_native_loader(self):
+    def test_stopping_bridge_keeps_native_loader(self):
         self.bridge.start()
         self.action.trigger()
         self.bridge.stop()

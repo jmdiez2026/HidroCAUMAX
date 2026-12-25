@@ -143,16 +143,16 @@ class CropMapTool(QgsMapTool):
             self._highlight = None
         self._render_polygons()
 
-    def highlight_polygon(self, sequence, locate=False):
+    def highlight_polygon(self, sequence):
         self._highlight = sequence
-        self._render_polygons(locate=locate)
+        self._render_polygons()
 
     def set_follow_edge(self, checked):
         if self._draft is not None:
             self._draft.toggle(bool(checked))
             self._render_polygons()
 
-    def _render_polygons(self, preview=(), marker=None, locate=False):
+    def _render_polygons(self, preview=(), marker=None):
         if self._draft is None or self._disposed or sip.isdeleted(self._canvas):
             return
         active = self._polygon_mode and self.isActive()
@@ -164,8 +164,7 @@ class CropMapTool(QgsMapTool):
         if overlay is None or sip.isdeleted(overlay):
             self._polygon_overlay = overlay = register_overlay(self._canvas,
                 CropPolygonOverlay(self._canvas, self._native_crs, self._grid_transform))
-        overlay.render(self._polygons, self._highlight, active, self._draft.points,
-                       preview, marker, locate)
+        overlay.render(self._polygons, self._highlight, active, self._draft.points, preview, marker)
 
     def clear_polygon(self):
         if self._draft is not None:

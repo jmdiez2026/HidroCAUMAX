@@ -143,9 +143,9 @@ class PoPolygonHistory(PolygonHistoryPanel):
         after = _label(_read_values(row['after'], count))
         return before, after, f'P₀ · {before} → {after} mm', None
 
-    def select(self, locate=False):
-        row = super().select(locate)
-        self.dialog._map_tool.highlight_polygon(row['sequence'] if row else None, locate)
+    def select(self):
+        row = super().select()
+        self.dialog._map_tool.highlight_polygon(row['sequence'] if row else None)
 
     def refresh(self):
         previous = self.current()

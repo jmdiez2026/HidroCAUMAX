@@ -4,7 +4,7 @@ from uuid import uuid4
 import numpy as np
 from osgeo import gdal
 from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException,
-                       QgsProject, QgsRasterLayer, QgsRectangle)
+                       QgsProject, QgsRasterLayer)
 from qgis.gui import QgsMapTool
 from qgis.PyQt.QtWidgets import QToolTip
 from qgis.PyQt.QtCore import QPoint, QRectF, Qt, QTimer
@@ -16,6 +16,7 @@ from .morphology_relief import image
 from .storage_layout import results_directory
 from .morphology_geomorphons import GEOMORPHONS
 from .pfafstetter import MODE
+from .map_canvas import register_layer
 
 
 def render_plan(dialog, destination):
@@ -161,7 +162,7 @@ class MorphologyLayer:
             except (RuntimeError, ValueError, OSError) as exc:
                 d.status.setText('No se pudo actualizar la capa. '+str(exc))
 
-    def show(self, focus=True):
+    def show(self, activate=True):
         self.timer.stop()
         d = self.dialog
         project = QgsProject.instance()
@@ -196,7 +197,7 @@ class MorphologyLayer:
             layer = QgsRasterLayer(str(path),name,'gdal')
             if not layer.isValid():
                 raise ValueError('GeoTIFF de morfología no válido.')
-            project.addMapLayer(layer,False)
+            register_layer(project, layer, False)
             root.insertLayer(0,layer)
             self.layer_id = layer.id()
         elif layer.source()!=str(path):
@@ -204,22 +205,20 @@ class MorphologyLayer:
             layer.setName(name)
             layer.triggerRepaint()
         node = root.findLayer(layer.id())
-        if node and focus:
+        if node and activate:
             node.setItemVisibilityCheckedParentRecursive(True)
         base = root.findLayer(self.satellite_id) if self.satellite_id else None
         if mode=='satellite' and not base and node:
             xyz = satellite()
-            project.addMapLayer(xyz,False)
+            register_layer(project, xyz, False)
             parent = node.parent()
             base = parent.insertLayer(parent.children().index(node)+1,xyz)
             self.satellite_id = xyz.id()
         if base:
             base.setItemVisibilityChecked(mode=='satellite')
-        if focus:
-            transform = QgsCoordinateTransform(layer.crs(),canvas.mapSettings().destinationCrs(),project)
-            canvas.setExtent(transform.transformBoundingBox(QgsRectangle(layer.extent())))
+        if activate:
             if hasattr(d.basin.iface,'setActiveLayer'):
                 d.basin.iface.setActiveLayer(layer)
             d.qgis.setText('Ver en QGIS ✓')
-            d.qgis.setToolTip('Capa vinculada en planta. Pulsa de nuevo para centrarla en QGIS.')
+            d.qgis.setToolTip('Capa en planta vinculada a la selección de morfología.')
         canvas.refresh()

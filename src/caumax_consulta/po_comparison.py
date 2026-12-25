@@ -7,6 +7,7 @@ from qgis.PyQt.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QSizePolicy, QSl
 from qgis.core import Qgis, QgsDataSourceUri, QgsProject, QgsRasterLayer
 
 from .layer_transparency import LayerTransparency
+from .map_canvas import register_layer
 
 
 def install_row(widget):
@@ -91,7 +92,7 @@ def _satellite(project):
     layer.setAttributionUrl(GOOGLE_SERVICE.attribution_url)
     layer.setCustomProperty(SERVICE_PROPERTY, GOOGLE_SERVICE.service_id)
     layer.setCustomProperty(LAYER_PROPERTY, 'satellite')
-    project.addMapLayer(layer, False)
+    register_layer(project, layer, False)
     return layer, True
 
 

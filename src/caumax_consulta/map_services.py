@@ -13,7 +13,7 @@ from qgis.PyQt.QtCore import QObject, QTimer, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor
 from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem,
                        QgsDataSourceUri, QgsLayerTreeGroup, QgsPalettedRasterRenderer, QgsProject,
-                       QgsRasterLayer, QgsRectangle, QgsSettings, QgsTask)
+                       QgsRasterLayer, QgsSettings, QgsTask)
 from .improved_storage import caumax_po_500_path
 from .clc2000_wms import CURRENT_WMS_URL, CURRENT_LAYER_NAME, HISTORICAL_WMS_URL
 from .erosivity_source import (SOURCE_METADATA_URL as R_METADATA_URL,
@@ -1179,27 +1179,11 @@ class ReferenceLayerLoader(QObject):
         return loaded
 
     def _publish_preserving_view(self, prepared, failures, *, services=None, replace_local=False):
-        bridge = getattr(self.iface, 'layerTreeCanvasBridge', lambda: None)()
-        canvas = getattr(self.iface, 'mapCanvas', lambda: None)()
-        extent = QgsRectangle(canvas.extent()) if canvas is not None else None
-        crs = QgsCoordinateReferenceSystem(canvas.mapSettings().destinationCrs()) if canvas is not None else None
-        automatic = bridge.autoSetupOnFirstLayer() if bridge is not None else None
-        if bridge is not None:
-            bridge.setAutoSetupOnFirstLayer(False)
-        try:
+        from .map_canvas import preserve_view
+
+        with preserve_view(self.iface):
             services = self.services if services is None else services
-            result = _publish_layers(self.project, prepared, services, failures, replace_local=replace_local)
-            if bridge is not None:
-                bridge.setCanvasLayers()
-            if canvas is not None:
-                if canvas.mapSettings().destinationCrs() != crs:
-                    canvas.setDestinationCrs(crs)
-                if canvas.extent() != extent:
-                    canvas.setExtent(extent)
-            return result
-        finally:
-            if bridge is not None:
-                bridge.setAutoSetupOnFirstLayer(automatic)
+            return _publish_layers(self.project, prepared, services, failures, replace_local=replace_local)
 
     def _finished(self, task, success):
         self._retiring.discard(task)

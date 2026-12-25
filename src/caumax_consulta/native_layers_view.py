@@ -1,18 +1,15 @@
-"""Frame Iberia after the explicit native CAUMAX layer-loading command."""
+"""Style the layers published by the native CAUMAX loader."""
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QObject, QTimer
 from qgis.PyQt.QtGui import QColor
-from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform,
-                       QgsCsException, QgsProject, QgsRectangle, QgsRasterLayer,
+from qgis.core import (QgsProject, QgsRasterLayer,
                        QgsCategorizedSymbolRenderer, QgsDataSourceUri, QgsVectorLayer,
                        QgsRenderContext, QgsWkbTypes,
                        QgsUnitTypes)
+from .map_canvas import register_layer
 import qgis.utils
 
 
-# Geographic frame inferred from the requested overview: mainland Iberia,
-# Balearic Islands and a small surrounding margin. QGIS fits the canvas ratio.
-IBERIA_BOUNDS = (-11.0, 35.6, 5.5, 44.2)
 TERRAIN_URL = 'https://mt1.google.com/vt/lyrs=p&x={x}&y={y}&z={z}'
 TERRAIN_PROPERTY = 'HidroCAUMAX/startup_terrain'
 # The stock CAUMAX red10km.qml classifies "sup" = 1 (10–50 km²) and
@@ -149,7 +146,7 @@ def terrain_background(project, native_group=None):
         terrain.setCustomProperty(TERRAIN_PROPERTY, True)
         terrain.setAttribution('© Google y proveedores cartográficos')
         terrain.setAttributionUrl('https://maps.google.com')
-        project.addMapLayer(terrain, False)
+        register_layer(project, terrain, False)
         root.addLayer(terrain)
     node = root.findLayer(terrain.id())
     if node is not None:
@@ -174,9 +171,9 @@ class NativeLayersView(QObject):
         self._scan_timer = QTimer(self)
         self._scan_timer.setInterval(1000)
         self._scan_timer.timeout.connect(self._scan)
-        self._zoom_timer = QTimer(self)
-        self._zoom_timer.setSingleShot(True)
-        self._zoom_timer.timeout.connect(self._apply)
+        self._load_timer = QTimer(self)
+        self._load_timer.setSingleShot(True)
+        self._load_timer.timeout.connect(self._apply)
         self._style_timer = QTimer(self)
         self._style_timer.setSingleShot(True)
         self._style_timer.timeout.connect(self._style_loaded_network)
@@ -192,7 +189,7 @@ class NativeLayersView(QObject):
     def stop(self):
         self._running = False
         self._scan_timer.stop()
-        self._zoom_timer.stop()
+        self._load_timer.stop()
         self._style_timer.stop()
         try:
             QgsProject.instance().layersAdded.disconnect(self._schedule_style)
@@ -227,7 +224,7 @@ class NativeLayersView(QObject):
             action = None
         if action is self._action:
             return
-        self._zoom_timer.stop()
+        self._load_timer.stop()
         self._disconnect()
         if action is not None:
             # Append an observer: do not replace CAUMAX's loader or its slots.
@@ -237,7 +234,7 @@ class NativeLayersView(QObject):
     def _loaded(self, *args):
         if self._running:
             # Wait for the native synchronous loader, including its group move.
-            self._zoom_timer.start(0)
+            self._load_timer.start(0)
 
     def _apply(self):
         if not self._running or self._action is None or sip.isdeleted(self._action):
@@ -251,17 +248,4 @@ class NativeLayersView(QObject):
         group.setExpanded(False)
         terrain_background(project, group)
         style_query_network(project)
-        canvas = self.iface.mapCanvas()
-        crs = canvas.mapSettings().destinationCrs()
-        if not crs.isValid():
-            return
-        try:
-            transform = QgsCoordinateTransform(QgsCoordinateReferenceSystem('EPSG:4326'),
-                                               crs, project.transformContext())
-            extent = transform.transformBoundingBox(QgsRectangle(*IBERIA_BOUNDS))
-        except QgsCsException:
-            return
-        if extent.isEmpty() or not extent.isFinite():
-            return
-        canvas.setExtent(extent)
-        canvas.refresh()
+        self.iface.mapCanvas().refresh()

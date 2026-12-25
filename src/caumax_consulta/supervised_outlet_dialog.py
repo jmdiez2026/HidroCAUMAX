@@ -93,6 +93,11 @@ class OutletReviewDialog(QDialog):
         cancel.clicked.connect(self.reject)
         self.point = network.proposed
         self._redraw()
+        if self._owns_canvas:
+            extent = QgsRectangle(QgsPointXY(*network.original), QgsPointXY(*self.point))
+            extent.grow(max(40., 5 * network.step))
+            self.canvas.setExtent(extent)
+            self.canvas.refresh()
         natural_width = self.sizeHint().width()
         self.info.setWordWrap(True)
         if not self._owns_canvas:
@@ -146,9 +151,6 @@ class OutletReviewDialog(QDialog):
                 self.displacement.show()
             self.marker_outlet.setCenter(outlet)
             self.marker_outlet.show()
-            box = QgsRectangle(QgsPointXY(*net.original), QgsPointXY(*point))
-            box.grow(max(40., 5*net.step))
-            self.canvas.setExtent(transform.transformBoundingBox(box))
             self.canvas.refresh()
         except QgsCsException:
             self._projection_error()

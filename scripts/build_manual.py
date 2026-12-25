@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.313'
+REVISION = '1.0.314'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -78,7 +78,7 @@ CHAPTERS = [
    ('Pestañas de análisis', 'El cierre libre abre Morfometría, Lluvias Máximas, Caudales Máximos, Umbral Po, Aguacero Bloques y Agroclimático. Para completar Caudales Máximos pulsa <b>Método racional</b> cuando proceda.'),
  ]),
  ('Primeros pasos en QGIS', [
-   ('Sistema de coordenadas del trabajo', 'Al ejecutar un comando de <b>CAUMAX</b> o <b>HidroCAUMAX</b>, el proyecto y el lienzo principal se ajustan a <b>EPSG:25830 (ETRS89 / UTM zona 30N)</b> si usan otro sistema. QGIS conserva la zona visible y dibuja cada capa a partir de su CRS original.'),
+   ('Coordenadas y encuadre', 'QGIS conserva el encuadre y el SRC al pulsar una tabla, un gráfico o un resultado. Los cierres se transforman al SRC de cálculo, normalmente <b>EPSG:25830</b>. Para mover el mapa, usa la mano, el zoom, <b>Vista inicial</b> o <b>Buscar localidad</b>.'),
    ('Delimitar desde el terreno', 'Abre <b>Cuenca delineado</b> en la barra y elige <b>Con el ratón</b> para marcar la salida en QGIS. <b>Esc</b> recupera la mano. El análisis se abre al completar la cuenca.'),
    ('Analizar una consulta de caudales máximos', 'Carga la cartografía de CAUMAX. Abre <b>Consulta de capas de caudales máximos</b>, elige un período y sitúa el punto mediante sus coordenadas o sobre el mapa. Pulsa <b>Consultar</b> y abre <b>SNZI-Análisis Cuenca</b>. Allí puedes revisar el cierre, delinear y obtener los productos de cuenca.'),
    ('Analizar una aplicación IC-5.2', 'Abre <b>Método Racional</b> y elige el periodo. Para una sección de cierre fuera de la red negra, marca <b>Cuenca pequeña · MDT25</b> (pág. 9). Pulsa <b>Seleccionar en mapa</b> y señala el cierre. El programa calcula las variables intermedias, aplica el corrector regional medio de P₀ y obtiene el caudal punta. Comprueba la divisoria en <b>IC-5.2 Análisis Cuenca</b>.'),
@@ -367,10 +367,10 @@ CHAPTERS = [
    ('Pd-T · hielo a añil', 'La rampa inicial de Pd-T es <b>Precipitación intensa · hielo → añil</b>. El hielo corresponde a menores valores de precipitación y el añil a mayores valores. La opacidad inicial es del 90 %.'),
    ('Elegir otra rampa', 'Pulsa <b>Rampa</b> en la sección correspondiente y selecciona la paleta. Dispones de once para P₀ y siete para Pd-T. La leyenda representa milímetros de menor a mayor. El cambio modifica la representación y conserva los valores del ráster, la divisoria y los estadísticos.'),
    ('Escala automática', 'En P₀, la escala automática puede realzar el contraste entre los percentiles 2 y 98 cuando hay suficientes datos válidos y variación. En Pd-T emplea el mínimo y el máximo del ráster. Consulta los límites de la leyenda al comparar dos recortes.'),
-   ('Escala fija', 'En el menú <b>Rampa</b>, elige <b>Escala fija…</b> e indica el mínimo y el máximo en milímetros. Usa los mismos límites para comparar dos representaciones de una misma variable. <b>Escala automática</b> recupera la escala calculada. El informe PDF recoge la rampa y los límites disponibles al generarlo.'),
+   ('Escala fija', 'En <b>Rampa → Escala fija…</b>, indica el mínimo y el máximo en milímetros. Desde SIOSE, <b>Escala común de P₀…</b> aplica esa paleta y esos límites también a CLC, MITECO y AdrLBallesteros. <b>Escala automática</b> recupera la escala calculada de la fuente.'),
  ]),
  ('Editar celdas desde el mapa y la tabla', [
-   ('Abrir el editor de Umbral Po', 'En el análisis de cierre libre, IC-5.2 o SNCZI, abre <b>Umbral Po</b>. Selecciona la capa, pulsa <b>Recortar</b> y luego <b>Editar</b>. En ventanas estrechas, Editar, Rampa y Exportar pasan a la fila inferior. Puedes desactivar la selección para usar otras herramientas de QGIS sin cerrar el editor.'),
+   ('Abrir el editor de Umbral Po', 'Abre <b>Umbral Po</b>, selecciona la fuente y pulsa <b>Recortar</b> y luego <b>Editar</b>. Para SIOSE, el editor usa el GeoTIFF de P₀. En ventanas estrechas, Editar, Rampa y Exportar pasan a la fila inferior. Puedes desactivar la selección para usar otras herramientas de QGIS.'),
    ('Selección por celdas', 'Haz clic en una celda o arrastra para marcar un rectángulo. <b>Ctrl+clic</b> añade o quita una celda y <b>Ctrl+arrastrar</b> añade otro rectángulo. El mapa y la tabla muestran la misma selección. Las celdas grises quedan excluidas.'),
    ('Cambiar el valor de una o varias celdas', 'Haz doble clic en una celda válida del mapa. Para editar toda la selección, pulsa <b>Asignar valor…</b> o haz clic derecho en una celda seleccionada. En la tabla, haz doble clic, escribe el valor y confirma con <b>Intro</b>. Introduce un P₀ finito y no negativo en milímetros.'),
    ('Selección por polígono en P₀', 'Dibuja por puntos o a mano alzada, como en Satélite (pág. 66). Con clic derecho o <b>Retroceso</b> quitas el último vértice. <b>Esc</b> borra solo el dibujo en curso. Cierra con doble clic o <b>Intro</b>. Comprueba el resaltado, escribe el <b>P₀ en mm</b> y confirma. Si pulsas <b>Cancelar</b> en la ventana del valor, puedes seguir dibujando.'),

@@ -1,6 +1,7 @@
 """Place HidroCAUMAX results above the official CAUMAX layer-tree block."""
 from qgis.PyQt import sip
 from qgis.core import QgsProject
+from .map_canvas import register_layer
 
 
 ORDER_PROPERTY = 'HidroCAUMAX/order_rank'
@@ -166,7 +167,7 @@ def add_result_layer(layer, project=None):
     rank = 40 if layer.type() == layer.RasterLayer else 20
     layer.setCustomProperty(ORDER_PROPERTY, rank)
     layer.setCustomProperty(EXPORT_OWNER_PROPERTY, 'HidroCAUMAX')
-    registered = project.addMapLayer(layer, False)
+    registered = register_layer(project, layer, False)
     if registered is not None:
         root = project.layerTreeRoot()
         if root.findLayer(layer.id()) is None:

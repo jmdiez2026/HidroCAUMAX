@@ -26,6 +26,7 @@ from .layer_order import retire_other_result_groups
 from .po_clip import export_clipped_raster
 from .storage_layout import results_directory
 from .working_crops import retire_working_crop, track_working_crop
+from .map_canvas import register_layer
 
 
 _GROUP_TITLE = 'HidroCAUMAX · Agroclimatología · Recortes de cuenca'
@@ -399,7 +400,7 @@ class AgroclimateController(QObject):
         layer.setCustomProperty(CLIMATE_OWNER, key)
         layer.setAttribution('Ministerio de Agricultura, Pesca y Alimentación · SIGA')
         layer.setAttributionUrl('https://www.mapa.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/agricultura/')
-        self.project.addMapLayer(layer, False)
+        register_layer(self.project, layer, False)
         group = self._group()
         group.addLayer(layer).setExpanded(False)
         self._layer_ids[key] = layer.id()

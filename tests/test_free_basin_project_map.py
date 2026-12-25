@@ -162,10 +162,11 @@ class ProjectMapPickerTests(unittest.TestCase):
         d = self.dialog
         basin = SimpleNamespace(analysis=SimpleNamespace(
             cell_width=5., cell_height=5., diagnostics={'dem_hydrology': {}}))
+        original = self.canvas.extent()
         with (patch('caumax_consulta.watershed_layers.map_layers', return_value=(object(), object())),
-              patch('caumax_consulta.watershed_layers.framed_extent', return_value=self.canvas.extent()),
               patch.object(d._project_map, 'add_reference')):
             d.show_reference(basin)
+            self.assertEqual(self.canvas.extent(), original)
             self.assertFalse(d.keep_grid.isVisible())
             self.assertFalse(d.keep_grid.isChecked())
             d.d8_source.setCurrentIndex(d.d8_source.findData('mdt5'))
@@ -236,6 +237,7 @@ class ProjectMapPickerTests(unittest.TestCase):
                                session=ReviewSession(), isCanceled=lambda: False)
         d._task = task
         d._set_tool(d._pan_tool)
+        original = self.canvas.extent()
         d._completed(task, False)
         review = d._supervised_review
         self.assertIsNotNone(review)
@@ -251,6 +253,7 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.assertEqual(review.point, start)
         review.down.click()
         self.assertEqual(review.point, down)
+        self.assertEqual(self.canvas.extent(), original)
         with patch.object(d, '_start') as resume:
             review.confirm.click()
         self.assertEqual(task.session.chosen, down)

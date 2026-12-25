@@ -9,8 +9,7 @@ from .storage_layout import is_soils_preview_profile, results_directory
 
 from .caumax_bridge import CaumaxBridge
 from .basin_dialog import BasinDialog
-from .command_crs import ensure_project_crs
-from .command_crs_guard import CommandCrsGuard
+from .native_map_bindings import NativeMapBindings
 from .rational_export import RationalExportBridge
 from .rational_inputs import RationalInputsBridge
 from .rational_layers_bridge import RationalLayersBridge
@@ -74,7 +73,7 @@ class NativeCaumaxPlugin(QObject):
         self._about = None
         self._enabled = False
         self._migration_task = None
-        self._command_crs = CommandCrsGuard(iface)
+        self._map_bindings = NativeMapBindings(iface)
         self._bridge = CaumaxBridge(iface, self._open_basin, self._new_query_started)
         self._rational = RationalExportBridge(iface)
         self._rational_inputs = RationalInputsBridge(iface)
@@ -139,34 +138,34 @@ class NativeCaumaxPlugin(QObject):
                 level=Qgis.Warning, duration=12)
         # The logo starts the updater and delegates layer loading to CAUMAX.
         self.action = QAction('Cargar capas CAUMAX e HidroCAUMAX', self.iface.mainWindow())
-        self._command_crs.bind(self.action.triggered, self._load_native_caumax_layers)
+        self._map_bindings.bind(self.action.triggered, self._load_native_caumax_layers)
         self.iface.addPluginToMenu(self.MENU, self.action)
         self.restore_action = QAction('Restaurar herramientas HidroCAUMAX',
                                       self.iface.mainWindow())
-        self._command_crs.bind(self.restore_action.triggered, self._activate_tools)
+        self._map_bindings.bind(self.restore_action.triggered, self._activate_tools)
         self.iface.addPluginToMenu(self.MENU, self.restore_action)
         self.open_action = QAction('Abrir proyecto…', self.iface.mainWindow())
-        self._command_crs.bind(self.open_action.triggered, self._open_saved_project)
+        self._map_bindings.bind(self.open_action.triggered, self._open_saved_project)
         self.iface.addPluginToMenu(self.MENU, self.open_action)
         self.migrate_action = QAction('Migrar resultados antiguos a C:\\HidroCAUMAX…',
                                      self.iface.mainWindow())
-        self._command_crs.bind(self.migrate_action.triggered, self._start_results_migration)
+        self._map_bindings.bind(self.migrate_action.triggered, self._start_results_migration)
         self.iface.addPluginToMenu(self.MENU, self.migrate_action)
         if is_soils_preview_profile():
             self.migrate_action.setEnabled(False)
         self.reference_action = QAction('Cargar o retirar capas HidroCAUMAX', self.iface.mainWindow())
         self.reference_action.setCheckable(True)
-        self._command_crs.bind(self.reference_action.triggered, self._map_services.toggle)
+        self._map_bindings.bind(self.reference_action.triggered, self._map_services.toggle)
         self._map_services.state_changed.connect(self._sync_reference_action)
         self.iface.addPluginToMenu(self.MENU, self.reference_action)
         self.lucas_texture_action = QAction('Cargar textura LUCAS…', self.iface.mainWindow())
-        self._command_crs.bind(self.lucas_texture_action.triggered, self._load_lucas_texture)
+        self._map_bindings.bind(self.lucas_texture_action.triggered, self._load_lucas_texture)
         self.iface.addPluginToMenu(self.MENU, self.lucas_texture_action)
         self.hysogs_original_action = QAction('Cargar HYSOGs250m original…', self.iface.mainWindow())
-        self._command_crs.bind(self.hysogs_original_action.triggered, self._load_hysogs_original)
+        self._map_bindings.bind(self.hysogs_original_action.triggered, self._load_hysogs_original)
         self.iface.addPluginToMenu(self.MENU, self.hysogs_original_action)
         self.weather_refresh_action = QAction('Actualizar Meteorología', self.iface.mainWindow())
-        self._command_crs.bind(self.weather_refresh_action.triggered, self._map_services.refresh_weather)
+        self._map_bindings.bind(self.weather_refresh_action.triggered, self._map_services.refresh_weather)
         self.iface.addPluginToMenu(self.MENU, self.weather_refresh_action)
         self.free_basin_action = QAction(QIcon(str(Path(__file__).parent / 'assets' / 'free_basin_1.svg')),
                                          'Cuenca delineado', self.iface.mainWindow())
@@ -175,31 +174,31 @@ class NativeCaumaxPlugin(QObject):
             'Elegir el cierre en el mapa, por coordenadas o desde una capa de puntos. '
             'Calcular la divisoria y la red D8 con el MDT25.')
         self.free_basin_action.setStatusTip(self.free_basin_action.toolTip())
-        self._command_crs.bind(self.free_basin_action.triggered, self._open_free_basin)
+        self._map_bindings.bind(self.free_basin_action.triggered, self._open_free_basin)
         self.iface.addPluginToMenu(self.MENU, self.free_basin_action)
         self.clark_action = QAction('Hidrograma ModClark…', self.iface.mainWindow())
-        self._command_crs.bind(self.clark_action.triggered, lambda: self._toolbar_tool('clark'))
+        self._map_bindings.bind(self.clark_action.triggered, lambda: self._toolbar_tool('clark'))
         self.iface.addPluginToMenu(self.MENU, self.clark_action)
         self.satellite_action = QAction('Satélite…', self.iface.mainWindow())
-        self._command_crs.bind(self.satellite_action.triggered, lambda: self._toolbar_tool('satellite'))
+        self._map_bindings.bind(self.satellite_action.triggered, lambda: self._toolbar_tool('satellite'))
         self.iface.addPluginToMenu(self.MENU, self.satellite_action)
         self.open_satellite_action = QAction('Abrir satélite…', self.iface.mainWindow())
-        self._command_crs.bind(self.open_satellite_action.triggered, self._open_satellite_file)
+        self._map_bindings.bind(self.open_satellite_action.triggered, self._open_satellite_file)
         self.iface.addPluginToMenu(self.MENU, self.open_satellite_action)
         self.hydraulics_action = QAction('13. Hidráulica…', self.iface.mainWindow())
-        self._command_crs.bind(self.hydraulics_action.triggered, self._show_hydraulics)
+        self._map_bindings.bind(self.hydraulics_action.triggered, self._show_hydraulics)
         self.iface.addPluginToMenu(self.MENU, self.hydraulics_action)
         self.clear_layers_action = QAction('Limpiar capas y archivos conservando los tres mapas base', self.iface.mainWindow())
-        self._command_crs.bind(self.clear_layers_action.triggered, lambda: self._clear_generated_layers(interactive=True))
+        self._map_bindings.bind(self.clear_layers_action.triggered, lambda: self._clear_generated_layers(interactive=True))
         self.iface.addPluginToMenu(self.MENU, self.clear_layers_action)
         self.update_action = QAction('Buscar actualizaciones…', self.iface.mainWindow())
-        self._command_crs.bind(self.update_action.triggered, self._check_updates)
+        self._map_bindings.bind(self.update_action.triggered, self._check_updates)
         self.iface.addPluginToMenu(self.MENU, self.update_action)
         self._help_menu = QMenu('Ayuda', self.iface.mainWindow())
         manual = self._help_menu.addAction('Manual de Usuario')
         about = self._help_menu.addAction('Acerca de HidroCAUMAX')
-        self._command_crs.bind(manual.triggered, self._show_help)
-        self._command_crs.bind(about.triggered, self._show_about)
+        self._map_bindings.bind(manual.triggered, self._show_help)
+        self._map_bindings.bind(about.triggered, self._show_about)
         self.help_action = self._help_menu.menuAction()
         self.iface.addPluginToMenu(self.MENU, self.help_action)
         self._create_toolbar()
@@ -208,7 +207,7 @@ class NativeCaumaxPlugin(QObject):
         self._legacy_project_signal = getattr(self.iface, 'projectRead', None)
         if self._legacy_project_signal is not None:
             self._legacy_project_signal.connect(self._prepare_project_layers)
-        self._command_crs.start()
+        self._map_bindings.start()
         self.set_enabled(True)
         self._schedule_post_update_actions()
 
@@ -418,7 +417,6 @@ class NativeCaumaxPlugin(QObject):
         """One live BasinDialog provides the active resolution to both tools."""
         from qgis.core import QgsProject
         from .native_layers_view import terrain_background
-        from .watershed_layers import framed_extent
         key = 'free_basin'
         previous = self._dialogs.get(key)
         dialog = BasinDialog(query, self.iface, self.iface.mainWindow(), saved_session=saved,
@@ -441,10 +439,6 @@ class NativeCaumaxPlugin(QObject):
                 restored = restored_product(project, dialog)
                 if restored is not None:
                     dialog._resolution_controller.watersheds[dialog._active_resolution_key] = restored
-            elif dialog._boundary_layers is not None:
-                canvas = self.iface.mapCanvas()
-                canvas.setExtent(framed_extent(dialog._boundary_layers.layers['original'], canvas))
-                canvas.refresh()
             for button, action, tool in ((dialog.satellite_button, self.satellite_action, 'satellite'),
                                          (dialog.hydrograph_button, self.clark_action, 'clark'),
                                          (dialog.free_rational_button, getattr(self, 'rational_menu_action', None), 'rational')):
@@ -943,10 +937,6 @@ class NativeCaumaxPlugin(QObject):
                     return
                 from .basin_archive import open_complete_basin
                 manifest, folder = open_complete_basin(source, iface=self.iface)
-                # The archive restores its saved extent in its own historical CRS.
-                # Let QGIS reproject that view before returning to the user.
-                if not ensure_project_crs(self.iface):
-                    return
                 QMessageBox.information(
                     self.iface.mainWindow(), 'Abrir proyecto',
                     'Cuenca recuperada: ' + str(len(manifest['layers'])) +
@@ -1147,7 +1137,7 @@ class NativeCaumaxPlugin(QObject):
         self._release_satellite()
         self._plugin_manager_card.stop()
         self._application_icon.stop()
-        self._command_crs.stop()
+        self._map_bindings.stop()
         if self._migration_task is not None:
             self._migration_task.cancel()
         signal = getattr(self, '_legacy_project_signal', None)

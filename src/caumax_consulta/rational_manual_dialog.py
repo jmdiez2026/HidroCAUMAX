@@ -29,6 +29,7 @@ from .rational_manual_series import ManualSeries
 from .rational_manual_visibility import ManualVisibility
 from .rational_manual_point import STUDY_RADIUS_M, query_zone, study_polygon
 from .rational_precipitation_link import install_precipitation_link
+from .map_canvas import register_layer
 
 
 MANUAL_PROPERTY = 'HidroCAUMAX/manual_mode'
@@ -573,7 +574,7 @@ class ManualRationalPanel(QWidget):
         layer.setCustomProperty(POINT_OWNER, True)
         # The active layer may belong to a hidden CAUMAX group. Always draw
         # the study outline above the relief without moving existing layers.
-        self.project.addMapLayer(layer, False)
+        register_layer(self.project, layer, False)
         self.point_layer_id = layer.id()
         root = self.project.layerTreeRoot()
         root.insertLayer(0, layer)

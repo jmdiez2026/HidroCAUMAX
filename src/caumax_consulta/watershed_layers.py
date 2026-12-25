@@ -1,6 +1,7 @@
 """Show standalone watershed layers in the picker or keep them in the QGIS project."""
-from qgis.core import (QgsCoordinateTransform, QgsFillSymbol, QgsLineSymbol, QgsMarkerSymbol,
-                       QgsProject, QgsRasterLayer, QgsRectangle, QgsVectorLayer)
+from qgis.core import (QgsFillSymbol, QgsLineSymbol, QgsMarkerSymbol,
+                       QgsProject, QgsRasterLayer, QgsVectorLayer)
+from .map_canvas import register_layer
 
 
 def map_layers(result):
@@ -22,17 +23,6 @@ def map_layers(result):
     network = vector('red_d8', 'Red de drenaje D8', QgsLineSymbol.createSimple({
         'line_color': '0,106,187,190', 'line_width': '0.34', 'capstyle': 'round'}))
     return point, polygon, network
-
-
-def framed_extent(layer, canvas):
-    bounds = QgsCoordinateTransform(layer.crs(), canvas.mapSettings().destinationCrs(),
-                                    QgsProject.instance()).transformBoundingBox(layer.extent())
-    bounds = QgsRectangle(bounds)
-    # A few contributing cells need context to locate the neighbouring channel.
-    if max(bounds.width(), bounds.height()) < 250:
-        bounds.grow(125)
-    bounds.scale(1.25)
-    return bounds
 
 
 OWNER = 'HidroCAUMAX/free_basin'
@@ -117,14 +107,13 @@ def add_to_project(iface, result, query):
     previous = [node for node in root.children()
                 if isinstance(node, QgsLayerTreeGroup) and node.customProperty(OWNER, '')]
     step = f'{result.analysis.cell_width:g}'.replace('.', ',')
-    point, polygon, network = map_layers(result)
+    point, _, network = map_layers(result)
     directions = QgsRasterLayer(str(result.terrain.directions_path), 'Direcciones de flujo D8', 'gdal')
     if not directions.isValid():
         raise ValueError('Comprueba el archivo de direcciones de flujo.')
     network.setName(f'Red de drenaje D8 · {step} m')
     network.setAbstract(f'Umbral de representación {result.threshold_m2:g} m². '
                         'El cierre se obtiene de la celda del clic.')
-    extent = framed_extent(polygon, canvas)
     from .boundary_layers import boundary_key
     key = boundary_key(result.analysis, query)
     point.setCustomProperty('HidroCAUMAX/free_table', 'cierre')
@@ -136,7 +125,7 @@ def add_to_project(iface, result, query):
     try:
         for layer in (point, network, directions):
             layer.setCustomProperty(OWNER, key)
-            if not project.addMapLayer(layer, False):
+            if not register_layer(project, layer, False):
                 raise ValueError('No se ha podido añadir ' + layer.name())
             added.append(layer.id())
             node = group.addLayer(layer)
@@ -156,5 +145,4 @@ def add_to_project(iface, result, query):
         project.removeMapLayers(ids)
         if not old.children():
             root.removeChildNode(old)
-    canvas.setExtent(extent)
     canvas.refresh()

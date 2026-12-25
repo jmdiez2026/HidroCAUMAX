@@ -1,5 +1,8 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- Las selecciones vinculadas, los diálogos y la carga de resultados conservan el encuadre y el SRC del mapa de QGIS. **Vista inicial**, **Buscar localidad** y los controles de navegación permiten cambiar la vista.
+- El P₀ interno se identifica en QGIS como **CLC-IGME**, **CLC-HYSOGs**, **SIOSE-IGME** o **SIOSE-HYSOGs**. El resultado SIOSE se muestra como GeoTIFF en milímetros. **Editar** abre el editor de celdas y **Rampa → Escala común de P₀…** fija la misma paleta y los mismos límites para comparar las fuentes.
+
 - En **Cuenca delineado → Análisis de cuenca**, el deslizador de transparencia está junto a **Ver Malla** y el resumen morfométrico, bajo la fila de resoluciones. **Guardar cierre** y **Guardar divisoria** siguen a **Exportar D8**. **Nuevo punto cierre** vuelve al selector. Se retiran **Borrar** y **MDT local…** del diálogo.
 - **Módulos HidroCAUMAX** reúne los accesos encima de **Manejo Proyecto**. En la red CAUMAX, el tramo negro habilita **Método racional** si la cuenca delineada es inferior a 50 km² y el violeta habilita **Capas de máximos**. Fuera de la red, siguen disponibles **Satélite** e **Hidrograma**.
 - En **Revisar cierre**, **Aceptar cierre** tiene fondo verde claro. La comparación identifica las dos resoluciones, **Área MDT25** y **Área MDT100** en el delineado supervisado inicial cuando hay referencia y las resoluciones correspondientes al afinar.

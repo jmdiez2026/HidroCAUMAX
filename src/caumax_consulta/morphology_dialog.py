@@ -493,7 +493,6 @@ class MorphologyDialog(QDialog):
         self.link = self.contours = self.official = None
         self.widths = {}
         self.show_contours.setChecked(False)
-        self.map.fit()
         a = self.analysis = basin.analysis
         self.title.setText(f'Morfología    ·    {fmt(a.area_m2/1e6,6)} km²    ·    MDT {fmt(a.cell_width)} m'
                            f'    ·    X {fmt(a.outlet_x)}    Y {fmt(a.outlet_y)}')
@@ -697,8 +696,6 @@ class MorphologyDialog(QDialog):
             control.setVisible(mode not in (MODE,GEOMORPHONS))
         for control in (self.context,self.requery):
             control.setVisible(mode==MODE)
-        if mode!=MODE and self.map.in_context:
-            self.map.fit()
         self.table.setWordWrap(True)
         self.table.horizontalHeader().setMinimumSectionSize(-1)
         self.table.verticalHeader().hide()

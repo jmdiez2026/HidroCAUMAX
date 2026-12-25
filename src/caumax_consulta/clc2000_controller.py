@@ -19,6 +19,7 @@ from .delineation_cleanup import CLC_OWNER
 from .generated_cleanup import register_dataset
 from .storage_layout import results_directory
 from .working_crops import remove_vector_crop, track_working_crop
+from .map_canvas import register_layer
 
 
 CLC_BUFFER_METRES = 500
@@ -341,7 +342,7 @@ class Clc2000Controller(QObject):
         layer.setReadOnly(is_buffer)
         if not is_buffer:
             self.bind_edition(layer)
-        self.project.addMapLayer(layer, False)
+        register_layer(self.project, layer, False)
         from .po_layer_group import insert
         node = insert(self.project, layer, after=self._layers.get("basin") if is_buffer else None)
         node.setExpanded(False)

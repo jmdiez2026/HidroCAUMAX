@@ -15,6 +15,7 @@ from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsFeature,
 from .layer_order import (ORDER_PROPERTY, activate_result_group, create_result_group,
                           ensure_results_above_official, retire_other_result_groups)
 from .storage_layout import results_directory
+from .map_canvas import register_layer
 
 OWNER_PROPERTY = 'HidroCAUMAX/boundary_owner'
 KIND_PROPERTY = 'HidroCAUMAX/boundary_kind'
@@ -393,7 +394,7 @@ class BoundaryLayers:
             group.setName(title)
         for layer in layers.values():
             if project.mapLayer(layer.id()) is None:
-                project.addMapLayer(layer, False)
+                register_layer(project, layer, False)
             if root.findLayer(layer.id()) is None:
                 group.addLayer(layer).setExpanded(False)
         self.layers, self.key = layers, key

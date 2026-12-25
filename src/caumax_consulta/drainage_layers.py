@@ -13,6 +13,7 @@ from qgis.PyQt.QtGui import QColor
 from qgis.core import (QgsCoordinateReferenceSystem,QgsFeature,QgsField,QgsGeometry,
     QgsLineSymbol,QgsPalettedRasterRenderer,QgsProject,QgsRasterLayer,
     QgsSimpleLineSymbolLayer,QgsVectorLayer,QgsWkbTypes,QgsMessageLog,Qgis)
+from .map_canvas import register_layer
 
 
 OWNER_PROPERTY='HidroCAUMAX/drainage_owner'
@@ -416,7 +417,7 @@ class DrainageLayers:
         for index, (kind, layer) in enumerate((('dem', dem), ('hillshade', shade))):
             layer.setCustomProperty(OWNER_PROPERTY, self.owner_key)
             layer.setCustomProperty(ROLE_PROPERTY, kind)
-            project.addMapLayer(layer, False)
+            register_layer(project, layer, False)
             node = group.insertLayer(index, layer)
             node.setItemVisibilityChecked(True)
             node.setExpanded(False)
@@ -495,7 +496,7 @@ class DrainageLayers:
                 continue
             layer.setCustomProperty(OWNER_PROPERTY, self.owner_key)
             layer.setCustomProperty(ROLE_PROPERTY, kind)
-            project.addMapLayer(layer, False)
+            register_layer(project, layer, False)
             node = group.insertLayer(index, layer)
             node.setItemVisibilityChecked(flags[kind])
             node.setExpanded(False)
@@ -547,7 +548,7 @@ class DrainageLayers:
             saved = persist_generated_closure(closure)
             saved.setCustomProperty(OWNER_PROPERTY, self.owner_key)
             saved.setCustomProperty(ROLE_PROPERTY, 'closure')
-            project.addMapLayer(saved, False)
+            register_layer(project, saved, False)
             node = self._group.insertLayer(0, saved)
             node.setItemVisibilityChecked(True)
             node.setExpanded(False)

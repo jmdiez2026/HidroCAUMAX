@@ -7,6 +7,11 @@
 - Limita los cambios de los componentes propios de un método al diálogo correspondiente. Conserva el contexto de cada consulta, sus resultados y los cálculos nativos.
 - Verifica que los cambios en componentes compartidos respeten el alcance solicitado antes de publicar.
 
+## Encuadre del mapa
+
+- Conserva el centro, la escala, la rotación y el SRC del lienzo de QGIS al seleccionar, resaltar, editar, cargar resultados o abrir una sesión de HidroCAUMAX. El usuario desplaza o encuadra el mapa con controles de navegación explícitos.
+- Transforma las coordenadas del clic al SRC de cálculo y las geometrías de presentación al del lienzo. Usa `register_layer` al publicar capas del complemento para preservar también la vista al incorporar la primera capa.
+
 ## Manual de usuario
 
 - Cuando cambies una función, un control o el contenido de un proyecto, actualiza en el mismo cambio los pasos y ejemplos afectados en `scripts/build_manual.py` o `scripts/manual_*.py`. Revisa las capturas de `scripts/manual_assets/` y la edición, revisión y fecha de la portada.

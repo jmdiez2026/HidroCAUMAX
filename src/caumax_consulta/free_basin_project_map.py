@@ -8,6 +8,7 @@ from qgis.core import QgsDataSourceUri, QgsProject, QgsRasterLayer
 from qgis.gui import QgsMapToolEmitPoint
 
 from .outlet_cartography import RELIEF_SOURCES, classification_layer, relief_layer
+from .map_canvas import register_layer
 
 CLASSIFICATION_PROPERTY = 'HidroCAUMAX/outlet_pfafstetter'
 
@@ -101,7 +102,7 @@ class ProjectPickerLayers:
         if self.group is None or sip.isdeleted(self.group):
             self.group = root.insertGroup(0, 'HidroCAUMAX · Referencias del cierre')
             self.group.setExpanded(False)
-        self.project.addMapLayer(layer, False)
+        register_layer(self.project, layer, False)
         self.group.addLayer(layer)
         self.reference_ids.add(layer.id())
         if root.hasCustomLayerOrder():
@@ -135,7 +136,7 @@ class ProjectPickerLayers:
             layer = relief_layer(style) if style in RELIEF_SOURCES else google_basemap(label, style)
             if not layer.isValid():
                 raise ValueError('No se pudo cargar el fondo. Revisa las capas de QGIS.')
-            self.project.addMapLayer(layer, False)
+            register_layer(self.project, layer, False)
             root.addLayer(layer)
             self.basemap_id = layer.id()
             if root.hasCustomLayerOrder():
@@ -170,7 +171,7 @@ class ProjectPickerLayers:
                 group.setExpanded(False)
             group.setItemVisibilityChecked(True)
             for key, layer in missing.items():
-                self.project.addMapLayer(layer, False)
+                register_layer(self.project, layer, False)
                 existing[key] = group.insertLayer(0, layer) if key == 'rivers' else group.addLayer(layer)
             if root.hasCustomLayerOrder():
                 overlays = [existing[key].layer() for key in ('rivers','basins') if key in existing]

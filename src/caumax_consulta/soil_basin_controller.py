@@ -19,6 +19,7 @@ from .map_services import (HYSOGS_GROUPS, HYSOGS_ORIGINAL_URL,
 from .soil_basin import HYSOGS_NO_DATA
 from .storage_layout import results_directory
 from .working_crops import retire_working_crop, track_working_crop
+from .map_canvas import register_layer
 
 
 SOIL_CROP_PROPERTY = 'HidroCAUMAX/soil_basin_clip'
@@ -456,7 +457,7 @@ class SoilBasinController(QObject):
         previous = [item.id() for item in self.project.mapLayers().values()
                     if item.customProperty(SOIL_CROP_PROPERTY) == 'groups'
                     and bool(item.customProperty(manual_key, False)) == bool(radius)]
-        self.project.addMapLayer(layer, False)
+        register_layer(self.project, layer, False)
         try:
             if radius:
                 node = self.project.layerTreeRoot().insertLayer(0, layer)

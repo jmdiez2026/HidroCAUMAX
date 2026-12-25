@@ -19,6 +19,7 @@ from qgis.core import (
 
 from .layer_order import activate_result_group, create_result_group, ensure_results_above_official
 from .storage_layout import results_directory, temporary_namespace
+from .map_canvas import register_layer
 
 
 _KINDS = ('main', 'central')
@@ -420,7 +421,7 @@ class CourseLayers:
         for kind in _KINDS:
             layer = self.layers[kind]
             if kind in new_layers:
-                project.addMapLayer(layer, False)
+                register_layer(project, layer, False)
                 self._group.insertLayer(0, layer)
             node = project.layerTreeRoot().findLayer(layer.id())
             if node is None:

@@ -214,7 +214,8 @@ def pages():
         ]),
         ('SIOSE AR y cobertura del cálculo', [
             p('Selecciona <b>HidroCAUMAX SIOSE-AR</b> en <b>Umbral Po</b>. Cuando estén disponibles el MDT y los grupos de suelo, '
-              'la aplicación consulta las cubiertas de 2017 mediante el servicio vectorial WFS del IGN.'),
+              'la aplicación consulta el inventario vectorial WFS de 2017. El cálculo carga un <b>GeoTIFF en milímetros</b> como '
+              '<b>Umbral Po interno SIOSE-IGME</b> o <b>SIOSE-HYSOGs</b>. Pulsa <b>Editar</b> para cambiar sus celdas.'),
             h('Cómo seguir la descarga'),
             p('Los avisos en <b>rojo y negrita</b> indican tareas en curso. El programa descarga hasta tres teselas a la vez, '
               'adapta el tamaño de las peticiones y conserva los fragmentos verificados. Sitúa el puntero sobre el estado para consultar el detalle.'),

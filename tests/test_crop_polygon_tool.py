@@ -114,7 +114,7 @@ class CropPolygonToolTests(unittest.TestCase):
         self.assertEqual(len(self.completed), 1)
         np.testing.assert_allclose(self.completed[0], [(.5, .5), (3.5, .5), (3.5, 2.5)], atol=.02)
 
-    def test_numbering_highlight_disabled_row_locate_reprojection_and_cleanup(self):
+    def test_numbering_highlights_disabled_rows_without_moving_the_map(self):
         tool = self.install()
         rows = [dict(sequence=5, enabled=False, vertices=[(0, 0), (1, 0), (1, 1), (0, 1)]),
                 dict(sequence=9, enabled=True, vertices=[(2, 0), (3, 0), (3, 1), (2, 1)])]
@@ -128,9 +128,10 @@ class CropPolygonToolTests(unittest.TestCase):
                 return {call.args[2] for call in render.call_args_list}
 
         self.assertEqual(numbers(), {2})
-        tool.highlight_polygon(5, locate=True)
+        extent = self.canvas.extent()
+        tool.highlight_polygon(5)
         self.assertEqual(numbers(), {1, 2})
-        self.assertLess(self.canvas.center().distance(self.fx.canvas_cell(0, 0)), .01)
+        self.assertEqual(self.canvas.extent(), extent)
         tool.highlight_polygon(None)
         self.assertEqual(numbers(), {2})
         tool.set_follow_edge(True)
@@ -139,8 +140,9 @@ class CropPolygonToolTests(unittest.TestCase):
         self.assertIsNotNone(overlay._marker)
         self.assertFalse(tool.has_polygon)
         self.canvas.setDestinationCrs(self.fx.native_crs)
-        tool.highlight_polygon(9, locate=True)
-        self.assertLess(self.canvas.center().distance(QgsPointXY(420062.5, 4649987.5)), .01)
+        extent = self.canvas.extent()
+        tool.highlight_polygon(9)
+        self.assertEqual(self.canvas.extent(), extent)
         tool.set_mode('rectangle')
         self.assertEqual(numbers(), {2})
         tool.highlight_polygon(None)

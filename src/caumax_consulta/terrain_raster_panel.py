@@ -19,6 +19,7 @@ from .storage_layout import results_directory
 from .terrain_raster_interpretation import interpret_terrain_rasters
 from .terrain_raster_products import (FLOW_DIRECTIONS, LANDFORMS, LANDFORM_COLORS, PANEL_PRODUCTS, PRODUCTS,
                                       write_basin_product)
+from .map_canvas import register_layer
 
 
 _DIRECTION_CLASSES = (
@@ -560,7 +561,7 @@ class TerrainRasterPanel(QGroupBox):
         if self._group is None or sip.isdeleted(self._group):
             self._group = create_result_group(self._project, 'HidroCAUMAX · Rásteres Morfología y Drenaje', 25)
             self._group.setCustomProperty(TERRAIN_RASTER_OWNER, 'group')
-        self._project.addMapLayer(layer, False)
+        register_layer(self._project, layer, False)
         node = self._group.addLayer(layer) if key == 'hillshade' else self._group.insertLayer(0, layer)
         node.setExpanded(False)
         node.setItemVisibilityChecked(True)

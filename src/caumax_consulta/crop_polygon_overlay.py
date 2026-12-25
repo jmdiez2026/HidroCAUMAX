@@ -3,7 +3,7 @@
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QPointF, QRectF, Qt
 from qgis.PyQt.QtGui import QColor, QPainter, QPen, QPolygonF
-from qgis.core import QgsCoordinateTransform, QgsCsException, QgsRectangle
+from qgis.core import QgsCoordinateTransform, QgsCsException
 from qgis.gui import QgsMapCanvasItem
 
 
@@ -34,7 +34,7 @@ class CropPolygonOverlay(QgsMapCanvasItem):
             self._transform.transformPolygon(shape)
         return shape
 
-    def render(self, rows, highlight, active, draft, preview=(), marker=None, locate=False):
+    def render(self, rows, highlight, active, draft, preview=(), marker=None):
         """Only reproject saved outlines when their list or destination CRS changes."""
         settings = self._canvas.mapSettings()
         destination = settings.destinationCrs()
@@ -54,23 +54,8 @@ class CropPolygonOverlay(QgsMapCanvasItem):
             self.hide()
             return
         self._active, self._highlight = active, highlight
-        if locate and highlight is not None:
-            for sequence, _, _, shape in self._rings:
-                if sequence == highlight:
-                    self._locate(shape.boundingRect())
-                    break
         self.show()
         self.update()
-
-    def _locate(self, bounds):
-        rect = QgsRectangle(bounds.left(), bounds.top(), bounds.right(), bounds.bottom())
-        rect.scale(1.25)
-        current = self._canvas.extent()
-        if rect.width() > current.width() or rect.height() > current.height():
-            self._canvas.setExtent(rect)
-        else:
-            self._canvas.setCenter(rect.center())
-        self._canvas.refresh()
 
     @staticmethod
     def _outline(painter, shape, colour, width, dashed=False):

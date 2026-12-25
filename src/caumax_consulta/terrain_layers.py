@@ -8,6 +8,7 @@ from qgis.core import QgsCoordinateReferenceSystem, QgsGeometry, QgsProject, Qgs
 
 from .layer_order import create_result_group, ensure_results_above_official, retire_other_result_groups
 from .dem_display import apply_terrain_style, RESOLUTION_PROPERTY
+from .map_canvas import register_layer
 
 
 _BASIN_BOUNDS_PROPERTY = 'hidrocaumax/dem_basin_bounds'
@@ -188,7 +189,7 @@ class TerrainLayers:
             group.setItemVisibilityChecked(False)
             for index, layer in enumerate(layers):
                 layer.setCustomProperty(_TERRAIN_OWNER, self.owner_key)
-                project.addMapLayer(layer, False)
+                register_layer(project, layer, False)
                 node = group.insertLayer(index, layer)
                 node.setItemVisibilityChecked(False)
                 node.setExpanded(False)
@@ -214,7 +215,7 @@ class TerrainLayers:
         self._group.setName(f'HidroCAUMAX · MDT {analysis.cell_width:g} × {analysis.cell_height:g} m · Relieve')
         for index, layer in enumerate(layers):
             layer.setCustomProperty(_TERRAIN_OWNER, self.owner_key)
-            project.addMapLayer(layer, False)
+            register_layer(project, layer, False)
             node = self._group.insertLayer(index, layer)
             node.setItemVisibilityChecked(False)
             node.setExpanded(False)

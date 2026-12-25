@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import numpy as np
 from osgeo import gdal
-from qgis.core import QgsProject, QgsRasterLayer
+from qgis.core import QgsProject, QgsRasterLayer, QgsSingleBandPseudoColorRenderer, QgsVectorLayer
 
 import test_basin_hydrology_dialog as hydrology
 from caumax_consulta import po_clip
@@ -140,3 +140,38 @@ class PoReplacementTests(unittest.TestCase):
         self.complete('miteco500')
         self.assertFalse(any(path.exists() for path in previous + [view]))
         self.assertIsNone(controls.layer('po'))
+
+    def test_internal_po_names_and_common_scale_follow_the_published_raster(self):
+        dialog = self.dialog
+        controls = self.widget.siose_controls
+        self.widget.set_po_source('siose', user=True)
+        inventory = QgsVectorLayer('Polygon?crs=EPSG:25830', 'Inventario SIOSE AR', 'memory')
+        controls.publish('vector', inventory)
+        self.addCleanup(self.project.removeMapLayer, inventory.id())
+        layer_id = None
+        for method, suffix in (('igme', 'IGME'), ('hysogs', 'HYSOGs')):
+            data = self.fixture.raster(f'{method}.tif', np.arange(25.).reshape(5, 5), gdal.GDT_Float32, -9999)
+            dataset = gdal.Open(str(data), gdal.GA_Update)
+            dataset.SetMetadataItem(po_clip.SOIL_METHOD_METADATA, method)
+            dataset = None
+            view = Path(data).with_suffix('.recorte.tif')
+            po_clip.clip_po_to_basin(data, dialog.analysis.geometry_wkb, dialog.analysis.crs_wkt,
+                                    view, kind='po_internal')
+            if layer_id:
+                self.project.removeMapLayer(layer_id)
+            clc = po_clip.publish_clipped_raster(view, 'po_internal', register_generated=False)
+            layer_id = clc.id()
+            self.assertEqual(clc.name(), f'HidroCAUMAX · Umbral Po interno CLC-{suffix}')
+            controls.display(view, 0)
+            siose = controls.layer('po')
+            self.assertIsInstance(siose, QgsRasterLayer)
+            self.assertIsInstance(siose.renderer(), QgsSingleBandPseudoColorRenderer)
+            self.assertEqual(siose.name(), f'HidroCAUMAX · Umbral Po interno SIOSE-{suffix}')
+            self.assertFalse(self.project.layerTreeRoot().findLayer(inventory.id()).isVisible())
+        dialog._po_internal_visible_path = view
+        with patch('caumax_consulta.basin_hydrology_widget.choose_fixed_clip_scale', return_value=(0., 80.)):
+            controls.choose_common_scale()
+        self.assertEqual(clc.customProperty('HidroCAUMAX/ramp_display_range_mm'), [0., 80.])
+        self.assertEqual(siose.customProperty('HidroCAUMAX/ramp_display_range_mm'), [0., 80.])
+        self.assertEqual(clc.customProperty('HidroCAUMAX/ramp_key'), siose.customProperty('HidroCAUMAX/ramp_key'))
+        self.project.removeMapLayer(layer_id)

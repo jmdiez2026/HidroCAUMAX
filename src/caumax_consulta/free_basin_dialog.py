@@ -504,7 +504,7 @@ class FreeBasinDialog(QDialog):
         self.canvas.refresh()
 
     def show_reference(self, result):
-        from .watershed_layers import framed_extent, map_layers
+        from .watershed_layers import map_layers
         layers = map_layers(result)
         self._reference = result
         can_keep_grid = self._can_keep_reference_grid()
@@ -520,8 +520,6 @@ class FreeBasinDialog(QDialog):
         else:
             self._references.extend(layers)
         self._refresh_layers()
-        self.canvas.setExtent(framed_extent(layers[1], self.canvas))
-        self.canvas.refresh()
         self.status.setText('La red azul y la divisoria anterior sirven de referencia. Elige el nuevo cierre.')
 
     def _can_keep_reference_grid(self):
@@ -762,22 +760,13 @@ class FreeBasinDialog(QDialog):
             layer = QgsRasterLayer(str(path), name, 'gdal')
         if not layer.isValid() or not layer.crs().isValid():
             raise ValueError('No se puede abrir la capa o no tiene un CRS válido.')
-        extent = QgsCoordinateTransform(layer.crs(), self.canvas.mapSettings().destinationCrs(),
-                                        QgsProject.instance()).transformBoundingBox(layer.extent())
-        if extent.isEmpty():
-            centre = extent.center()
-            extent = QgsRectangle(centre.x()-250, centre.y()-250, centre.x()+250, centre.y()+250)
-        else:
-            extent.scale(1.12)
         self._set_pick(True)
         if self.project_canvas:
             self._project_map.add_reference(layer)
         else:
             self._references.insert(0, layer)
         self._refresh_layers()
-        self.canvas.setExtent(extent)
-        self.canvas.refresh()
-        self.status.setText('Capa localizada. Haz clic para elegir el cierre.')
+        self.status.setText('Capa de referencia cargada. Haz clic para elegir el cierre.')
 
     def _click(self, point, button):
         if (self._disposed or self.busy

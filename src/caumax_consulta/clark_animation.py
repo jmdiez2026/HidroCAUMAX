@@ -19,6 +19,7 @@ from .clark_routed_frames import ModClarkFrames, UNITS
 from .clark_output import NAMES
 from .clark_spatial import NODATA,_write,schematic_hec_grid
 from .group_cleanup import ANIMATION_GROUP, OWNER, AnimationFrames
+from .map_canvas import register_layer
 
 VARIABLES = (
     ('Escorrentía incremental (mm)', 'runoff_inc'),
@@ -246,7 +247,7 @@ class AnimationPanel(QWidget):
         from .layer_order import EXPORT_OWNER_PROPERTY
         layer.setCustomProperty(EXPORT_OWNER_PROPERTY,'HidroCAUMAX')
         layer.setCustomProperty('HidroCAUMAX/clark_modclark',True)
-        self.project.addMapLayer(layer,False);node=group.insertLayer(index,layer);node.setExpanded(False)
+        register_layer(self.project, layer, False);node=group.insertLayer(index,layer);node.setExpanded(False)
         return layer.id()
 
     def show_map(self,*_):

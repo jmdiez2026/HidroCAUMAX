@@ -76,6 +76,7 @@ from ..storage_layout import results_root
 from .hydraulic_jump_core import (
     classify_jump, jump_energy_loss, momentum_function, wetted_centroid_depth,
 )
+from ..map_canvas import register_layer
 
 GROUP_NAME = "HidroCAUMAX · 13. Hidráulica"
 OWNER = "HidroCAUMAX/hydraulics"
@@ -3945,27 +3946,7 @@ class HydraulicDialog(QDialog):
             return
         self.network_path.setText(str(task.output))
         self._show_integrated_drainage_in_qgis(task.output)
-        self._frame_mdt_sector()
         self._set_drainage_generation_status("Red D8 generada. Seleccione el punto de estudio.", "#176b32")
-
-    def _frame_mdt_sector(self):
-        """Frame the new network on the DEM extent."""
-        try:
-            path = self._normalized_local_path(self.dem_path.text())
-            dem = QgsRasterLayer(path, "MDT Sector · encuadre", "gdal")
-            if not dem.isValid():
-                return
-            extent = QgsRectangle(dem.extent())
-            canvas = self.iface.mapCanvas()
-            target = canvas.mapSettings().destinationCrs()
-            if dem.crs().isValid() and target.isValid() and dem.crs() != target:
-                extent = QgsCoordinateTransform(dem.crs(), target, QgsProject.instance()).transformBoundingBox(extent)
-            if not extent.isNull() and not extent.isEmpty():
-                extent.scale(1.04)
-                canvas.setExtent(extent)
-                canvas.refresh()
-        except Exception:
-            pass
 
     def _on_integrated_drainage_progress(self, progress):
         if not self._drainage_generation_running:
@@ -3985,7 +3966,7 @@ class HydraulicDialog(QDialog):
             return
         layer.setName("HidroCAUMAX · Red de drenaje del sector")
         layer.setCustomProperty(OWNER, "network")
-        project.addMapLayer(layer, False)
+        register_layer(project, layer, False)
         _hydraulic_group(project.layerTreeRoot()).addLayer(layer)
         self._update_drainage_scale_style()
 
@@ -4222,7 +4203,7 @@ class HydraulicDialog(QDialog):
             "name": "cross2", "color": "255,230,0,255", "outline_color": "200,20,20,255", "size": "5.5"
         })))
         layer.setCustomProperty(OWNER, "marker")
-        project.addMapLayer(layer, False)
+        register_layer(project, layer, False)
         group = _hydraulic_group(project.layerTreeRoot())
         node = group.insertLayer(0, layer)
         node.setItemVisibilityChecked(True)
@@ -4338,7 +4319,7 @@ class HydraulicDialog(QDialog):
         })
         layer.setRenderer(QgsSingleSymbolRenderer(symbol))
         layer.setCustomProperty(OWNER, "profile")
-        project.addMapLayer(layer, False)
+        register_layer(project, layer, False)
         node = group.insertLayer(0, layer)
         node.setItemVisibilityChecked(True)
         node.setExpanded(False)
@@ -4352,7 +4333,7 @@ class HydraulicDialog(QDialog):
         self._sync_map_tool.canvasClicked.connect(self._on_canvas_profile_clicked)
         canvas.setMapTool(self._sync_map_tool)
 
-    def _select_profile_point(self, index, center_map=True):
+    def _select_profile_point(self, index):
         if self._sync_layer is None or not self._sync_layer.isValid() or not self._sync_profile:
             return
         index = max(0, min(int(index), len(self._sync_profile) - 1))
@@ -4366,17 +4347,6 @@ class HydraulicDialog(QDialog):
         finally:
             self._sync_guard = False
         canvas = self.iface.mapCanvas()
-        if center_map:
-            try:
-                point = QgsPointXY(feature.geometry().asPoint())
-                canvas_crs = canvas.mapSettings().destinationCrs()
-                if self._sync_layer.crs().isValid() and canvas_crs.isValid() and self._sync_layer.crs() != canvas_crs:
-                    point = QgsCoordinateTransform(
-                        self._sync_layer.crs(), canvas_crs, QgsProject.instance()
-                    ).transform(point)
-                canvas.setCenter(point)
-            except Exception:
-                pass
         try:
             if hasattr(canvas, "flashFeatureIds"):
                 canvas.flashFeatureIds(self._sync_layer, [feature.id()])
@@ -4385,14 +4355,14 @@ class HydraulicDialog(QDialog):
         canvas.refresh()
 
     def _on_plot_point_clicked(self, index):
-        self._select_profile_point(index, center_map=True)
+        self._select_profile_point(index)
 
     def _on_sync_layer_selection_changed(self, selected, _deselected, _clear_and_select):
         if self._sync_guard or not selected or self._sync_layer is None:
             return
         feature = self._sync_layer.getFeature(int(next(iter(selected))))
         if feature.isValid():
-            self._select_profile_point(int(feature["indice"]), center_map=True)
+            self._select_profile_point(int(feature["indice"]))
 
     def _on_canvas_profile_clicked(self, point, button):
         if button != Qt.LeftButton or not self._sync_map_points or self._sync_layer is None:
@@ -4417,7 +4387,7 @@ class HydraulicDialog(QDialog):
                 nearest_d2 = d2
         tolerance = max(1e-12, float(canvas.mapUnitsPerPixel()) * 14.0)
         if nearest_index is not None and nearest_d2 is not None and nearest_d2 <= tolerance * tolerance:
-            self._select_profile_point(nearest_index, center_map=False)
+            self._select_profile_point(nearest_index)
 
     def _clear_qgis_flow_bands(self):
         if self._qgis_flow_timer is not None:
@@ -6600,11 +6570,9 @@ class HydraulicDialog(QDialog):
         return paths
 
     @staticmethod
-    def _style_and_load_multiple(iface, paths, preserve_extent=False):
+    def _style_and_load_multiple(iface, paths):
         project = QgsProject.instance()
-        root = project.layerTreeRoot()
         canvas = iface.mapCanvas()
-        previous_extent = QgsRectangle(canvas.extent()) if preserve_extent else None
         specs = []
         if paths.get("velocity_surface"):
             specs.append((paths["velocity_surface"], "Espejos de agua por ST — Velocidad", "velocity"))
@@ -6671,7 +6639,7 @@ class HydraulicDialog(QDialog):
         group.setExpanded(True)
         for layer, _kind in loaded:
             layer.setCustomProperty(OWNER, "result")
-            project.addMapLayer(layer, False)
+            register_layer(project, layer, False)
         # Insert in a readable top-to-bottom order: water lines, ST, points, axis, surface.
         order_rank = {"velocity": -1, "water": 0, "section": 1, "point": 2, "axis": 3, "surface": 4}
         for layer, kind in sorted(loaded, key=lambda item: order_rank[item[1]], reverse=True):
@@ -6680,24 +6648,7 @@ class HydraulicDialog(QDialog):
             node.setItemVisibilityChecked(kind != "velocity")
             layer.triggerRepaint()
         if loaded:
-            try:
-                extent = None
-                for layer, _kind in loaded:
-                    bounds = canvas.mapSettings().layerExtentToOutputExtent(layer, layer.extent())
-                    if extent is None:
-                        extent = bounds
-                    else:
-                        extent.combineExtentWith(bounds)
-                if previous_extent is not None and not previous_extent.isNull() and not previous_extent.isEmpty():
-                    canvas.setExtent(previous_extent)
-                else:
-                    canvas.setExtent(extent)
-                try:
-                    canvas.refreshAllLayers()
-                except Exception:
-                    canvas.refresh()
-            except Exception:
-                pass
+            canvas.refresh()
 
     @staticmethod
     def _svg_longitudinal(sections):
@@ -7080,18 +7031,15 @@ function renderAll(){renderTr();renderLong();render3()}window.addEventListener('
         }
 
     @staticmethod
-    def _style_and_load(iface, paths, preserve_extent=False):
+    def _style_and_load(iface, paths):
         project = QgsProject.instance()
-        root = project.layerTreeRoot()
         canvas = iface.mapCanvas()
-        previous_extent = QgsRectangle(canvas.extent()) if preserve_extent else None
         specs = (
             (paths["water_line"], "Espejo de agua en la sección", "water"),
             (paths["section"], "Sección transversal de cierre", "section"),
             (paths["outlet"], "Punto hidráulico de cierre", "point"),
         )
         prepared = []
-        section_layer = None
         for path, name, kind in specs:
             layer = QgsVectorLayer(path, name, "ogr")
             if not layer.isValid():
@@ -7104,7 +7052,6 @@ function renderAll(){renderTr();renderLong();render3()}window.addEventListener('
                 symbol = QgsLineSymbol.createSimple({
                     "color": "204,45,145", "width": "1.1", "line_style": "dash"
                 })
-                section_layer = layer
             else:
                 symbol = QgsMarkerSymbol.createSimple({
                     "name": "diamond", "color": "255,190,0", "outline_color": "92,49,0",
@@ -7119,26 +7066,12 @@ function renderAll(){renderTr();renderLong();render3()}window.addEventListener('
         for _path, name, _kind in reversed(specs):
             layer = prepared_by_name[name]
             layer.setCustomProperty(OWNER, "result")
-            project.addMapLayer(layer, False)
+            register_layer(project, layer, False)
             node = group.insertLayer(0, layer)
             node.setExpanded(False)
             node.setItemVisibilityChecked(True)
             layer.triggerRepaint()
-        if section_layer is not None:
-            try:
-                extent = section_layer.extent()
-                margin = max(float(extent.width()), float(extent.height()), 1.0) * 0.35
-                extent.grow(margin)
-                if previous_extent is not None and not previous_extent.isNull() and not previous_extent.isEmpty():
-                    canvas.setExtent(previous_extent)
-                else:
-                    canvas.setExtent(canvas.mapSettings().layerExtentToOutputExtent(section_layer, extent))
-                try:
-                    canvas.refreshAllLayers()
-                except Exception:
-                    canvas.refresh()
-            except Exception:
-                pass
+        canvas.refresh()
 
     @staticmethod
     def _svg_profile(profile, results):
@@ -7413,7 +7346,7 @@ function renderAll(){renderTr();renderLong();render3()}window.addEventListener('
             # Abrir el HTML antes de cualquier limpieza/estilizado de QGIS: un
             # fallo posterior de representación no debe impedir ver el informe.
             self._open_generated_report(report)
-        self._style_and_load_multiple(self.iface, paths, preserve_extent=automatic)
+        self._style_and_load_multiple(self.iface, paths)
         if not automatic and self._usable_drainage_dataset(self.network_path.text()):
             self._show_integrated_drainage_in_qgis(self.network_path.text())
         if automatic:
@@ -7648,7 +7581,7 @@ function renderAll(){renderTr();renderLong();render3()}window.addEventListener('
                 paths["report"] = report
                 # Abrir el HTML antes de cualquier limpieza/estilizado de QGIS.
                 self._open_generated_report(report)
-            self._style_and_load(self.iface, paths, preserve_extent=automatic)
+            self._style_and_load(self.iface, paths)
             if not automatic and self._usable_drainage_dataset(self.network_path.text()):
                 self._show_integrated_drainage_in_qgis(self.network_path.text())
             if automatic:

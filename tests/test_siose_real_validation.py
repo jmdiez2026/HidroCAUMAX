@@ -4,11 +4,15 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+import numpy as np
 from osgeo import gdal,ogr,osr
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 from check_siose_real import verify_result
 from caumax_consulta.internal_po import compute_internal_po
 from caumax_consulta.siose_ar import make_cover
+from caumax_consulta.basin_hydrology import basin_fingerprint
+from caumax_consulta.crop_edit import _prepare_edited_clip, read_edit_grid
+from caumax_consulta.po_clip import clip_po_to_basin
 
 
 class AuditTests(unittest.TestCase):
@@ -35,6 +39,20 @@ class AuditTests(unittest.TestCase):
             self.assertAlmostEqual(summary['mean_mm'],16.)
             self.assertAlmostEqual(summary['valid_fraction'],.5)
             self.assertAlmostEqual(summary['diagnostic_m2']['3'],200.)
+            clip = folder / 'recorte.tif'
+            edited = folder / 'editado.tif'
+            clip_po_to_basin(target, analysis.geometry_wkb, analysis.crs_wkt, clip,
+                            kind='po_internal', buffer_all_touched=True)
+            fingerprint = basin_fingerprint(analysis)
+            grid = read_edit_grid(clip, target, 'po_internal', fingerprint)
+            first, second = (tuple(map(int, cell)) for cell in np.argwhere(grid.valid)[:2])
+            stats, _ = _prepare_edited_clip(analysis, grid, {first: 26.}, edited,
+                                            cancelled=lambda: False, progress=lambda _: None)
+            reviewed = read_edit_grid(edited, target, 'po_internal', fingerprint,
+                                      expected_sha256=stats['edited_clip_sha256'])
+            self.assertEqual(reviewed.physical(*first), 26.)
+            self.assertEqual(reviewed.physical(*second), grid.physical(*second))
+            self.assertAlmostEqual(stats['mean_mm'], 17.25)
             result['rows'][0]['area_km2']*=2
             with self.assertRaisesRegex(ValueError,'Balance'):
                 verify_result(analysis,target,result)

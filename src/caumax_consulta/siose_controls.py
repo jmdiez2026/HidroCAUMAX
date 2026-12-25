@@ -255,10 +255,13 @@ class SioseControls:
         row.addStretch()
         w._po_action_controls['siose']=(self.clip,self.buffer,self.distance,self.edit,self.ramp,self.export)
         self.clip.setToolTip('Calcular y recortar P₀ con el inventario SIOSE AR revisado.')
+        self.edit.setToolTip('Editar los valores de P₀ del GeoTIFF celda a celda.')
         from .po_style import ramp_labels
         menu=QMenu(self.ramp)
         for k,title in ramp_labels('po_internal'):
             menu.addAction(title).triggered.connect(lambda _,key=k:self.call(self.recolor,key))
+        menu.addSeparator()
+        menu.addAction('Escala común de P₀…').triggered.connect(lambda *_: self.call(self.choose_common_scale))
         self.ramp.setMenu(menu)
         self.panel=QWidget(w.p0_group)
         layout=QVBoxLayout(self.panel)
@@ -779,7 +782,8 @@ class SioseControls:
                     self.box.set_status(coverage)
                     self.box.buffer_check.setToolTip(f'Franja exterior de {context} m. Se excluye de la media.' if context else 'Sin franja descargada. Pulse Recortar en Usos del suelo SIOSE-AR para obtenerla.')
                     if missing:
-                        self.auto_status=f'{missing} coberturas CODIIGE requieren supervisión. Pulse Ajustar uso.'
+                        self.auto_status=(f'{missing} coberturas CODIIGE requieren supervisión. '
+                                          'Pulsa Ajustar uso para generar el ráster P₀ a partir del inventario.')
                     elif stats is None:
                         discard()
                         self.auto_status='Cobertura WFS insuficiente o no verificable (<99 % de la cuenca o del buffer solicitado). No se aplica P₀ automáticamente. Reconsulte WFS sin caché o use el GeoPackage oficial.'
@@ -1348,7 +1352,7 @@ class SioseControls:
         state=_normalise(state)
         generated=not result['stats'].get('edited_clip_path')
         if result['stats'].get('mean_mm') is not None:
-            self.display(clip,metres,generated=generated)
+            self.display(clip,metres,generated=generated,soil_method=method)
         if generated and hasattr(self.parent,'_track_working_crop'):
             from .generated_cleanup import register_dataset
             source=Path(result['stats']['source_path'])
@@ -1363,7 +1367,7 @@ class SioseControls:
         if self.layer('po') and hasattr(self.parent, '_prune_po_previews'):
             self.parent._prune_po_previews('po_siose')
 
-    def display(self,clip,metres,*,generated=False):
+    def display(self,clip,metres,*,generated=False,soil_method=None):
         auto = getattr(self.parent, '_po_auto_preview', None)
         if auto is not None and auto.removed_by_user('siose'):
             # Preserve the calculated pixels and statistics, without undoing
@@ -1372,9 +1376,16 @@ class SioseControls:
                 from .generated_cleanup import register_dataset
                 register_dataset(clip, project=self.project)
             return
-        from .po_style import apply_raster_style
+        from osgeo import gdal
         from .po_clip import CLIP_PATH_PROPERTY, CLIP_VIEW_FILES_PROPERTY, BUFFER_METRES_PROPERTY
-        from .po_clip import clip_layer_path
+        from .po_clip import clip_layer_path, internal_po_layer_name, SOIL_METHOD_METADATA, SOIL_METHOD_PROPERTY
+        dataset = gdal.Open(str(clip), gdal.GA_ReadOnly)
+        if dataset is None:
+            raise ValueError('No se pudo abrir el recorte P₀ de SIOSE.')
+        current_method = dataset.GetMetadataItem(SOIL_METHOD_METADATA)
+        dataset = None
+        cached_method = ((self.w.snapshot() or {}).get('po_siose_info') or {}).get('soil_method')
+        method = current_method or soil_method or cached_method
         previous=self.layer('po')
         previous_path=clip_layer_path(previous) if previous else None
         path=clip
@@ -1382,21 +1393,24 @@ class SioseControls:
             from .crop_buffer_view import build_buffer_view
             a=self.parent.analysis
             path,mask=build_buffer_view(clip,a.geometry_wkb,a.crs_wkt,all_touched=True)
-        from .po_soil import NAMES
-        method=self.w.po_soil_choice()['active']
-        layer=QgsRasterLayer(str(path),'HidroCAUMAX · P₀ SIOSE AR · '+NAMES[method]+' (mm)','gdal')
-        layer.setCustomProperty('HidroCAUMAX/soil_method',method)
+        layer=QgsRasterLayer(str(path),internal_po_layer_name('SIOSE',method),'gdal')
+        if method:
+            layer.setCustomProperty(SOIL_METHOD_PROPERTY,method)
         if not layer.isValid():
             raise ValueError('No se pudo abrir el recorte P₀.')
-        apply_raster_style(layer,key=self.style,kind='po_internal')
-        if metres:
-            layer.renderer().setAlphaBand(-1 if self.buffer.isChecked() else 2)
         layer.setCustomProperty('HidroCAUMAX/hydrology_clipped','po_siose')
         layer.setCustomProperty(CLIP_PATH_PROPERTY,str(clip))
         layer.setCustomProperty(BUFFER_METRES_PROPERTY,metres)
         if metres:
             layer.setCustomProperty(CLIP_VIEW_FILES_PROPERTY,[str(path),str(mask)])
+        self.style_raster(layer)
         self.publish('po',layer)
+        for kind in ('vector', 'ring'):
+            inventory = self.layer(kind)
+            if inventory is not None and not inventory.isEditable():
+                node = self.project.layerTreeRoot().findLayer(inventory.id())
+                if node is not None:
+                    node.setItemVisibilityChecked(False)
         if metres:
             from .generated_cleanup import register_dataset
             for view in (path,mask):
@@ -1411,16 +1425,42 @@ class SioseControls:
         if node:
             node.setItemVisibilityChecked(True)
 
-    def recolor(self,key):
+    def style_raster(self, layer):
+        from .po_clip import BUFFER_METRES_PROPERTY
         from .po_style import apply_raster_style
+
+        shared = getattr(self.parent, '_clip_styles', {}).get('po_internal', {})
+        apply_raster_style(layer, key=self.style or shared.get('key'), kind='po_internal',
+                           limits=shared.get('fixed_range'))
+        if layer.customProperty(BUFFER_METRES_PROPERTY, 0):
+            layer.renderer().setAlphaBand(-1 if self.buffer.isChecked() else 2)
+            layer.triggerRepaint()
+
+    def choose_common_scale(self):
+        from .basin_hydrology_widget import choose_fixed_clip_scale
+        from .po_style import RAMP_DEFAULTS
+
+        layer = self.layer('po')
+        if layer is None:
+            return
+        layer_id = layer.id()
+        limits = choose_fixed_clip_scale(self.parent, 'po', layer.customProperty('HidroCAUMAX/ramp_display_range_mm'))
+        current = self.layer('po')
+        if limits is None or current is None or current.id() != layer_id:
+            return
+        key = current.customProperty('HidroCAUMAX/ramp_key', RAMP_DEFAULTS['po'])
+        self.parent.set_common_po_scale(key, limits)
+        self.style = None
+        self.style_raster(current)
+
+    def recolor(self,key):
         info=self.w._state['po_siose_info']
         self.style=key
         layer=self.layer('po')
         if not layer:
             self.display(info['clip'],info['buffer_metres'])
         else:
-            apply_raster_style(layer,key=key,kind='po_internal')
-            self.show_buffer()
+            self.style_raster(layer)
 
     def show_buffer(self,*args):
         info=(self.w._state or {}).get('po_siose_info',{})

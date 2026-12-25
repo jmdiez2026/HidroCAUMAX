@@ -133,7 +133,7 @@ class PolygonGuides(PolygonDraft):
             label.setPos(-rect.center())
             tag.setRect(rect.translated(-rect.center()).adjusted(-4, -1, 4, 1))
             self.items.append(tag)
-    def highlight(self, row, locate=False):
+    def highlight(self, row):
         item = self.editor._highlight
         item.setVisible(row is not None)
         if row is None:
@@ -141,11 +141,6 @@ class PolygonGuides(PolygonDraft):
         shape = _outline(row['vertices'])
         item.setPolygon(shape)
         item.setPen(_pen('#ffdf35', 3, Qt.SolidLine if row['enabled'] else Qt.DashLine))
-        if locate:
-            bounds = shape.boundingRect()
-            if not self.editor.viewport().rect().contains(self.editor.mapFromScene(bounds).boundingRect()):
-                self.editor.fitInView(bounds.adjusted(-2, -2, 2, 2), Qt.KeepAspectRatio)
-            self.editor.centerOn(bounds.center())
 
     def hover(self, point):
         self.marker.hide()
@@ -211,9 +206,9 @@ class PolygonHistory(PolygonHistoryPanel):
         self.add_actions('Modificar clase')
         self.modify.clicked.connect(lambda: self.change(code=self.target.currentData()))
 
-    def select(self, locate=False):
-        row = super().select(locate)
-        self.dialog.editor.guides.highlight(row, locate)
+    def select(self):
+        row = super().select()
+        self.dialog.editor.guides.highlight(row)
         self.target.setEnabled(self.modify.isEnabled())
         for code, button in self.colours.items():
             button.setEnabled(self.target.isEnabled())

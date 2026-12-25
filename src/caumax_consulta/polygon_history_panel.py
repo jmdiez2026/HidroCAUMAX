@@ -27,8 +27,7 @@ class PolygonHistoryPanel(QWidget):
         table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         table.setAlternatingRowColors(True)
         table.setMinimumHeight(72)
-        table.itemSelectionChanged.connect(lambda: self.select(locate=True))
-        table.cellClicked.connect(lambda *_: self.select(locate=True))
+        table.itemSelectionChanged.connect(self.select)
         layout.addWidget(table, 1)
         self.detail = QLabel()
         self.detail.setWordWrap(True)
@@ -47,13 +46,13 @@ class PolygonHistoryPanel(QWidget):
         row = self.table.currentRow()
         return self.rows[row] if 0 <= row < len(self.rows) and self.table.selectedItems() else None
 
-    def select(self, locate=False):
+    def select(self):
         row = self.current()
         self.toggle.setEnabled(row is not None)
         self.modify.setEnabled(bool(row and row['enabled']))
         self.toggle.setText('Recuperar polígono' if row and not row['enabled'] else 'Revertir polígono')
         if not row:
-            self.detail.setText('Selecciona una fila para localizar el polígono.')
+            self.detail.setText('Selecciona una fila para resaltar el polígono.')
         else:
             state = '' if row['enabled'] else ' · Revertido'
             self.detail.setText(f"N.º {self.table.currentRow()+1} · {row['pixels']:,} celdas{state}".replace(',', '.'))

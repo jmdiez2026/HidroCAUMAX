@@ -18,6 +18,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransformContext,
                        QgsProject, QgsRasterLayer, QgsVectorFileWriter, QgsVectorLayer)
+from .map_canvas import register_layer
 
 EXTENSION = '.hidrocuenca'
 SCHEMA = 'hidrocaumax-complete-basin'
@@ -401,23 +402,13 @@ def open_complete_basin(source, *, project=None, iface=None):
                     group.setCustomProperty(key, value)
             group.setItemVisibilityChecked(bool(item.get('group_visible', True)))
             groups[group_name] = group
-        project.addMapLayer(layer, False)
+        register_layer(project, layer, False)
         node = groups[group_name].addLayer(layer)
         node.setItemVisibilityChecked(bool(item.get('visible', True)))
         node.setExpanded(False)
     ensure_results_above_official(project)
-    if iface is not None and 'extent' in manifest:
-        try:
-            from qgis.core import QgsRectangle
-            from qgis.core import QgsCoordinateReferenceSystem
-            crs = QgsCoordinateReferenceSystem(manifest.get('project_crs', ''))
-            if crs.isValid():
-                iface.mapCanvas().setDestinationCrs(crs)
-            extent = QgsRectangle(*manifest['extent'])
-            if not extent.isEmpty() and extent.isFinite():
-                iface.mapCanvas().setExtent(extent)
-            iface.mapCanvas().clearCache()
-            iface.mapCanvas().refresh()
-        except (TypeError, ValueError, RuntimeError):
-            pass
+    if iface is not None:
+        canvas = iface.mapCanvas()
+        canvas.clearCache()
+        canvas.refresh()
     return manifest, target

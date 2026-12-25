@@ -159,7 +159,7 @@ class BurnPreviewTests(unittest.TestCase):
 
         d._internal_po_controller.apply_burn(self.scenario)
         layer, values = finish_clip()
-        self.assertEqual(layer.name(), 'Umbral Po interno // Reclasificado · Recorte cuenca')
+        self.assertEqual(layer.name(), 'HidroCAUMAX · Umbral Po interno CLC-HYSOGs · Reclasificado')
         self.assertEqual(layer.customProperty('HidroCAUMAX/ramp_key'), 'burned')
         self.assertTrue(layer.customProperty('HidroCAUMAX/po_supervised'))
         np.testing.assert_array_equal(values, [[6, 6], [31, 31]])

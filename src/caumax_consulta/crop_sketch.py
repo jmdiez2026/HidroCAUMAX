@@ -5,6 +5,7 @@ from osgeo import gdal, ogr
 from qgis.core import (Qgis, QgsCoordinateTransform, QgsFeature, QgsFillSymbol,
     QgsGeometry, QgsLineSymbol, QgsPointXY, QgsProject, QgsRectangle, QgsVectorLayer,
     QgsWkbTypes)
+from .map_canvas import register_layer
 
 _OWNER = 'HidroCAUMAX/raster_editor_sketch'
 _GROUP = 'HidroCAUMAX/drawing_group'
@@ -101,7 +102,7 @@ class SketchLayers:
             symbol = QgsLineSymbol.createSimple({'line_color':'255,225,65,255',
                 'line_width':'0.7','line_style':'solid','capstyle':'round'})
         layer.renderer().setSymbol(symbol)
-        self.project.addMapLayer(layer, False)
+        register_layer(self.project, layer, False)
         group.insertLayer(0, layer)
         root = self.project.layerTreeRoot()
         if root.hasCustomLayerOrder():

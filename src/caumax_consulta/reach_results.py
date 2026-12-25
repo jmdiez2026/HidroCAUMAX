@@ -308,12 +308,7 @@ class ReachResults(QDialog):
             view.show(self.map_layer.currentIndex())
             self.map_note.setText(' '.join((NOTICE, *view.grid.warnings)))
             if self.iface is not None:
-                canvas = self.iface.mapCanvas()
-                layer = view.project.mapLayer(view.ids[0])
-                extent = canvas.mapSettings().layerExtentToOutputExtent(layer, layer.extent())
-                extent.scale(1.05)
-                canvas.setExtent(extent)
-                canvas.refresh()
+                self.iface.mapCanvas().refresh()
         except Exception as error:
             self._map_error(error)
 
