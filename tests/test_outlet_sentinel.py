@@ -36,6 +36,14 @@ class SentinelProviderTests(unittest.TestCase):
     def setUp(self):
         self.window = sentinel.SentinelWindow((400000., 4620000., 401000., 4621000.), 10)
 
+    def test_search_interval_counts_the_end_day_and_stops_at_the_archive_start(self):
+        bounds = sentinel.sentinel_search_range
+        self.assertEqual(bounds('2025-07-15', 15), ('2025-07-01', '2025-07-15'))
+        self.assertEqual(bounds('2025-07-15', 1), ('2025-07-15', '2025-07-15'))
+        self.assertEqual(bounds('2015-06-24', 15), ('2015-06-23', '2015-06-24'))
+        with self.assertRaises(ValueError):
+            bounds('2025-07-15', 91)
+
     def test_exact_utc_dates_and_local_geotiff_with_alpha(self):
         result = _scene(DAY)
         result['items'] += [{'time': '2024-07-15T23:15:00-03:00'}]
@@ -81,6 +89,7 @@ class SentinelMapTests(unittest.TestCase):
         self.layer_id = self.overlay.id()
         self.picker = ProjectPickerLayers(self.canvas, lambda _: None)
         self.states = []
+        self.catalogs = []
         self._extent(400000)
         self.app.processEvents()
 
@@ -104,6 +113,12 @@ class SentinelMapTests(unittest.TestCase):
     def _choose(self, day):
         self.picker.change_background(sentinel.SENTINEL_LABEL, sentinel.SENTINEL_KEY, date=day,
                                       sentinel_status=lambda state, text: self.states.append((state, text)))
+
+    def _choose_range(self, day=OTHER_DAY, days=15):
+        self.picker.change_background(
+            sentinel.SENTINEL_LABEL, sentinel.SENTINEL_KEY, date=day, sentinel_days=days,
+            sentinel_catalog=lambda dates, selected: self.catalogs.append((dates, selected)),
+            sentinel_status=lambda state, text: self.states.append((state, text)))
 
     def _wait(self, state):
         deadline = time.monotonic() + 4
@@ -209,3 +224,140 @@ class SentinelMapTests(unittest.TestCase):
             self.assertEqual(search.call_count, 2)
             self.assertNotEqual(self.picker.basemap_id, layer)
             self.assertEqual(self._view(), view)
+
+    def test_catalog_uses_the_visible_bbox_on_small_pan_but_reuses_loaded_image_margin(self):
+        original_window = sentinel.visible_window(self.canvas, self.project)
+        original_view = self._view()
+        with (patch.object(sentinel.satellite_sentinel, 'search', return_value=[_scene(OTHER_DAY)]) as search,
+              patch.object(sentinel.satellite_sentinel, 'fetch', side_effect=_fetch) as fetch):
+            self._choose_range()
+            self._wait('ready')
+            self.assertEqual(self._view(), original_view)
+            self.assertEqual(search.call_args.args[1], sentinel._grid_and_bounds(original_window)[1])
+            self.assertNotEqual(search.call_args.args[1], sentinel._grid_and_bounds(original_window.padded())[1])
+            self.assertEqual(search.call_args.args[2:4], ('2024-07-02', OTHER_DAY))
+            layer = self.picker.basemap_id
+            self.states.clear()
+            self._extent(400030)
+            moved_window = sentinel.visible_window(self.canvas, self.project)
+            moved_view = self._view()
+            self.assertTrue(original_window.padded().covers(moved_window))
+            self._wait('ready')
+            self.assertEqual(search.call_count, 2)
+            self.assertEqual(search.call_args.args[1], sentinel._grid_and_bounds(moved_window)[1])
+            fetch.assert_called_once()
+            self.assertEqual(self.picker.basemap_id, layer)
+            self.assertEqual(self._view(), moved_view)
+        self.assertEqual(self.catalogs, [((OTHER_DAY,), OTHER_DAY)] * 2)
+
+    def test_catalog_order_manual_selection_and_range_changes_keep_only_the_right_image(self):
+        rendering, release = Event(), Event()
+        self.addCleanup(release.set)
+
+        def delayed_fetch(product, scene, grid, mask_clouds, cancel, progress):
+            if scene['date'] == DAY:
+                rendering.set()
+                release.wait(timeout=3)
+            return _fetch(product, scene, grid, mask_clouds, cancel, progress)
+
+        view = self._view()
+        days = [_scene(DAY), _scene(OTHER_DAY)]
+        with (patch.object(sentinel.satellite_sentinel, 'search', side_effect=[days, days, []]) as search,
+              patch.object(sentinel.satellite_sentinel, 'fetch', side_effect=delayed_fetch) as fetch):
+            self._choose_range()
+            self._wait('ready')
+            self.assertEqual(self.catalogs, [((OTHER_DAY, DAY), OTHER_DAY)])
+            first = self.picker.basemap_id
+            first_layer = self.project.mapLayer(first)
+            self.assertEqual(first_layer.customProperty(sentinel.SENTINEL_DATE_PROPERTY), OTHER_DAY)
+            self.assertEqual(fetch.call_args.args[1]['date'], OTHER_DAY)
+
+            self.states.clear()
+            self.picker.select_sentinel_image(DAY)
+            self.assertTrue(rendering.wait(timeout=2))
+            self.assertIsNone(self.picker.basemap_id)
+            self.assertIsNone(self.project.mapLayer(first))
+            search.assert_called_once()
+            release.set()
+            self._wait('ready')
+            second = self.picker.basemap_id
+            second_layer = self.project.mapLayer(second)
+            self.assertEqual(second_layer.customProperty(sentinel.SENTINEL_DATE_PROPERTY), DAY)
+            self.assertEqual(fetch.call_count, 2)
+
+            self.states.clear()
+            self._choose_range(days=7)
+            self._wait('ready')
+            self.assertEqual(search.call_args.args[2:4], ('2024-07-10', OTHER_DAY))
+            self.assertEqual(self.catalogs[-1], ((OTHER_DAY, DAY), DAY))
+            self.assertEqual(self.picker.basemap_id, second)
+            self.assertEqual(fetch.call_count, 2)
+
+            self.states.clear()
+            self._choose_range(days=6)
+            self._wait('unavailable')
+            self.assertEqual(self.catalogs[-1], ((), None))
+            self.assertIsNone(self.picker.basemap_id)
+            self.assertIsNone(self.project.mapLayer(second))
+            self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(self._view(), view)
+        self.assertTrue(self.project.layerTreeRoot().findLayer(self.layer_id).isVisible())
+
+    def test_late_catalog_of_superseded_date_range_is_ignored(self):
+        started, release = Event(), Event()
+        self.addCleanup(release.set)
+
+        def search(product, bounds, first, last, cloud, cancel):
+            if first == '2024-07-02':
+                started.set()
+                release.wait(timeout=3)
+                return [_scene(DAY)]
+            return [_scene(OTHER_DAY)]
+
+        view = self._view()
+        with (patch.object(sentinel.satellite_sentinel, 'search', side_effect=search) as catalogue,
+              patch.object(sentinel.satellite_sentinel, 'fetch', side_effect=_fetch) as fetch):
+            self._choose_range()
+            self.assertTrue(started.wait(timeout=2))
+            previous = self.picker._sentinel_search
+            self._choose_range(days=2)
+            self.assertTrue(previous.isCanceled())
+            release.set()
+            self._wait('ready')
+            self.assertEqual(self.catalogs, [((OTHER_DAY,), OTHER_DAY)])
+            self.assertEqual(catalogue.call_count, 2)
+            fetch.assert_called_once()
+            self.assertEqual(fetch.call_args.args[1]['date'], OTHER_DAY)
+            layer = self.project.mapLayer(self.picker.basemap_id)
+            self.assertEqual(layer.customProperty(sentinel.SENTINEL_DATE_PROPERTY), OTHER_DAY)
+        self.assertEqual(self._view(), view)
+
+    def test_returning_to_the_original_extent_retries_a_discarded_catalog(self):
+        started, release = Event(), Event()
+        self.addCleanup(release.set)
+
+        def delayed_search(product, bounds, first, last, cloud, cancel):
+            started.set()
+            release.wait(timeout=3)
+            return [_scene(OTHER_DAY)]
+
+        self.picker._sentinel_timer.setInterval(5000)
+        with (patch.object(sentinel.satellite_sentinel, 'search', side_effect=delayed_search) as search,
+              patch.object(sentinel.satellite_sentinel, 'fetch', side_effect=_fetch) as fetch):
+            self._choose_range()
+            self.assertTrue(started.wait(timeout=2))
+            self._extent(400030)
+            release.set()
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline and self.picker._sentinel_search is not None:
+                QTest.qWait(20)
+            self.assertIsNone(self.picker._sentinel_search)
+            self.assertEqual(self.catalogs, [])
+
+            self._extent(400000)
+            self.picker._sentinel_timer.setInterval(0)
+            self._wait('ready')
+            self.assertEqual(search.call_count, 2)
+            self.assertEqual(search.call_args_list[0].args[1], search.call_args_list[1].args[1])
+            self.assertEqual(self.catalogs, [((OTHER_DAY,), OTHER_DAY)])
+            fetch.assert_called_once()

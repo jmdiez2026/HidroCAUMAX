@@ -1,7 +1,7 @@
 """A dated Sentinel-2 RGB backdrop for the QGIS outlet picker."""
 
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import math
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -20,6 +20,9 @@ SENTINEL_KEY = 'sentinel2'
 SENTINEL_LABEL = 'Sentinel-2 · Color verdadero'
 SENTINEL_ATTRIBUTION = 'Copernicus Sentinel-2 L2A · Earth Search / AWS'
 SENTINEL_DATE_PROPERTY = 'HidroCAUMAX/outlet_sentinel_date'
+SENTINEL_FIRST_DAY = date(2015, 6, 23)
+SENTINEL_SEARCH_DAYS = 15
+SENTINEL_MAX_SEARCH_DAYS = 90
 _MAX_VIEW_SPAN = 400_000
 _VIEW_PIXELS = 1200
 _NATIVE_RESOLUTION = 10
@@ -114,12 +117,67 @@ def _retry_discard(path):
         pass
 
 
-def load_sentinel_background(day, window, cancel, progress):
+def sentinel_search_range(end_day, days):
+    """Return the inclusive UTC interval used by the catalog."""
+    end = date.fromisoformat(end_day)
+    if end < SENTINEL_FIRST_DAY:
+        raise ValueError('Elige una fecha desde el 23/06/2015 para buscar imágenes Sentinel-2.')
+    if not isinstance(days, int) or not 1 <= days <= SENTINEL_MAX_SEARCH_DAYS:
+        raise ValueError(f'Indica entre 1 y {SENTINEL_MAX_SEARCH_DAYS} días de búsqueda.')
+    start = max(SENTINEL_FIRST_DAY, end - timedelta(days=days - 1))
+    return start.isoformat(), end.isoformat()
+
+
+def search_sentinel_backgrounds(end_day, days, window, cancel):
+    """List days with RGB imagery in the exact visible extent, without rendering."""
+    start, end = sentinel_search_range(end_day, days)
+    _, bounds = _grid_and_bounds(window)
+    catalogue = satellite_sentinel.search('s2_rgb', bounds, start, end, 100, cancel)
+    scenes = []
+    for scene in catalogue:
+        if cancel():
+            raise InterruptedError()
+        day = scene['date']
+        if start <= day <= end:
+            items = [item for item in scene['items'] if _on_day(item, day)]
+            if items:
+                scenes.append(dict(scene, items=items))
+    return tuple(sorted(scenes, key=lambda scene: scene['date'], reverse=True))
+
+
+class SentinelCatalogTask(QgsTask):
+    def __init__(self, end_day, days, window, callback):
+        super().__init__('HidroCAUMAX · Buscar imágenes Sentinel-2', QgsTask.CanCancel)
+        self.end_day = end_day
+        self.days = days
+        self.window = window
+        self.callback = callback
+        self.result = ()
+        self.error = ''
+
+    def run(self):
+        try:
+            self.result = search_sentinel_backgrounds(self.end_day, self.days, self.window, self.isCanceled)
+            return not self.isCanceled()
+        except InterruptedError:
+            return False
+        except (OSError, RuntimeError, TypeError, ValueError, MemoryError, KeyError) as error:
+            self.error = str(error)
+            return False
+
+    def finished(self, success):
+        callback, self.callback = self.callback, None
+        if callback:
+            callback(self, success)
+
+
+def load_sentinel_background(day, window, cancel, progress, *, scene=None):
     """Build a temporary RGBA raster from acquisitions of one UTC date."""
     day = date.fromisoformat(day).isoformat()
     grid, bounds = _grid_and_bounds(window)
     progress(2.)
-    scenes = satellite_sentinel.search('s2_rgb', bounds, day, day, 100, cancel)
+    scenes = (satellite_sentinel.search('s2_rgb', bounds, day, day, 100, cancel)
+              if scene is None else (scene,))
     items = [item for scene in scenes if scene['date'] == day
              for item in scene['items'] if _on_day(item, day)]
     if not items:
@@ -148,17 +206,19 @@ def load_sentinel_background(day, window, cancel, progress):
 
 
 class SentinelBackgroundTask(QgsTask):
-    def __init__(self, day, window, callback):
+    def __init__(self, day, window, callback, *, scene=None):
         super().__init__('HidroCAUMAX · Sentinel-2 · ' + day, QgsTask.CanCancel)
         self.day = day
         self.window = window
         self.callback = callback
+        self.scene = scene
         self.result = None
         self.error = ''
 
     def run(self):
         try:
-            self.result = load_sentinel_background(self.day, self.window, self.isCanceled, self.setProgress)
+            self.result = load_sentinel_background(self.day, self.window, self.isCanceled,
+                                                   self.setProgress, scene=self.scene)
             return not self.isCanceled()
         except InterruptedError:
             return False

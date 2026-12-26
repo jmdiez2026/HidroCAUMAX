@@ -10,7 +10,8 @@ from qgis.PyQt.QtCore import QDate, QPoint, QSignalBlocker, QSize, Qt, QTimer, p
 from qgis.PyQt.QtGui import QColor, QIcon
 from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog,
                                  QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar,
-                                 QSizePolicy, QStyle, QStyleOptionComboBox, QToolButton, QVBoxLayout, QWidget)
+                                 QSizePolicy, QSpinBox, QStyle, QStyleOptionComboBox, QToolButton,
+                                 QVBoxLayout, QWidget)
 from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsSettings,
                        QgsCoordinateTransform, QgsCsException, QgsGeometry, QgsPointXY, QgsProject,
                        QgsRasterLayer, QgsRectangle, QgsTask, QgsVectorLayer, QgsWkbTypes)
@@ -24,7 +25,8 @@ from .free_basin_points import PointSource, check_shp_projection, read_coordinat
 from .free_basin_project_map import ProjectOutletTool, ProjectPickerLayers, google_basemap
 from .locality_search import LocalitySearch
 from .outlet_cartography import CLASSIFICATION_OPTIONS, RELIEF_SOURCES
-from .outlet_sentinel import SENTINEL_ATTRIBUTION, SENTINEL_KEY, SENTINEL_LABEL
+from .outlet_sentinel import (SENTINEL_FIRST_DAY, SENTINEL_KEY, SENTINEL_LABEL,
+                              SENTINEL_MAX_SEARCH_DAYS, SENTINEL_SEARCH_DAYS)
 from .storage_layout import results_directory
 from .terrain_fallback import FALLBACK_MESSAGE, FALLBACK_UNAVAILABLE, RELIEF_KEY
 
@@ -191,8 +193,8 @@ class FreeBasinDialog(QDialog):
         if project_canvas:
             self.sentinel_date_row = self._date_controls()
             layout.addWidget(self.sentinel_date_row)
-            step_two = self._add_step(layout, 2, 'Localiza el punto de cierre clicando con el ratón directamente, '
-                                      'indicando las coordenadas del punto o cargando un shape de punto.\n'
+            step_two = self._add_step(layout, 2, 'Ubica el punto de cierre clicando con el ratón, '
+                                      'indicando sus coordenadas o cargando un shape-punto.\n'
                                       'Al terminar el delineado se abrirá el Análisis de cuenca, '
                                       'donde podrás cambiar la resolución del MDT')
         self.methods = QWidget(self)
@@ -449,22 +451,43 @@ class FreeBasinDialog(QDialog):
         row = QHBoxLayout(controls)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(4)
-        label = QLabel('Fecha Sentinel-2', controls)
+        label = QLabel('Fecha final', controls)
         today = QDate.currentDate()
         self.sentinel_date = QDateEdit(today.addDays(-1), controls)
         self.sentinel_date.setObjectName('HidroCAUMAXFechaSentinel2')
-        self.sentinel_date.setAccessibleName(label.text())
+        self.sentinel_date.setAccessibleName('Fecha final Sentinel-2')
+        self.sentinel_date.setToolTip('Último día incluido en la búsqueda de imágenes Sentinel-2.')
         self.sentinel_date.setDisplayFormat('dd/MM/yyyy')
-        self.sentinel_date.setDateRange(QDate(2015, 6, 23), today)
+        self.sentinel_date.setDateRange(QDate(SENTINEL_FIRST_DAY.year, SENTINEL_FIRST_DAY.month,
+                                             SENTINEL_FIRST_DAY.day), today)
         self.sentinel_date.setCalendarPopup(True)
         self.sentinel_date.setKeyboardTracking(False)
-        self.sentinel_date.dateChanged.connect(self._change_sentinel_date)
+        self.sentinel_date.dateChanged.connect(self._change_sentinel_search)
         label.setBuddy(self.sentinel_date)
+        duration = QLabel('Días de búsqueda', controls)
+        self.sentinel_days = QSpinBox(controls)
+        self.sentinel_days.setObjectName('HidroCAUMAXDiasSentinel2')
+        self.sentinel_days.setAccessibleName(duration.text())
+        self.sentinel_days.setRange(1, SENTINEL_MAX_SEARCH_DAYS)
+        self.sentinel_days.setValue(SENTINEL_SEARCH_DAYS)
+        self.sentinel_days.setKeyboardTracking(False)
+        self.sentinel_days.valueChanged.connect(self._change_sentinel_search)
+        duration.setBuddy(self.sentinel_days)
+        image = QLabel('Imagen', controls)
+        self.sentinel_images = QComboBox(controls)
+        self.sentinel_images.setObjectName('HidroCAUMAXImagenSentinel2')
+        self.sentinel_images.setAccessibleName('Imagen Sentinel-2')
+        self.sentinel_images.setMinimumContentsLength(10)
+        self.sentinel_images.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.sentinel_images.setPlaceholderText('—')
+        self.sentinel_images.setEnabled(False)
+        self.sentinel_images.currentIndexChanged.connect(self._change_sentinel_image)
+        image.setBuddy(self.sentinel_images)
         self.sentinel_notice = QLabel(controls)
         self.sentinel_notice.setTextFormat(Qt.PlainText)
-        row.addWidget(label)
-        row.addWidget(self.sentinel_date)
-        row.addWidget(self.sentinel_notice)
+        for widget in (label, self.sentinel_date, duration, self.sentinel_days,
+                       image, self.sentinel_images, self.sentinel_notice):
+            row.addWidget(widget)
         row.addStretch()
         controls.hide()
         return controls
@@ -594,7 +617,7 @@ class FreeBasinDialog(QDialog):
         try:
             self._frame(QgsRectangle(*PENINSULA), self.working_crs)
         except QgsCsException:
-            self.status.setText('No se pudo encuadrar la Península en el SRC de QGIS.')
+            self._set_status('No se pudo encuadrar la Península en el SRC de QGIS.')
 
     def _frame(self, extent, crs):
         transform = QgsCoordinateTransform(crs, self.canvas.mapSettings().destinationCrs(), QgsProject.instance())
@@ -611,12 +634,12 @@ class FreeBasinDialog(QDialog):
                                   'La cobertura se amplía si el nuevo cierre lo necesita y hay datos.')
         self._set_mode(self._modes.checkedButton())
         if self.project_canvas:
-            self.status.setText('Elige el nuevo punto de cierre.')
+            self._set_status('Elige el nuevo punto de cierre.')
             return
         from .watershed_layers import map_layers
         self._references.extend(map_layers(result))
         self._refresh_layers()
-        self.status.setText('La red azul y la divisoria anterior sirven de referencia. Elige el nuevo cierre.')
+        self._set_status('La red azul y la divisoria anterior sirven de referencia. Elige el nuevo cierre.')
 
     def _can_keep_reference_grid(self):
         if self._reference is None:
@@ -690,12 +713,12 @@ class FreeBasinDialog(QDialog):
                 if self.project_canvas else 'Acércate con la rueda y haz clic en el punto de cierre. ') +
                 'Al terminar el cálculo D8 se abrirá Análisis de cuenca. Allí podrás cambiar el MDT '
                 'y usar la misma divisoria en Satélite e Hidrograma.')
-            self.status.setText('Esperando un clic en QGIS.' if self.project_canvas
+            self._set_status('Esperando un clic en QGIS.' if self.project_canvas
                                 else 'Esperando un clic en el mapa.')
         else:
             self.instruction.setText('Arrastra para desplazarte y usa la rueda para acercarte. '
                                      'Vuelve a «Con el ratón» para elegir el cierre.')
-            self.status.setText('Desplazamiento activo. Pulsa «Con el ratón» para marcar el cierre.'
+            self._set_status('Desplazamiento activo. Pulsa «Con el ratón» para marcar el cierre.'
                                 if self.project_canvas else 'Desplazamiento activo.')
 
     def _set_tool(self, tool):
@@ -707,7 +730,7 @@ class FreeBasinDialog(QDialog):
     def _tool_changed(self, current, previous):
         if (previous is self._pick_tool and current not in (self._pick_tool, self._pan_tool)
                 and not self.busy and not self._disposed):
-            self.status.setText('Pulsa «Con el ratón» para volver a seleccionar en QGIS.')
+            self._set_status('Pulsa «Con el ratón» para volver a seleccionar en QGIS.')
 
     def _resume_project_click(self):
         if self.project_canvas and self.pick_button.isChecked() and self.canvas.mapTool() is self._pan_tool:
@@ -736,7 +759,7 @@ class FreeBasinDialog(QDialog):
                 self._marker.hide()
             self._marked_point = None
             self.position_label.setText('X —  Y —' if self.project_canvas else 'ETRS89 / UTM 30N')
-            self.status.clear()
+            self._set_status('')
 
     def _point_error(self, message):
         if not self._disposed and not self.busy:
@@ -744,7 +767,12 @@ class FreeBasinDialog(QDialog):
             if self.point_button.isChecked():
                 self.delineate_button.setEnabled(False)
                 self.zoom_button.setEnabled(False)
-            self.status.setText(message)
+            self._set_status(message)
+
+    def _set_status(self, message):
+        self.status.setText(message)
+        if self.project_canvas:
+            self.status.setVisible(bool(message))
 
     def _point_changed(self):
         if self._disposed or self.busy or not self.point_button.isChecked():
@@ -764,9 +792,11 @@ class FreeBasinDialog(QDialog):
                 if sentinel:
                     self._show_sentinel_background()
                 else:
+                    self._set_sentinel_images((), None)
                     self._project_map.change_background(self.background.currentText(), style)
             except ValueError as error:
                 if sentinel:
+                    self._set_sentinel_images((), None)
                     self.sentinel_notice.setText('Imagen no disponible')
                     self.sentinel_notice.setToolTip(str(error))
                     self.attribution.hide()
@@ -776,14 +806,12 @@ class FreeBasinDialog(QDialog):
                     self.background.setCurrentIndex(0)
                 self._fit_project_dropdowns()
                 self._project_map.change_background(self.background.currentText(), None)
-                self.status.setText(str(error))
+                self._set_status(str(error))
                 style = None
             if style in RELIEF_SOURCES:
                 text = 'Relieve y cartografía © ' + RELIEF_SOURCES[style][1]
-            elif sentinel:
-                text = SENTINEL_ATTRIBUTION
             else:
-                text = 'Mapas © Google y sus proveedores' if style else ''
+                text = 'Mapas © Google y sus proveedores' if style and not sentinel else ''
             self.attribution.setText(text)
             self.attribution.setVisible(bool(text))
             return
@@ -794,31 +822,55 @@ class FreeBasinDialog(QDialog):
             if layer.isValid():
                 self._base = layer
             else:
-                self.status.setText('No se pudo inicializar el fondo; usa una capa local o cambia de mapa.')
+                self._set_status('No se pudo inicializar el fondo; usa una capa local o cambia de mapa.')
         self._refresh_layers()
         # Keep the old provider alive until canvas.setLayers has detached it.
         del previous_base
 
-    def _change_sentinel_date(self, *_):
+    def _change_sentinel_search(self, *_):
         if self.background.currentData() == SENTINEL_KEY:
             self._change_background()
 
+    def _change_sentinel_image(self, *_):
+        day = self.sentinel_images.currentData()
+        if day is not None and self.background.currentData() == SENTINEL_KEY:
+            self._project_map.select_sentinel_image(day)
+
+    def _set_sentinel_images(self, dates, selected_day):
+        combo = self.sentinel_images
+        with QSignalBlocker(combo):
+            combo.clear()
+            for day in sorted(set(dates), reverse=True):
+                label = QDate.fromString(day, Qt.ISODate).toString('dd/MM/yyyy')
+                combo.addItem(label, day)
+            index = combo.findData(selected_day)
+            combo.setCurrentIndex(index if index >= 0 else (0 if combo.count() else -1))
+        combo.setEnabled(bool(combo.count()))
+
     def _show_sentinel_background(self):
         date = self.sentinel_date.date().toString(Qt.ISODate)
+        days = self.sentinel_days.value()
         generation = self._sentinel_generation
-        self.sentinel_notice.clear()
+        self.sentinel_images.setEnabled(False)
+        self.sentinel_notice.setText('Buscando imágenes…')
         self.sentinel_notice.setToolTip('')
 
         def status(state, message):
             if self._disposed or generation != self._sentinel_generation:
                 return
-            labels = {'loading': 'Buscando imágenes…', 'ready': 'Imagen disponible',
+            if state == 'catalog':
+                self.sentinel_images.setEnabled(False)
+            labels = {'catalog': 'Buscando imágenes…', 'loading': 'Cargando imagen…', 'ready': 'Imagen disponible',
                       'unavailable': 'Imagen no disponible'}
             self.sentinel_notice.setText(labels.get(state, ''))
             self.sentinel_notice.setToolTip(message)
 
+        def catalog(dates, selected_day):
+            if not self._disposed and generation == self._sentinel_generation:
+                self._set_sentinel_images(dates, selected_day)
+
         self._project_map.change_background(self.background.currentText(), SENTINEL_KEY, date=date,
-                                            sentinel_status=status)
+                                            sentinel_days=days, sentinel_catalog=catalog, sentinel_status=status)
 
     def _refresh_layers(self):
         if self.project_canvas:
@@ -856,7 +908,7 @@ class FreeBasinDialog(QDialog):
         if reframe:
             x, y = point.x(), point.y()
             self._frame(QgsRectangle(x-750, y-750, x+750, y+750), self.working_crs)
-        self.status.setText('Punto localizado. Pulsa «Delinear cuenca» para calcular la divisoria.')
+        self._set_status('Punto localizado. Pulsa «Delinear cuenca» para calcular la divisoria.')
 
     def _locate(self, *_, reframe=True):
         try:
@@ -890,7 +942,7 @@ class FreeBasinDialog(QDialog):
             try:
                 self.load_reference(path)
             except Exception as error:
-                self.status.setText(str(error))
+                self._set_status(str(error))
 
     def load_reference(self, path):
         name = Path(path).stem
@@ -909,7 +961,7 @@ class FreeBasinDialog(QDialog):
         self._set_pick(True)
         self._references.insert(0, layer)
         self._refresh_layers()
-        self.status.setText('Capa de referencia cargada. Haz clic para elegir el cierre.')
+        self._set_status('Capa de referencia cargada. Haz clic para elegir el cierre.')
 
     def _click(self, point, button):
         if (self._disposed or self.busy
@@ -921,7 +973,7 @@ class FreeBasinDialog(QDialog):
             try:
                 point = self._from_canvas(point)
             except ValueError as error:
-                self.status.setText(str(error))
+                self._set_status(str(error))
                 return
         self._start(point)
 
@@ -962,7 +1014,7 @@ class FreeBasinDialog(QDialog):
             for item in (self._marker, *self._comparison):
                 if item is not None:
                     item.hide()
-            self.status.setText(str(error))
+            self._set_status(str(error))
 
     def _busy(self, busy):
         for control in (self.entry, self.methods, self.keep_grid, self.open_file, self.source_row):
@@ -976,11 +1028,11 @@ class FreeBasinDialog(QDialog):
     def _start(self, point, *, suggest_outlet=True, review=None, resume=None):
         x, y = float(point.x()), float(point.y())
         if not all(math.isfinite(v) for v in (x, y)) or not QgsRectangle(*PENINSULA).contains(point):
-            self.status.setText('Elige un punto de cierre en el ámbito peninsular.')
+            self._set_status('Elige un punto de cierre en el ámbito peninsular.')
             return
         mode = self.d8_source.currentData()
         if mode == 'local_d8' and not Path(self._d8_path).is_file():
-            self.status.setText('Elige primero el ráster local de direcciones D8.')
+            self._set_status('Elige primero el ráster local de direcciones D8.')
             return
         self._picked = (x, y)
         if not self.coord_button.isChecked():
@@ -1003,7 +1055,7 @@ class FreeBasinDialog(QDialog):
             self._busy(True)
             if self.project_canvas and self.canvas.mapTool() is self._pick_tool:
                 self._set_tool(self._pan_tool)
-            self.status.setText('Delineando el punto seleccionado…')
+            self._set_status('Delineando el punto seleccionado…')
             if self.project_canvas:
                 from .free_basin_cleanup import remember_work
                 remember_work(task, directory)
@@ -1013,18 +1065,18 @@ class FreeBasinDialog(QDialog):
             self._task = None
             self._busy(False)
             self._resume_project_click()
-            self.status.setText(str(error))
+            self._set_status(str(error))
 
     def _progress(self, text, value):
         if not self._disposed and self._task is not None:
-            self.status.setText(text)
+            self._set_status(text)
             self.progress.setValue(round(value))
 
     def _cancel(self):
         if self._task is not None:
             self._task.cancel()
             self.cancel_button.setEnabled(False)
-            self.status.setText('Cancelando…')
+            self._set_status('Cancelando…')
 
     def _completed(self, task, success):
         if self._disposed or task is not self._task:
@@ -1033,7 +1085,7 @@ class FreeBasinDialog(QDialog):
         self._busy(False)
         if task.isCanceled():
             self._resume_project_click()
-            self.status.setText('Cálculo cancelado. Selecciona de nuevo el cierre.')
+            self._set_status('Cálculo cancelado. Selecciona de nuevo el cierre.')
             return
         if getattr(task, 'network', None) is not None:
             self._review_network(task)
@@ -1048,7 +1100,7 @@ class FreeBasinDialog(QDialog):
                 self._show_review(*previous)
             else:
                 self._resume_project_click()
-            self.status.setText(message)
+            self._set_status(message)
             return
         suggestion = getattr(task.result, 'outlet_suggestion', None)
         if task.suggest_outlet and suggestion is not None:
@@ -1058,7 +1110,7 @@ class FreeBasinDialog(QDialog):
                 point = to_map_point(QgsPointXY(suggestion.x, suggestion.y), crs, self.working_crs)
             except ValueError as error:
                 self._resume_project_click()
-                self.status.setText(str(error))
+                self._set_status(str(error))
                 return
             suggestion = replace(suggestion, x=point.x(), y=point.y())
             self._show_review(task, suggestion, analysis.area_m2)
@@ -1086,7 +1138,7 @@ class FreeBasinDialog(QDialog):
         dialog = OutletReviewDialog(task.network, self, project_map=self.canvas)
         self._supervised_review = dialog
         self._busy(False)
-        self.status.setText('Revisa la propuesta de cierre sobre el mapa de QGIS.')
+        self._set_status('Revisa la propuesta de cierre sobre el mapa de QGIS.')
         dialog.finished.connect(lambda code: self._network_review_finished(task, dialog, code))
         dialog.show()
         dialog.raise_()
@@ -1104,7 +1156,7 @@ class FreeBasinDialog(QDialog):
             return
         if chosen is None:
             self._resume_project_click()
-            self.status.setText('Ajuste cancelado. Elige otro punto de cierre.')
+            self._set_status('Ajuste cancelado. Elige otro punto de cierre.')
             return
         task.session.chosen = chosen
         self._start(QgsPointXY(task.x, task.y), resume=task)
@@ -1115,11 +1167,11 @@ class FreeBasinDialog(QDialog):
             self.on_result(result)
         except Exception as error:
             self._resume_project_click()
-            self.status.setText('No se ha podido abrir el análisis: ' + str(error))
+            self._set_status('No se ha podido abrir el análisis: ' + str(error))
             return
         if self.project_canvas:
             self._set_pick(False)
-            self.status.setText('Cuenca delineada. El mapa está en modo Desplazar.')
+            self._set_status('')
         else:
             self.accept()
 
@@ -1132,7 +1184,7 @@ class FreeBasinDialog(QDialog):
             proposed_on_map = self._to_canvas(QgsPointXY(suggestion.x, suggestion.y))
         except ValueError as error:
             self._dismiss_review()
-            self.status.setText(str(error))
+            self._set_status(str(error))
             return
         marker = QgsVertexMarker(self.canvas)
         marker.setColor(QColor('#075ba7'))
@@ -1166,7 +1218,7 @@ class FreeBasinDialog(QDialog):
         if not self.project_canvas or self.canvas.mapTool() is self._pick_tool:
             self._set_tool(self._pan_tool)
         self._busy(False)
-        self.status.setText('Compara los dos puntos y elige el cierre.')
+        self._set_status('Compara los dos puntos y elige el cierre.')
 
     def _place_comparison(self, original=None, proposed=None):
         if original is None:
@@ -1188,7 +1240,7 @@ class FreeBasinDialog(QDialog):
         if not self._disposed:
             self._set_mode(self._modes.checkedButton())
             self._busy(False)
-            self.status.setText('Elige un punto de cierre en el mapa.')
+            self._set_status('Elige un punto de cierre en el mapa.')
 
     def _choose_outlet(self, use_channel):
         review = self._review

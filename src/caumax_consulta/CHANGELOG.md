@@ -1,12 +1,12 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- **Cuenca delineado → Fondo → Sentinel-2 · Color verdadero** permite elegir en **Imagen** una de las fechas UTC disponibles para el área visible. La consulta abarca de 1 a 90 días hacia atrás desde **Fecha final**, incluida. **Días de búsqueda** empieza en 15. Al cambiar el intervalo o la zona, se conserva la imagen si su fecha sigue disponible o se elige la más reciente. El fondo se carga en EPSG:25830 sin mover el mapa.
+
 - **Morfología avanzada de la cuenca** separa la vista 2D y 3D del fondo. Añade relieve local, sombreado multidireccional, Google Relief y Sentinel-2 con fecha. El **Buffer** de anchura ajustable empieza en 1 km y permite ver el terreno alrededor de la divisoria. **Mayús** con arrastre añade giro sobre el eje de la vista 3D.
 
 - La figura de **Morfología avanzada de la cuenca** gira libremente con el ratón en 2D y 3D. El arrastre vertical permite inclinar la perspectiva.
 
 - Un clic de selección en QGIS conserva el encuadre. **Esc** retira los recuadros flotantes del complemento y recupera la herramienta anterior si hay un selector activo.
-
-- **Cuenca delineado** añade un fondo Sentinel-2 en color verdadero con calendario. La imagen en EPSG:25830 corresponde al día seleccionado y se carga sin mover el mapa.
 
 - En **Morfología avanzada de la cuenca**, la tabla va seguida de seis estadísticos para altitud, pendiente, TRI, hipsometría y anchuras, y de una interpretación IA automática. La interpretación se renueva al cambiar los intervalos o el MDT. Las curvas de nivel con equidistancia ajustable usan el MDT del dibujo en todas las variables.
 

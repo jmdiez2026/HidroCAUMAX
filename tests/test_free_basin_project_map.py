@@ -135,7 +135,10 @@ class ProjectMapPickerTests(unittest.TestCase):
         labels = [label.text() for label in d.findChildren(QLabel)]
         self.assertIn('<b>Paso 1.</b>', labels)
         self.assertIn('<b>Paso 2.</b>', labels)
-        instruction = next(text for text in labels if text.startswith('Localiza el punto de cierre'))
+        instruction = next(text for text in labels if text.startswith('Ubica el punto de cierre'))
+        self.assertEqual(instruction.splitlines()[0],
+                         'Ubica el punto de cierre clicando con el ratón, '
+                         'indicando sus coordenadas o cargando un shape-punto.')
         self.assertIn('\nAl terminar el delineado', instruction)
         overview = next(button for button in d.findChildren(QPushButton) if button.text() == 'Vista inicial')
         self.assertFalse(overview.icon().isNull())
@@ -212,7 +215,7 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.assertIn('Hasta 50 km²', document.toPlainText())
         self.assertEqual(d.d8_source.currentData(), 'supervised')
 
-    def test_sentinel_background_has_its_own_date_without_moving_qgis(self):
+    def test_sentinel_background_finds_and_selects_dated_images_without_moving_qgis(self):
         d = self.dialog
         canvas = self.canvas
         QTest.qWait(150)
@@ -220,32 +223,67 @@ class ProjectMapPickerTests(unittest.TestCase):
                     canvas.rotation(), canvas.mapSettings().destinationCrs())
         frame = d.frameGeometry()
         self.assertFalse(d.sentinel_date_row.isVisible())
-        with patch.object(d._project_map, 'change_background') as background:
+        with (patch.object(d._project_map, 'change_background') as background,
+              patch.object(d._project_map, 'select_sentinel_image', create=True) as select):
             d.background.setCurrentIndex(d.background.findData(picker.SENTINEL_KEY))
             self.assertTrue(d.sentinel_date_row.isVisible())
             self.assertTrue(d.sentinel_date.calendarPopup())
             self.assertEqual(d.sentinel_date.date(), QDate.currentDate().addDays(-1))
+            self.assertEqual((d.sentinel_days.minimum(), d.sentinel_days.maximum()), (1, 90))
+            self.assertEqual(d.sentinel_days.value(), 15)
+            self.assertFalse(d.sentinel_images.isEnabled())
             self.assertEqual(background.call_args.args,
                              ('Sentinel-2 · Color verdadero', picker.SENTINEL_KEY))
             self.assertEqual(background.call_args.kwargs['date'], d.sentinel_date.date().toString(Qt.ISODate))
+            self.assertEqual(background.call_args.kwargs['sentinel_days'], 15)
             first = background.call_args.kwargs['sentinel_status']
-            first('loading', 'Buscando escenas en el mapa actual.')
+            first_catalog = background.call_args.kwargs['sentinel_catalog']
+            first('catalog', 'Buscando escenas en el mapa actual.')
             self.assertIn('Buscando', d.sentinel_notice.text())
-            first('unavailable', 'Sin escenas Sentinel-2 para ese día.')
+            first_catalog([], None)
+            first('unavailable', 'Sin escenas Sentinel-2 en las fechas de búsqueda.')
             self.assertEqual(d.sentinel_notice.text(), 'Imagen no disponible')
             self.assertIn('Sin escenas', d.sentinel_notice.toolTip())
             self.assertEqual(d.background.currentData(), picker.SENTINEL_KEY)
 
             d.sentinel_date.setDate(QDate(2025, 6, 9))
             self.assertEqual(background.call_args.kwargs['date'], '2025-06-09')
+            self.assertEqual(background.call_args.kwargs['sentinel_days'], 15)
             current = background.call_args.kwargs['sentinel_status']
-            current('loading', 'Buscando escenas.')
+            current_catalog = background.call_args.kwargs['sentinel_catalog']
             first('ready', 'Respuesta obsoleta.')
+            first_catalog(['2025-06-06'], '2025-06-06')
             self.assertIn('Buscando', d.sentinel_notice.text())
+            self.assertEqual(d.sentinel_images.count(), 0)
+            current_catalog(['2025-06-05', '2025-06-09', '2025-06-07'], '2025-06-07')
+            current('loading', 'Cargando imagen.')
+            self.assertIn('Cargando', d.sentinel_notice.text())
+            self.assertEqual([d.sentinel_images.itemData(i) for i in range(d.sentinel_images.count())],
+                             ['2025-06-09', '2025-06-07', '2025-06-05'])
+            self.assertEqual(d.sentinel_images.currentText(), '07/06/2025')
+            self.assertTrue(d.sentinel_images.isEnabled())
+            select.assert_not_called()
+            count = background.call_count
+            d.sentinel_images.setCurrentIndex(0)
+            select.assert_called_once_with('2025-06-09')
+            self.assertEqual(background.call_count, count)
+
+            d.sentinel_days.setValue(7)
+            self.assertEqual(background.call_args.kwargs['date'], '2025-06-09')
+            self.assertEqual(background.call_args.kwargs['sentinel_days'], 7)
+            self.assertFalse(d.sentinel_images.isEnabled())
+            current_catalog(['2025-06-05'], '2025-06-05')
+            self.assertEqual(d.sentinel_images.currentData(), '2025-06-09')
+            current = background.call_args.kwargs['sentinel_status']
+            current_catalog = background.call_args.kwargs['sentinel_catalog']
+            current_catalog(['2025-06-07', '2025-06-09'], '2025-06-09')
             current('ready', 'Imagen del 9 de junio.')
             self.assertEqual(d.sentinel_notice.text(), 'Imagen disponible')
             self.assertIn('9 de junio', d.sentinel_notice.toolTip())
-            self.assertEqual(d.attribution.text(), picker.SENTINEL_ATTRIBUTION)
+            self.assertEqual(d.sentinel_images.currentText(), '09/06/2025')
+            select.assert_called_once_with('2025-06-09')
+            self.assertEqual(d.attribution.text(), '')
+            self.assertFalse(d.attribution.isVisible())
             self.assertGreater(d.sentinel_date_row.y(), d.background.y())
             QTest.qWait(150)
             self.assertEqual((d.frameGeometry().top(), d.frameGeometry().right()),
@@ -255,7 +293,10 @@ class ProjectMapPickerTests(unittest.TestCase):
             self.assertFalse(d.sentinel_date_row.isVisible())
             background.assert_called_with('Capas de GIS', None)
             count = background.call_count
+            current_catalog(['2025-06-09'], '2025-06-09')
+            self.assertEqual(d.sentinel_images.count(), 0)
             d.sentinel_date.setDate(QDate(2025, 6, 10))
+            d.sentinel_days.setValue(30)
             self.assertEqual(background.call_count, count)
         self.assertEqual((canvas.extent(), canvas.center(), canvas.scale(), canvas.rotation(),
                           canvas.mapSettings().destinationCrs()), original)
@@ -348,6 +389,10 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.assertIs(self.canvas.mapTool(),d._pan_tool)
         self.assertTrue(d.isVisible())
         self.assertFalse(d._disposed)
+        self.assertEqual(d.status.text(), '')
+        self.assertFalse(d.status.isVisible())
+        d.pick_button.click()
+        self.assertTrue(d.status.isVisible())
 
     def test_manual_coordinates_use_working_crs_and_locate_in_qgis(self):
         d = self.dialog
