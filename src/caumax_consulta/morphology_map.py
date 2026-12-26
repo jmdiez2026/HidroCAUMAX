@@ -28,7 +28,7 @@ def satellite():
 
 def options(d, preview=False):
     mode = d.mode.currentText()
-    selected = d.active_row if preview else d.selected
+    selected = d.active_row if preview or d.threshold_filter.active else d.selected
     section = selected if mode=='Dimensiones' and selected>=0 else None
     above = None
     if mode=='Hipsometría' and selected>=0:
@@ -51,6 +51,7 @@ class BasinMap(QWidget):
         self.loader.failed.connect(self._background_failed)
         self._requested = self.photo = self.cache = self.base = None
         self._base_key = self._surface = None
+        self._capture_terrain = self._capture_scope = self._capture_frame = None
         self.message = ''
         self.drag = self.press = self.target = None
         self.rotation_mode = False
@@ -122,6 +123,9 @@ class BasinMap(QWidget):
                 return
             self.rotating = True
             self.timer.stop()
+            catalogue = self._sentinel_catalogue
+            if catalogue is not None:
+                catalogue.cancel()
             self.dialog.preview_row(None)
         angle = (azimuth+.9*delta.x()) % 360
         if roll is not None:
@@ -250,6 +254,16 @@ class BasinMap(QWidget):
         self.timer.stop()
         self.loader.cancel()
         self._requested = None
+        catalogue = self._sentinel_catalogue
+        if catalogue is not None:
+            catalogue.cancel()
+
+    @property
+    def _sentinel_catalogue(self):
+        # A temporary export view must not trigger or cancel the live catalogue.
+        if getattr(self.dialog, 'map', None) is self:
+            return getattr(self.dialog, 'sentinel_search', None)
+        return None
 
     def terrain_changed(self):
         self._surface = self._base_key = self.base = self.mesh = self.prepared = None
@@ -259,9 +273,21 @@ class BasinMap(QWidget):
     def refresh(self,*_):
         self.timer.stop()
         d = self.dialog
+        catalogue = self._sentinel_catalogue
+        if catalogue is not None:
+            catalogue.cancel()
         if self._is_3d() and self.in_context:
             self.in_context = False
         mode = d.background.currentData()
+        if d.data and mode == 'sentinel' and catalogue is not None:
+            if self._requested and self._requested[0] != mode:
+                self.loader.cancel()
+                self._requested = None
+            if self.photo and self.photo.key != mode:
+                self.photo = None
+            self.timer.start(250)
+            self.update()
+            return
         if d.data and mode in _REMOTE:
             day = d.background_date if mode == 'sentinel' else None
             if self.photo and (self.photo.key,self.photo.date) != (mode,day):
@@ -279,6 +305,8 @@ class BasinMap(QWidget):
         self.update()
 
     def _scope(self):
+        if self._capture_scope is not None:
+            return self._capture_scope
         d = self.dialog
         terrain = d.map_terrain
         distance = d.buffer_distance
@@ -295,7 +323,43 @@ class BasinMap(QWidget):
             self._surface = key,bounds,projected
         return self._surface[1:]
 
+    def capture_image(self, terrain=None, *, recalculated=None):
+        """Render the current viewport at three times its logical resolution."""
+        view = self
+        if terrain is not None or recalculated is not None:
+            view = BasinMap(recalculated or self.dialog)
+            view.hide()
+            view.resize(self.size())
+            view._capture_terrain = terrain
+            view._capture_scope = self._scope()
+            view._capture_frame = self.frame()
+            view.photo, view.message = self.photo, self.message
+            view.in_context = self.in_context
+            view.zoom, view.offset = self.zoom, QPointF(self.offset)
+            view.plan_angle = self.plan_angle
+            view.angle, view.tilt, view.roll = self.angle, self.tilt, self.roll
+        try:
+            factor = 3
+            output = QImage(self.width()*factor, self.height()*factor, QImage.Format_RGB32)
+            if output.isNull():
+                raise ValueError('No se pudo reservar la imagen de la cuenca.')
+            output.setDevicePixelRatio(factor)
+            output.setDotsPerMeterX(11811)
+            output.setDotsPerMeterY(11811)
+            output.fill(QColor('#edf3f5'))
+            with QPainter(output) as painter:
+                view.render(painter)
+            if view is not self and view._flat_fallback:
+                raise ValueError('No se pudo crear la perspectiva con el MDT de exportación.')
+            return output
+        finally:
+            if view is not self:
+                view.stop()
+                view.deleteLater()
+
     def frame(self):
+        if self._capture_frame is not None:
+            return self._capture_frame
         data = self.dialog.data
         bounds,_ = self._scope()
         left,bottom,right,top = (data.official.bounds if self.in_context and data.official
@@ -347,12 +411,70 @@ class BasinMap(QWidget):
         mode = d.background.currentData()
         if not self.isVisible() or not d.data or mode not in _REMOTE:
             return
+        catalogue = self._sentinel_catalogue
+        if mode == 'sentinel' and catalogue is not None:
+            try:
+                bounds, size = self.sentinel_visible_view()
+            except ValueError as error:
+                catalogue.unavailable(str(error))
+                return
+            catalogue.request(bounds, d.analysis.crs_wkt, size)
+            return
         spec = self._background_spec(d.background_date if mode == 'sentinel' else None)
         if spec == self._requested:
             return
         self._requested = spec
         mode,bounds,size,day = spec
         self.loader.request(mode,bounds,d.analysis.crs_wkt,size,date=day)
+
+    def sentinel_visible_view(self):
+        if not (self._is_3d() and self.target is not None and self.mesh is not None):
+            _, bounds, size, _ = self._background_spec(None)
+            return bounds, size
+        target, mesh = self.target, self.mesh
+        clip_x, clip_y, width, height = mesh.clip
+        rows, cols = mesh.dest
+        x = target.left() + (cols - clip_x + .5) * target.width() / width
+        y = target.top() + (rows - clip_y + .5) * target.height() / height
+        rotation = self.target_rotation
+        screen_x = rotation.m11()*x + rotation.m21()*y + rotation.dx()
+        screen_y = rotation.m12()*x + rotation.m22()*y + rotation.dy()
+        visible = (0 <= screen_x) & (screen_x < self.width()) & (0 <= screen_y) & (screen_y < self.height())
+        if not visible.any():
+            raise ValueError('Desplaza la vista hasta mostrar terreno para buscar imágenes Sentinel-2.')
+        u, v = mesh.uv[0][visible], mesh.uv[1][visible]
+        terrain = self.prepared[0]
+        west, south, east, north = terrain.extent
+        dx, dy = east-west, north-south
+        margin_x, margin_y = .5*dx/terrain.heights.shape[1], .5*dy/terrain.heights.shape[0]
+        bounds = (max(west, west + float(u.min())*dx - margin_x),
+                  max(south, north - float(v.max())*dy - margin_y),
+                  min(east, west + float(u.max())*dx + margin_x),
+                  min(north, north - float(v.min())*dy + margin_y))
+        return bounds, (self.width(), self.height())
+
+    def sentinel_catalogue_loading(self):
+        if (self._requested is not None and
+                (self.photo is None or (self.photo.bounds, self.photo.date) != (self._requested[1], self._requested[3]))):
+            self.loader.cancel()
+            self._requested = None
+
+    def show_sentinel_scene(self, scene=None, bounds=None, crs_wkt=None, size=None):
+        if scene is None:
+            self.loader.cancel()
+            self._requested = self.photo = None
+            self.message = ''
+        else:
+            day = scene['date']
+            spec = 'sentinel', bounds, size, day, scene
+            if spec == self._requested:
+                return
+            if self.photo and self.photo.date != day:
+                self.photo = None
+            self._requested = spec
+            self.message = 'Cargando el fondo…'
+            self.loader.request('sentinel', bounds, crs_wkt, size, date=day, scene=scene)
+        self.update()
 
     def _background_ready(self, photo):
         if self._requested and (photo.key,photo.date) == (self._requested[0],self._requested[3]):
@@ -361,6 +483,8 @@ class BasinMap(QWidget):
             self.update()
 
     def _background_failed(self, message):
+        if self._sentinel_catalogue is not None and self._requested and self._requested[0] == 'sentinel':
+            self._requested = None
         self.message = message
         self.update()
 
@@ -383,8 +507,10 @@ class BasinMap(QWidget):
             self.cache = None
         contours = self.dialog.contours
         opacity = self.dialog.highlight_opacity
+        threshold = self.dialog.threshold_filter.overlay
+        threshold_key = (threshold.metric, threshold.value) if threshold else None
         key = (self.dialog.mode.currentIndex(),args[3],id(contours),id(args[0]),id(data.official),
-               id(self.base),id(self.photo),opacity if args[3]>=0 else None)
+               id(self.base),id(self.photo),threshold_key,opacity if args[3]>=0 or threshold else None)
         if not self.cache or self.cache[0]!=key:
             if self.rotating and self.preview_texture is not None and self.preview_texture[0] == key:
                 texture = self.preview_texture[1]
@@ -420,7 +546,8 @@ class BasinMap(QWidget):
             rect = mapped_rect(data.extent,frame,factor/stroke,center)
             backdrop = self.dialog.background.currentData() != 'plain'
             paint_layers(painter,rect,data,*args,backdrop=backdrop,contours=contours,perspective=True,
-                         highlight_opacity=opacity,highlight_color=self.dialog.highlight_color)
+                         highlight_opacity=opacity,highlight_color=self.dialog.highlight_color,
+                         threshold=self.dialog.threshold_filter.overlay)
         finally:
             painter.end()
         return texture
@@ -462,7 +589,7 @@ class BasinMap(QWidget):
         if d.data is None:
             return
         data = d.data
-        terrain = d.map_terrain
+        terrain = self._capture_terrain if self._capture_terrain is not None else d.map_terrain
         mode = d.background.currentData()
         perspective = self._is_3d()
         scale,center = self.frame()
@@ -484,7 +611,8 @@ class BasinMap(QWidget):
                     self._local_image(terrain,mode)
                     photo = self.scene(terrain,data,args)
                 except ValueError as exc:
-                    d.status.setText(str(exc)+' Se muestra el mapa en planta.')
+                    if self._capture_terrain is None:
+                        d.status.setText(str(exc)+' Se muestra el mapa en planta.')
                     self._flat_fallback = True
                 else:
                     gain = self.mesh.gain
@@ -497,7 +625,8 @@ class BasinMap(QWidget):
                 p.setRenderHint(QPainter.SmoothPixmapTransform,False)
                 backdrop = mode != 'plain' and (self.photo is not None or terrain is not None)
                 paint_layers(p,place(data.extent),data,*args,backdrop=backdrop,contours=d.contours,
-                             highlight_opacity=d.highlight_opacity,highlight_color=d.highlight_color)
+                             highlight_opacity=d.highlight_opacity,highlight_color=d.highlight_color,
+                             threshold=d.threshold_filter.overlay)
             p.restore()
             map_key(p,box,data,d.field,args[2],scale,gain,True,north)
             label = self.message or (self.photo.attribution if self.photo else '')

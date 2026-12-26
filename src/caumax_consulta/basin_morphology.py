@@ -15,6 +15,7 @@ from .dem_provider import _reference
 from .drainage_threshold import recommended_threshold
 from .flow_animation_data import _band_data, _flow_tree
 from .grid import cell_at_point
+from .morphology_threshold import ThresholdSamples, threshold_result
 from .terrain import _dem_halo, _terrain_fields
 from .terrain_surface import surface_window
 
@@ -46,6 +47,7 @@ class Distribution:
     minimum: float = None
     maximum: float = None
     statistics: ContinuousStatistics = None
+    samples: ThresholdSamples = None
 
 
 @dataclass
@@ -156,7 +158,7 @@ def distribution_edges(low, high, width=0.):
     return edges
 
 
-def _statistics(values, mass, mean, low, high):
+def _statistics(values, mass, mean, low, high, *, ordered=False):
     if low == high:
         return ContinuousStatistics(mean, low, low, high, low, high)
     if mass is None:
@@ -165,19 +167,24 @@ def _statistics(values, mass, mean, low, high):
     else:
         # As in the weighted hypsometric curve, interpolate between the
         # midpoints of the cumulative area contributed by each sorted cell.
-        order = np.argsort(values, kind='stable')
-        sorted_mass = mass[order].astype(float, copy=False)
-        cumulative = np.cumsum(sorted_mass)
+        if not ordered:
+            order = np.argsort(values, kind='stable')
+            values, mass = values[order], mass[order]
+            del order
+        cumulative = np.cumsum(mass, dtype=float)
         total = cumulative[-1]
-        sorted_mass *= .5
-        cumulative -= sorted_mass
-        del sorted_mass
+        cumulative -= .5 * mass
         p25, median, p90 = np.interp(total * np.array([.25, .50, .90]),
-                                     cumulative, values[order])
+                                     cumulative, values)
     return ContinuousStatistics(mean, float(median), low, high, float(p25), float(p90))
 
 
-def _distribution(name, unit, field, valid, weights, cell_area, stride, width=0., *, previous=None):
+def _distribution(name, unit, field, valid, weights, cell_area, stride, width=0., *, previous=None,
+                  with_thresholds=False, cancelled=lambda:False):
+    if with_thresholds:
+        valid = valid & np.isfinite(field)
+        if weights is not None:
+            valid &= np.isfinite(weights) & (weights > 0)
     values = field[valid]
     if not values.size:
         return None
@@ -188,24 +195,42 @@ def _distribution(name, unit, field, valid, weights, cell_area, stride, width=0.
     if mass is None:
         area *= cell_area
     valid_area = float(area.sum())
-    statistics = None
+    if with_thresholds:
+        valid_area = float(values.size*cell_area if mass is None else mass.sum(dtype=float))
+        signature = ThresholdSamples.key(valid,values,mass,cell_area,stride)
+    small = field[::stride,::stride]
+    show = valid[::stride,::stride]
+    statistics = samples = None
     if (previous is not None and previous.name == name
             and (previous.minimum, previous.maximum) == (low, high)
             and math.isclose(previous.valid_m2, valid_area)):
-        statistics = previous.statistics
+        if not with_thresholds:
+            statistics = previous.statistics
+        elif previous.samples is not None and previous.samples.signature == signature:
+            samples = previous.samples
+            statistics = previous.statistics
     if statistics is None:
         mean = float(np.average(values, weights=mass))
         sigma = math.sqrt(float(np.average((values-mean)**2, weights=mass)))
-        statistics = _statistics(values, mass, mean, low, high)
     else:
         mean, sigma = statistics.mean, previous.deviation
+    # Share a single stable ordering with the area-weighted percentiles.
+    ordered = with_thresholds and stride > 1 and samples is None and mass is not None
+    if ordered:
+        order = np.argsort(values, kind='stable')
+        values, mass = values[order], mass[order]
+        del order
+    if statistics is None:
+        statistics = _statistics(values, mass, mean, low, high,ordered=ordered)
     # 0 is transparent. The map is a display sample, the table is full scale.
-    small = field[::stride,::stride]
     image = np.zeros(small.shape, dtype=np.uint8 if len(area) <= 255 else np.uint16)
-    show = valid[::stride,::stride]
     image[show] = np.searchsorted(edges[1:-1],small[show],side='right')+1
+    if with_thresholds and samples is None:
+        b._check_cancel(cancelled)
+        samples = ThresholdSamples.build(small,show,cell_area,weights,stride,values,mass,signature,cancelled)
+        b._check_cancel(cancelled)
     return Distribution(name, unit, edges, area, valid_area, mean, sigma, image,
-                        float(width), low, high, statistics)
+                        float(width), low, high, statistics, samples)
 
 
 def _network(directions, valid, outlet, dx, dy, weights, threshold, stride, cancelled):
@@ -286,7 +311,7 @@ def _terrain_window(dem, inside, window, cancelled):
 
 
 def _distributions(halo, inside, valid, grid, weights, stride, widths, cancelled, only=None,
-                   previous=None):
+                   previous=None, with_thresholds=False):
     dx,dy = grid[2:]
     fields = []
     def include(name,unit,data,selection):
@@ -295,7 +320,7 @@ def _distributions(halo, inside, valid, grid, weights, stride, widths, cancelled
         b._check_cancel(cancelled)
         width = widths.get(name,0.) if widths else 0.
         field = _distribution(name,unit,data,selection,weights,dx*dy,stride,width,
-                              previous=previous)
+                              previous=previous,with_thresholds=with_thresholds,cancelled=cancelled)
         if field is not None:
             fields.append(field)
     include('Altitud','m',halo[1:-1,1:-1],valid)
@@ -308,7 +333,8 @@ def _distributions(halo, inside, valid, grid, weights, stride, widths, cancelled
     return fields
 
 
-def reclassify(analysis, dem_path, d8_path, name, width, cancelled=lambda:False, *, previous=None):
+def reclassify(analysis, dem_path, d8_path, name, width, cancelled=lambda:False, *, previous=None,
+               with_thresholds=False):
     """Rebuild classes and reuse optional statistics from the same grid and field."""
     b._check_cancel(cancelled)
     d8 = b._open_raster(d8_path,'direcciones D8')
@@ -316,7 +342,7 @@ def reclassify(analysis, dem_path, d8_path, name, width, cancelled=lambda:False,
     inside,window,weights,_,grid = _grid(d8,dem,analysis,cancelled)
     halo,valid,stride = _terrain_window(dem,inside,window,cancelled)
     fields = _distributions(halo,inside,valid,grid,weights,stride,{name:width},cancelled,only=name,
-                            previous=previous)
+                            previous=previous,with_thresholds=with_thresholds)
     if not fields:
         raise ValueError(f'No hay datos válidos para {name}.')
     b._check_cancel(cancelled)
@@ -324,7 +350,7 @@ def reclassify(analysis, dem_path, d8_path, name, width, cancelled=lambda:False,
 
 
 def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:False,
-              progress=lambda p:None, widths=None):
+              progress=lambda p:None, widths=None, *, with_thresholds=False):
     b._check_cancel(cancelled)
     progress(2)
     d8 = b._open_raster(d8_path,'direcciones D8')
@@ -355,10 +381,11 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
     section_statistics = _statistics(section_widths, None, float(section_widths.mean()),
                                      float(section_widths.min()), float(section_widths.max()))
     progress(28)
-    fields = _distributions(halo,inside,valid,grid,weights,stride,widths,cancelled)
+    fields = _distributions(halo,inside,valid,grid,weights,stride,widths,cancelled,
+                            with_thresholds=with_thresholds)
     heights = fields[0]
     # Hit testing the hypsometric curve needs the unclassified sampled heights.
-    elevations = z[::stride,::stride].copy()
+    elevations = heights.samples.grid if heights.samples is not None else z[::stride,::stride].copy()
     del halo,z,valid
     progress(51)
     directions, valid = _band_data(d8.GetRasterBand(1),window)

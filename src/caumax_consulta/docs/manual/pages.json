@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.339",
+  "revision": "1.0.340",
   "titles": [
     "Portada",
     "Índice",
@@ -92,6 +92,7 @@
     "Cuenca hidrográfica con cierre libre",
     "Del cierre libre al caudal y al hidrograma",
     "Morfología avanzada de la cuenca",
+    "Umbrales y exportaciones de morfología",
     "Lluvias y cambio climático en cierre libre",
     "Un proyecto desde la divisoria hasta el hidrograma"
   ],
@@ -926,6 +927,15 @@
           0.8927379642414751
         ],
         "page": 92
+      },
+      {
+        "rect": [
+          0.5056481624362568,
+          0.8927379642414751,
+          0.9037830943212829,
+          0.9098578394263626
+        ],
+        "page": 93
       }
     ],
     [
@@ -972,7 +982,7 @@
           0.5164723759214477,
           0.7322573415259714
         ],
-        "page": 91
+        "page": 92
       },
       {
         "rect": [
@@ -2180,11 +2190,22 @@
         ],
         "page": 1
       }
+    ],
+    [
+      {
+        "rect": [
+          0.7996296522247781,
+          0.015310520402258394,
+          0.9222619308222756,
+          0.03669099161185954
+        ],
+        "page": 1
+      }
     ]
   ],
-  "pdf_sha256": "ccbeb2146a84c5c2e2370774750b7572f0b14d96f4c2431b9f37dccc58e0abdf",
+  "pdf_sha256": "1ff7931bb8059ff893bb9512f00f2dd48a965908a29293b7d325e71edbb33e21",
   "sources_sha256": {
-    "scripts/build_manual.py": "4b0fda3e8fe211e0ad1396e56116f02d95e198bfd7bb983bec71fd9075ae4c0b",
+    "scripts/build_manual.py": "6ad9ae2a05b2dee2aac2e01c402fe114e32b3097657f487b6d753f92133efdd8",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",
@@ -2218,6 +2239,7 @@
     "scripts/manual_assets/mdt-07-relieve.png": "ca83d56c2398008a4954f87723fafe6c66941c23199b4788afe4c47e38abd3dd",
     "scripts/manual_assets/mdt-08-capaspord8.png": "5d79c1202b9d69aca4f97457968bd5e14b859e074a90bd77345e60c8d4a128a0",
     "scripts/manual_assets/morfologia-avanzada.png": "1b38bdb989b424b67f7c76b64c548540677e382c8d9c326af9faf5be23ddd8fe",
+    "scripts/manual_assets/morfologia-umbrales.png": "cbb5b66a75f451a1acb87a626827cbabb535d17066a970982f10773cd5df997a",
     "scripts/manual_assets/po-02-clases.png": "1a0a337bd10e9d9bbf8a36640044604bf3268015e6b53e3ff54862c224c02704",
     "scripts/manual_assets/po-03-interpretacion.png": "c2937df0cfc00c79d4b71839e7e0dc76dfe2fb44643bf6aa8a62a3fdd6cfde79",
     "scripts/manual_assets/po-04-selector.png": "a4ad37c52be4de4e6253ebe91592a7256bbf117d5e9e1c1516a734d4b71dd4dc",

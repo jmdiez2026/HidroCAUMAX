@@ -20,7 +20,9 @@ from .flow_quantiles import is_free_basin_query
 from .map_canvas import clear_selection_labels
 from .morphology_charts import FREE_BASIN_HIGHLIGHT, HIGHLIGHT, draw_plot, export, fmt, _ramp
 from .morphology_map import BasinMap
+from .morphology_sentinel import SentinelSearchRow
 from .morphology_table import MorphologyResultsTable
+from .morphology_threshold_ui import MorphologyThreshold
 from .morphology_geomorphons import (
     GEOMORPHONS, Geomorphons, LANDFORMS, LANDFORM_COLORS, calculate_forms, scale_description,
 )
@@ -35,13 +37,15 @@ _BACKGROUNDS = (('Relieve de la cuenca', 'basin'), ('Relieve de la zona', 'area'
 
 
 class _Compute(QgsTask):
-    def __init__(self, analysis, dem, directions, threshold, callback, widths, variable=None, *, previous=None):
+    def __init__(self, analysis, dem, directions, threshold, callback, widths, variable=None, *,
+                 previous=None, with_thresholds=False):
         super().__init__('Morfología de la cuenca',QgsTask.CanCancel)
         self.args = (analysis,dem,directions,threshold)
         self.callback = callback
         self.widths = widths
         self.variable = variable
         self.previous = previous
+        self.with_thresholds = with_thresholds
         self.error = ''
         self.result = None
 
@@ -51,10 +55,11 @@ class _Compute(QgsTask):
                 self.result = calculate_forms(*self.args[:3],self.isCanceled)
             elif self.variable:
                 self.result = reclassify(*self.args[:3],self.variable,self.widths[self.variable],
-                                         cancelled=self.isCanceled,previous=self.previous)
+                                         cancelled=self.isCanceled,previous=self.previous,
+                                         with_thresholds=self.with_thresholds)
             else:
                 self.result = calculate(*self.args,cancelled=self.isCanceled,progress=self.setProgress,
-                                        widths=self.widths)
+                                        widths=self.widths,with_thresholds=self.with_thresholds)
             return not self.isCanceled()
         except Exception as error:
             self.error = str(error)
@@ -133,7 +138,7 @@ class _Chart(QWidget):
             rect = QRectF(self.rect())
             self.hit = draw_plot(painter,rect,d.data,d.analysis,mode,d.field,d.active_row,d.relative.isChecked(),
                       d.plot_metric.currentText(),highlight_opacity=d.highlight_opacity,
-                      highlight_color=d.highlight_color)
+                      highlight_color=d.highlight_color, threshold=d.threshold_filter.overlay)
         finally:
             painter.end()
 
@@ -176,6 +181,7 @@ class MorphologyDialog(QDialog):
         self.statistics = ()
         self.official_task = self.official = None
         self.metrics = {}
+        self._morphology_export = None
         self.basin = parent
         self._free_basin = is_free_basin_query(parent.query)
         self.highlight_color = FREE_BASIN_HIGHLIGHT if self._free_basin else HIGHLIGHT
@@ -183,7 +189,12 @@ class MorphologyDialog(QDialog):
         root.setContentsMargins(8,8,8,8)
         self.title = QLabel(self)
         self.title.setStyleSheet('font-weight: bold; color:#064e64; font-size:15px;')
-        root.addWidget(self.title)
+        if self._free_basin:
+            heading = QHBoxLayout()
+            heading.addWidget(self.title,1)
+            root.addLayout(heading)
+        else:
+            root.addWidget(self.title)
         terrain_row = QHBoxLayout()
         terrain_row.addWidget(QLabel('MDT del dibujo', self))
         self.terrain_resolution_checks = {}
@@ -202,6 +213,10 @@ class MorphologyDialog(QDialog):
         terrain_row.addWidget(self._terrain_feedback, 1)
         root.addLayout(terrain_row)
         controls = QHBoxLayout()
+        if self._free_basin:
+            controls.setSpacing(4)
+        else:
+            heading = controls
         self.mode = QComboBox(self)
         self.mode.setMinimumWidth(146)
         self.mode.setSizeAdjustPolicy(QComboBox.AdjustToContents)
@@ -215,6 +230,8 @@ class MorphologyDialog(QDialog):
         self.plot_metric.currentIndexChanged.connect(self.metric_changed)
         controls.addWidget(self.plot_metric)
         controls.addWidget(self.relative)
+        self.threshold_filter = MorphologyThreshold(self, _Interval(self))
+        controls.addWidget(self.threshold_filter)
         controls.addStretch()
         self.requery = QPushButton('Actualizar MITECO',self)
         self.requery.setToolTip('Consultar de nuevo las cuencas y los tramos Pfafstetter oficiales.')
@@ -223,20 +240,20 @@ class MorphologyDialog(QDialog):
         self.context.setToolTip('Ver los ríos y cuencas del entorno en el mapa oficial 2D.')
         self.context.clicked.connect(self.show_context)
         for control in (self.context,self.requery):
-            controls.addWidget(control)
+            heading.addWidget(control)
             control.hide()
         self.start_label = QLabel('Inicio de cauce D8')
-        controls.addWidget(self.start_label)
+        heading.addWidget(self.start_label)
         self.threshold = QDoubleSpinBox(self)
         self.threshold.setDecimals(2)
         self.threshold.setSuffix(' m²')
         self.threshold.setToolTip('Superficie aportante mínima para incluir un cauce en esta vista.')
-        controls.addWidget(self.threshold)
+        heading.addWidget(self.threshold)
         self.apply = QPushButton('Recalcular red',self)
         self.apply.clicked.connect(self.compute)
-        controls.addWidget(self.apply)
+        heading.addWidget(self.apply)
         root.addLayout(controls)
-        settings = QHBoxLayout()
+        settings = controls if self._free_basin else QHBoxLayout()
         self.interval_label = QLabel('Amplitud',self)
         self.interval = _Interval(self)
         self.interval.setMinimum(0)
@@ -248,23 +265,26 @@ class MorphologyDialog(QDialog):
         self.automatic.setToolTip('Recuperar los 12 intervalos automáticos de esta variable')
         self.automatic.clicked.connect(lambda: self.interval.setValue(0))
         for control in (self.interval_label,self.interval,self.automatic):
-            settings.addWidget(control)
-        settings.addStretch()
-        transparency_label = QLabel('Transparencia del resaltado',self)
+            settings.insertWidget(settings.indexOf(self.threshold_filter),control)
+        if not self._free_basin:
+            settings.addStretch()
+        transparency_label = QLabel('Transparencia' if self._free_basin else 'Transparencia del resaltado',self)
         self.highlight_transparency = QSlider(Qt.Horizontal,self)
         self.highlight_transparency.setRange(0,100)
         self.highlight_transparency.setValue(25 if self._free_basin else 15)
-        self.highlight_transparency.setFixedWidth(104)
-        self.highlight_transparency.setAccessibleName(transparency_label.text())
+        self.highlight_transparency.setFixedWidth(76 if self._free_basin else 104)
+        self.highlight_transparency.setAccessibleName('Transparencia del resaltado')
         self.highlight_transparency.setToolTip('Con 0 % el resaltado es opaco. Con 100 % es invisible.')
         transparency_label.setBuddy(self.highlight_transparency)
         self.highlight_percentage = QLabel(f'{self.highlight_transparency.value()} %',self)
         self.highlight_percentage.setMinimumWidth(self.highlight_percentage.fontMetrics().horizontalAdvance('100 %'))
         self.highlight_percentage.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
         self.highlight_transparency.valueChanged.connect(self._change_highlight_transparency)
-        for control in (transparency_label,self.highlight_transparency,self.highlight_percentage):
-            settings.addWidget(control)
-        settings.addStretch()
+        transparency = (transparency_label,self.highlight_transparency,self.highlight_percentage)
+        if not self._free_basin:
+            for control in transparency:
+                settings.addWidget(control)
+            settings.addStretch()
         self.show_contours = QCheckBox('Curvas de nivel',self)
         self.show_contours.setToolTip('Curvas interpoladas en el MDT de la vista. Se rotula cada quinta cota.')
         self.contour_interval = _Interval(self)
@@ -275,7 +295,8 @@ class MorphologyDialog(QDialog):
         settings.addWidget(self.show_contours)
         settings.addWidget(QLabel('cada',self))
         settings.addWidget(self.contour_interval)
-        root.addLayout(settings)
+        if not self._free_basin:
+            root.addLayout(settings)
         self.split = QSplitter(Qt.Horizontal,self)
         left = QWidget(self.split)
         stack = QVBoxLayout(left)
@@ -315,6 +336,7 @@ class MorphologyDialog(QDialog):
         self._buffer_feedback.setTextFormat(Qt.PlainText)
         self._buffer_feedback.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.map = BasinMap(self)
+        self.sentinel_search = SentinelSearchRow(self, self._date_label, self.sentinel_date) if self._free_basin else None
         self.chart = _Chart(self)
         tools = QHBoxLayout()
         tools.setSpacing(4)
@@ -322,6 +344,16 @@ class MorphologyDialog(QDialog):
         tools.addWidget(self.view)
         tools.addWidget(QLabel('Fondo', self))
         tools.addWidget(self.background,1)
+        if self._free_basin:
+            # Keep long titles readable in the popup without widening the toolbar.
+            self.background.view().setMinimumWidth(self.background.sizeHint().width())
+            self.background.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            self.background.setMinimumContentsLength(10)
+            self.background.setMaximumWidth(self.fontMetrics().horizontalAdvance('Relieve de la cuenca')+42)
+            self.background.setToolTip(self.background.currentText())
+            self.background.currentTextChanged.connect(self.background.setToolTip)
+            for control in transparency:
+                tools.addWidget(control)
         self.rotate = QPushButton('Girar',self)
         self.rotate.setCheckable(True)
         self.rotate.setToolTip('Arrastra con el botón derecho o activa Girar y arrastra con el izquierdo. '
@@ -331,7 +363,8 @@ class MorphologyDialog(QDialog):
         tools.addWidget(self.rotate)
         self.view.currentIndexChanged.connect(self.map.refresh)
         self.background.currentIndexChanged.connect(self._change_background)
-        self.sentinel_date.dateChanged.connect(self.map.refresh)
+        if self.sentinel_search is None:
+            self.sentinel_date.dateChanged.connect(self.map.refresh)
         self.show_buffer.toggled.connect(self._change_buffer)
         self.buffer_width.valueChanged.connect(self._change_buffer)
         for label,help_text,callback in (
@@ -342,15 +375,30 @@ class MorphologyDialog(QDialog):
             button.setAccessibleName(help_text)
             button.setToolTip(help_text)
             button.setAutoDefault(False)
-            button.setFixedWidth(30 if len(label)==1 else button.sizeHint().width())
+            if self._free_basin:
+                button.setStyleSheet('padding: 3px 4px;')
+                if len(label)==1:
+                    button.setFixedWidth(max(30,button.fontMetrics().height()+8))
+            else:
+                button.setFixedWidth(30 if len(label)==1 else button.sizeHint().width())
             button.clicked.connect(callback)
             tools.addWidget(button)
-        stack.addLayout(tools)
-        surroundings = QHBoxLayout()
-        for control in (self.show_buffer, self.buffer_width, self._date_label, self.sentinel_date):
-            surroundings.addWidget(control)
-        surroundings.addWidget(self._buffer_feedback, 1)
-        stack.addLayout(surroundings)
+        if self._free_basin:
+            for button in (self.apply,self.automatic,self.rotate,self.context,self.requery):
+                button.setStyleSheet('padding: 3px 4px;')
+            tools.addStretch()
+            tools.addWidget(self.show_buffer)
+            tools.addWidget(self.buffer_width)
+            terrain_row.addWidget(self._buffer_feedback,1)
+            root.addLayout(tools)
+            root.addWidget(self.sentinel_search)
+        else:
+            stack.addLayout(tools)
+            surroundings = QHBoxLayout()
+            for control in (self.show_buffer, self.buffer_width, self._date_label, self.sentinel_date):
+                surroundings.addWidget(control)
+            surroundings.addWidget(self._buffer_feedback, 1)
+            stack.addLayout(surroundings)
         self.link = None
         self.legend = QLabel(self)
         self.legend.setWordWrap(True)
@@ -364,10 +412,20 @@ class MorphologyDialog(QDialog):
         group.setContentsMargins(0,0,0,0)
         group.addWidget(self.map,1)
         group.addWidget(self.legend)
+        group.addWidget(self.threshold_filter.summary)
         panels.addWidget(self.chart)
         panels.setSizes([290,250])
         stack.addWidget(panels)
         right = QWidget(self.split)
+        if self._free_basin:
+            self.results_toggle = QPushButton('Panel de resultados', self)
+            self.results_toggle.setCheckable(True)
+            self.results_toggle.setChecked(True)
+            self.results_toggle.setToolTip('Mostrar u ocultar la tabla, los estadísticos y la interpretación IA.')
+            # Hiding the pane lets QSplitter restore its previous width on show.
+            self.split.setCollapsible(1, False)
+            self.results_toggle.toggled.connect(right.setVisible)
+            terrain_row.addWidget(self.results_toggle)
         results = QVBoxLayout(right)
         results.setContentsMargins(0,0,0,0)
         self.table = MorphologyResultsTable(self.split, right)
@@ -428,15 +486,30 @@ class MorphologyDialog(QDialog):
         self.pick.clicked.connect(self.pick_qgis)
         actions.addWidget(self.pick)
         actions.addStretch()
+        self.export_excel = QPushButton('Exportar Excel',self)
+        self.export_excel.setToolTip('Guarda la tabla, la gráfica vinculada y la vista de la cuenca en una hoja.')
+        self.export_excel.clicked.connect(lambda: self._save_view('xlsx'))
+        self.save_image = QPushButton('Guardar imagen',self)
+        self.save_image.setToolTip('Guarda la vista de la cuenca en PNG a triple resolución.')
+        self.save_image.clicked.connect(lambda: self._save_view('png'))
+        for button in (self.export_excel,self.save_image):
+            button.setEnabled(False)
+            button.setVisible(self._free_basin)
+            actions.addWidget(button)
         self.csv = QPushButton('Exportar CSV',self)
         self.pdf = QPushButton('Informe morfológico (PDF)',self)
-        self.pdf.setStyleSheet('background:#086f62;color:white;padding:5px 10px;border-radius:3px;')
+        padding = '5px 2px' if self._free_basin else '5px 10px'
+        self.pdf.setStyleSheet(f'background:#086f62;color:white;padding:{padding};border-radius:3px;')
         self.csv.clicked.connect(lambda: self.save('csv'))
         self.pdf.clicked.connect(lambda: self.save('pdf'))
         close = QPushButton('Cerrar',self)
         close.clicked.connect(self.close)
         for button in (self.csv,self.pdf,close):
             actions.addWidget(button)
+        if self._free_basin:
+            actions.setSpacing(2)
+            for button in (self.reset,self.qgis,self.pick,self.export_excel,self.save_image,self.csv,close):
+                button.setStyleSheet('padding: 5px 2px;')
         root.addLayout(actions)
         for button in self.findChildren(QPushButton):
             button.setAutoDefault(False)
@@ -445,6 +518,8 @@ class MorphologyDialog(QDialog):
 
     @property
     def active_row(self):
+        if self.threshold_filter.active:
+            return -1
         if self.hovered is None:
             return self.selected
         if self.mode.currentText()=='Dimensiones':
@@ -459,7 +534,7 @@ class MorphologyDialog(QDialog):
         self.highlight_percentage.setText(f'{value} %')
         self.map.update()
         self.chart.update()
-        if self.link and self.selected>=0:
+        if self.link and (self.selected>=0 or self.threshold_filter.active):
             self.link.schedule()
 
     @property
@@ -470,6 +545,8 @@ class MorphologyDialog(QDialog):
 
     @property
     def background_date(self):
+        if self.sentinel_search is not None:
+            return self.sentinel_search.date
         return self.sentinel_date.date().toString(Qt.ISODate)
 
     @property
@@ -495,8 +572,11 @@ class MorphologyDialog(QDialog):
 
     def _change_background(self):
         dated = self.background.currentData() == 'sentinel'
-        self._date_label.setVisible(dated)
-        self.sentinel_date.setVisible(dated)
+        if self.sentinel_search is not None:
+            self.sentinel_search.setVisible(dated)
+        else:
+            self._date_label.setVisible(dated)
+            self.sentinel_date.setVisible(dated)
         self.map.terrain_changed()
         if self.link:
             self.link.schedule()
@@ -765,6 +845,7 @@ class MorphologyDialog(QDialog):
     def select_row(self,row):
         if row is not None and 0 <= row < self.table.rowCount():
             QToolTip.hideText()
+            self.threshold_filter.check.setChecked(False)
             self.preview_row(None)
             self.table.selectRow(row)
             self.table.scrollToItem(self.table.item(row,0))
@@ -815,10 +896,16 @@ class MorphologyDialog(QDialog):
             self._start_free_map_link()
             self._change_buffer()
             self.interpretation.schedule()
+            self.threshold_filter.refresh()
 
     def hideEvent(self,event):
         self._cancel_display_terrain()
         self._cancel_buffer()
+        if self.sentinel_search is not None:
+            self.map.stop()
+        self.threshold_filter.cancel()
+        if self._morphology_export:
+            self._morphology_export.cancel()
         self.interpretation.stop()
         if self.link:
             self.link.stop_picking()
@@ -839,6 +926,9 @@ class MorphologyDialog(QDialog):
     def stop(self,*_,keep_picker=False):
         self._cancel_display_terrain()
         self._cancel_buffer()
+        self.threshold_filter.cancel()
+        if self._morphology_export:
+            self._morphology_export.cancel()
         self.map.stop()
         self.interpretation.stop()
         if self.official_task is not None:
@@ -893,6 +983,7 @@ class MorphologyDialog(QDialog):
     def _busy(self,message):
         self.preview_row(None)
         self.data = self.field = self.contours = None
+        self.threshold_filter.refresh()
         self._sync_terrain_buttons()
         self.show_buffer.setEnabled(False)
         self.buffer_width.setEnabled(False)
@@ -912,6 +1003,8 @@ class MorphologyDialog(QDialog):
             self.qgis.setText('Ver en QGIS')
         self.status.setText(message)
         self.table.setRowCount(0)
+        self.export_excel.setEnabled(False)
+        self.save_image.setEnabled(False)
         for control in (self.mode,self.reset,self.csv,self.pdf,self.relative,self.apply,self.threshold):
             control.setEnabled(False)
         self.map.update()
@@ -922,7 +1015,8 @@ class MorphologyDialog(QDialog):
         self._busy('Analizando las cotas, las secciones y la conectividad D8…')
         query = self.basin.query
         task = self.task = _Compute(self.analysis,query.dem_path,query.directions_path,
-                                    self.threshold.value(),self._completed,self.widths.copy())
+                                    self.threshold.value(),self._completed,self.widths.copy(),
+                                    with_thresholds=self._free_basin)
         if not QgsApplication.taskManager().addTask(task):
             self.task = None
             self.status.setText('No se pudo iniciar el cálculo de morfología.')
@@ -1001,6 +1095,8 @@ class MorphologyDialog(QDialog):
     def interval_controls(self,enabled):
         for widget in (self.mode,self.interval,self.automatic,self.apply,self.qgis,self.pdf,self.csv):
             widget.setEnabled(enabled)
+        self.export_excel.setEnabled(enabled and self._free_basin and self.table.rowCount() > 0)
+        self.save_image.setEnabled(enabled and self._free_basin and self.data is not None)
 
     def set_interval(self,width):
         self.interval.blockSignals(True)
@@ -1023,7 +1119,7 @@ class MorphologyDialog(QDialog):
         self.status.setText('Recalculando los intervalos sobre la malla original…')
         task = self.task = _Compute(self.analysis,query.dem_path,query.directions_path,
                                     self.data.threshold,self._completed,{field.name:width},field.name,
-                                    previous=field)
+                                    previous=field,with_thresholds=self._free_basin)
         if not QgsApplication.taskManager().addTask(task):
             self._completed(task,False)
 
@@ -1055,6 +1151,7 @@ class MorphologyDialog(QDialog):
         self.metrics[self.mode.currentText()] = self.plot_metric.currentText()
         self._update_statistics()
         self.interpretation.schedule()
+        self.threshold_filter.refresh()
         self.chart.update()
 
     def _update_statistics(self):
@@ -1204,8 +1301,11 @@ class MorphologyDialog(QDialog):
         self._update_statistics()
         self.table.fit_columns(wrap_labels=mode=='Dimensiones')
         self.table.blockSignals(False)
+        self.export_excel.setEnabled(self._free_basin and self.table.rowCount() > 0)
+        self.save_image.setEnabled(self._free_basin)
         self.description = self.status.text()
         self.interpretation.schedule()
+        self.threshold_filter.refresh()
         self.map.update()
         self.chart.update()
         if self.link and self.data:
@@ -1216,6 +1316,7 @@ class MorphologyDialog(QDialog):
             self.load_forms()
 
     def clear_highlight(self):
+        self.threshold_filter.check.setChecked(False)
         self.render_data()
 
     def hint(self,widget,pos,row):
@@ -1239,6 +1340,8 @@ class MorphologyDialog(QDialog):
         if not self.data:
             return
         row = self.table.currentRow()
+        if row >= 0:
+            self.threshold_filter.check.setChecked(False)
         if self.mode.currentText()=='Dimensiones':
             count = len(self.data.dimensions)
             self.dimension_row = row if row < count else -1
@@ -1282,6 +1385,12 @@ class MorphologyDialog(QDialog):
         self.chart.update()
         if self.link and self.data:
             self.link.schedule()
+
+    def _save_view(self, suffix):
+        if self._morphology_export is None:
+            from .morphology_export import MorphologyExport
+            self._morphology_export = MorphologyExport(self)
+        self._morphology_export.save(suffix)
 
     def save(self,suffix):
         if self.data is None:

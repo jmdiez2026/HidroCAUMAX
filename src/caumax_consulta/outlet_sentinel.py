@@ -128,9 +128,26 @@ def sentinel_search_range(end_day, days):
     return start.isoformat(), end.isoformat()
 
 
+def sentinel_surrounding_range(day, before, after, *, today=None):
+    """Use an inclusive UTC interval centred on the chosen date."""
+    anchor = date.fromisoformat(day)
+    today = today or datetime.now(timezone.utc).date()
+    if not SENTINEL_FIRST_DAY <= anchor <= today:
+        raise ValueError('Elige una fecha Sentinel-2 entre el inicio del archivo y hoy (UTC).')
+    if (type(before) is not int or type(after) is not int or min(before, after) < 0
+            or before + after + 1 > SENTINEL_MAX_SEARCH_DAYS):
+        raise ValueError(f'La búsqueda Sentinel-2 admite hasta {SENTINEL_MAX_SEARCH_DAYS} días UTC, incluida la fecha elegida.')
+    first = max(SENTINEL_FIRST_DAY, anchor - timedelta(days=before))
+    last = anchor + timedelta(days=min(after, (today - anchor).days))
+    return first.isoformat(), last.isoformat()
+
+
 def search_sentinel_backgrounds(end_day, days, window, cancel):
     """List days with RGB imagery in the exact visible extent, without rendering."""
-    start, end = sentinel_search_range(end_day, days)
+    return _search_catalogue(*sentinel_search_range(end_day, days), window, cancel)
+
+
+def _search_catalogue(start, end, window, cancel):
     _, bounds = _grid_and_bounds(window)
     catalogue = satellite_sentinel.search('s2_rgb', bounds, start, end, 100, cancel)
     scenes = []
@@ -146,10 +163,11 @@ def search_sentinel_backgrounds(end_day, days, window, cancel):
 
 
 class SentinelCatalogTask(QgsTask):
-    def __init__(self, end_day, days, window, callback):
+    def __init__(self, end_day, days, window, callback, *, days_after=None):
         super().__init__('HidroCAUMAX · Buscar imágenes Sentinel-2', QgsTask.CanCancel)
         self.end_day = end_day
         self.days = days
+        self.days_after = days_after
         self.window = window
         self.callback = callback
         self.result = ()
@@ -157,7 +175,11 @@ class SentinelCatalogTask(QgsTask):
 
     def run(self):
         try:
-            self.result = search_sentinel_backgrounds(self.end_day, self.days, self.window, self.isCanceled)
+            if self.days_after is None:
+                self.result = search_sentinel_backgrounds(self.end_day, self.days, self.window, self.isCanceled)
+            else:
+                dates = sentinel_surrounding_range(self.end_day, self.days, self.days_after)
+                self.result = _search_catalogue(*dates, self.window, self.isCanceled)
             return not self.isCanceled()
         except InterruptedError:
             return False

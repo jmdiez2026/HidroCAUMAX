@@ -30,6 +30,7 @@ class Series:
     color: str = '1482B4'
     width: int = 2
     marker: str | None = None
+    first_row: int = 0  # Zero-based data row, excluding the worksheet header.
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class Chart:
     y_log: bool = False
     x_range: tuple | None = None
     y_range: tuple | None = None
+    kind: str = 'scatter'
 
 
 def _column(index):
@@ -57,7 +59,9 @@ def _column(index):
 
 
 def _number(value):
-    return str(float(value)) if value is not None and math.isfinite(value) else None
+    if value is None or isinstance(value, str) or not math.isfinite(value):
+        return None
+    return str(float(value))
 
 
 def _relationships(items):
@@ -66,24 +70,33 @@ def _relationships(items):
         for i, (kind, target) in enumerate(items, 1)) + '</Relationships>')
 
 
-def _worksheet(headers, rows):
+def _worksheet(headers, rows, *, with_map=False):
     head = ''.join(
         f'<c r="{_column(i)}1" t="inlineStr"><is><t>{escape(title)}</t></is></c>'
         for i, title in enumerate(headers))
     body = []
+    widths = [max(17, len(title) + 2) for title in headers]
     for row_index, row in enumerate(rows, 2):
-        cells = ''.join(f'<c r="{_column(i)}{row_index}"><v>{number}</v></c>'
-                        for i, value in enumerate(row)
-                        if (number := _number(value)) is not None)
-        body.append(f'<row r="{row_index}">{cells}</row>')
-    columns = ''.join(f'<col min="{i}" max="{i}" width="{min(52, max(17, len(title) + 2))}" customWidth="1"/>'
-                      for i, title in enumerate(headers, 1))
+        cells = []
+        for i, value in enumerate(row):
+            if isinstance(value, str):
+                widths[i] = max(widths[i], len(value) + 2)
+                cells.append(f'<c r="{_column(i)}{row_index}" t="inlineStr">'
+                             f'<is><t xml:space="preserve">{escape(value)}</t></is></c>')
+            elif (number := _number(value)) is not None:
+                cells.append(f'<c r="{_column(i)}{row_index}"><v>{number}</v></c>')
+        body.append(f'<row r="{row_index}">{"".join(cells)}</row>')
+    columns = ''.join(f'<col min="{i}" max="{i}" width="{min(52, width)}" customWidth="1"/>'
+                      for i, width in enumerate(widths, 1))
+    properties = '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' if with_map else ''
+    page = '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/>' if with_map else ''
     return (f'<worksheet xmlns="{_SHEET}" xmlns:r="{_REL}">'
+            f'{properties}'
             '<sheetViews><sheetView workbookViewId="0">'
             '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
             '</sheetView></sheetViews>'
             f'<cols>{columns}</cols><sheetData><row r="1">{head}</row>{"".join(body)}</sheetData>'
-            '<drawing r:id="rId1"/></worksheet>')
+            f'{page}<drawing r:id="rId1"/></worksheet>')
 
 
 def _rich_title(title):
@@ -91,22 +104,40 @@ def _rich_title(title):
             f'<a:t>{escape(title)}</a:t></a:r></a:p></c:rich></c:tx></c:title>')
 
 
-def _numeric_reference(rows, index, size):
+def _numeric_reference(rows, index, size, first_row=0):
     col = _column(index)
     points = []
-    for i, row in enumerate(rows[:size]):
+    for i, row in enumerate(rows[first_row:first_row + size]):
         number = _number(row[index])
         if number is not None:
             points.append(f'<c:pt idx="{i}"><c:v>{number}</c:v></c:pt>')
-    return (f'<c:numRef><c:f>Datos!${col}$2:${col}${size + 1}</c:f>'
+    return (f'<c:numRef><c:f>Datos!${col}${first_row + 2}:${col}${first_row + size + 1}</c:f>'
             f'<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="{size}"/>'
             f'{"".join(points)}</c:numCache></c:numRef>')
 
 
-def _series_xml(rows, series, index):
+def _category_reference(rows, index, size, first_row):
+    col = _column(index)
+    points = ''.join(f'<c:pt idx="{i}"><c:v>{escape(str(row[index]))}</c:v></c:pt>'
+                     for i, row in enumerate(rows[first_row:first_row + size]) if row[index] is not None)
+    return (f'<c:strRef><c:f>Datos!${col}${first_row + 2}:${col}${first_row + size + 1}</c:f>'
+            f'<c:strCache><c:ptCount val="{size}"/>{points}</c:strCache></c:strRef>')
+
+
+def _series_xml(rows, series, index, bars=False):
+    first = series.first_row
+    if not 0 <= first < len(rows):
+        raise ValueError('La fila inicial de la serie queda fuera de los datos.')
     # Trim trailing empty cells in optional series while retaining interior gaps.
-    size = next((i for i in range(len(rows), 0, -1) if
+    size = next((i - first for i in range(len(rows), first, -1) if
                  rows[i - 1][series.x_column] is not None or rows[i - 1][series.y_column] is not None), 1)
+    start = (f'<c:ser><c:idx val="{index}"/><c:order val="{index}"/>'
+             f'<c:tx><c:v>{escape(series.name)}</c:v></c:tx>')
+    values = _numeric_reference(rows, series.y_column, size, first)
+    if bars:
+        return (start + f'<c:spPr><a:solidFill><a:srgbClr val="{series.color}"/></a:solidFill></c:spPr>'
+                f'<c:cat>{_category_reference(rows, series.x_column, size, first)}</c:cat>'
+                f'<c:val>{values}</c:val></c:ser>')
     line = (f'<a:solidFill><a:srgbClr val="{series.color}"/></a:solidFill>'
             if series.width else '<a:noFill/>')
     if series.marker:
@@ -116,11 +147,9 @@ def _series_xml(rows, series, index):
                   '</a:ln></c:spPr></c:marker>')
     else:
         marker = '<c:marker><c:symbol val="none"/></c:marker>'
-    return (f'<c:ser><c:idx val="{index}"/><c:order val="{index}"/>'
-            f'<c:tx><c:v>{escape(series.name)}</c:v></c:tx>'
-            f'<c:spPr><a:ln w="{12700 * series.width}">{line}</a:ln></c:spPr>{marker}'
-            f'<c:xVal>{_numeric_reference(rows, series.x_column, size)}</c:xVal>'
-            f'<c:yVal>{_numeric_reference(rows, series.y_column, size)}</c:yVal>'
+    return (start + f'<c:spPr><a:ln w="{12700 * series.width}">{line}</a:ln></c:spPr>{marker}'
+            f'<c:xVal>{_numeric_reference(rows, series.x_column, size, first)}</c:xVal>'
+            f'<c:yVal>{values}</c:yVal>'
             '<c:smooth val="0"/></c:ser>')
 
 
@@ -135,17 +164,45 @@ def _axis(axis_id, other_id, position, title, log, limits):
 
 
 def _chart_xml(rows, chart):
-    series = ''.join(_series_xml(rows, item, i) for i, item in enumerate(chart.series))
+    if chart.kind not in ('scatter', 'bar'):
+        raise ValueError('Tipo de gráfico de Excel no admitido.')
+    bars = chart.kind == 'bar'
+    series = ''.join(_series_xml(rows, item, i, bars) for i, item in enumerate(chart.series))
+    axes = '<c:axId val="1"/><c:axId val="2"/>'
+    if bars:
+        plot = ('<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>'
+                f'<c:varyColors val="0"/>{series}<c:gapWidth val="25"/>{axes}</c:barChart>')
+        horizontal = ('<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling>'
+                      f'<c:axPos val="b"/>{_rich_title(chart.x_title)}<c:tickLblPos val="low"/>'
+                      '<c:crossAx val="2"/><c:crosses val="autoZero"/><c:lblAlgn val="ctr"/></c:catAx>')
+    else:
+        plot = ('<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>'
+                f'{series}{axes}</c:scatterChart>')
+        horizontal = _axis(1, 2, 'b', chart.x_title, chart.x_log, chart.x_range)
     return (f'<c:chartSpace xmlns:c="{_CHART}" xmlns:a="{_DRAW}"><c:chart>'
-            f'{_rich_title(chart.title)}<c:plotArea><c:layout/><c:scatterChart>'
-            f'<c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>{series}'
-            '<c:axId val="1"/><c:axId val="2"/></c:scatterChart>'
-            f'{_axis(1, 2, "b", chart.x_title, chart.x_log, chart.x_range)}'
+            f'{_rich_title(chart.title)}<c:plotArea><c:layout/>{plot}{horizontal}'
             f'{_axis(2, 1, "l", chart.y_title, chart.y_log, chart.y_range)}</c:plotArea>'
             '<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>')
 
 
-def _drawing(chart_column, charts):
+def _picture(column, row, image_id, width, height):
+    # One-cell anchors preserve the aspect ratio when the table is resized.
+    # Nine standard worksheet columns span about 576 pixels at 96 dpi.
+    scale = min(1., 576 / width, 432 / height)
+    cx, cy = (round(pixels * scale * 9525) for pixels in (width, height))
+    return ('<xdr:oneCellAnchor>'
+            f'<xdr:from><xdr:col>{column}</xdr:col><xdr:colOff>0</xdr:colOff>'
+            f'<xdr:row>{row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>'
+            f'<xdr:ext cx="{cx}" cy="{cy}"/><xdr:pic><xdr:nvPicPr>'
+            f'<xdr:cNvPr id="{image_id}" name="Mapa de la cuenca"/>'
+            '<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>'
+            f'<xdr:blipFill><a:blip r:embed="rId{image_id}"/>'
+            '<a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
+            '<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>'
+            '</xdr:pic><xdr:clientData/></xdr:oneCellAnchor>')
+
+
+def _drawing(chart_column, charts, image=None):
     frames = []
     for i in range(1, len(charts) + 1):
         left = chart_column + (i - 1) * 10
@@ -159,14 +216,22 @@ def _drawing(chart_column, charts):
             '<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>'
             f'</xdr:xfrm><a:graphic><a:graphicData uri="{_CHART}"><c:chart r:id="rId{i}"/>'
             '</a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>')
+    if image is not None:
+        frames.append(_picture(chart_column, 19 if charts else 0, len(charts) + 1, image[1], image[2]))
     return (f'<xdr:wsDr xmlns:xdr="{_SHEET_DRAW}" xmlns:a="{_DRAW}" xmlns:c="{_CHART}" xmlns:r="{_REL}">'
             f'{"".join(frames)}</xdr:wsDr>')
 
 
-def write_xlsx(path, headers, rows, charts):
-    """Write a workbook using native scatter charts, with no Excel dependency."""
+def write_xlsx(path, headers, rows, charts, *, image=None):
+    """Write editable charts and an optional (PNG bytes, width px, height px) map."""
     if not rows or len(rows) > 1048575:
         raise ValueError('Excel admite de 1 a 1048575 filas de datos por hoja.')
+    png_type = ''
+    if image is not None:
+        png, width, height = image
+        if not png.startswith(b'\x89PNG\r\n\x1a\n') or width <= 0 or height <= 0:
+            raise ValueError('La imagen PNG del mapa no es válida.')
+        png_type = '<Default Extension="png" ContentType="image/png"/>'
     content_types = {
         '/xl/workbook.xml': 'spreadsheetml.sheet.main',
         '/xl/worksheets/sheet1.xml': 'spreadsheetml.worksheet',
@@ -179,17 +244,20 @@ def write_xlsx(path, headers, rows, charts):
         book.writestr('[Content_Types].xml',
                       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
                       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-                      '<Default Extension="xml" ContentType="application/xml"/>' + types + '</Types>')
+                      '<Default Extension="xml" ContentType="application/xml"/>' + png_type + types + '</Types>')
         book.writestr('_rels/.rels', _relationships((('officeDocument', 'xl/workbook.xml'),)))
         book.writestr('xl/workbook.xml', f'<workbook xmlns="{_SHEET}" xmlns:r="{_REL}">'
                       '<bookViews><workbookView/></bookViews><sheets>'
                       '<sheet name="Datos" sheetId="1" r:id="rId1"/></sheets></workbook>')
         book.writestr('xl/_rels/workbook.xml.rels', _relationships((('worksheet', 'worksheets/sheet1.xml'),)))
-        book.writestr('xl/worksheets/sheet1.xml', _worksheet(headers, rows))
+        book.writestr('xl/worksheets/sheet1.xml', _worksheet(headers, rows, with_map=image is not None))
         book.writestr('xl/worksheets/_rels/sheet1.xml.rels', _relationships((('drawing', '../drawings/drawing1.xml'),)))
-        book.writestr('xl/drawings/drawing1.xml', _drawing(len(headers) + 1, charts))
-        book.writestr('xl/drawings/_rels/drawing1.xml.rels', _relationships(
-            [('chart', f'../charts/chart{i}.xml') for i in range(1, len(charts) + 1)]))
+        book.writestr('xl/drawings/drawing1.xml', _drawing(len(headers) + 1, charts, image))
+        links = [('chart', f'../charts/chart{i}.xml') for i in range(1, len(charts) + 1)]
+        if image is not None:
+            book.writestr('xl/media/image1.png', png)
+            links.append(('image', '../media/image1.png'))
+        book.writestr('xl/drawings/_rels/drawing1.xml.rels', _relationships(links))
         for i, chart in enumerate(charts, 1):
             book.writestr(f'xl/charts/chart{i}.xml', _chart_xml(rows, chart))
 
@@ -260,7 +328,7 @@ def _convert_xls(source, destination):
         raise OSError('No se pudo convertir el libro a XLS 97-2003. Puedes guardarlo en formato XLSX.')
 
 
-def export_workbook(destination, headers, rows, charts):
+def export_workbook(destination, headers, rows, charts, *, image=None):
     """Atomically publish a complete file and leave an existing export on errors."""
     destination = Path(destination).absolute()
     is_xls = destination.suffix.lower() == '.xls'
@@ -268,7 +336,7 @@ def export_workbook(destination, headers, rows, charts):
         raise ValueError('El gráfico supera el límite de filas de XLS. Guárdalo en formato XLSX.')
     with TemporaryDirectory(prefix='.hidrocaumax-excel-', dir=destination.parent) as folder:
         source = Path(folder) / 'grafico.xlsx'
-        write_xlsx(source, headers, rows, charts)
+        write_xlsx(source, headers, rows, charts, image=image)
         completed = source
         if is_xls:
             completed = source.with_suffix('.xls')

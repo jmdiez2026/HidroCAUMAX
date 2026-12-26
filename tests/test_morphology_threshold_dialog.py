@@ -1,0 +1,121 @@
+"""Exercise thresholds on one linked morphology dialog with real Qt and QGIS."""
+from dataclasses import replace
+import unittest
+
+import numpy as np
+from osgeo import gdal
+from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtTest import QTest
+from qgis.core import QgsRectangle
+
+import test_morphology_link as fixture
+from caumax_consulta.morphology_geomorphons import GEOMORPHONS, Geomorphons
+
+
+class MorphologyThresholdDialogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixture.MorphologyLinkTests.setUpClass()
+
+    def setUp(self):
+        self.viewer = fixture.MorphologyLinkTests()
+        self.addCleanup(self.viewer.doCleanups)
+        self.viewer.setUp()
+
+    def free_viewer(self):
+        f = self.viewer.fixture
+        f.query = replace(f.query, flow=None, period=None, source_kind='free_basin')
+        dialog = self.viewer.open_viewer(f.make_dialog())
+        self.addCleanup(dialog.close)
+        return dialog
+
+    def wait_for(self, condition, message):
+        for _ in range(250):
+            if condition():
+                return
+            QTest.qWait(20)
+        self.fail(message())
+
+    def threshold_at(self, dialog, value):
+        controls = dialog.threshold_filter
+        self.assertTrue(controls.check.isVisible())
+        if not controls.check.isChecked():
+            controls.check.click()
+        controls.spin.setValue(value)
+        self.wait_for(lambda: controls.overlay is not None and controls.overlay.value == value,
+                      controls.summary.text)
+        return controls.overlay
+
+    def map_color(self, dialog, row, col):
+        point = self.viewer.position(dialog, row, col)
+        rendered = dialog.map.grab().toImage()
+        return rendered.pixelColor(point * rendered.devicePixelRatio())
+
+    def test_altitude_threshold_for_both_maps_and_qgis_survives_new_intervals(self):
+        dialog = self.free_viewer()
+        controls = dialog.threshold_filter
+        f = self.viewer.fixture
+        original_extent = QgsRectangle(f.canvas.extent())
+        self.assertFalse(controls.spin.isEnabled())
+        expected = np.array([[False, False, False], [True, True, True], [True, True, True]])
+        overlay = self.threshold_at(dialog, 111.)
+        np.testing.assert_array_equal(overlay.mask, expected)
+        self.assertIn('0,375 ha', controls.summary.text())
+        self.assertIn('66,67 %', controls.summary.text())
+
+        dialog.interval.setValue(2.)
+        self.wait_for(lambda: dialog.field.width == 2. and controls.overlay is not None,
+                      lambda: dialog.status.text() + '\n' + controls.summary.text())
+        self.assertEqual(controls.spin.value(), 111.)
+        np.testing.assert_array_equal(controls.overlay.mask, expected)
+
+        dialog.highlight_transparency.setValue(0)
+        highlight = QColor(dialog.highlight_color)
+        for view, background in (('2d', 'plain'), ('3d', 'basin')):
+            with self.subTest(view=view):
+                self.viewer.show_map(dialog, view, background)
+                self.assertEqual(self.map_color(dialog, 2, 1), highlight)
+                self.assertNotEqual(self.map_color(dialog, 0, 1), highlight)
+
+        if dialog.link is None or not dialog.link.visible:
+            dialog.qgis.click()
+        self.viewer.wait(dialog)
+        self.assertTrue(dialog.link.visible)
+        layer = f.project.mapLayer(dialog.link.layer_id)
+        self.assertIn('≥ 111 m', layer.name())
+        raster = gdal.Open(layer.source())
+        west, _, _, north = dialog.data.extent
+        x, dx, _, y, _, dy = raster.GetGeoTransform()
+        col = int((west + 37.5 - x) / dx)
+        row = int((north - 62.5 - y) / dy)
+        self.assertEqual(tuple(raster.ReadAsArray(col, row, 1, 1)[:, 0, 0]), highlight.getRgb())
+        raster = None
+        self.assertEqual(f.canvas.extent(), original_extent)
+
+        dialog.reset.click()
+        self.assertFalse(controls.check.isChecked())
+        self.assertIsNone(controls.overlay)
+        self.assertFalse(controls.summary.isVisible())
+        self.viewer.wait(dialog)
+        self.assertNotIn('≥', layer.name())
+        self.assertEqual(f.canvas.extent(), original_extent)
+
+    def test_geomorphons_filter_by_area_percentage(self):
+        dialog = self.free_viewer()
+        coverage = np.array([[1, 1, 2], [2, 2, 2], [2, 2, 2]], dtype=np.uint8)
+        dialog.data.geomorphons = Geomorphons(np.array([1250., 4375., *([0.] * 8)]), coverage)
+        dialog.mode.setCurrentText(GEOMORPHONS)
+        dialog.plot_metric.setCurrentText('% válido')
+        overlay = self.threshold_at(dialog, 50.)
+        self.assertEqual(overlay.unit, '%')
+        self.assertEqual(overlay.indices, (1,))
+        np.testing.assert_array_equal(overlay.mask, coverage == 2)
+        self.assertIn('77,78 %', dialog.threshold_filter.summary.text())
+
+    def test_threshold_controls_are_hidden_in_other_basin_dialogs(self):
+        for basin in self.viewer.dialogs:
+            with self.subTest(source=basin.query.source_kind):
+                dialog = self.viewer.open_viewer(basin)
+                self.assertFalse(dialog.threshold_filter.check.isVisible())
+                self.assertFalse(dialog.threshold_filter.summary.isVisible())
+                dialog.close()

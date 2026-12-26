@@ -49,7 +49,7 @@ def render_plan(dialog, destination):
             painter.setRenderHint(QPainter.SmoothPixmapTransform,False)
         paint_layers(painter,rect(data.extent),data,*options(dialog),backdrop=mode!='plain',
                      contours=dialog.contours,highlight_opacity=dialog.highlight_opacity,
-                     highlight_color=dialog.highlight_color)
+                     highlight_color=dialog.highlight_color,threshold=dialog.threshold_filter.overlay)
     finally:
         painter.end()
     ptr = canvas.constBits()
@@ -243,7 +243,11 @@ class MorphologyLayer:
         layer = project.mapLayer(self.layer_id) if self.layer_id else None
         mode = d.background.currentData()
         name = 'Morfología · '+d.mode.currentText()
-        if d.selected>=0:
+        threshold = d.threshold_filter.overlay
+        selected = -1 if d.threshold_filter.active else d.selected
+        if threshold:
+            name += f' ≥ {threshold.value:g} {threshold.unit}'
+        elif selected>=0:
             row = d.selected
             if d.mode.currentText()=='Dimensiones':
                 row += len(d.data.dimensions)
@@ -259,8 +263,9 @@ class MorphologyLayer:
         if interval:
             name += (' · Curvas cada '+format(interval,'g').replace('.',',')+' m')
         # Separate files keep layers already saved in a project usable on Windows.
-        transparency = f'_{d.highlight_transparency.value()}' if d.selected>=0 else ''
-        path = self.folder/f'{mode}_{d.mode.currentIndex()}_{d.selected}_{interval}{transparency}.tif'
+        transparency = f'_{d.highlight_transparency.value()}' if selected>=0 or threshold else ''
+        threshold_id = f'_T{d.plot_metric.currentIndex()}_{threshold.value:.3f}' if threshold else ''
+        path = self.folder/f'{mode}_{d.mode.currentIndex()}_{selected}_{interval}{transparency}{threshold_id}.tif'
         if not path.exists():
             self.folder.mkdir(parents=True,exist_ok=True)
             temp = self.folder/(uuid4().hex+'.tif')

@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.339'
+REVISION = '1.0.340'
 REVIEW_DATE = '26/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -880,6 +880,19 @@ ADDITIONS.append(('Morfología avanzada de la cuenca', [
     para('En <b>Pfafstetter · MITECO</b>, <b>Entorno WMS</b> muestra los ríos cercanos. Las geometrías WFS se recortan a la divisoria para medir el tramo interior.'),
     para('<b>Estadísticos</b> resume media, mediana, mínimo, máximo, P90 y P25. Altitud, pendiente, TRI e hipsometría usan la malla de análisis. Dimensiones resume las anchuras de las secciones.'),
     para('<b>Interpretación IA</b> usa los resultados de la vista. Se actualiza al cambiar los intervalos o el MDT. Pollinations recibe automáticamente un resumen numérico, sin mapas, coordenadas ni archivos.'),
+]))
+ADDITIONS.append(('Umbrales y exportaciones de morfología', [
+    para('En <b>Cuenca delineado → Morfología avanzada de la cuenca</b>, pulsa <b>Panel de resultados</b> para plegar la tabla, los estadísticos y la interpretación IA. Al abrirlo recuperas su ancho y la selección.'),
+    Image(str(FIGURES / 'morfologia-umbrales.png'), width=415, height=415 * 900 / 1430),
+    para('<para align="center">Palencia · desde 1150 m se resaltan en amarillo claro 3364,375 ha, el 61,33 % de la superficie válida.</para>', 'small'),
+    para('1. Consulta una superficie o un elemento', 'h2'),
+    para('Marca <b>Umbral ≥</b> e indica el valor. En <b>Altitud</b>, <b>Pendiente D8</b>, <b>TRI de Riley</b> e <b>Hipsometría</b> se comparan las celdas del MDT de análisis. El resumen da hectáreas y porcentaje de superficie válida. La amplitud de las clases es independiente del umbral.'),
+    para('En <b>Dimensiones</b>, el umbral compara anchuras. En <b>Geomorphons</b>, elige la superficie o el porcentaje válido por forma. En <b>Pfafstetter · MITECO</b>, elige el área de subcuenca o la longitud de cauce dentro de la divisoria.'),
+    para('La gráfica marca el umbral y las vistas 2D y 3D resaltan la selección, también en el GeoTIFF vinculado. QGIS conserva el encuadre. Pulsa <b>Mostrar todo</b> para desactivar el umbral.'),
+    para('En <b>Fondo → Sentinel-2</b>, <b>Antes</b> y <b>Después</b> empiezan en 15 y 0 días. <b>Imagen</b> lista las fechas UTC de la zona visible y conserva la selección mientras siga disponible. El límite es de 90 días, incluida la fecha elegida.'),
+    para('2. Guarda la vista y los datos', 'h2'),
+    para('<b>Exportar Excel</b> reúne la tabla, la gráfica editable y la imagen de la cuenca en una hoja <b>.xlsx</b>. <b>Guardar imagen</b> exporta el mapa en PNG con el triple de píxeles por lado.'),
+    para('Si eliges un <b>MDT de exportación</b> más fino de 25 o 5 m, se recalcula la morfología, tabla, gráfica e imagen a la resolución seleccionada antes de guardar.'),
 ]))
 ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('Usa la divisoria activa para comparar la lluvia histórica y los escenarios de cambio climático antes de abrir el Método racional.'),

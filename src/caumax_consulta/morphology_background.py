@@ -53,7 +53,22 @@ def _sentinel_window(extent, crs, size, context):
     step = _NATIVE_RESOLUTION
     samples = max(width / min(_VIEW_PIXELS, size.width()), height / min(_VIEW_PIXELS, size.height()), step)
     step *= 2 ** ceil(log2(samples / step))
-    return SentinelWindow(_bounds(extent), step).padded()
+    return SentinelWindow(_bounds(extent), step)
+
+
+def sentinel_catalogue_window(bounds, crs_wkt, size):
+    """Use exactly the visible footprint when looking for acquisition dates."""
+    crs = QgsCoordinateReferenceSystem.fromWkt(crs_wkt)
+    if not crs.isValid():
+        raise ValueError('El fondo necesita un SRC válido.')
+    size = QSize(*size)
+    if size.isEmpty():
+        raise ValueError('La vista de Sentinel-2 no tiene un tamaño válido.')
+    try:
+        return _sentinel_window(QgsRectangle(*bounds), crs, size,
+                                QgsProject.instance().transformContext())
+    except QgsCsException as error:
+        raise ValueError('No se pudo transformar la vista para consultar Sentinel-2.') from error
 
 
 def _warp_image(path, bounds, crs_wkt, size):
@@ -69,10 +84,11 @@ def _warp_image(path, bounds, crs_wkt, size):
 
 
 class _SentinelImageTask(QgsTask):
-    def __init__(self, day, window, bounds, crs_wkt, size, callback):
+    def __init__(self, day, window, bounds, crs_wkt, size, callback, *, scene=None):
         super().__init__('HidroCAUMAX · Morfología · Sentinel-2 · ' + day, QgsTask.CanCancel)
         self.day, self.window, self.bounds = day, window, bounds
         self.crs_wkt, self.size = crs_wkt, size
+        self.scene = scene
         self.callback = WeakMethod(callback)
         self.image = None
         self.error = ''
@@ -80,7 +96,8 @@ class _SentinelImageTask(QgsTask):
     def run(self):
         path = None
         try:
-            path = load_sentinel_background(self.day, self.window, self.isCanceled, self.setProgress)
+            path = load_sentinel_background(self.day, self.window, self.isCanceled, self.setProgress,
+                                            scene=self.scene)
             if self.isCanceled():
                 return False
             self.image = _warp_image(path, self.bounds, self.crs_wkt, self.size)
@@ -118,7 +135,7 @@ class BackgroundLoader(QObject):
             task, self._task = self._task, None
             task.cancel()
 
-    def request(self, key, bounds, crs_wkt, size, *, date=None):
+    def request(self, key, bounds, crs_wkt, size, *, date=None, scene=None):
         self.cancel()
         try:
             if key not in _TITLES:
@@ -142,8 +159,9 @@ class BackgroundLoader(QObject):
                     day = calendar_date.fromisoformat(str(date)).isoformat()
                 except ValueError as error:
                     raise ValueError('Elige una fecha para el fondo Sentinel-2.') from error
-                window = _sentinel_window(extent, crs, size, context)
-                self._task = _SentinelImageTask(day, window, bounds, crs_wkt, size, self._sentinel_finished)
+                window = _sentinel_window(extent, crs, size, context).padded()
+                self._task = _SentinelImageTask(day, window, bounds, crs_wkt, size,
+                                                self._sentinel_finished, scene=scene)
                 if not QgsApplication.taskManager().addTask(self._task):
                     self._task = None
                     raise RuntimeError('No se pudo iniciar la consulta de Sentinel-2.')

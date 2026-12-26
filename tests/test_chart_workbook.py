@@ -1,4 +1,5 @@
 """Verify that spreadsheet charts retain editable worksheet references."""
+from io import BytesIO
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,6 +11,12 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from caumax_consulta.chart_workbook import Chart, Series, export_workbook, _column
+
+try:
+    from openpyxl import load_workbook
+    from PIL import Image
+except ImportError:
+    load_workbook = None
 
 
 class ChartWorkbookTests(unittest.TestCase):
@@ -48,6 +55,55 @@ class ChartWorkbookTests(unittest.TestCase):
                 sheet = ET.fromstring(book.read('xl/worksheets/sheet1.xml'))
                 self.assertEqual(sheet.find(".//{*}c[@r='B3']/{*}v").text, '55.125')
                 self.assertEqual(sheet.find(".//{*}c[@r='A1']/{*}is/{*}t").text, self.headers[0])
+
+    def test_scatter_can_start_after_text_and_general_indicators(self):
+        headers = ('Indicador', 'Distancia (m)', 'Anchura (m)')
+        rows = [('Indicador', None, None), ('A', 0., 2.5), ('B', 1., '—'), ('C', 2., 4.5)]
+        chart = Chart('Anchuras', *headers[1:], (Series('Anchura', 1, 2, first_row=1),))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'Anchuras.xlsx'
+            export_workbook(path, headers, rows, (chart,))
+            with ZipFile(path) as book:
+                plot = ET.fromstring(book.read('xl/charts/chart1.xml'))
+                series = plot.find('.//{*}scatterChart/{*}ser')
+                self.assertEqual(series.find('{*}xVal//{*}f').text, 'Datos!$B$3:$B$5')
+                self.assertEqual(series.find('{*}yVal//{*}f').text, 'Datos!$C$3:$C$5')
+                self.assertEqual([p.get('idx') for p in series.findall('{*}yVal//{*}pt')], ['0', '2'])
+
+    @unittest.skipIf(load_workbook is None, 'Validación opcional con openpyxl y Pillow')
+    def test_categories_and_values_are_live_with_an_embedded_map_below(self):
+        png = BytesIO()
+        Image.new('RGBA', (1200, 600), (21, 140, 180, 203)).save(png, format='PNG')
+        headers = ('Río', 'Código', 'Área (ha)')
+        rows = [('A & B', '01234', 1.25), ('=Literal', '00001', 2.75)]
+        chart = Chart('Áreas', headers[0], headers[2], (Series('Área', 0, 2),), kind='bar')
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'Morfología.xlsx'
+            export_workbook(path, headers, rows, (chart,), image=(png.getvalue(), 1200, 600))
+            book = load_workbook(path)
+            self.addCleanup(book.close)
+            sheet = book.active
+            self.assertEqual((sheet['B2'].value, sheet['A3'].data_type), ('01234', 's'))
+            self.assertEqual((sheet['C2'].value, sheet['C2'].data_type), (1.25, 'n'))
+            plot, = sheet._charts
+            image, = sheet._images
+            self.assertEqual(plot.type, 'col')
+            self.assertEqual(plot.series[0].cat.strRef.f, 'Datos!$A$2:$A$3')
+            self.assertEqual(plot.series[0].val.numRef.f, 'Datos!$C$2:$C$3')
+            self.assertEqual([p.v for p in plot.series[0].cat.strRef.strCache.pt], ['A & B', '=Literal'])
+            self.assertGreater(plot.anchor._from.col, len(headers))
+            self.assertEqual(image.anchor._from.col, plot.anchor._from.col)
+            self.assertGreater(image.anchor._from.row, plot.anchor.to.row)
+            self.assertEqual(image.anchor.ext.cx, 2 * image.anchor.ext.cy)
+            self.assertEqual(image._data(), png.getvalue())
+
+    def test_invalid_map_does_not_replace_an_existing_workbook(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'Original.xlsx'
+            path.write_bytes(b'Original')
+            with self.assertRaisesRegex(ValueError, 'PNG'):
+                export_workbook(path, self.headers, self.rows, self.charts, image=(b'', 0, 0))
+            self.assertEqual(path.read_bytes(), b'Original')
 
     @unittest.skipUnless(shutil.which('soffice'), 'LibreOffice requerido para comprobar la conversión XLS')
     def test_legacy_xls_keeps_live_series_after_roundtrip(self):

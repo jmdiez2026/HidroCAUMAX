@@ -108,7 +108,7 @@ def mapped_rect(bounds, frame, scale, center):
 
 def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=None,
                  backdrop=False,contours=None,perspective=False,*,highlight_opacity=1.,
-                 highlight_color=HIGHLIGHT):
+                 highlight_color=HIGHLIGHT, threshold=None):
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     west,south,east,north = data.extent
@@ -126,6 +126,7 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
               else _ramp(len(field.area),False))
     highlight = _highlight_color(highlight_opacity,highlight_color)
     show_selection = highlight.alpha() > 0
+    threshold_rows = set(threshold.indices) if threshold else set()
     opacity = (.18 if dimensions or network else (.43 if perspective else .56)) if backdrop else (
         .34 if network else .8 if dimensions else 1.)
     if network:
@@ -147,7 +148,7 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
                 col.setAlpha(155)
                 polygon = transform.map(shape)
                 p.fillPath(polygon,col)
-                if show_selection and selected==i:
+                if show_selection and (selected==i or i in threshold_rows):
                     p.fillPath(polygon,highlight)
                 p.strokePath(polygon,outline)
     else:
@@ -157,6 +158,8 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
         if above is not None and show_selection:
             # Hipsometry selects a cumulative surface on the original ramp.
             _draw_mask(p,rect,(field.image>0)&(data.elevations>=above),highlight)
+        if threshold is not None and threshold.mask is not None and show_selection:
+            _draw_mask(p,rect,threshold.mask,highlight)
     if contours is not None:
         from .morphology_contours import draw_contours
         bounds = mapped_rect(contours.extent,rect,scale,((west+east)/2,(south+north)/2))
@@ -166,7 +169,7 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
             for line in row.lines:
                 path(line,'#ffffff',3.6)
                 path(line,'#06377a',2.2)
-                if show_selection and selected==i:
+                if show_selection and (selected==i or i in threshold_rows):
                     path(line,highlight,2.2)
     for ring in data.outline:
         if backdrop:
@@ -181,6 +184,9 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
         path(endpoints,'#9b2859',2.6)
         if show_selection and section is not None and 0 <= section < len(data.sections):
             path(data.sections[section][2:],highlight,2.6)
+        if show_selection:
+            for index in threshold_rows:
+                path(data.sections[index][2:],highlight,2.6)
         p.setPen(QPen(QColor('white'),1.8))
         p.setBrush(QColor('#9b2859'))
         pt = xy(data.high)
@@ -368,7 +374,7 @@ def _axes(p,box,x_range,y_range,x_title,y_title,categorical,count):
 
 
 def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, metric='', *,
-              highlight_opacity=1., highlight_color=HIGHLIGHT):
+              highlight_opacity=1., highlight_color=HIGHLIGHT, threshold=None):
     p.save()
     try:
         p.setRenderHint(QPainter.Antialiasing)
@@ -445,6 +451,9 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
         else:
             top += (top-lower)*.04
         rect,x,y = _axes(p,box,(left,right),(lower,top),x_title,y_title,network or forms,len(values))
+        marked = set(threshold.indices) if threshold else set()
+        if 0 <= selected < len(values):
+            marked.add(selected)
         if not bars:
             points = [QPointF(x(t),y(v)) for t,v in zip(xs,values)]
             p.setPen(QPen(QColor('#007a80'),2))
@@ -458,10 +467,11 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
                 p.setPen(QPen(QColor('white'),1.6))
                 p.setBrush(widest)
                 p.drawEllipse(marker,5.,5.)
-            if show_selection and 0 <= selected < len(points):
+            if show_selection:
                 p.setPen(Qt.NoPen)
                 p.setBrush(highlight)
-                p.drawEllipse(points[selected],5.,5.)
+                for index in marked:
+                    p.drawEllipse(points[index],5.,5.)
         else:
             step = rect.width()/len(values)
             colors = ([QColor(c) for c in LANDFORM_COLORS] if forms else _ramp(len(values),network))
@@ -470,14 +480,27 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
             for i,pt in enumerate(points):
                 p.fillRect(QRectF(rect.left()+i*step+gap,pt.y(),max(1.,step-2*gap),rect.bottom()-pt.y()),
                            colors[i])
-            if show_selection and 0 <= selected < len(values):
-                pt = points[selected]
-                h = max(2.,rect.bottom()-pt.y())
-                width = max(1.,step-2*gap)
+            if show_selection:
                 # Keep the existing one-pixel marker legible for narrow bins.
                 if step < 1.:
                     p.setRenderHint(QPainter.Antialiasing,False)
-                p.fillRect(QRectF(rect.left()+selected*step+gap,rect.bottom()-h,width,h),highlight)
+                for index in marked:
+                    pt = points[index]
+                    h = max(2.,rect.bottom()-pt.y())
+                    width = max(1.,step-2*gap)
+                    p.fillRect(QRectF(rect.left()+index*step+gap,rect.bottom()-h,width,h),highlight)
+        if threshold and show_selection:
+            value = threshold.value
+            guide = QColor('#846816')
+            guide.setAlpha(highlight.alpha())
+            p.setPen(QPen(guide,1.8,Qt.DashLine))
+            if mode=='Hipsometría' and relative:
+                value = 100*(value-curve['zmin_m'])/(curve['zmax_m']-curve['zmin_m'])
+            if not bars or network or forms:
+                if lower <= value <= top:
+                    p.drawLine(QPointF(rect.left(),y(value)),QPointF(rect.right(),y(value)))
+            elif left <= value <= right:
+                p.drawLine(QPointF(x(value),rect.top()),QPointF(x(value),rect.bottom()))
         return PlotHit(rect,points,bars)
     finally:
         p.restore()
