@@ -112,7 +112,7 @@ class BasinMap(QWidget):
                                   (pos.y()-box.top())*self.mesh.clip[3]/box.height())
             if uv is None:
                 return
-            west,south,east,north = d.data.terrain.extent
+            west,south,east,north = d.display_terrain.extent
             x,y = west+uv[0]*(east-west),north-uv[1]*(north-south)
         else:
             scale,center = self.frame()
@@ -226,19 +226,20 @@ class BasinMap(QWidget):
         self.update()
 
     def scene(self, data, args):
+        terrain = self.dialog.display_terrain
         screen_pixels = max(self.width(), self.height()) * self.devicePixelRatioF()
         # The projected basin occupies only part of the square raster. Keep
         # detail on large/HiDPI views and reuse the projection after zoom out.
         resolution = min(2048, max(1280, 256 * ceil(2.8 * screen_pixels * max(1., self.zoom) / 256)))
         if self.mesh is None or self.mesh.resolution < resolution:
-            self.mesh = Perspective(data.terrain, data.extent, self.angle, resolution=resolution)
+            self.mesh = Perspective(terrain, data.extent, self.angle, resolution=resolution)
             self.cache = None
         contours = self.dialog.contours
         opacity = self.dialog.highlight_opacity
         key = (self.dialog.mode.currentIndex(),args[3],contours.interval if contours else None,
                opacity if args[3]>=0 else None)
         if not self.cache or self.cache[0]!=key:
-            west,south,east,north = data.terrain.extent
+            west,south,east,north = terrain.extent
             left,bottom,right,top = data.extent
             span = max(right-left,top-bottom)
             factor = min(4096/max(east-west,north-south), .62*self.mesh.resolution/span)
@@ -262,6 +263,7 @@ class BasinMap(QWidget):
         if d.data is None:
             return
         data = d.data
+        terrain = d.display_terrain
         mode = d.background.currentData()
         scale,center = self.frame()
         box = QRectF(self.rect())
@@ -275,9 +277,9 @@ class BasinMap(QWidget):
             args = options(d,preview=True)
             if mode=='satellite' and self.photo:
                 p.drawImage(place(self.photo[1]),self.photo[0])
-            if mode in ('relief','3d') and data.terrain:
+            if mode in ('relief','3d') and terrain is not None:
                 if self.base is None:
-                    self.base = image(data.terrain.pixels).convertToFormat(QImage.Format_RGBA8888_Premultiplied)
+                    self.base = image(terrain.pixels).convertToFormat(QImage.Format_RGBA8888_Premultiplied)
                 if mode=='3d':
                     try:
                         photo = self.scene(data,args)
@@ -292,7 +294,7 @@ class BasinMap(QWidget):
                     self.target = target
                     p.drawImage(target,photo)
                 else:
-                    p.drawImage(place(data.terrain.extent),self.base)
+                    p.drawImage(place(terrain.extent),self.base)
             p.setRenderHint(QPainter.SmoothPixmapTransform,False)
             if gain is None:
                 paint_layers(p,place(data.extent),data,*args,backdrop=mode!='plain',contours=d.contours,

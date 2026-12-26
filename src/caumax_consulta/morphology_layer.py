@@ -42,9 +42,10 @@ def render_plan(dialog, destination):
         painter.scale(2,2)
         def rect(extent):
             return mapped_rect(extent,QRectF(0,0,w/2,h/2),scale/2,center)
-        if mode in ('relief','3d') and data.terrain:
+        terrain = dialog.display_terrain
+        if mode in ('relief','3d') and terrain is not None:
             painter.setRenderHint(QPainter.SmoothPixmapTransform)
-            painter.drawImage(rect(data.terrain.extent),image(data.terrain.pixels))
+            painter.drawImage(rect(terrain.extent),image(terrain.pixels))
             painter.setRenderHint(QPainter.SmoothPixmapTransform,False)
         paint_layers(painter,rect(data.extent),data,*options(dialog),backdrop=mode!='plain',
                      contours=dialog.contours,highlight_opacity=dialog.highlight_opacity)

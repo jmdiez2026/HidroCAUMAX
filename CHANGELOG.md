@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Morfología avanzada de la cuenca**, el selector **MDT del dibujo** empieza con el MDT activo. Elige **25, 5 o 2 m** para preparar otra malla según la cobertura y el tamaño de la ventana. El relieve se actualiza en 2D, 3D y en la capa vinculada de QGIS. El análisis y sus estadísticas conservan su malla. La tabla compacta de la derecha deja más espacio a las figuras y a la gráfica.
+
 - En **Cuenca delineado**, **Fondo** y **Clasificación Cuencas** ajustan su anchura a la opción elegida para conservar los controles en una fila. El diálogo se ancla arriba a la derecha, bajo la barra de título de QGIS. Los tres botones de **Punto de cierre** y el desplegable **MDT de base** reducen su altura un 5 %.
 
 - **Clasificación Cuencas** empieza en **No** al abrir **Cuenca delineado**.

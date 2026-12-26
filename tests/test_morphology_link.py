@@ -1,5 +1,6 @@
-"""Exercise the same interval selection in the two real QGIS basin dialogs."""
+"""Exercise linked map and chart selection in real QGIS basin dialogs."""
 from dataclasses import replace
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +14,7 @@ from qgis.PyQt.QtTest import QTest
 
 import test_drainage_dialog as fixture
 from caumax_consulta.morphology_charts import HIGHLIGHT
+from caumax_consulta.morphology_relief import sample
 from caumax_consulta.pfafstetter import MODE, Official
 from caumax_consulta.pfafstetter_data import PfafstetterRecord
 
@@ -503,6 +505,106 @@ class MorphologyLinkTests(unittest.TestCase):
                 self.assertEqual(d.link.layer_id, layer_id)
                 self.assertIs(f.project.mapLayer(layer_id), layer)
                 self.assertIn(d.table.item(5, 0).text(), layer.name())
+                self.assertEqual(qgis_view(), original_view)
+                d.close()
+                basin.close()
+
+    def test_visual_mdt_is_loaded_on_request_without_recomputing_the_basin(self):
+        f = self.fixture
+        f.query = replace(f.query, flow=None, period=None, source_kind='free_basin')
+        visual_path = f.folder/'visual-5m.tif'
+        dem = gdal.Translate(str(visual_path), f.query.dem_path, xRes=5, yRes=5,
+                             resampleAlg='bilinear')
+        fine = sample(dem, (0, 0, dem.RasterXSize, dem.RasterYSize))
+        dem = None
+        success = SimpleNamespace(terrain=fine, path=visual_path, resolution=5, provider='IGN de prueba')
+        canvas = f.canvas
+        canvas.resize(540, 420)
+        canvas.setExtent(QgsRectangle(f.query.x-190, f.query.y-120,
+                                      f.query.x+160, f.query.y+130))
+        canvas.setRotation(13)
+        canvas.show()
+
+        def qgis_view():
+            return (QgsRectangle(canvas.extent()), QgsPointXY(canvas.center()),
+                    canvas.scale(), canvas.rotation(), canvas.mapSettings().destinationCrs())
+
+        for basin in (*self.dialogs, f.make_dialog()):
+            with self.subTest(method=basin.query.source_kind), patch(
+                    'caumax_consulta.morphology_display_terrain.prepare_display_terrain',
+                    side_effect=(success, ValueError('Sin cobertura de prueba a 2 m'))) as prepare:
+                original_view = qgis_view()
+                d = self.open_viewer(basin)
+                checks = d.terrain_resolution_checks
+                self.assertEqual(set(checks), {25, 5, 2})
+                self.assertTrue(all(box.isVisible() for box in checks.values()))
+                self.assertTrue(checks[25].isChecked())
+                self.assertIsNone(d._terrain_task)
+                prepare.assert_not_called()
+                d.background.setCurrentIndex(d.background.findData('relief'))
+                if d.link is None:
+                    d.qgis.click()
+                if not d.pick.isChecked():
+                    d.pick.click()
+                picker = canvas.mapTool()
+                self.assertIs(picker, d.link.picker)
+                layer = f.project.mapLayer(d.link.layer_id)
+                d.interval.setValue(2.)
+                self.wait(d)
+                self.click_cell(d, 0, 2)
+                self.wait(d)
+                self.assertEqual(d.selected, 1)
+                d.map.grab()
+                original_terrain = d.data.terrain
+                original_field = d.field
+                original_size = d.map.base.size()
+                original_analysis = d.analysis
+
+                def complete(resolution, expected):
+                    with patch('caumax_consulta.morphology_dialog.QgsApplication.taskManager') as manager:
+                        current_terrain = d._display_terrain
+                        checks[resolution].click()
+                        task = d._terrain_task
+                        self.assertIsNotNone(task)
+                        self.assertIs(d._display_terrain, current_terrain)
+                        manager.return_value.addTask.assert_called_once_with(task)
+                        self.assertEqual(task.run(), expected)
+                        task.finished(expected)
+                    self.wait(d)
+                    self.assertIsNone(d._terrain_task)
+
+                complete(5, True)
+                self.assertIs(d._display_terrain, fine)
+                self.assertTrue(checks[5].isChecked())
+                d.map.grab()
+                self.assertGreater(d.map.base.width(), original_size.width())
+                self.assertIs(d.analysis, original_analysis)
+                self.assertIs(basin.analysis, original_analysis)
+                self.assertIs(d.data.terrain, original_terrain)
+                self.assertIs(d.field, original_field)
+                self.assertEqual(d.selected, 1)
+                self.assertEqual(d.table.currentRow(), 1)
+                self.assertEqual(d.link.layer_id, layer.id())
+                self.assertIs(canvas.mapTool(), picker)
+                self.assertEqual(qgis_view(), original_view)
+
+                complete(2, False)
+                self.assertIs(d._display_terrain, fine)
+                self.assertTrue(checks[5].isChecked())
+                self.assertFalse(checks[2].isChecked())
+                west, _, _, north = d.data.extent
+                pixel = picker.toCanvasCoordinates(QgsPointXY(west+37.5,north-62.5))
+                QTest.mouseClick(canvas.viewport(), Qt.LeftButton, pos=pixel)
+                self.assertEqual(d.selected, 5)
+                self.assertEqual(d.table.currentRow(), 5)
+
+                checks[25].click()
+                self.wait(d)
+                self.assertIsNone(d._terrain_task)
+                self.assertTrue(checks[25].isChecked())
+                self.assertEqual([call.args[1] for call in prepare.call_args_list], [5, 2])
+                d.map.grab()
+                self.assertEqual(d.map.base.size(), original_size)
                 self.assertEqual(qgis_view(), original_view)
                 d.close()
                 basin.close()

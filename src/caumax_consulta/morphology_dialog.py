@@ -4,9 +4,10 @@ from pathlib import Path
 from qgis.core import QgsApplication, QgsTask
 from qgis.PyQt.QtCore import QEvent, QLocale, QRectF, Qt
 from qgis.PyQt.QtGui import QColor, QPainter
-from qgis.PyQt.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
-    QDoubleSpinBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton,
-    QSlider, QSplitter, QTableWidget, QTableWidgetItem, QToolTip, QVBoxLayout, QWidget)
+from qgis.PyQt.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog,
+    QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QMessageBox,
+    QPushButton, QSizePolicy, QSlider, QSplitter, QTableWidgetItem, QToolTip,
+    QVBoxLayout, QWidget)
 
 from .basin_morphology import calculate, distribution_edges, reclassify
 from .contour_levels import suggest_contour_interval
@@ -16,6 +17,7 @@ from .drainage_threshold import recommended_threshold
 from .flow_quantiles import is_free_basin_query
 from .morphology_charts import HIGHLIGHT, draw_plot, export, fmt, _ramp
 from .morphology_map import BasinMap
+from .morphology_table import MorphologyResultsTable
 from .morphology_geomorphons import (
     GEOMORPHONS, Geomorphons, LANDFORMS, LANDFORM_COLORS, calculate_forms, scale_description,
 )
@@ -50,6 +52,31 @@ class _Compute(QgsTask):
     def finished(self, success):
         if self.callback:
             self.callback(self,success)
+
+
+class _DisplayTerrainTask(QgsTask):
+    def __init__(self, analysis, resolution, dem_paths, callback):
+        super().__init__(f'Preparar MDT de {resolution} m para el dibujo', QgsTask.CanCancel)
+        self.analysis = analysis
+        self.resolution = resolution
+        self.dem_paths = dem_paths
+        self.callback = callback
+        self.result = None
+        self.error = ''
+
+    def run(self):
+        try:
+            from .morphology_display_terrain import prepare_display_terrain
+            self.result = prepare_display_terrain(self.analysis, self.resolution, self.isCanceled,
+                lambda _, percent: self.setProgress(percent), dem_paths=self.dem_paths)
+            return not self.isCanceled()
+        except Exception as error:
+            self.error = str(error)
+            return False
+
+    def finished(self, success):
+        if self.callback:
+            self.callback(self, success)
 
 
 class _Interval(QDoubleSpinBox):
@@ -123,6 +150,7 @@ class MorphologyDialog(QDialog):
         self.setWindowTitle('HidroCAUMAX · Morfología de la cuenca')
         self.resize(1060,730)
         self.data = self.analysis = self.task = self.field = None
+        self._display_terrain = self._terrain_resolution = self._terrain_task = None
         self.hovered = None
         self.forms_error = ''
         self.selected = self.dimension_row = -1
@@ -136,6 +164,23 @@ class MorphologyDialog(QDialog):
         self.title = QLabel(self)
         self.title.setStyleSheet('font-weight: bold; color:#064e64; font-size:15px;')
         root.addWidget(self.title)
+        terrain_row = QHBoxLayout()
+        terrain_row.addWidget(QLabel('MDT del dibujo', self))
+        self.terrain_resolution_checks = {}
+        self._terrain_buttons = QButtonGroup(self)
+        for resolution in (25, 5, 2):
+            check = QCheckBox(f'{resolution} × {resolution} m', self)
+            check.setToolTip('Resolución del relieve en 2D y 3D. Se comprueba la cobertura al elegirla.')
+            check.clicked.connect(lambda _, step=resolution: self._select_display_terrain(step))
+            check.setEnabled(False)
+            self._terrain_buttons.addButton(check, resolution)
+            self.terrain_resolution_checks[resolution] = check
+            terrain_row.addWidget(check)
+        self._terrain_feedback = QLabel(self)
+        self._terrain_feedback.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self._terrain_feedback.setTextFormat(Qt.PlainText)
+        terrain_row.addWidget(self._terrain_feedback, 1)
+        root.addLayout(terrain_row)
         controls = QHBoxLayout()
         self.mode = QComboBox(self)
         self.mode.setMinimumWidth(146)
@@ -264,8 +309,7 @@ class MorphologyDialog(QDialog):
         panels.addWidget(self.chart)
         panels.setSizes([340,215])
         stack.addWidget(panels)
-        self.table = QTableWidget(self.split)
-        self.table.setMinimumWidth(280)
+        self.table = MorphologyResultsTable(self.split)
         self.table.setMouseTracking(True)
         self.table.cellEntered.connect(lambda row,col: self.preview_row(row))
         self.table.viewportEntered.connect(lambda: self.preview_row(None))
@@ -278,7 +322,6 @@ class MorphologyDialog(QDialog):
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(26)
         self.table.itemSelectionChanged.connect(self.row_changed)
-        self.split.setSizes([590,430])
         root.addWidget(self.split,1)
         self.status = QLabel(self)
         self.status.setWordWrap(True)
@@ -340,6 +383,96 @@ class MorphologyDialog(QDialog):
         self.chart.update()
         if self.link and self.selected>=0:
             self.link.schedule()
+
+    @property
+    def display_terrain(self):
+        if self.data is None:
+            return None
+        return self._display_terrain or self.data.terrain
+
+    def _active_terrain_resolution(self):
+        if self._terrain_resolution is not None:
+            return self._terrain_resolution
+        if self.analysis is not None and self.display_terrain is not None:
+            if self.analysis.cell_width == self.analysis.cell_height:
+                return self.analysis.cell_width
+
+    def _sync_terrain_buttons(self):
+        active = self._active_terrain_resolution()
+        self._terrain_buttons.setExclusive(False)
+        for resolution, check in self.terrain_resolution_checks.items():
+            check.setEnabled(self.data is not None)
+            check.setChecked(resolution == active)
+        self._terrain_buttons.setExclusive(True)
+        if self._terrain_task is not None:
+            text = f'Preparando el relieve de {self._terrain_task.resolution} m…'
+        else:
+            text = f'Relieve activo de {fmt(active)} m' if active is not None else ''
+        self._terrain_feedback.setText(text)
+        self._terrain_feedback.setToolTip('')
+
+    def _cancel_display_terrain(self):
+        task, self._terrain_task = self._terrain_task, None
+        if task is not None:
+            task.callback = None
+            task.cancel()
+            self._sync_terrain_buttons()
+
+    def _select_display_terrain(self, resolution):
+        if self._terrain_task is not None and self._terrain_task.resolution == resolution:
+            self._sync_terrain_buttons()
+            return
+        self._cancel_display_terrain()
+        self._sync_terrain_buttons()
+        if self.data is None:
+            return
+        if self.data.terrain is not None and self.analysis.cell_width == self.analysis.cell_height == resolution:
+            self._apply_display_terrain(None, None)
+            return
+        if self._terrain_resolution == resolution:
+            self._apply_display_terrain(self._display_terrain, resolution)
+            return
+        paths = [self.basin.query.dem_path]
+        controller = getattr(self.basin, '_resolution_controller', None)
+        if controller is not None:
+            paths.extend(variant['query'].dem_path for variant in controller.variants.values())
+        task = self._terrain_task = _DisplayTerrainTask(
+            self.analysis, resolution, tuple(dict.fromkeys(paths)), self._display_terrain_finished)
+        self._sync_terrain_buttons()
+        if not QgsApplication.taskManager().addTask(task):
+            task.error = 'No se pudo iniciar la preparación del relieve.'
+            self._display_terrain_finished(task, False)
+
+    def _display_terrain_finished(self, task, success):
+        if task is not self._terrain_task:
+            return
+        self._terrain_task = None
+        if task.analysis is not self.analysis or self.analysis is not self.basin.analysis or not self.data:
+            return
+        if success and task.result is not None:
+            self._apply_display_terrain(task.result.terrain, task.result.resolution)
+            self._terrain_feedback.setToolTip(task.result.provider)
+        else:
+            self._sync_terrain_buttons()
+            text = ('Preparación del relieve cancelada.' if task.isCanceled() else
+                    f'MDT de {task.resolution} m no disponible.')
+            self._terrain_feedback.setText(text)
+            self._terrain_feedback.setToolTip(task.error)
+
+    def _apply_display_terrain(self, terrain, resolution):
+        changed = self._display_terrain is not terrain
+        self._display_terrain, self._terrain_resolution = terrain, resolution
+        self._sync_terrain_buttons()
+        if changed:
+            self.map.base = self.map.mesh = self.map.cache = self.map.target = None
+            if self.link:
+                self.link.new_grid()
+                self.link.schedule()
+        for index in (2, 3):
+            self.background.model().item(index).setEnabled(self.display_terrain is not None)
+        if self.background.currentData() not in ('relief', '3d') and self.display_terrain is not None:
+            self.background.setCurrentIndex(self.background.findData('relief'))
+        self.map.update()
 
     def eventFilter(self,obj,event):
         if obj is self.table.viewport() and event.type()==QEvent.Leave:
@@ -406,11 +539,7 @@ class MorphologyDialog(QDialog):
         self._rows(['Río y código','Subcuenca','Área (ha)','Cauce (m)'],[
             (r.name+'\n'+r.river,r.code,fmt(r.inside_m2/1e4,5),fmt(r.length_m,2)) for r in rows])
         self.table.verticalHeader().show()
-        # Give the name any remaining space, keeping the three numeric/code
-        # columns visible. Full river names are available in the tooltip.
         self.table.setWordWrap(False)
-        self.table.horizontalHeader().setMinimumSectionSize(
-            self.table.fontMetrics().horizontalAdvance('A1004831141')+10)
         self.table.horizontalHeaderItem(2).setToolTip('Superficie de la subcuenca dentro de la divisoria activa')
         self.table.horizontalHeaderItem(3).setToolTip('Longitud del tramo oficial dentro de la divisoria activa')
         self.table.verticalHeader().setDefaultSectionSize(2*self.table.fontMetrics().height()+6)
@@ -506,11 +635,13 @@ class MorphologyDialog(QDialog):
             self._start_free_map_link()
 
     def hideEvent(self,event):
+        self._cancel_display_terrain()
         if self.link:
             self.link.stop_picking()
         super().hideEvent(event)
 
     def stop(self,*_,keep_picker=False):
+        self._cancel_display_terrain()
         self.map.stop()
         self.interpretation.stop()
         if self.official_task is not None:
@@ -537,6 +668,7 @@ class MorphologyDialog(QDialog):
         if not ready:
             self.stop()
             self.analysis = None
+            self._display_terrain = self._terrain_resolution = None
             self._busy('Esperando a que finalice el cálculo de la divisoria activa…')
             self.apply.setEnabled(False)
             return
@@ -547,6 +679,7 @@ class MorphologyDialog(QDialog):
                 self.load_official()
             return
         self.stop()
+        self._display_terrain = self._terrain_resolution = None
         self.link = self.contours = self.official = None
         self.widths = {}
         self.show_contours.setChecked(False)
@@ -562,6 +695,7 @@ class MorphologyDialog(QDialog):
     def _busy(self,message):
         self.preview_row(None)
         self.data = self.field = self.contours = None
+        self._sync_terrain_buttons()
         self.interpretation.reset()
         self.show_contours.setEnabled(False)
         self.contour_interval.setEnabled(False)
@@ -631,6 +765,7 @@ class MorphologyDialog(QDialog):
             self.status.setText(task.error or 'Cálculo cancelado.')
             return
         self.data = task.result
+        self._sync_terrain_buttons()
         self.forms_error = ''
         self.data.official = self.official
         if not self.mode.count():
@@ -645,8 +780,8 @@ class MorphologyDialog(QDialog):
             height = self.data.distributions[0]
             self.contour_interval.setValue(suggest_contour_interval(height.minimum,height.maximum))
         for index in (2,3):
-            self.background.model().item(index).setEnabled(self.data.terrain is not None)
-        if self.data.terrain is None and self.background.currentIndex() in (2,3):
+            self.background.model().item(index).setEnabled(self.display_terrain is not None)
+        if self.display_terrain is None and self.background.currentIndex() in (2,3):
             self.background.setCurrentIndex(0)
         self.map.refresh()
         for control in (self.mode,self.reset,self.csv,self.pdf,self.relative):
@@ -734,8 +869,6 @@ class MorphologyDialog(QDialog):
                     item.setTextAlignment(Qt.AlignRight|Qt.AlignVCenter)
                 item.setToolTip(str(text))
                 table.setItem(i,j,item)
-        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        table.horizontalHeader().setSectionResizeMode(0,QHeaderView.Stretch)
 
     def render_data(self,*_):
         data = self.data
@@ -756,7 +889,6 @@ class MorphologyDialog(QDialog):
         for control in (self.context,self.requery):
             control.setVisible(mode==MODE)
         self.table.setWordWrap(True)
-        self.table.horizontalHeader().setMinimumSectionSize(-1)
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(26)
         self.relative.setVisible(mode=='Hipsometría')
@@ -825,6 +957,7 @@ class MorphologyDialog(QDialog):
                         'Altitud':'Distribución de cotas ponderada por la superficie de cada celda.'}[mode]
             self.status.setText(f'{definition} Media {fmt(f.mean)} {f.unit} · desviación típica {fmt(f.deviation)} {f.unit}'
                                 f' · cobertura válida {fmt(100*f.valid_m2/data.area,2)} %.')
+        self.table.fit_columns(wrap_labels=mode=='Dimensiones')
         self.table.blockSignals(False)
         self.description = self.status.text()
         self.interpretation.reset()

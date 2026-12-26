@@ -1,4 +1,4 @@
-"""Compact automatic interpretation cells with complete accessible tooltips."""
+"""Compact tables for the morphology viewer and parameter interpretation."""
 from qgis.PyQt.QtCore import QEvent, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QFontMetrics, QTextLayout, QTextOption
 from qgis.PyQt.QtWidgets import (
@@ -26,6 +26,45 @@ class MorphologyTable(QTableWidget):
         row = self.currentRow()
         if row >= 0 and (row != previous or event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space)):
             self._choose_row(row)
+
+
+class MorphologyResultsTable(QTableWidget):
+    """Keep the viewer's spare width for the map and chart until a manual drag."""
+
+    def __init__(self, splitter):
+        super().__init__(splitter)
+        self._manual_width = False
+        self.horizontalHeader().setResizeContentsPrecision(-1)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 0)
+        splitter.splitterMoved.connect(self._keep_width)
+
+    def _keep_width(self, *_):
+        self._manual_width = True
+
+    def fit_columns(self, *, wrap_labels=False):
+        """Measure the populated cells, including interval swatches and headers."""
+        header = self.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.Interactive)
+        self.resizeColumnsToContents()
+        first = self.columnWidth(0)
+        # Wrap long dimension labels. Official names use a two-line cell
+        # (name and code) with the full name available in the tooltip.
+        if wrap_labels or not self.wordWrap():
+            first = min(first, max(header.sectionSizeHint(0), 8 * self.fontMetrics().height()))
+        width = first + sum(self.columnWidth(i) for i in range(1, self.columnCount()))
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        rows = self.verticalHeader()
+        rows.setSectionResizeMode(QHeaderView.ResizeToContents if wrap_labels else QHeaderView.Fixed)
+        if not wrap_labels:
+            rows.setDefaultSectionSize(max(rows.defaultSectionSize(), self.fontMetrics().height() + 4))
+        if self._manual_width:
+            return
+        width += 2 * self.frameWidth() + self.verticalScrollBar().sizeHint().width()
+        if not self.verticalHeader().isHidden():
+            width += self.verticalHeader().sizeHint().width()
+        splitter = self.parentWidget()
+        splitter.setSizes([max(1, splitter.width() - splitter.handleWidth() - width), width])
 
 
 class InterpretationHeader(QHeaderView):
