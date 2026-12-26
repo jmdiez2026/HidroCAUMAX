@@ -92,23 +92,42 @@ class CompactLayoutTests(unittest.TestCase):
         self.assertTrue(dialog.resolution_checkboxes['200'].isChecked())
         grid = dialog._resolution_checks_widget
         boxes = tuple(dialog.resolution_checkboxes.values())
+        self.assertEqual([box.text() for box in boxes],
+                         ['500x500m', '200x200m', '100x100m', '25x25m', '5x5m', '2x2m'])
         grid.layout().activate()
         for box in boxes:
             self.assertGreaterEqual(box.width(), box.minimumSizeHint().width())
             self.assertLessEqual(box.geometry().right(), grid.width())
         self.assertEqual((dialog.contour_transparency.minimum(), dialog.contour_transparency.maximum()), (0, 100))
-        self.assertLess(dialog.contour_transparency.width(), self.dialog.contour_transparency.width())
+        self.assertEqual(dialog.contour_transparency.width(), 42)
         layout = dialog.resolution_group.layout()
         smoothing = dialog.original_check.parentWidget()
-        after_actions = next(i for i in range(layout.count())
-                             if layout.itemAt(i).layout() is dialog._resolution_actions_layout)
-        self.assertEqual(layout.indexOf(smoothing), after_actions + 1)
-        self.assertEqual(layout.indexOf(dialog.resolution_status), after_actions + 2)
-        self.assertLess(layout.indexOf(smoothing), layout.indexOf(dialog.resolution_progress))
+        self.assertEqual(layout.indexOf(smoothing), layout.indexOf(grid) + 1)
+        self.assertEqual(layout.indexOf(dialog.resolution_status), layout.indexOf(smoothing) + 1)
+        self.assertEqual(layout.indexOf(dialog._resolution_actions_scroll),
+                         layout.indexOf(dialog.smoothing_status) + 1)
         buttons = dialog._resolution_action_buttons
-        self.assertEqual(buttons[1:3], (dialog.new_selection_button, dialog.clear_delineation_button))
-        self.assertEqual(buttons[1].height(), buttons[2].height())
-        self.assertFalse(buttons[2].icon().isNull())
+        self.assertEqual([button.text() for button in buttons],
+                         ['Nuevo cierre', 'Guardar cierre', 'Guardar divisoria', 'Flujo D8', 'Vista 3D'])
+        self.assertIsNone(dialog.clear_delineation_button)
+        self.assertIsNone(dialog.d8_open_button)
+        scroll = dialog._resolution_actions_scroll
+        for width in (529, 380):
+            with self.subTest(width=width):
+                dialog.resize(width, 720)
+                QTest.qWait(100)
+                dialog._fit_rows()
+                self.fixture.app.processEvents()
+                self.assertEqual(len({button.y() for button in buttons}), 1)
+                self.assertEqual(len({button.height() for button in buttons}), 1)
+                for left, right in zip(buttons, buttons[1:]):
+                    self.assertLess(left.geometry().right(), right.geometry().left())
+                for button in buttons:
+                    self.assertFalse(button.icon().isNull())
+                    self.assertGreaterEqual(button.width(), button.minimumSizeHint().width())
+                if width == 529:
+                    self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
+                    self.assertLess(buttons[-1].geometry().right(), scroll.viewport().width())
 
         dialog._active_resolution_key = '0.5'  # Older projects can still use their active terrain.
         dialog._resolution_options(options)

@@ -225,16 +225,14 @@ class FreeBasinChain(unittest.TestCase):
         group = dialog.resolution_group
         layout = group.layout()
         self.assertEqual(layout.indexOf(dialog.smoothing_status),
-                         layout.indexOf(dialog._resolution_checks_widget) + 1)
+                         layout.indexOf(dialog._resolution_checks_widget) + 3)
         self.assertIs(dialog.contour_transparency.parentWidget(), dialog.cell_grid_check.parentWidget())
-        self.assertEqual(dialog.contour_transparency.maximumWidth(), 56)
-        self.assertIs(dialog._resolution_action_buttons[2], dialog.clear_delineation_button)
-        self.assertEqual(dialog._resolution_action_buttons[3:6],
-                         (dialog.d8_open_button, dialog.export_closure_button, dialog.export_button))
+        self.assertEqual(dialog.contour_transparency.maximumWidth(), 42)
+        self.assertIsNone(dialog.clear_delineation_button)
+        self.assertIsNone(dialog.d8_open_button)
         labels = {button.text() for button in group.findChildren(QPushButton)}
-        self.assertIn('Nuevo punto cierre', labels)
-        self.assertIn('Borrar delineado', labels)
-        self.assertTrue(labels.isdisjoint({'Borrar', 'MDT local…', 'Afinar MDT…'}))
+        self.assertIn('Nuevo cierre', labels)
+        self.assertTrue(labels.isdisjoint({'Borrar', 'Borrar delineado', 'Exportar D8', 'MDT local…', 'Afinar MDT…'}))
         self.assertEqual(dialog.pin_button.iconSize().width(), 14)
         modules = dialog.maximum_button.parentWidget()
         self.assertEqual(modules.title(), 'Módulos HidroCAUMAX')
@@ -514,7 +512,7 @@ class FreeBasinChain(unittest.TestCase):
             self.assertEqual(tuple(d.resolution_checkboxes), ('500', '100', '25', '5', '2'))
             for key in ('500', '100'):
                 self.assertTrue(d.resolution_checkboxes[key].isEnabled())
-                self.assertEqual(d.resolution_checkboxes[key].text(), f'{key}mx{key}m')
+                self.assertEqual(d.resolution_checkboxes[key].text(), f'{key}x{key}m')
             self.assertIsNone(d.findChild(QPushButton, 'HidroCAUMAXAfinarMDT'))
             self.assertIsNone(d.query.flow)
             self._check_free_tabs(d)
@@ -580,13 +578,7 @@ class FreeBasinChain(unittest.TestCase):
             self.assertIn('3,14', d.rational_frequency_widget.heading.text())
             from caumax_consulta.reach_sources import sources
             self.assertTrue(any(q.peak == 3.14 and 'Cierre libre' in q.label for q in sources(plugin)))
-            self.assertTrue(d.d8_open_button.isEnabled())
-            from qgis.PyQt.QtWidgets import QMenu, QFileDialog
-            path = self.directory/'exported.gpkg'
-            with patch.object(QMenu, 'exec_', new=lambda menu, pos: menu.actions()[-1]), \
-                    patch.object(QFileDialog, 'getSaveFileName', return_value=(str(path),'')):
-                d.d8_open_button.click()
-            self.assertEqual(ogr.Open(str(path)).GetLayerCount(), 3)
+            self.assertIsNone(d.d8_open_button)
             self._check_consumers(plugin, d)
             fine = self.grid(5)
             with patch.object(free_basin, 'build_free_basin', return_value=fine) as build:

@@ -140,10 +140,11 @@ class _RationalInterpretationDelegate(_RationalMorphologyColors, InterpretationD
     pass
 
 
-def _compact_resolution(width, height=None):
+def _compact_resolution(width, height=None, *, repeat_unit=True):
     height = width if height is None else height
     number = lambda value: format(float(value), 'g').replace('.', ',')
-    return f'{number(width)}mx{number(height)}m'
+    unit = 'm' if repeat_unit else ''
+    return f'{number(width)}{unit}x{number(height)}m'
 
 
 class NotesBox(QPlainTextEdit):
@@ -663,7 +664,7 @@ class BasinDialog(QDialog):
         self.contour_transparency = QSlider(Qt.Horizontal, smoothing)
         self.contour_transparency.setRange(0, 100)
         self.contour_transparency.setValue(80)
-        self.contour_transparency.setFixedWidth(56 if free_basin else 94)
+        self.contour_transparency.setFixedWidth(42 if free_basin else 94)
         self.contour_transparency.setToolTip('Transparencia del relleno de la cuenca: 80 %')
         self.contour_transparency.valueChanged.connect(self._contour_transparency_changed)
         self.smooth_check = QCheckBox('Suavizada', smoothing)
@@ -826,7 +827,7 @@ class BasinDialog(QDialog):
         from .view3d_controller import ViewController
         self._view3d = ViewController(self)
         self.view3d_button.clicked.connect(self._view3d.start)
-        self.new_selection_button = QPushButton('Nuevo punto cierre' if free_basin else 'Nuevo punto', resolution_group)
+        self.new_selection_button = QPushButton('Nuevo cierre' if free_basin else 'Nuevo punto', resolution_group)
         self.new_selection_button.setObjectName('HidroCAUMAXNuevaSeleccion')
         self.new_selection_button.setToolTip(
             'Activa Seleccionar en mapa del Método Racional. Al elegir un cierre, '
@@ -841,11 +842,6 @@ class BasinDialog(QDialog):
         if free_basin:
             self.new_selection_button.setToolTip(
                 'Borrar los delineados de trabajo e iniciar una cuenca con un nuevo punto de cierre.')
-            self.clear_delineation_button = QPushButton('Borrar delineado', resolution_group)
-            self.clear_delineation_button.setObjectName('HidroCAUMAXBorrarDelineado')
-            self.clear_delineation_button.setToolTip(
-                'Retirar del mapa y del disco las capas y los archivos de trabajo del delineado.')
-            self.clear_delineation_button.setEnabled(False)
         else:
             self.outlet_adjust_button = QPushButton('Ajuste de punto', resolution_group)
             self.outlet_adjust_button.setToolTip(
@@ -863,18 +859,13 @@ class BasinDialog(QDialog):
         # D8 query context and auxiliary window.
         maximum_flow_query = not self._responsive_rational
         self.d8_open_button = None
-        if maximum_flow_query or rational_d8_handler is not None or is_free_basin_query(query):
+        if not free_basin and (maximum_flow_query or rational_d8_handler is not None):
             self.d8_open_button = QPushButton(D8_ACTION_TEXT, resolution_group)
             if maximum_flow_query:
                 self.d8_open_button.setObjectName('HidroCAUMAXGenerarD8Caudales')
                 self.d8_open_button.setToolTip(
                     'Generar Esri-D8 para la cuenca activa del SNCZI (red violeta >50 km²). '
                     'Usa la resolución MDT marcada arriba; no cambia el Método Racional.')
-            elif is_free_basin_query(query):
-                self.d8_open_button.setText('Exportar D8')
-                self.d8_open_button.setObjectName('HidroCAUMAXExportarD8Libre')
-                self.d8_open_button.setToolTip('Guardar el MDT, las direcciones o la red de la malla activa.')
-                self.d8_open_button.clicked.connect(self._export_free_grids)
             else:
                 self.d8_open_button.setObjectName('HidroCAUMAXGenerarD8Racional')
                 self.d8_open_button.setToolTip(D8_RATIONAL_TOOLTIP)
@@ -891,20 +882,23 @@ class BasinDialog(QDialog):
         styles = [
             (self.new_selection_button, 'nueva_seleccion_mapa_renovar.svg'),
         ]
-        if free_basin:
-            styles.append((self.clear_delineation_button, 'outlet/borrar-delineado.svg'))
-        else:
+        if not free_basin:
             styles.extend(((self.outlet_adjust_button, 'ajuste_cierre_modelo4.svg'),
                            (self.clear_delineation_button, 'borrar_delineado_modelo1.svg')))
         if self.d8_open_button is not None:
             styles.append((self.d8_open_button, D8_ACTION_ICON))
-        exports = (self.export_closure_button, self.export_button) if free_basin else ()
-        self._resolution_action_buttons = (self.view3d_button, *(button for button, _ in styles), *exports)
+        if free_basin:
+            self._resolution_action_buttons = (
+                self.new_selection_button, self.export_closure_button, self.export_button,
+                self.flow_animation_button, self.view3d_button)
+        else:
+            self._resolution_action_buttons = (self.view3d_button, *(button for button, _ in styles))
         for button, icon_name in styles:
             style_resolution_action(button, icon_name)
         self.view3d_button.setFont(self.new_selection_button.font())
         self.view3d_button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
         self._resolution_actions_layout = resolution_actions
+        self._resolution_actions_scroll = None
         self._resolution_action_columns = len(self._resolution_action_buttons)
         self._resolution_animation_column = self._resolution_action_columns + 1
         for index, button in enumerate(self._resolution_action_buttons):
@@ -912,10 +906,22 @@ class BasinDialog(QDialog):
             resolution_actions.setColumnStretch(index, 0)
         resolution_actions.setColumnStretch(self._resolution_action_columns, 1)
         self._resolution_animation_slot = (0, True)
-        resolution_actions.addWidget(self.flow_animation_button,
-                                     self._resolution_animation_slot[0], self._resolution_animation_column,
-                                     Qt.AlignRight | Qt.AlignVCenter)
-        resolution_layout.addLayout(resolution_actions)
+        if free_basin:
+            # Keep one row even if the user resizes the analysis very narrowly.
+            row = QWidget(resolution_group)
+            row.setLayout(resolution_actions)
+            resolution_actions.setSizeConstraint(QLayout.SetMinimumSize)
+            scroll = self._resolution_actions_scroll = QScrollArea(resolution_group)
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setWidgetResizable(True)
+            scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            scroll.setWidget(row)
+            resolution_layout.addWidget(scroll)
+        else:
+            resolution_actions.addWidget(self.flow_animation_button,
+                                         self._resolution_animation_slot[0], self._resolution_animation_column,
+                                         Qt.AlignRight | Qt.AlignVCenter)
+            resolution_layout.addLayout(resolution_actions)
         self.resolution_checkboxes = {}
         self._resolution_buttons = QButtonGroup(self)
         self._resolution_buttons.setExclusive(True)
@@ -1478,13 +1484,13 @@ class BasinDialog(QDialog):
     def _fit_resolution_actions(self):
         """Keep the actions readable across the width of the window."""
         buttons = self._resolution_action_buttons
-        animation = self.flow_animation_button
+        scroll = self._resolution_actions_scroll
+        animation = self.flow_animation_button if scroll is None else None
+        all_buttons = (*buttons, animation) if animation is not None else buttons
         layout = self._resolution_actions_layout
-        available = self._usable_group_width(self.resolution_group, layout)
         spacing = layout.horizontalSpacing()
-        # Both analyses must tolerate a narrow window. Use the existing
-        # minimum readable font, then wrap the actions in their original order.
-        available = max(1, available - 2 * max(0, spacing))
+        available = (max(1, self._usable_group_width(self.resolution_group, layout) - 2 * spacing)
+                     if scroll is None else scroll.width())
         font = QFont(self.font())
         points = font.pointSizeF() if font.pointSizeF() > 0 else 10.
         if not self._responsive_rational:
@@ -1492,14 +1498,33 @@ class BasinDialog(QDialog):
         minimum = min(points, 8.)
         while True:
             font.setPointSizeF(points)
-            for button in (*buttons, animation):
+            for button in all_buttons:
                 button.setFont(font)
             widths = [max(button.sizeHint().width(), button.minimumSizeHint().width())
                       for button in buttons]
             required = sum(widths) + spacing * (len(buttons) - 1)
-            if required + animation.sizeHint().width() + 2 * spacing <= available or points <= minimum:
+            extra = animation.sizeHint().width() + 2 * spacing if animation is not None else 0
+            if required + extra <= available or points <= minimum:
                 break
             points = max(minimum, points - .25)
+        if animation is not None:
+            self._wrap_resolution_actions(widths, available)
+        height = max(25, max(button.fontMetrics().height() for button in all_buttons) + 7)
+        for button in all_buttons:
+            button.setMinimumWidth(0)
+            button.setMaximumWidth(16777215)
+            button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
+            button.setFixedHeight(height)
+        if scroll is not None:
+            bar_height = scroll.horizontalScrollBar().sizeHint().height() if required > available else 0
+            scroll.setFixedHeight(height + bar_height)
+
+    def _wrap_resolution_actions(self, widths, available):
+        buttons = self._resolution_action_buttons
+        animation = self.flow_animation_button
+        layout = self._resolution_actions_layout
+        spacing = layout.horizontalSpacing()
+        required = sum(widths) + spacing * (len(buttons) - 1)
         if required <= available:
             columns = len(buttons)
         elif max(widths[::2]) + max(widths[1::2]) + spacing <= available:
@@ -1521,12 +1546,6 @@ class BasinDialog(QDialog):
             else:
                 layout.addWidget(animation, slot[0], 0, 1, self._resolution_animation_column + 1,
                                  Qt.AlignRight | Qt.AlignVCenter)
-        height = max(25, max(button.fontMetrics().height() for button in (*buttons, animation)) + 7)
-        for button in (*buttons, animation):
-            button.setMinimumWidth(0)
-            button.setMaximumWidth(16777215)
-            button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
-            button.setFixedHeight(height)
 
     def _layout_resolution_actions(self, columns):
         if columns == self._resolution_action_columns:
@@ -1670,7 +1689,7 @@ class BasinDialog(QDialog):
             reference = getattr(self._resolution_controller, 'variants', {}).get('25', {}).get('analysis')
             if analysis is not None and (analysis.cell_count < 10 or
                     (reference is not None and not 0.5 <= analysis.area_m2 / reference.area_m2 <= 2)):
-                help_text = ('⚠ Revisa el cierre con «Nuevo punto cierre». La celda puede estar fuera del cauce '
+                help_text = ('⚠ Revisa el cierre con «Nuevo cierre». La celda puede estar fuera del cauce '
                               f'({analysis.cell_count} celdas aportantes).')
             self.resolution_help.setText(help_text)
         elif rational:
@@ -3686,11 +3705,6 @@ class BasinDialog(QDialog):
             from .course_layers import retire_other_course_groups
             retire_other_course_groups(iface=self.iface)
 
-    def _export_free_grids(self, *args):
-        from .watershed_layers import export_menu
-        product = self._resolution_controller.watersheds.get(self._active_resolution_key)
-        export_menu(self, self.d8_open_button, product)
-
     def _open_maximum_flow_d8(self, *args):
         """Show D8 controls for THIS native maximum-flow watershed only."""
         if self._disposed or self._d8_window is None:
@@ -4033,7 +4047,8 @@ class BasinDialog(QDialog):
                 box.deleteLater()
         self.resolution_checkboxes = {}
         self._resolution_layout_columns = None
-        hidden = {'1', '0.5'} if is_free_basin_query(self.query) else {'0.5'}
+        free_basin = is_free_basin_query(self.query)
+        hidden = {'1', '0.5'} if free_basin else {'0.5'}
         displayed = [option for option in options if str(option['key']) not in hidden]
         mdt2 = next((option for option in displayed if option['key'] == '2'), None)
         mdt5 = next((option for option in displayed if option['key'] == '5'), None)
@@ -4042,7 +4057,7 @@ class BasinDialog(QDialog):
             displayed.insert(displayed.index(mdt5) + 1, mdt2)
         for option in displayed:
             key = option['key']
-            text = _compact_resolution(option['resolution'])
+            text = _compact_resolution(option['resolution'], repeat_unit=not free_basin)
             box = QCheckBox(text, self._resolution_checks_widget)
             box.setMinimumWidth(box.sizeHint().width())
             box.setToolTip(option.get('label','') + '\n' + option.get('status',''))
@@ -4055,7 +4070,7 @@ class BasinDialog(QDialog):
         self._layout_resolution_options()
         self._refresh_outlet_button()
         self._sync_d8_resolution_options()
-        if is_free_basin_query(self.query) and not self._resolution_pending:
+        if free_basin and not self._resolution_pending:
             self._free_status()
         if self._po_mdt_pending and not self._resolution_discovering:
             QTimer.singleShot(0, self._try_po_mdt_default)
@@ -4068,7 +4083,7 @@ class BasinDialog(QDialog):
             product = controller.watersheds.get(self._active_resolution_key) if controller else None
             distance = getattr(product, 'nearby_channel_distance', None)
             if distance is not None:
-                text += f'\nHay un cauce con mayor aportación a {distance:.0f} m. Revísalo con «Nuevo punto cierre».'
+                text += f'\nHay un cauce con mayor aportación a {distance:.0f} m. Revísalo con «Nuevo cierre».'
             self._set_resolution_status_text(text)
 
     def _refresh_mdt2_choice(self):

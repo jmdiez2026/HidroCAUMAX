@@ -11,8 +11,7 @@ from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsP
 from qgis.PyQt.QtCore import QRect
 from qgis.PyQt.QtGui import QScreen
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QFileDialog, QLabel, QMenu
-from osgeo import ogr
+from qgis.PyQt.QtWidgets import QLabel
 
 from caumax_consulta import free_basin, free_basin_products
 from caumax_consulta.basin_dialog import BasinDialog
@@ -138,14 +137,9 @@ class FreeBasinDialogTransitionTests(unittest.TestCase):
         self.assertFalse(any(group.customProperty(OWNER, '') for group in
                              f.project.layerTreeRoot().findGroups(recursive=True)))
 
-        export = f.directory / 'red-exportada.gpkg'
-        with (patch.object(QMenu, 'exec_', new=lambda menu, _: menu.actions()[-1]),
-              patch.object(QFileDialog, 'getSaveFileName', return_value=(str(export), ''))):
-            analysis.d8_open_button.click()
-        dataset = ogr.Open(str(export))
-        self.assertIsNotNone(dataset, analysis.resolution_status.text())
-        self.assertEqual({layer.GetName() for layer in dataset}, {'cierre', 'divisoria', 'red_d8'})
-        dataset = None
+        self.assertIsNone(analysis.d8_open_button)
+        self.assertIsNone(analysis.clear_delineation_button)
+        self.assertEqual(analysis.new_selection_button.text(), 'Nuevo cierre')
 
         with patch.object(free_basin, 'build_free_basin', return_value=f.grid(5)) as build:
             analysis.resolution_checkboxes['5'].click()

@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En el análisis de **Cuenca delineado**, una sola fila reúne **Nuevo cierre**, **Guardar cierre**, **Guardar divisoria**, **Flujo D8** y **Vista 3D**. Las casillas muestran la unidad una vez y la barra de transparencia es un 25 % más estrecha. Se retiran **Borrar delineado** y **Exportar D8** del análisis de cierre libre. **Borrar** sigue disponible en el selector.
+
 - En el análisis de **Cuenca delineado**, **Resolución MDT** empieza con **Malla** y el control de transparencia. Suavizado divisoria y las coordenadas del cierre quedan debajo de las casillas MDT, antes del recuadro de área y perímetro.
 
 - **Capas**, a la derecha de **Abrir**, carga CAUMAX y completa las referencias de HidroCAUMAX con el icono recuperado.

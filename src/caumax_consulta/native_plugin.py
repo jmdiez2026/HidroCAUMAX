@@ -516,9 +516,6 @@ class NativeCaumaxPlugin(QObject):
         try:
             dialog.setWindowIcon(self.free_basin_action.icon())
             dialog.set_new_selection_handler(lambda: self._erase_free_delineations(new=True, expected=dialog))
-            dialog.clear_delineation_button.clicked.connect(
-                lambda: self._erase_free_delineations(expected=dialog))
-            dialog.clear_delineation_button.setEnabled(True)
             if not picker_background:
                 terrain_background(QgsProject.instance())
             if result is not None:
