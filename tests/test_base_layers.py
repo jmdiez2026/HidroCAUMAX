@@ -11,6 +11,7 @@ from qgis.gui import QgsLayerTreeMapCanvasBridge, QgsMapCanvas
 
 from caumax_consulta import map_services as maps
 from caumax_consulta.base_layers import ensure_base_layers, protected_nodes
+from caumax_consulta.layer_order import create_result_group
 from caumax_consulta.map_services import ROOT_PROPERTY, ROOT_TITLE
 from caumax_consulta.native_layers_view import TERRAIN_PROPERTY
 from caumax_consulta.native_plugin import NativeCaumaxPlugin
@@ -49,7 +50,9 @@ class BaseLayerTests(unittest.TestCase):
 
     def load_official(self):
         self.events.append('official')
-        self.add_layer(self.root.addGroup('CAUMAX_CAPAS'), 'Red')
+        group = self.root.addGroup('CAUMAX_CAPAS')
+        self.add_layer(group, 'Red')
+        self.add_layer(group.addGroup('Cartografía'), 'Mapas raster del IGN')
 
     def load_references(self):
         self.events.append('references')
@@ -62,17 +65,27 @@ class BaseLayerTests(unittest.TestCase):
         click(self.plugin)
         self.assertEqual(self.events, ['update', 'official', 'references'])
         initial_ids = set(self.project.mapLayers())
-        self.assertEqual(len(initial_ids), 3)
+        self.assertEqual(len(initial_ids), 4)
+        official = self.root.findGroup('CAUMAX_CAPAS')
+        self.assertTrue(official.itemVisibilityChecked())
+        self.assertTrue(all(not node.itemVisibilityChecked() for node in official.findLayers()))
+        ign = official.findGroup('Cartografía').findLayers()[0]
+        ign.setItemVisibilityChecked(True)
+        self.assertTrue(ign.isVisible())
         for node in self.root.children():
             node.setItemVisibilityChecked(False)
         click(self.plugin)
         self.assertEqual(self.events, ['update', 'official', 'references', 'update'])
         self.assertEqual(initial_ids, set(self.project.mapLayers()))
         self.assertEqual([n.name() for n in self.root.children()],
-                         ['CAUMAX_CAPAS', ROOT_TITLE, 'Google Terrain'])
+                         [ROOT_TITLE, 'CAUMAX_CAPAS', 'Google Terrain'])
         self.assertEqual(protected_nodes(self.project), tuple(self.root.children()))
         self.assertTrue(all(node.isVisible() for node in self.root.children()))
         self.assertFalse(self.root.findGroup(ROOT_TITLE).findLayers()[0].itemVisibilityChecked())
+        self.assertTrue(ign.isVisible())
+        create_result_group(self.project, 'Delineado', 20)
+        self.assertEqual([n.name() for n in self.root.children()],
+                         ['Delineado', ROOT_TITLE, 'CAUMAX_CAPAS', 'Google Terrain'])
 
     def test_logo_initializes_an_unframed_map_with_terrain_and_preserves_a_later_view(self):
         canvas = QgsMapCanvas()
@@ -140,7 +153,7 @@ class BaseLayerTests(unittest.TestCase):
         ensure_base_layers(self.plugin, warn=False)
         self.assertEqual(self.events, [])
         self.assertEqual([n.name() for n in self.root.children()],
-                         ['Análisis', 'CAUMAX_CAPAS', ROOT_TITLE, 'Google Terrain'])
+                         ['Análisis', ROOT_TITLE, 'CAUMAX_CAPAS', 'Google Terrain'])
         self.assertEqual(wrapper.children(), [overlay])
         self.assertEqual(before, set(self.project.mapLayers()))
 
@@ -157,7 +170,7 @@ class BaseLayerTests(unittest.TestCase):
         ensure_base_layers(self.plugin, warn=False)
         self.assertEqual(self.events, ['official', 'references'])
         self.assertEqual([n.name() for n in self.root.children()],
-                         ['CAUMAX_CAPAS', ROOT_TITLE, 'Google Terrain'])
+                         [ROOT_TITLE, 'CAUMAX_CAPAS', 'Google Terrain'])
 
     def test_async_catalogue_publishes_once_in_the_correct_position(self):
         manager = SimpleNamespace(addTask=Mock())
@@ -180,5 +193,5 @@ class BaseLayerTests(unittest.TestCase):
             manager.addTask.assert_called_once()
         self.assertEqual(self.events, ['official'])
         self.assertEqual([n.name() for n in self.root.children()],
-                         ['CAUMAX_CAPAS', ROOT_TITLE, 'Google Terrain'])
+                         [ROOT_TITLE, 'CAUMAX_CAPAS', 'Google Terrain'])
         self.assertEqual(len(self.root.findGroup(ROOT_TITLE).findLayers()), len(service.layers))

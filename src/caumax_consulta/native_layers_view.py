@@ -163,6 +163,13 @@ def startup_relief(project):
                  if layer.customProperty(FALLBACK_PROPERTY, False)), None)
 
 
+def deactivate_official_layers(group):
+    """Uncheck every loaded layer, including the ones nested in subgroups."""
+    group.setItemVisibilityChecked(True)
+    for node in group.findLayers():
+        node.setItemVisibilityChecked(False)
+
+
 def terrain_background(project, native_group=None, *, canvas=None):
     """Switch the native background and initialize an explicitly supplied blank canvas."""
     root = project.layerTreeRoot()
@@ -330,10 +337,10 @@ class NativeLayersView(QObject):
         group = project.layerTreeRoot().findGroup('CAUMAX_CAPAS')
         if group is None or not any(n.layer() and n.layer().isValid() for n in group.findLayers()):
             return
-        # Activate the loaded group and keep its individual layer choices.
-        group.setItemVisibilityChecked(True)
-        group.setExpanded(False)
+        deactivate_official_layers(group)
         canvas = self.iface.mapCanvas()
-        terrain_background(project, group, canvas=canvas)
+        terrain_background(project, canvas=canvas)
+        from .base_layers import arrange_base_layers
+        arrange_base_layers(project)
         style_query_network(project)
         canvas.refresh()

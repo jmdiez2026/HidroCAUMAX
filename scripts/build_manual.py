@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.328'
+REVISION = '1.0.329'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -88,7 +88,7 @@ CHAPTERS = [
  ('Instalación y barra de herramientas', [
    ('1. Prepara el perfil', 'En QGIS 3.34 a 3.99 instala y activa <b>CAUMAX 3.0</b> e <b>HidroCAUMAX</b> en el mismo perfil. Si ya tienes CAUMAX, conserva tu copia.'),
    ('2. Instala los complementos', 'Si necesitas CAUMAX, descarga el <link href="https://ceh.cedex.es/caumax/caumax_v30.zip" color="#006F9B"><u>ZIP oficial del CEDEX</u></link>. Para HidroCAUMAX, usa el ZIP de la <link href="https://github.com/jmdiez2026/HidroCAUMAX/releases/latest" color="#006F9B"><u>última publicación</u></link>. En <b>Complementos → Administrar e instalar complementos → Instalar a partir de ZIP</b>, selecciona cada ZIP sin descomprimir. Comprueba la activación en <b>Instalados</b>.'),
-   ('3. Carga la cartografía', 'Pulsa <b>HidroCAUMAX v.1.0</b> para cargar <b>CAUMAX_CAPAS</b>, <b>HidroCAUMAX · Capas de referencia</b> y <b>Google Terrain</b>. El grupo <b>CAUMAX_CAPAS</b> queda activado. Si fallan las teselas de Terrain, se activa <b>Relieve sombreado · Topónimos IGN</b>. El lienzo usa <b>EPSG:25830</b> y conserva el centro geográfico y la escala de la vista. Si aún no hay vista, encuadra la Península y Baleares.'),
+   ('3. Carga la cartografía', 'Pulsa <b>HidroCAUMAX v.1.0</b>. De arriba abajo aparecen <b>HidroCAUMAX · Capas de referencia</b>, <b>CAUMAX_CAPAS</b> y <b>Google Terrain</b>. Las capas nuevas de CAUMAX quedan desmarcadas. Marca las que quieras ver dentro del grupo. Volver a pulsar el logotipo conserva tu selección. Si falla Terrain, se activa <b>Relieve sombreado · Topónimos IGN</b>. QGIS usa <b>EPSG:25830</b> y conserva centro y escala. Sin vista previa, encuadra la Península y Baleares.'),
    ('Barra principal', 'Para abrir el asistente de un tramo fluvial, ve a <b>Complementos → HidroCAUMAX → 13. Hidráulica…</b>.'),
    ('Acciones de la barra', None),
  ], [
@@ -847,7 +847,7 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('1. Marca el punto de cierre', 'h2'),
     para('<b>Cuenca delineado</b> abre arriba a la derecha de QGIS. <b>Vista inicial</b> encuadra la Península. Indica el cierre <b>Con el ratón</b>, por <b>Coordenadas</b> o con un <b>SHP de puntos</b>. <b>Esc</b> vuelve a <b>Desplazar</b> y <b>Borrar delineado</b> prepara el mapa para otro cierre.'),
     para('<b>SHP de puntos</b> se abre en el selector y marca el cierre temporalmente en el mapa, sin añadir capas. Al abrir un proyecto, se retiran los grupos antiguos de referencia del selector y se conservan los archivos.'),
-    para('Si falla <b>Google Terrain</b>, se activa <b>Relieve sombreado · Topónimos IGN</b> en <b>EPSG:25830</b> con el mismo centro y escala. <b>Clasificación Cuencas</b> muestra tramos en cian y subcuencas en rosa.'),
+    para('Si falla <b>Google Terrain</b>, se activa <b>Relieve sombreado · Topónimos IGN</b> y se conserva la vista en <b>EPSG:25830</b>. <b>Clasificación Cuencas</b> empieza en <b>No</b>. Tramos en cian y subcuencas en rosa.'),
     Image(str(FIGURES / 'cierre-libre-qgis.png'), width=295, height=295*904/1536),
     para('2. Revisa el cauce y confirma', 'h2'),
     para('Si el clic cae en una celda lateral, el D8 busca un cauce cercano con mayor aporte. La línea amarilla une el clic y el cierre. Ajusta con <b>Aguas arriba</b> o <b>Aguas abajo</b> y pulsa <b>Aceptar cierre</b>.'),

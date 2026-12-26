@@ -713,7 +713,7 @@ def _bind_collapsed_groups(group):
 
 
 def _root_group(project, create=True):
-    """Place the reference block immediately below CAUMAX_CAPAS at root level."""
+    """Place the reference block immediately above CAUMAX_CAPAS at root level."""
     root = project.layerTreeRoot()
     group = next((item for item in root.findGroups(recursive=True)
                   if item.customProperty(ROOT_PROPERTY, '') == 'v1'), None)
@@ -725,9 +725,9 @@ def _root_group(project, create=True):
     if official is group:
         official = None
     target = root
-    position = target.children().index(official) + 1 if official is not None else 0
+    position = target.children().index(official) if official is not None else 0
     placed = (group is not None and group.parent() is target and
-              target.children().index(group) == position)
+              target.children().index(group) == (position - 1 if official is not None else 0))
     current = list(root.customLayerOrder()) if root.hasCustomLayerOrder() else None
     if group is None:
         group = target.insertGroup(position, ROOT_TITLE)
@@ -789,9 +789,8 @@ def _root_group(project, create=True):
         others = [layer for layer in current if layer.id() not in reference_ids]
         native_ids = ({node.layerId() for node in official.findLayers()} - reference_ids
                       if official is not None else set())
-        native_positions = [i for i, layer in enumerate(others) if layer.id() in native_ids]
         index = (0 if official is None else
-                 (native_positions[-1] + 1 if native_positions else None))
+                 next((i for i, layer in enumerate(others) if layer.id() in native_ids), None))
         if index is not None:
             updated = others[:index] + references + others[index:]
             if root.customLayerOrder() != updated:

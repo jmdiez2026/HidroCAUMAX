@@ -1,5 +1,9 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- **Clasificación Cuencas** empieza en **No** al abrir **Cuenca delineado**.
+
+- Al pulsar **HidroCAUMAX v.1.0**, las capas nuevas de **CAUMAX_CAPAS** quedan desmarcadas individualmente. Puedes activar cada capa desde el grupo. El orden, de arriba abajo, es **HidroCAUMAX · Capas de referencia**, **CAUMAX_CAPAS** y **Google Terrain** o el **Relieve sombreado · Topónimos IGN** si se activa como fondo. Volver a pulsar el logotipo conserva las capas que marcaste.
+
 - En **Morfología avanzada de la cuenca**, el rosa claro señala solo la selección y se conservan los demás colores. El deslizador **Transparencia del resaltado** va del 0 al 100 % y parte del 15 %. El ajuste se aplica al gráfico, a las vistas 2D y 3D y a la capa de QGIS.
 
 - En **Morfología avanzada de la cuenca → Altimetría 3D**, la perspectiva ajusta el detalle a la escala de pantalla y al zoom. La divisoria y los cauces se ven más definidos, el sombreado realza las laderas y el canto del terreno es más discreto. Las mediciones conservan la malla original y la selección sigue vinculada.

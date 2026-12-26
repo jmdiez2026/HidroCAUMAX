@@ -72,7 +72,7 @@ class ToolbarCleanupTests(unittest.TestCase):
         message = self.clean()
         self.assertIn('Capas retiradas de QGIS: 4.', message)
         self.assertEqual([n.name() for n in self.tree.children()],
-                         ['CAUMAX_CAPAS', ROOT_TITLE, 'Google Terrain'])
+                         [ROOT_TITLE, 'CAUMAX_CAPAS', 'Google Terrain'])
         self.assertTrue(all(n.itemVisibilityChecked() for n in self.tree.children()))
         self.assertEqual(len(self.project.mapLayers()), 3)
         self.assertTrue(self.project.mapLayer(self.original_id).isValid())

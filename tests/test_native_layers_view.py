@@ -111,7 +111,7 @@ class NativeLayersViewTests(unittest.TestCase):
         transform = QgsCoordinateTransform(crs, working, self.project)
         self.assertTrue(canvas.extent().contains(transform.transform(QgsPointXY(-3.7, 40.4))))
 
-    def test_caumax_group_starts_collapsed_without_hiding_layers_or_other_groups(self):
+    def test_explicit_caumax_load_unchecks_layers_and_collapses_only_base_groups(self):
         other = self.project.layerTreeRoot().addGroup('Otro grupo')
         self.addCleanup(lambda: self.project.layerTreeRoot().removeChildNode(other)
                         if not sip.isdeleted(other) else None)
@@ -120,23 +120,25 @@ class NativeLayersViewTests(unittest.TestCase):
         self.action.trigger()
         self.app.processEvents()
         self.assertFalse(self.group.isExpanded())
-        self.assertTrue(self.group.findLayer(self.layer.id()).itemVisibilityChecked())
+        node = self.group.findLayer(self.layer.id())
+        self.assertFalse(node.itemVisibilityChecked())
         self.assertTrue(other.isExpanded())
-        # A new load enables the group and keeps individual layer choices.
+        node.setItemVisibilityChecked(True)
+        self.assertTrue(node.isVisible())
         self.group.setExpanded(True)
         self.group.setItemVisibilityChecked(False)
-        self.group.findLayer(self.layer.id()).setItemVisibilityChecked(False)
         self.action.trigger()
         self.app.processEvents()
         self.assertFalse(self.group.isExpanded())
         self.assertTrue(self.group.isVisible())
-        self.assertFalse(self.group.findLayer(self.layer.id()).itemVisibilityChecked())
+        self.assertFalse(node.itemVisibilityChecked())
 
     def test_existing_project_and_later_navigation_do_not_reset_zoom(self):
         self.native_load()
         self.bridge.start()
         self.app.processEvents()
         self.assertEqual(self.canvas.extent(), self.original)
+        self.assertTrue(self.group.findLayer(self.layer.id()).isVisible())
         self.action.trigger()
         self.app.processEvents()
         self.canvas.setExtent(self.original)

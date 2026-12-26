@@ -2,6 +2,7 @@
 from qgis.PyQt import sip
 from qgis.core import QgsProject
 from .map_canvas import register_layer
+from .map_services import ROOT_PROPERTY
 
 
 ORDER_PROPERTY = 'HidroCAUMAX/order_rank'
@@ -27,22 +28,25 @@ def _rank(node):
     return None
 
 
-def _official_block(root):
+def _base_block(root):
     official = root.findGroup('CAUMAX_CAPAS')
-    if official is not None:
-        while official.parent() is not root:
-            official = official.parent()
-    return official
+    if official is None:
+        return None
+    while official.parent() is not root:
+        official = official.parent()
+    children = root.children()
+    return next((node for node in children[:children.index(official)]
+                 if node.customProperty(ROOT_PROPERTY, '') == 'v1'), official)
 
 
 def ensure_results_above_official(project):
     """Move existing owned nodes intact; retain their order and visibility."""
     root = project.layerTreeRoot()
-    official = _official_block(root)
-    if official is None:
+    base = _base_block(root)
+    if base is None:
         return
     children = root.children()
-    owned = [node for node in children if node is not official and _rank(node) is not None]
+    owned = [node for node in children if node is not base and _rank(node) is not None]
     if root.hasCustomLayerOrder():
         # A user-defined drawing order can override the visible tree order.
         # Move only our layers ahead of the official block, retaining their
@@ -50,22 +54,22 @@ def ensure_results_above_official(project):
         own_nodes = [leaf for node in owned
                      for leaf in (node.findLayers() if hasattr(node, 'findLayers') else [node])]
         own_ids = {leaf.layerId() for leaf in own_nodes}
-        official_ids = {node.layerId() for node in official.findLayers()}
+        base_ids = {node.layerId() for node in base.findLayers()}
         current = root.customLayerOrder()
         current_ids = {layer.id() for layer in current}
         ours = [leaf.layer() for leaf in own_nodes if leaf.layerId() in current_ids]
         remaining = [layer for layer in current if layer.id() not in own_ids]
-        index = next((i for i, layer in enumerate(remaining) if layer.id() in official_ids), None)
+        index = next((i for i, layer in enumerate(remaining) if layer.id() in base_ids), None)
         if index is not None:
             updated = remaining[:index] + ours + remaining[index:]
             if current != updated:
                 root.setCustomLayerOrder(updated)
     others = [node for node in children if node not in owned]
-    position = others.index(official)
+    position = others.index(base)
     if children == others[:position] + owned + others[position:]:
         return
     for node in owned:
-        move_root_node_before(root, node, official)
+        move_root_node_before(root, node, base)
 
 
 def move_root_node_before(root, node, before):
@@ -91,10 +95,10 @@ def move_root_node_before(root, node, before):
 
 
 def result_index(root, rank):
-    official = _official_block(root)
+    base = _base_block(root)
     children = root.children()
-    if official is not None:
-        position = children.index(official)
+    if base is not None:
+        position = children.index(base)
         while position > 0 and _rank(children[position - 1]) is not None:
             position -= 1
     else:

@@ -158,6 +158,7 @@ class FreeBasinDialog(QDialog):
             self.classification.setToolTip('Clasificación oficial Pfafstetter modificada · WMS del MITECO')
             for label, keys in CLASSIFICATION_OPTIONS:
                 self.classification.addItem(label, keys)
+            self.classification.setCurrentIndex(self.classification.findData(()))
             self._add_label_icon(row, 'espana', 'Clasificación Cuencas', 17)
             row.addWidget(self.classification)
             self.classification.currentIndexChanged.connect(self._queue_classification)

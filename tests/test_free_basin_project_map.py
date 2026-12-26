@@ -111,7 +111,11 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.assertEqual([d.background.itemText(i) for i in range(d.background.count())],
                          ['Capas de GIS', 'Google Satellite', 'Google Terrain', 'Google Hybrid', 'Google Road',
                           'Relieve sombreado · Topónimos IGN'])
-        self.assertEqual(d.classification.currentText(),'Tramos de ríos')
+        self.assertEqual(d.classification.currentText(), 'No')
+        self.assertEqual(d.classification.currentData(), ())
+        with patch('caumax_consulta.free_basin_project_map.classification_layer') as load:
+            d._apply_classification(d._classification_generation)
+        load.assert_not_called()
         self.assertEqual([d.d8_source.itemData(i) for i in range(d.d8_source.count())],
                          ['supervised', 'mdd25', 'mdt5'])
         self.assertEqual(d.locality.field.width(),96)

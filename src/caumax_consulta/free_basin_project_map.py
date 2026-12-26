@@ -154,7 +154,9 @@ class ProjectPickerLayers:
 
     def set_classification(self, keys, cancelled=lambda: False):
         if self.canvas.theme():
-            raise ValueError('El lienzo sigue un tema de mapa. Desactiva el tema para mostrar la clasificación.')
+            if keys:
+                raise ValueError('El lienzo sigue un tema de mapa. Desactiva el tema para mostrar la clasificación.')
+            return
         root = self.project.layerTreeRoot()
         existing = {node.layer().customProperty(CLASSIFICATION_PROPERTY): node
                     for node in root.findLayers() if node.layer() and
