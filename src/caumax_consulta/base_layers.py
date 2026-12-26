@@ -96,7 +96,7 @@ def _load_official(iface, warn, empty_group):
         QMessageBox.warning(iface.mainWindow(), 'Cargar capas de CAUMAX', reason)
 
 
-def ensure_base_layers(plugin, *, warn=True, initialize_view=False):
+def ensure_base_layers(plugin, *, warn=True, initialize_view=False, complete_references=False):
     """Complete an existing map without updating the plugin or toggling services."""
     loader = plugin._map_services
     project = loader.project
@@ -117,7 +117,7 @@ def ensure_base_layers(plugin, *, warn=True, initialize_view=False):
     references = _references(root)
     if references is not None:
         references.setCustomProperty(ROOT_PROPERTY, 'v1')
-    if not loader.busy and (references is None or not references.findLayers()):
+    if not loader.busy and (complete_references or references is None or not references.findLayers()):
         loader.load()
     # Asynchronous reference services publish immediately above CAUMAX_CAPAS.
     return arrange_base_layers(project)

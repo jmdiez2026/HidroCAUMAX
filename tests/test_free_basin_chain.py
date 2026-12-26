@@ -336,7 +336,7 @@ class FreeBasinChain(unittest.TestCase):
         from caumax_consulta.caumax_bridge import NativeQuery
         from caumax_consulta.free_basin_cleanup import COURSE, remember_work
         from caumax_consulta.free_basin_dialog import ProjectPickerLayers
-        from caumax_consulta.watershed_layers import add_to_project
+        from caumax_consulta.watershed_layers import OWNER, map_layers
 
         window = QMainWindow()
         self.addCleanup(window.deleteLater)
@@ -381,12 +381,16 @@ class FreeBasinChain(unittest.TestCase):
                         product = free_basin_products.build_layers(source, job)
                         query = NativeQuery(None, None, *self.click, self.crs, str(d8), str(dem),
                                             'Cierre libre', source_kind='free_basin')
-                        add_to_project(iface, product, query)
                         key = boundary_key(source.analysis, query)
                         root_node = self.project.layerTreeRoot()
-                        d8_group = root_node.children()[-2]
-                        self.assertTrue(d8_group.name().startswith('Cuenca hidrográfica · D8'))
-                        self.assertFalse(d8_group.itemVisibilityChecked())
+                        d8_group = root_node.addGroup('Cuenca hidrográfica · D8 · 25 m')
+                        d8_group.setCustomProperty(OWNER, key)
+                        d8_group.setItemVisibilityChecked(False)
+                        point, _, network = map_layers(product)
+                        for layer in (point, network):
+                            layer.setCustomProperty(OWNER, key)
+                            self.project.addMapLayer(layer, False)
+                            d8_group.addLayer(layer)
                         boundary = QgsGeometry()
                         boundary.fromWkb(bytes(source.analysis.geometry_wkb))
                         outlines = BoundaryLayers()
@@ -407,8 +411,6 @@ class FreeBasinChain(unittest.TestCase):
                         exported.write_bytes(b'archivo guardado')
                         picker.show_reference(product)
                         QTest.qWait(20)
-                        self.assertIs(root_node.children()[-2], d8_group)
-                        self.assertFalse(d8_group.itemVisibilityChecked())
                         picker.x_field.setText('400300')
                         picker._mark(QgsPointXY(*self.click))
                         if index == 0:
@@ -641,7 +643,10 @@ class FreeBasinChain(unittest.TestCase):
                     self.assertEqual(d.analysis_tabs.currentIndex(), position)
             self.assertEqual((d.query.x, d.query.y), self.click)
             self.assertTrue(Path(d.query.dem_path).is_file())
-            self.assertTrue(d._resolution_controller.watersheds['25'].path.is_file())
+            self.assertTrue(Path(d.query.directions_path).is_file())
+            from caumax_consulta.watershed_layers import OWNER
+            self.assertFalse(any(group.customProperty(OWNER, '') for group in
+                                 self.project.layerTreeRoot().findGroups(recursive=True)))
             self.assertEqual(d._free_flow['result']['flow'], 3.14)
             self.assertEqual(d._free_climate.selection()['factor'],1.1)
             self.assertEqual(d._saved_hidromet,station)
@@ -668,7 +673,7 @@ class FreeBasinChain(unittest.TestCase):
             tables = {layer.customProperty('HidroCAUMAX/free_table'): layer.geometryType()
                       for layer in self.project.mapLayers().values()
                       if layer.customProperty('HidroCAUMAX/free_table')}
-            self.assertEqual(tables, {'cierre': 0, 'red_d8': 1})
+            self.assertEqual(tables, {})
         finally:
             plugin._release_satellite()
             plugin._close_dialogs()

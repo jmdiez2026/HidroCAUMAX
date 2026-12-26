@@ -54,6 +54,7 @@ _GPKG_SYSTEM_TABLES = {
 class FreeBasinFilePlan:
     _files: tuple
     _directory_stamps: tuple
+    _late_raster_sidecars: tuple = ()
 
     @property
     def paths(self):
@@ -99,6 +100,10 @@ def _working_outputs(job, folder, datasets, directories, protected):
             relative = path.relative_to(job)
             if _known_output(relative):
                 datasets[path] = set()
+            elif relative.name.endswith('.tif.aux.xml'):
+                raster = path.with_name(path.name.removesuffix('.aux.xml'))
+                if _known_output(raster.relative_to(job)) and not raster.exists():
+                    datasets[path] = set()
             elif any(pattern.fullmatch(relative.as_posix()) for pattern in _DIRECTORIES):
                 _working_outputs(job, path, datasets, directories, protected)
     except OSError:
@@ -175,13 +180,53 @@ def plan_free_basin_files(removed_layers, kept_layers, job_sources, boundary_key
                         datasets[boundary_folder / (f'{key}_{kind}' + extension)] = {'divisoria'}
     files = _remember_relief_contents(
         _plan_datasets(datasets, root, protected, package_check=_generated_package), reliefs)
+    planned = set(files)
+    # GDAL can first create a PAM sidecar when QGIS releases an old raster.
+    # Only consider sidecars of rasters already verified for removal.
+    sidecars = []
+    for path in planned:
+        if path.suffix.casefold() == '.tif':
+            sidecar = Path(str(path) + '.aux.xml')
+            if sidecar not in planned and sidecar not in protected:
+                sidecars.append((path, sidecar))
     stamp_order = sorted(directories.items(), key=lambda entry: (len(entry[0].parts), entry[0]), reverse=True)
-    return FreeBasinFilePlan(files, tuple(stamp_order))
+    return FreeBasinFilePlan(files, tuple(stamp_order), tuple(sidecars))
+
+
+def plan_legacy_view_files(removed_layers, kept_layers, job_sources):
+    """Retire old view-only VRTs and GeoPackages while keeping calculation grids."""
+    root = Path(results_root())
+    try:
+        if root.parent == root or not _plain(root, folder=True):
+            return _plan_datasets({}, root, set())
+        protected = _protected(kept_layers, ())
+    except (OSError, RuntimeError, TypeError, ValueError, ElementTree.ParseError):
+        return _plan_datasets({}, root, set())
+    reliefs = _relief_datasets(removed_layers, root)
+    datasets = dict(reliefs)
+    delineations = root / 'DelineadoCuenca'
+    for folder in job_sources:
+        path = folder / 'cuenca.gpkg'
+        if _owned_job(path, delineations):
+            datasets[path] = set()
+    for layer in removed_layers:
+        try:
+            path, _ = _source(layer)
+            if path is not None and path.name == 'cuenca.gpkg' and _owned_job(path, delineations):
+                datasets[path] = set()
+        except (OSError, RuntimeError, TypeError, ValueError):
+            continue
+    files = _plan_datasets(datasets, root, protected, package_check=_generated_package)
+    return _remember_relief_contents(files, reliefs)
 
 
 def remove_free_basin_files(plan):
     """Unlink unchanged planned files after their providers and workers close."""
     pending = remove_relief_files(plan._files)
+    orphans = {sidecar: set() for raster, sidecar in plan._late_raster_sidecars
+               if raster not in pending and not raster.exists()}
+    if orphans:
+        pending += remove_relief_files(_plan_datasets(orphans, plan._files.root, set()))
     for directory, stamp in plan._directory_stamps:
         try:
             if _directory_stamp(directory) == stamp:

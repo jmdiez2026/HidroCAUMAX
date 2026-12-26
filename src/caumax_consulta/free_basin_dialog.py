@@ -43,7 +43,7 @@ PROJECT_BASEMAPS = (('Capas de GIS', None), ('Google Satellite', 's'), ('Google 
 D8_CHOICES = (
     ('Supervisado · Resolución adaptativa', 'supervised'),
     ('Oficial MITECO · 25 × 25 m (España)', 'mdd25'),
-    ('Calcular desde MDT05 · 5 × 5 m', 'mdt5'),
+    ('Cuencas pequeñas, a partir de MDT05', 'mdt5'),
 )
 ICON_DIR = Path(__file__).parent / 'assets' / 'outlet'
 
@@ -56,9 +56,10 @@ class FreeBasinTask(QgsTask):
     progress_text = pyqtSignal(str, float)
 
     def __init__(self, x, y, directory, callback, *, standalone=False, reference=None,
-                 source='mdt25', d8_path=None, suggest_outlet=False, session=None):
+                 source='mdt25', d8_path=None, suggest_outlet=False, session=None, persist_vectors=True):
         super().__init__('HidroCAUMAX · Cuenca hidrográfica', QgsTask.CanCancel)
         self.standalone = standalone
+        self.persist_vectors = persist_vectors
         self.reference = reference
         self.source, self.d8_path, self.suggest_outlet = source, d8_path, suggest_outlet
         self.network = None
@@ -80,16 +81,17 @@ class FreeBasinTask(QgsTask):
                 from .free_basin_products import redelineate
                 self.result = redelineate(self.reference, self.x, self.y, self.directory,
                                           self.isCanceled, progress, click_epsg=25830,
-                                          review_session=self.session)
+                                          review_session=self.session, persist_vectors=self.persist_vectors)
             elif self.standalone and precomputed:
                 from .continuous_d8 import delineate
                 self.result = delineate(self.x, self.y, self.directory, self.isCanceled, progress,
-                                        d8_path=self.d8_path, suggest_outlet=self.suggest_outlet)
+                                        d8_path=self.d8_path, suggest_outlet=self.suggest_outlet,
+                                        persist_vectors=self.persist_vectors)
             elif self.standalone:
                 from .free_basin_products import delineate
                 self.result = delineate(self.x, self.y, self.directory, self.isCanceled, progress,
                                         step=5. if self.source == 'mdt5' else 25.,
-                                        review_session=self.session)
+                                        review_session=self.session, persist_vectors=self.persist_vectors)
             else:
                 self.result = build_free_basin(self.x, self.y, self.directory, self.isCanceled, progress)
             return not self.isCanceled()
@@ -1101,7 +1103,7 @@ class FreeBasinDialog(QDialog):
                 reference=reference,
                 source=mode, d8_path=self._d8_path if mode == 'local_d8' else None,
                 suggest_outlet=suggest_outlet and mode != 'supervised',
-                session=resume.session if resume else None)
+                session=resume.session if resume else None, persist_vectors=not self.project_canvas)
             task.review = review
             task.progress_text.connect(self._progress)
             self.progress.setValue(0)

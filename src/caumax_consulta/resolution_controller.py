@@ -810,7 +810,7 @@ class ResolutionController(QObject):
                 directory.mkdir(parents=True, exist_ok=True)
                 result = delineate(x, y, directory, cancelled, publish,
                                    reference=reference, step=float(key), local_paths=paths,
-                                   review_session=session)
+                                   review_session=session, persist_vectors=False)
                 terrain = result.terrain
                 return dict(analysis=result.analysis, dem_path=terrain.dem_path,
                             directions_path=terrain.directions_path, metadata=dict(terrain.metadata),

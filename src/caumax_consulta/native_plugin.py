@@ -108,8 +108,12 @@ class NativeCaumaxPlugin(QObject):
         remove_native_terrain()
 
     def _prepare_project_layers(self):
-        from .free_basin_cleanup import remove_legacy_outlet_references
-        remove_legacy_outlet_references()
+        from qgis.core import QgsProject
+        from .free_basin_cleanup import remove_legacy_outlet_references, remove_legacy_views
+
+        project = QgsProject.instance()
+        remove_legacy_outlet_references(project)
+        remove_legacy_views(project, getattr(self.iface, 'mapCanvas', lambda: None)())
         self._tidy_legacy_layers()
         self._map_services.add_bundled_po500_to_existing_group()
         self._map_services.upgrade_reference_catalogue()
@@ -149,6 +153,9 @@ class NativeCaumaxPlugin(QObject):
         self.open_action = QAction('Abrir proyecto…', self.iface.mainWindow())
         self._map_bindings.bind(self.open_action.triggered, self._open_saved_project)
         self.iface.addPluginToMenu(self.MENU, self.open_action)
+        self.layers_action = QAction('Capas', self.iface.mainWindow())
+        self._map_bindings.bind(self.layers_action.triggered, self._load_base_layers)
+        self.iface.addPluginToMenu(self.MENU, self.layers_action)
         self.migrate_action = QAction('Migrar resultados antiguos a C:\\HidroCAUMAX…',
                                      self.iface.mainWindow())
         self._map_bindings.bind(self.migrate_action.triggered, self._start_results_migration)
@@ -278,6 +285,7 @@ class NativeCaumaxPlugin(QObject):
         self.action.setIcon(self._active_icon)
         self.open_action.setIcon(QgsApplication.getThemeIcon('/mActionFileOpen.svg'))
         self.reference_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'load_reference_layers.svg')))
+        self.layers_action.setIcon(self.reference_action.icon())
         self.satellite_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'satellite.svg')))
         if hasattr(self, 'open_satellite_action'):
             self.open_satellite_action.setIcon(self.open_action.icon())
@@ -295,6 +303,7 @@ class NativeCaumaxPlugin(QObject):
                 (self.open_action, 'Abrir',
                  'Limpiar las capas de HidroCAUMAX y elegir un JSON o un paquete .hidrocuenca. '
                  'Si cancelas, el mapa queda limpio y los archivos se conservan.'),
+                (self.layers_action, 'Capas', 'Cargar las capas de CAUMAX y las referencias de HidroCAUMAX'),
                 (self.clear_layers_action, 'Limpiar', CLEAR_TOOLBAR_TOOLTIP),
                 (self.update_action, 'Actualizar', 'Descargar, verificar e instalar una nueva versión de HidroCAUMAX'),
                 (self.help_action, 'Ayuda', 'Manual de Usuario y Acerca de HidroCAUMAX')):
@@ -337,9 +346,15 @@ class NativeCaumaxPlugin(QObject):
     def _load_native_caumax_layers(self, *args):
         """Check for updates and complete the three base entries on demand."""
         from .base_layers import ensure_base_layers
+
         if self.update_action.isEnabled():
             self.update_action.trigger()
         ensure_base_layers(self, initialize_view=True)
+
+    def _load_base_layers(self, *_):
+        from .base_layers import ensure_base_layers
+
+        ensure_base_layers(self, initialize_view=True, complete_references=True)
 
     def _activate_tools(self, *args):
         # Separate "Restaurar herramientas HidroCAUMAX" menu command only.
@@ -400,9 +415,7 @@ class NativeCaumaxPlugin(QObject):
 
     def _erase_free_delineations(self, *, new=False, expected=None):
         from qgis.core import QgsProject
-        from .free_basin_cleanup import (PENDING_BOUNDARIES, PROJECT_ENTRY, pending_work,
-                                         remove_delineation_layers, select_delineations)
-        from .free_basin_files import plan_free_basin_files, remove_free_basin_files
+        from .free_basin_cleanup import apply_delineation_removal, pending_work, plan_delineation_removal
 
         dialog = self._active_free_basin()
         if expected is not None and dialog is not expected:
@@ -415,15 +428,11 @@ class NativeCaumaxPlugin(QObject):
             messages.pushWarning('Borrar delineado', 'Termina o cancela el cálculo o el guardado en curso.')
             return False
 
-        removed, kept, groups, jobs, keys = select_delineations(project, dialog)
-        if any(layer.isEditable() and layer.isModified() for layer in removed):
-            messages.pushWarning('Borrar delineado', 'Guarda o descarta las ediciones pendientes de la divisoria.')
+        try:
+            plan = plan_delineation_removal(project, dialog)
+        except ValueError as error:
+            messages.pushWarning('Borrar delineado', str(error))
             return False
-        source = project.fileName()
-        files = plan_free_basin_files(removed, kept, jobs, keys,
-                                      protected_paths=(source,) if source else ())
-        ids = {layer.id() for layer in removed}
-        del removed, kept  # Release the providers before unlinking on Windows.
         if picker is not None and not picker.reset_delineation():
             return False
         if dialog is not None:
@@ -431,18 +440,12 @@ class NativeCaumaxPlugin(QObject):
             dialog.dispose()
             dialog.close()
             self._forget('free_basin', dialog)
-        remove_delineation_layers(project, ids, groups, self.iface.mapCanvas())
-        failed = remove_free_basin_files(files)
+        failed = apply_delineation_removal(project, self.iface.mapCanvas(), plan)
         if failed:
-            project.writeEntry('HidroCAUMAX', PROJECT_ENTRY, sorted(map(str, jobs)))
-            project.writeEntry('HidroCAUMAX', PENDING_BOUNDARIES, sorted(keys))
             messages.pushWarning('Borrar delineado',
                 f'{len(failed)} archivos siguen en uso o han cambiado. Puedes volver a pulsar el botón de borrado.')
-        else:
-            project.removeEntry('HidroCAUMAX', PROJECT_ENTRY)
-            project.removeEntry('HidroCAUMAX', PENDING_BOUNDARIES)
-            if ids or files.paths:
-                messages.pushSuccess('HidroCAUMAX', 'Delineado borrado.')
+        elif plan.layer_ids or plan.files.paths:
+            messages.pushSuccess('HidroCAUMAX', 'Delineado borrado.')
         self._sync_free_analysis_button()
         return self._open_free_basin() if new else True
 
@@ -470,8 +473,11 @@ class NativeCaumaxPlugin(QObject):
         return True
 
     def _free_basin_ready(self, result):
-        from qgis.core import QgsCoordinateReferenceSystem
+        from qgis.PyQt import sip
+        from qgis.core import QgsCoordinateReferenceSystem, QgsProject
+        from .boundary_layers import boundary_key
         from .caumax_bridge import NativeQuery
+        from .free_basin_cleanup import apply_delineation_removal, pending_work, plan_delineation_removal
         a = result.analysis
         if a.touches_boundary:
             raise ValueError('No se puede publicar una divisoria truncada.')
@@ -480,7 +486,23 @@ class NativeCaumaxPlugin(QObject):
             result.terrain.dem_path, 'Cuenca hidrográfica · cierre libre', source_kind='free_basin')
         from .supervised_outlet import validate_basin
         validate_basin(a)
-        return self._show_free_analysis(query, result=result, picker_background=True)
+        project = QgsProject.instance()
+        previous = self._active_free_basin()
+        if (pending_work(project)
+                or (previous is not None and (previous._saving_project or previous._resolution_pending))):
+            raise ValueError('Termina o cancela el cálculo o el guardado en curso antes de sustituir la cuenca.')
+        plan = plan_delineation_removal(project, previous,
+            retained_sources=(result.path, query.dem_path, query.directions_path),
+            retained_boundary=boundary_key(a, query))
+        dialog = self._show_free_analysis(query, result=result, picker_background=True)
+        # A new delineation at the same outlet and resolution can reuse its outline.
+        boundaries = getattr(dialog._boundary_layers, 'layers', {})
+        ids = {layer.id() for layer in boundaries.values() if not sip.isdeleted(layer)}
+        failed = apply_delineation_removal(project, self.iface.mapCanvas(), plan, retained_ids=ids)
+        if failed:
+            self.iface.messageBar().pushWarning('Delineado anterior',
+                f'{len(failed)} archivos siguen en uso o han cambiado. Se revisarán en el próximo delineado.')
+        return dialog
 
     def _show_free_analysis(self, query, *, result=None, saved=None, project=None,
                             picker_background=False):
@@ -501,7 +523,6 @@ class NativeCaumaxPlugin(QObject):
                 terrain_background(QgsProject.instance())
             if result is not None:
                 dialog._resolution_controller.watersheds[dialog._active_resolution_key] = result
-                dialog._publish_free_layers(result)
                 dialog._free_status()
                 dialog.basin_hydrology_widget.period_spin.setValue(25)
                 dialog.basin_hydrology_widget.set_po_source('miteco500')
@@ -509,10 +530,6 @@ class NativeCaumaxPlugin(QObject):
                 project.restore_view(dialog)
                 from .free_basin_cleanup import remove_legacy_outlet_references
                 remove_legacy_outlet_references()
-                from .watershed_layers import restored_product
-                restored = restored_product(project, dialog)
-                if restored is not None:
-                    dialog._resolution_controller.watersheds[dialog._active_resolution_key] = restored
             for button, action, tool in ((dialog.satellite_button, self.satellite_action, 'satellite'),
                                          (dialog.hydrograph_button, self.clark_action, 'clark'),
                                          (dialog.hydraulics_button, self.hydraulics_action, 'hydraulics'),
@@ -1272,7 +1289,7 @@ class NativeCaumaxPlugin(QObject):
                 self._map_services.state_changed.disconnect(self._sync_reference_action)
             except (RuntimeError, TypeError):
                 pass
-        for attribute in ('action', 'restore_action', 'open_action', 'migrate_action', 'free_basin_action',
+        for attribute in ('action', 'restore_action', 'open_action', 'layers_action', 'migrate_action', 'free_basin_action',
                           'update_action', 'clear_layers_action', 'reference_action', 'satellite_action', 'open_satellite_action', 'clark_action', 'hydraulics_action', 'weather_refresh_action',
                           'lucas_texture_action', 'hysogs_original_action'):
             action = getattr(self, attribute, None)

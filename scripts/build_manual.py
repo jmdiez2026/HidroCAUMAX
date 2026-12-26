@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.346'
+REVISION = '1.0.347'
 REVIEW_DATE = '26/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -88,7 +88,7 @@ CHAPTERS = [
  ('Instalación y barra de herramientas', [
    ('1. Prepara el perfil', 'En QGIS 3.34 a 3.99 instala y activa <b>CAUMAX 3.0</b> e <b>HidroCAUMAX</b> en el mismo perfil. Si ya tienes CAUMAX, conserva tu copia.'),
    ('2. Instala los complementos', 'Si necesitas CAUMAX, descarga el <link href="https://ceh.cedex.es/caumax/caumax_v30.zip" color="#006F9B"><u>ZIP oficial del CEDEX</u></link>. Para HidroCAUMAX, usa el ZIP de la <link href="https://github.com/jmdiez2026/HidroCAUMAX/releases/latest" color="#006F9B"><u>última publicación</u></link>. En <b>Complementos → Administrar e instalar complementos → Instalar a partir de ZIP</b>, selecciona cada ZIP sin descomprimir. Comprueba la activación en <b>Instalados</b>.'),
-   ('3. Carga la cartografía', 'Pulsa <b>HidroCAUMAX v.1.0</b>. De arriba abajo aparecen <b>HidroCAUMAX · Capas de referencia</b>, <b>CAUMAX_CAPAS</b> y <b>Google Terrain</b>. Las capas nuevas de CAUMAX quedan desmarcadas. Marca las que quieras ver dentro del grupo. Volver a pulsar el logotipo conserva tu selección. Si falla Terrain, se activa <b>Relieve sombreado · Topónimos IGN</b>. QGIS usa <b>EPSG:25830</b> y conserva centro y escala. Sin vista previa, encuadra la Península y Baleares.'),
+   ('3. Carga la cartografía', 'Pulsa <b>Capas</b>, a la derecha de <b>Abrir</b>. De arriba abajo aparecen <b>HidroCAUMAX · Capas de referencia</b>, <b>CAUMAX_CAPAS</b> y <b>Google Terrain</b>. Las capas nuevas de CAUMAX quedan desmarcadas. Marca las que quieras ver dentro del grupo. Si falla Terrain, se activa <b>Relieve sombreado · Topónimos IGN</b>. QGIS usa <b>EPSG:25830</b> y conserva centro y escala. Sin vista previa, encuadra la Península y Baleares.'),
    ('Barra principal', 'Para abrir el asistente de un tramo fluvial, ve a <b>Complementos → HidroCAUMAX → 13. Hidráulica…</b>.'),
    ('Acciones de la barra', None),
  ], [
@@ -847,21 +847,21 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('1. Localiza la zona y marca el punto de cierre', 'h2'),
     para('Abre <b>Cuenca delineado</b> y localiza la zona en QGIS. <b>Vista inicial</b> encuadra la Península.'),
     para('<b>Clasificación Cuencas</b> empieza en <b>No</b>. Tramos en cian y subcuencas en rosa. Si falla <b>Google Terrain</b>, se activa <b>Relieve sombreado · Topónimos IGN</b> sin mover la vista en <b>EPSG:25830</b>.'),
-    para('En <b>Fondo → Sentinel-2 · Color verdadero</b>, fija la <b>Fecha final</b>. Los <b>Días de búsqueda</b> se cuentan hacia atrás, incluido ese día (1 a 90, por defecto 15). <b>Imagen</b> propone la fecha UTC más reciente. Al cambiar el intervalo o la zona visible (hasta 400 km de lado), la lista se actualiza sin mover el mapa y conserva tu elección si sigue disponible.'),
+    para('En <b>Sentinel-2</b>, fija la <b>Fecha final</b> y los <b>Días de búsqueda</b> hacia atrás (1 a 90, por defecto 15). <b>Imagen</b> propone la fecha UTC más reciente. El catálogo se actualiza al cambiar el intervalo o la zona visible (hasta 400 km de lado).'),
     para('Ubica el punto de cierre con el ratón, por las coordenadas o cargando shape-punto.<br/>Finalizado el delineado se abrirá "Análisis cuenca", donde podrás cambiar la resolución del MDT'),
     para('<b>Esc</b> activa <b>Desplazar</b> y <b>Borrar</b> prepara otro cierre. Con una cuenca delineada, <b>Análisis Cuenca</b> reabre el análisis tras pulsar <b>Cerrar</b>. <b>SHP de puntos</b> marca el cierre temporalmente.'),
     Image(str(FIGURES / 'cierre-libre-qgis.png'), width=225, height=225*904/1536),
     para('2. Revisa el cauce y confirma', 'h2'),
     para('Si el clic cae en una celda lateral, el D8 busca un cauce cercano con mayor aporte. La línea amarilla une el clic y el cierre. Ajusta con <b>Aguas arriba</b> o <b>Aguas abajo</b> y pulsa <b>Aceptar cierre</b>.'),
     para('3. Cambia la resolución en Análisis de cuenca', 'h2'),
-    para('Elige <b>500, 100, 25, 5 o 2 m</b>, o <b>200 m</b> si partes de MDT500. Los 500 m son del IGN y los 100 m promedian bloques de <b>4 × 4</b> del MDT25. Se conserva la cuenca hasta validar la nueva, con un mínimo de ocho celdas. Para refinar a 25 m basta una ventana fina si hay cobertura completa y un solape del 90 % de ambas divisorias.'),
-    para('Compara métodos en <b>MDT de base → i</b>. En QGIS, marca el penúltimo grupo para ver <b>D8</b>.'),
-    para('El relieve y la altitud usan un VRT que enlaza al MDT en caché. Al cambiar de resolución se retira el archivo de visualización anterior.'),
+    para('Elige <b>500, 100, 25, 5 o 2 m</b>, o <b>200 m</b> si partes de MDT500. Los 100 m promedian <b>4 × 4</b> celdas del MDT25. El refinado exige al menos ocho celdas. A 25 m, una ventana fina requiere cobertura completa y un solape del 90 % de ambas divisorias.'),
+    para('En <b>MDT de base</b>, <b>Cuencas pequeñas, a partir de MDT05</b> calcula el D8 con cotas nativas de 5 m. Pulsa <b>i</b> para comparar métodos en la guía compacta.'),
+    para('En QGIS se muestran la divisoria y el curso principal del MDT activo. <b>Exportar D8</b> puede generar el GeoPackage de la red, el cierre y la divisoria.'),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
-    para('<b>Análisis de cuenca</b> sustituye a <b>Cuenca delineado</b> en la misma posición y con el mismo ancho, hasta la barra de tareas. Ajusta la transparencia junto a <b>Ver Malla</b>. <b>Guardar cierre</b> y <b>Guardar divisoria</b> están junto a <b>Exportar D8</b>. <b>Suavizado divisoria</b> queda debajo, antes de la zona de progreso.'),
+    para('<b>Análisis de cuenca</b> sustituye a <b>Cuenca delineado</b> hasta la barra de tareas. Junto a <b>Malla</b> se ajusta la transparencia. <b>Suavizado divisoria</b> y las coordenadas del cierre quedan entre las casillas MDT y el recuadro de área y perímetro. Cambiar el MDT actualiza la divisoria y el curso principal, incluido su tramo del 10 al 85 %.'),
     Image(str(FIGURES / 'caudal-cierre-libre.png'), width=310, height=310 * 745 / 740),
-    para('<b>Nuevo punto cierre</b> borra las capas y archivos de trabajo y abre el selector. <b>Borrar delineado</b> limpia los resultados sin mover el mapa. Se conservan las exportaciones y las capas compartidas. Los proyectos <b>.hidrocuenca</b> mantienen su resolución, incluidas las de 1 y 0,5 m.'),
+    para('Un nuevo delineado validado sustituye al anterior y elimina sus capas y archivos de trabajo. <b>Nuevo punto cierre</b> vacía el delineado y abre el selector. <b>Borrar delineado</b> limpia los resultados sin mover el mapa. Se conservan las exportaciones y las capas compartidas.'),
     para('En <b>Módulos HidroCAUMAX</b>, un cierre en la red negra de CAUMAX (10–50 km²) habilita <b>Método racional</b> si la divisoria activa es inferior a 50 km². En la red violeta (>50 km²), pulsa <b>Capas de máximos</b> para consultar el SNCZI y recorrer el perfil del cauce. Fuera de la red, ambos botones quedan desactivados.'),
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),

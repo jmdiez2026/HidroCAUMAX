@@ -744,6 +744,7 @@ class BasinDialog(QDialog):
         resolution_layout = QVBoxLayout(resolution_group)
         resolution_help = QLabel('La aplicación CAUMAX original utiliza MDT de tamaño de celda 500mx500m. La malla de 100 m se obtiene por media de bloques de 4 × 4 celdas del MDT25 del CNIG. Todos los cálculos se actualizarán automáticamente', resolution_group)
         self.resolution_help = resolution_help
+        resolution_help.setVisible(not free_basin)
         self._update_context()
         resolution_help.setWordWrap(True)
         resolution_layout.addWidget(resolution_help)
@@ -792,10 +793,12 @@ class BasinDialog(QDialog):
         self._resolution_layout_columns = None
         self._resolution_checks_widget.installEventFilter(self)
         resolution_layout.addWidget(self._resolution_checks_widget)
-        self.cell_grid_check = QCheckBox('Ver Malla', resolution_group)
+        self.cell_grid_check = QCheckBox('Malla' if free_basin else 'Ver Malla', resolution_group)
         self.cell_grid_check.setChecked(True)
         self.cell_grid_check.toggled.connect(self._grid_visibility_changed)
         self._resolution_grid_control = self.cell_grid_check
+        self.resolution_status = QLabel('El MDT original estará disponible al terminar el cálculo.', resolution_group)
+        self.resolution_status.setWordWrap(True)
         if free_basin:
             self._resolution_grid_control = QWidget(self._resolution_checks_widget)
             grid_display = QHBoxLayout(self._resolution_grid_control)
@@ -803,6 +806,8 @@ class BasinDialog(QDialog):
             grid_display.setSpacing(5)
             for control in (self.cell_grid_check, self.transparency_label, self.contour_transparency):
                 grid_display.addWidget(control)
+            resolution_layout.addWidget(smoothing)
+            resolution_layout.addWidget(self.resolution_status)
             resolution_layout.addWidget(self.smoothing_status)
         resolution_actions = QGridLayout()
         resolution_actions.setContentsMargins(0, 0, 0, 0)
@@ -911,14 +916,11 @@ class BasinDialog(QDialog):
                                      self._resolution_animation_slot[0], self._resolution_animation_column,
                                      Qt.AlignRight | Qt.AlignVCenter)
         resolution_layout.addLayout(resolution_actions)
-        if free_basin:
-            resolution_layout.addWidget(smoothing)
         self.resolution_checkboxes = {}
         self._resolution_buttons = QButtonGroup(self)
         self._resolution_buttons.setExclusive(True)
-        self.resolution_status = QLabel('El MDT original estará disponible al terminar el cálculo.', resolution_group)
-        self.resolution_status.setWordWrap(True)
-        resolution_layout.addWidget(self.resolution_status)
+        if not free_basin:
+            resolution_layout.addWidget(self.resolution_status)
         self.context_frame = QFrame(resolution_group)
         self.context_frame.setObjectName('HidroCAUMAXResolutionContext')
         self.context_frame.setStyleSheet('QFrame#HidroCAUMAXResolutionContext { '
@@ -1664,12 +1666,11 @@ class BasinDialog(QDialog):
         if analysis is not None:
             self.context_mdt.setText('MDT activo: '+_compact_resolution(analysis.cell_width,analysis.cell_height))
         if is_free_basin_query(query):
-            help_text = ('Cada MDT usa la celda que contiene el punto de cierre. La red azul sirve de referencia. '
-                         'Pulsa «Nuevo punto cierre» para cambiar el cierre.')
+            help_text = ''
             reference = getattr(self._resolution_controller, 'variants', {}).get('25', {}).get('analysis')
             if analysis is not None and (analysis.cell_count < 10 or
                     (reference is not None and not 0.5 <= analysis.area_m2 / reference.area_m2 <= 2)):
-                help_text += (' ⚠ Revisa el cierre con «Nuevo punto cierre». La celda puede estar fuera del cauce '
+                help_text = ('⚠ Revisa el cierre con «Nuevo punto cierre». La celda puede estar fuera del cauce '
                               f'({analysis.cell_count} celdas aportantes).')
             self.resolution_help.setText(help_text)
         elif rational:
@@ -1688,6 +1689,7 @@ class BasinDialog(QDialog):
                 'La aplicación CAUMAX original utiliza MDT de tamaño de celda 500mx500m. '
                 'La malla de 100 m se obtiene por media de bloques de 4 × 4 celdas del MDT25 del CNIG. '
                 'Todos los cálculos se actualizarán automáticamente')
+        self.resolution_help.setVisible(bool(self.resolution_help.text()))
         snap = analysis.diagnostics.get('outlet_snap') if analysis is not None else None
         context = ''
         if snap and not rational:
@@ -2110,15 +2112,17 @@ class BasinDialog(QDialog):
         self.smooth_check.setEnabled(True)
         self.smoothing_degree.setEnabled(self.smooth_check.isChecked())
         if not self._delineation_cleared:
-            if self._terrain_layers is None:
-                from .terrain_layers import TerrainLayers
-                self._terrain_layers = TerrainLayers(self.iface, retain_variants=True)
-            try:
-                self._terrain_layers.update(self.analysis, self.query)
-                if self._terrain_layers.note:
-                    self.status.setText(self.status.text() + '\n' + self._terrain_layers.note)
-            except Exception as error:
-                self.status.setText(self.status.text() + '\nNo se ha podido representar el relieve: ' + str(error))
+            free_basin = is_free_basin_query(self.query)
+            if not free_basin:
+                if self._terrain_layers is None:
+                    from .terrain_layers import TerrainLayers
+                    self._terrain_layers = TerrainLayers(self.iface, retain_variants=True)
+                try:
+                    self._terrain_layers.update(self.analysis, self.query)
+                    if self._terrain_layers.note:
+                        self.status.setText(self.status.text() + '\n' + self._terrain_layers.note)
+                except Exception as error:
+                    self.status.setText(self.status.text() + '\nNo se ha podido representar el relieve: ' + str(error))
             # A generated ESRI-D8 result replaces the previous course group.
             # Do not recreate "Curso principal" during report, smoothing or
             # redraw while the matching D8 result remains active.
@@ -2127,7 +2131,7 @@ class BasinDialog(QDialog):
                     from .course_layers import CourseLayers
                     self._course_layers = CourseLayers(self.iface)
                 self._course_layers.update(self.analysis, self.query)
-                if is_free_basin_query(self.query):
+                if free_basin:
                     from .free_basin_cleanup import tag_layer
                     for layer in self._course_layers.layers.values():
                         tag_layer(layer, self.query)
@@ -4662,8 +4666,6 @@ class BasinDialog(QDialog):
         self._resolution_pending = False
         self.resolution_refresh_button.setEnabled(True)
         self._display_analysis()
-        if is_free_basin_query(query) and key in controller.watersheds:
-            self._publish_free_layers(controller.watersheds[key])
         if state:
             cached = state.get('basin_hydrology') or {}
             if (previous_hydrology.get('po_source') == 'external' and cached.get('po_source') == 'external'
@@ -5288,13 +5290,6 @@ class BasinDialog(QDialog):
         geometry.transform(transform)
         return geometry, transform
 
-    def _publish_free_layers(self, product):
-        from .watershed_layers import add_to_project
-        try:
-            add_to_project(self.iface, product, self.query)
-        except (RuntimeError, ValueError) as error:
-            self._set_resolution_status_text('No se pudo mostrar la red D8. ' + str(error))
-
     def _sync_boundary_layers(self):
         """Keep real outlines independently of the temporary canvas overlays."""
         if self._delineation_cleared:
@@ -5638,11 +5633,6 @@ class BasinDialog(QDialog):
                 _restore_native_snapshot(native, saved, incoming)
             if bundle:
                 bundle.restore_view(self)
-                if incoming == 'free_basin':
-                    from .watershed_layers import restored_product
-                    product = restored_product(bundle, self)
-                    if product is not None:
-                        self._resolution_controller.watersheds[self._active_resolution_key] = product
         except Exception:
             if previous:
                 from .project_calculation_settings import restore_settings

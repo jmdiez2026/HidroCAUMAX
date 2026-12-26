@@ -233,7 +233,11 @@ class PortableProject:
 
     def restore_view(self, dialog):
         project = QgsProject.instance()
-        layers = restore_map(project, self.map_data, getattr(dialog, 'iface', None), folder=self.folder)
+        data = self.map_data
+        if getattr(getattr(dialog, 'query', None), 'source_kind', '') == 'free_basin':
+            from .free_basin_cleanup import without_legacy_views
+            data = without_legacy_views(data)
+        layers = restore_map(project, data, getattr(dialog, 'iface', None), folder=self.folder)
         if self.po_previews and hasattr(dialog, '_retirable_crops'):
             from .po_clip import track_portable_po_crops
             track_portable_po_crops(dialog, self, layers, project)

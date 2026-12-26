@@ -1,4 +1,6 @@
 """Illustrated guide opened from the QGIS outlet picker's drainage selector."""
+from math import ceil
+
 from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QTextBrowser, QVBoxLayout
 
 
@@ -9,7 +11,6 @@ class DrainageHelpDialog(QDialog):
         self.setWindowIcon(parent.windowIcon())
         available = self.screen().availableGeometry()
         width = min(920, available.width() - 36)
-        self.resize(width, min(570, available.height() - 50))
 
         layout = QVBoxLayout(self)
         body = QTextBrowser(self)
@@ -19,7 +20,7 @@ class DrainageHelpDialog(QDialog):
             cierre. Las celdas que aportan a ese punto forman la cuenca.</p>
             <table width="100%" cellspacing="6" cellpadding="9">
               <tr><td bgcolor="#d9efe8"><b>Supervisado</b></td><td bgcolor="#dbeaf8"><b>Oficial MITECO</b></td>
-                  <td bgcolor="#faead6"><b>Calcular desde MDT05</b></td></tr>
+                  <td bgcolor="#faead6"><b>Cuencas pequeñas, a partir de MDT05</b></td></tr>
               <tr><td bgcolor="#eff8f5">Explora con MDT100, MDT200 o MDT500</td>
                   <td bgcolor="#f1f6fc">Lee el D8 oficial de 25 m</td>
                   <td bgcolor="#fbf5eb">Descarga el MDT de 5 m</td></tr>
@@ -36,8 +37,8 @@ class DrainageHelpDialog(QDialog):
             <p><b>Oficial MITECO.</b> Usa la red D8 oficial de España a 25 m como
             referencia común para comparar divisorias. Descarga las cotas después
             de delimitar la cuenca.</p>
-            <p><b>Calcular desde MDT05.</b> Úsalo si tienes bien localizada la salida y
-            necesitas detalle en una cuenca pequeña. Calcula el D8 con cotas de 5 m.
+            <p><b>Cuencas pequeñas, a partir de MDT05.</b> Elige esta opción si tienes bien
+            localizada la salida y necesitas detalle. Calcula el D8 con cotas de 5 m.
             Para la misma superficie usa 25 veces más celdas que una malla de 25 m.</p>
             <p><b>Refinar desde Análisis de cuenca.</b> Al elegir 5 m en
             <b>Resolución MDT</b> se usan cotas nativas de 5 m. Si coinciden la red D8
@@ -49,3 +50,11 @@ class DrainageHelpDialog(QDialog):
         buttons.button(QDialogButtonBox.Close).setText('Cerrar')
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+        margins = layout.contentsMargins()
+        frame = 2 * body.frameWidth()
+        # The browser still has its initial viewport width before the dialog is shown.
+        document = body.document().clone()
+        document.setTextWidth(width - margins.left() - margins.right() - frame)
+        height = (ceil(document.size().height()) + frame + buttons.sizeHint().height()
+                  + margins.top() + margins.bottom() + layout.spacing())
+        self.resize(width, min(height, available.height() - 50))

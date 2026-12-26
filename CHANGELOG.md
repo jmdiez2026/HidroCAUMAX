@@ -1,5 +1,13 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En el análisis de **Cuenca delineado**, **Resolución MDT** empieza con **Malla** y el control de transparencia. Suavizado divisoria y las coordenadas del cierre quedan debajo de las casillas MDT, antes del recuadro de área y perímetro.
+
+- **Capas**, a la derecha de **Abrir**, carga CAUMAX y completa las referencias de HidroCAUMAX con el icono recuperado.
+
+- **Cuencas pequeñas, a partir de MDT05** es la opción de delineado directo a 5 m. La guía **MDT de base** ajusta su altura al contenido.
+
+- **Cuenca delineado** retira del árbol y del disco las capas de trabajo anteriores al completar una nueva cuenca. QGIS muestra la divisoria y el curso principal del MDT activo. La red D8 en GeoPackage se genera al exportarla.
+
 - En **Cuenca delineado**, la etiqueta **Punto de cierre** aparece en dos líneas, en negro y con peso normal. **Borrar** limpia el delineado. A su derecha, **Análisis Cuenca** se habilita cuando hay una cuenca delineada y permite retomar su análisis después de pulsar **Cerrar**.
 
 - Al terminar **Cuenca delineado**, el selector se oculta y **Análisis de cuenca** ocupa su posición con el mismo ancho. El borde inferior se ajusta al límite del área útil, por encima de la barra de tareas.

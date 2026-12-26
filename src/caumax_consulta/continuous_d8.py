@@ -159,7 +159,7 @@ def _suggest_outlet(source, basin, x, y, cancelled):
         raise OutletChoiceRequired(replace(suggestion, x=sx, y=sy), area)
 
 
-def delineate(x, y, directory, cancelled, publish, *, d8_path=None, suggest_outlet=False):
+def delineate(x, y, directory, cancelled, publish, *, d8_path=None, suggest_outlet=False, persist_vectors=True):
     """Trace first, then acquire elevations only for the resulting footprint."""
     from .continuous_d8_dem import download_basin_dem
     from .continuous_d8_grid import trace_basin, write_directions
@@ -210,4 +210,5 @@ def delineate(x, y, directory, cancelled, publish, *, d8_path=None, suggest_outl
     analysis = replace(analysis, diagnostics=dict(analysis.diagnostics, dem_hydrology=metadata),
                        notes=(*analysis.notes, f'D8 precalculado. Fuente {source_name}. '
                               'Elevaciones descargadas después de delimitar la cuenca.'))
-    return build_layers(DemResult(analysis, str(d8), str(dem), metadata), directory, cancelled, publish)
+    return build_layers(DemResult(analysis, str(d8), str(dem), metadata), directory, cancelled, publish,
+                        persist_vectors=persist_vectors)

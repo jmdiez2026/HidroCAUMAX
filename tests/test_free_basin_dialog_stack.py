@@ -1,19 +1,27 @@
 """Delineation hands its column to the analysis without reframing QGIS."""
 
+from dataclasses import replace
+from pathlib import Path
+from shutil import copyfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsPointXY, QgsRectangle
+from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsPointXY, QgsRectangle, QgsVectorLayer
 from qgis.PyQt.QtCore import QRect
 from qgis.PyQt.QtGui import QScreen
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QLabel
+from qgis.PyQt.QtWidgets import QFileDialog, QLabel, QMenu
+from osgeo import ogr
 
 from caumax_consulta import free_basin, free_basin_products
 from caumax_consulta.basin_dialog import BasinDialog
 from caumax_consulta.caumax_bridge import NativeQuery
+from caumax_consulta.free_basin_cleanup import PENDING_BOUNDARIES, PROJECT_ENTRY, remember_work, working_directories
 from caumax_consulta.free_basin_dialog import ProjectPickerLayers, SENTINEL_KEY
 from caumax_consulta.native_dialog_resize import _visible_frame
+from caumax_consulta.terrain_layers import TerrainLayers
+from caumax_consulta.watershed_layers import OWNER
 
 import test_free_basin_chain as fixtures
 
@@ -63,6 +71,8 @@ class FreeBasinDialogTransitionTests(unittest.TestCase):
         self.enterContext(patch.object(ProjectPickerLayers, 'set_classification'))
         self.enterContext(patch('caumax_consulta.storage_layout.results_root', return_value=fixture.directory))
         self.enterContext(patch('caumax_consulta.free_basin_files.results_root', return_value=fixture.directory))
+        for entry in (PROJECT_ENTRY, PENDING_BOUNDARIES):
+            self.addCleanup(fixture.project.removeEntry, 'HidroCAUMAX', entry)
 
     def _map_view(self):
         return (QgsRectangle(self.canvas.extent()), QgsPointXY(self.canvas.center()), self.canvas.scale(),
@@ -98,12 +108,22 @@ class FreeBasinDialogTransitionTests(unittest.TestCase):
         self.assertEqual(resume.center().y(), clear.center().y())
         self.assertEqual(source.right(), min(_visible_frame(self.window).right(), self.work.right()))
         self.assertLess(_visible_frame(self.window).bottom(), self.work.bottom())
-        product = free_basin_products.build_layers(f.source, f.directory)
+        product = free_basin_products.build_layers(f.source, f.directory, persist_vectors=False)
         picker._open_result(product)
         analysis = self.plugin._active_free_basin()
         self.assertIsNotNone(analysis, picker.status.text())
         f._wait(analysis)
         self.assertTrue(analysis.isVisible())
+        self.assertTrue(analysis.resolution_help.isHidden())
+        self.assertEqual(analysis.cell_grid_check.text(), 'Malla')
+        layout = analysis.resolution_group.layout()
+        checks_row = layout.indexOf(analysis._resolution_checks_widget)
+        self.assertIs(layout.itemAt(checks_row + 1).widget(), analysis.original_check.parentWidget())
+        self.assertIs(layout.itemAt(checks_row + 2).widget(), analysis.resolution_status)
+        self.assertIs(layout.itemAt(checks_row + 3).widget(), analysis.smoothing_status)
+        self.assertIsNone(analysis._terrain_layers)
+        main_course = analysis._course_layers.layers['main']
+        self.assertEqual(next(main_course.getFeatures())['RES_X_M'], 25.)
         self.assertFalse(picker.isVisible())
         self.assertFalse(picker._disposed)
         self.assertIs(self.canvas.mapTool(), picker._pan_tool)
@@ -113,13 +133,26 @@ class FreeBasinDialogTransitionTests(unittest.TestCase):
         self.assertEqual(_visible_frame(analysis), expected)
         self.assertEqual(self._map_view(), self.map_view)
         self.assertTrue(f.project.layerTreeRoot().findLayer(background).isVisible())
-        self.assertTrue(any(layer.source().split('|')[0] == str(product.path)
-                            for layer in f.project.mapLayers().values()))
+        self.assertIsNone(product.path)
+        self.assertFalse((f.directory / 'cuenca.gpkg').exists())
+        self.assertFalse(any(group.customProperty(OWNER, '') for group in
+                             f.project.layerTreeRoot().findGroups(recursive=True)))
+
+        export = f.directory / 'red-exportada.gpkg'
+        with (patch.object(QMenu, 'exec_', new=lambda menu, _: menu.actions()[-1]),
+              patch.object(QFileDialog, 'getSaveFileName', return_value=(str(export), ''))):
+            analysis.d8_open_button.click()
+        dataset = ogr.Open(str(export))
+        self.assertIsNotNone(dataset, analysis.resolution_status.text())
+        self.assertEqual({layer.GetName() for layer in dataset}, {'cierre', 'divisoria', 'red_d8'})
+        dataset = None
 
         with patch.object(free_basin, 'build_free_basin', return_value=f.grid(5)) as build:
             analysis.resolution_checkboxes['5'].click()
             f._wait(analysis)
             self.assertEqual(analysis.analysis.cell_width, 5.)
+            self.assertIsNone(analysis._terrain_layers)
+            self.assertEqual(next(analysis._course_layers.layers['main'].getFeatures())['RES_X_M'], 5.)
             analysis.contour_transparency.setValue(67)
             analysis.cell_grid_check.setChecked(True)
             f._wait(analysis)
@@ -191,6 +224,86 @@ class FreeBasinDialogTransitionTests(unittest.TestCase):
         self.assertIsNone(self.plugin._active_free_basin())
         self.assertIsNone(self.plugin._free_basin_picker)
         self.assertFalse(self._open_picker().analysis_button.isEnabled())
+
+    def test_only_the_latest_successful_delineation_remains_in_qgis_and_on_disk(self):
+        f = self.fixture
+        boundaries = f.directory / 'boundaries'
+        self.enterContext(patch('caumax_consulta.boundary_layers.storage_directory', return_value=boundaries))
+        self.enterContext(patch('caumax_consulta.free_relief_files.results_root', return_value=f.directory))
+        keep = f.project.addMapLayer(QgsVectorLayer('LineString?crs=EPSG:25830', 'Capa ajena', 'memory'))
+        keep_id = keep.id()
+
+        def product(source, token, *, persist_vectors=False):
+            job = f.directory / 'DelineadoCuenca' / f'{token:012x}'
+            job.mkdir(parents=True)
+            dem = copyfile(source.dem_path, job / 'mdt.tif')
+            d8 = copyfile(source.directions_path, job / 'd8.tif')
+            remember_work(SimpleNamespace(), job, f.project)
+            terrain = SimpleNamespace(analysis=source.analysis, dem_path=dem, directions_path=d8, metadata={})
+            return free_basin_products.build_layers(terrain, job, persist_vectors=persist_vectors)
+
+        def active_files(result, dialog):
+            outline = Path(dialog._boundary_layers.layers['original'].source().split('|', 1)[0])
+            return tuple(Path(path) for path in
+                         (result.path, result.terrain.dem_path, result.terrain.directions_path, outline) if path)
+
+        def active_results(result, dialog):
+            self.assertTrue(all(path.is_file() for path in active_files(result, dialog)))
+            self.assertEqual(working_directories(f.project), {Path(result.terrain.dem_path).parent})
+            self.assertIs(f.project.mapLayer(keep_id), keep)
+            self.assertFalse(any(group.name().endswith(' · Relieve')
+                                 and group.customProperty('HidroCAUMAX/free_delineation_result', False)
+                                 for group in f.project.layerTreeRoot().findGroups(recursive=True)))
+            self.assertFalse(any(group.customProperty(OWNER, '') for group in
+                                 f.project.layerTreeRoot().findGroups(recursive=True)))
+            self.assertEqual(self._map_view(), self.map_view)
+
+        picker = self._open_picker()
+        first = product(f.source, 1, persist_vectors=True)
+        picker._open_result(first)
+        previous = self.plugin._active_free_basin()
+        self.assertIsNotNone(previous, picker.status.text())
+        f._wait(previous)
+        old_files = active_files(first, previous)
+        legacy_relief = TerrainLayers(self.plugin.iface, retain_variants=True)
+        old_relief = {Path(layer.source()) for layer in legacy_relief.update(previous.analysis, previous.query)}
+        self.assertTrue(all(path.is_file() for path in old_relief))
+        old_ids = set(f.project.mapLayers()) - {keep_id}
+        saved = first.path.parent / 'Exportado.hidrocuenca'
+        saved.write_bytes(b'proyecto guardado')
+
+        self._open_picker()
+        second = product(f.grid(5), 2)
+        truncated = replace(second.analysis.basin, touches_boundary=True)
+        invalid = replace(second, terrain=SimpleNamespace(analysis=replace(second.analysis, basin=truncated)))
+        picker._open_result(invalid)
+        self.assertTrue(picker.isVisible())
+        self.assertIs(self.plugin._active_free_basin(), previous)
+        self.assertTrue(all(path.is_file() for path in old_files))
+
+        picker._open_result(second)
+        current = self.plugin._active_free_basin()
+        self.assertIsNotNone(current, picker.status.text())
+        self.assertIsNot(current, previous)
+        f._wait(current)
+        active_results(second, current)
+        self.assertFalse(any(path.exists() for path in {*old_files, *old_relief}))
+        self.assertFalse(old_ids.intersection(f.project.mapLayers()))
+        self.assertTrue(saved.is_file())
+
+        # A repeat at the same resolution and outlet keeps the reused outline.
+        self._open_picker()
+        reused = current._boundary_layers.layers['original'].id()
+        repeated = product(second.terrain, 3)
+        picker._open_result(repeated)
+        newest = self.plugin._active_free_basin()
+        self.assertIsNotNone(newest, picker.status.text())
+        self.assertIsNot(newest, current)
+        f._wait(newest)
+        active_results(repeated, newest)
+        self.assertIsNotNone(f.project.mapLayer(reused))
+        old_job = Path(second.terrain.dem_path).parent
+        self.assertFalse(old_job.exists(), list(old_job.glob('*')))
 
     def test_opening_picker_later_does_not_move_or_resize_existing_analysis(self):
         analysis = self._open_analysis()

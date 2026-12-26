@@ -17,7 +17,7 @@ from .grid import cell_at_point
 @dataclass(frozen=True)
 class Watershed:
     terrain: object
-    path: Path
+    path: Path | None
     threshold_m2: float
     segments: int
     provider: str
@@ -124,11 +124,11 @@ def _vectors(path, analysis, data, counts, threshold, outlet, transform, cancell
         polygon = point = network = dataset = None
 
 
-def delineate(x, y, directory, cancelled, publish, **options):
+def delineate(x, y, directory, cancelled, publish, *, persist_vectors=True, **options):
     from .free_basin import build_free_basin
     terrain = build_free_basin(x, y, directory, cancelled,
         lambda text, p: publish(text, .8*p), standalone=True, **options)
-    return build_layers(terrain, directory, cancelled, publish)
+    return build_layers(terrain, directory, cancelled, publish, persist_vectors=persist_vectors)
 
 
 def export_grid(source, destination, cancelled=lambda: False, progress=lambda value: None):
@@ -151,7 +151,8 @@ def export_grid(source, destination, cancelled=lambda: False, progress=lambda va
         path.replace(destination)
 
 
-def redelineate(result, x, y, directory, cancelled, publish, *, click_epsg=None, review_session=None):
+def redelineate(result, x, y, directory, cancelled, publish, *, click_epsg=None, review_session=None,
+                persist_vectors=True):
     """Reposition a closure using precisely the D8 and MDT shown in the picker."""
     from .dem_hydrology import _preflight_analysis, DemResult
     from .continuous_d8 import _reference, transform_point
@@ -173,7 +174,7 @@ def redelineate(result, x, y, directory, cancelled, publish, *, click_epsg=None,
 
     def restart():
         return delineate(*review_session.extended_point, directory, cancelled, publish,
-                         step=geo[1], review_session=review_session)
+                         step=geo[1], review_session=review_session, persist_vectors=persist_vectors)
 
     if review_session and review_session.extended_point:
         return restart()
@@ -187,7 +188,7 @@ def redelineate(result, x, y, directory, cancelled, publish, *, click_epsg=None,
                 review_session.extended_point = xx, yy
                 review_session.chosen = None
                 return restart()
-            return delineate(xx, yy, directory, cancelled, publish, step=geo[1])
+            return delineate(xx, yy, directory, cancelled, publish, step=geo[1], persist_vectors=persist_vectors)
         raise ValueError(message + ' Desmarca «Conservar MDT» para delimitar primero a 25 m.')
 
     try:
@@ -236,7 +237,8 @@ def redelineate(result, x, y, directory, cancelled, publish, *, click_epsg=None,
     dem, d8 = directory/'mdt.tif', directory/'d8.tif'
     export_grid(old.dem_path, dem, cancelled, lambda n: publish('Conservando el MDT…', 50+15*n))
     export_grid(old.directions_path, d8, cancelled, lambda n: publish('Conservando la malla D8…', 65+15*n))
-    return build_layers(DemResult(analysis,str(d8),str(dem),metadata),directory,cancelled,publish)
+    return build_layers(DemResult(analysis,str(d8),str(dem),metadata),directory,cancelled,publish,
+                        persist_vectors=persist_vectors)
 
 
 def _nearby_channel_distance(counts, click, x, y):
@@ -258,7 +260,8 @@ def _nearby_channel_distance(counts, click, x, y):
     return None
 
 
-def build_layers(terrain, directory, cancelled=lambda: False, publish=lambda text, value: None):
+def build_layers(terrain, directory, cancelled=lambda: False, publish=lambda text, value: None,
+                 *, persist_vectors=True, destination=None):
     """Verify the cross-section independently with inclusive flow accumulation."""
     analysis = terrain.analysis
     if analysis.touches_boundary:
@@ -277,7 +280,7 @@ def build_layers(terrain, directory, cancelled=lambda: False, publish=lambda tex
             or not math.isclose(click.x, analysis.outlet_x, abs_tol=1e-6, rel_tol=0)
             or not math.isclose(click.y, analysis.outlet_y, abs_tol=1e-6, rel_tol=0)):
         raise ValueError('La divisoria y la acumulación D8 no coinciden en la celda marcada.')
-    data = _read(ds.GetRasterBand(1))
+    data = _read(ds.GetRasterBand(1)) if persist_vectors else None
     ds = None
     cell = click.width * click.height
     # Keep an informative neighbourhood on small hillslopes without making
@@ -287,14 +290,16 @@ def build_layers(terrain, directory, cancelled=lambda: False, publish=lambda tex
     dem = _open_raster(terrain.dem_path, 'elevaciones')
     provider = dem.GetMetadataItem('MDT_PROVIDER') or 'MDT local'
     dem = None
-    publish('Guardando divisoria, cierre y red de drenaje…', 94)
-    destination = Path(directory) / 'cuenca.gpkg'
-    with TemporaryDirectory(dir=directory) as folder:
-        temporary = Path(folder) / destination.name
-        segments = _vectors(temporary, analysis, data, counts, threshold, outlet, transform, cancelled)
-        _check(cancelled)
-        temporary.replace(destination)
+    package, segments = None, 0
+    if persist_vectors:
+        publish('Guardando divisoria, cierre y red de drenaje…', 94)
+        package = Path(destination) if destination is not None else Path(directory) / 'cuenca.gpkg'
+        with TemporaryDirectory(dir=package.parent) as folder:
+            temporary = Path(folder) / package.name
+            segments = _vectors(temporary, analysis, data, counts, threshold, outlet, transform, cancelled)
+            _check(cancelled)
+            temporary.replace(package)
     publish('Cuenca hidrográfica calculada', 100)
     distance = _nearby_channel_distance(counts, click, analysis.selected_x, analysis.selected_y)
     suggestion = nearby_outlet(counts, transform, analysis.selected_x, analysis.selected_y)
-    return Watershed(terrain, destination, threshold * cell, segments, provider, distance, suggestion)
+    return Watershed(terrain, package, threshold * cell, segments, provider, distance, suggestion)

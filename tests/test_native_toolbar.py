@@ -103,13 +103,14 @@ class ToolbarTests(unittest.TestCase):
         p = self.plugin
         self.assertEqual(p._toolbar.objectName(), 'HidroCAUMAXToolbar')
         expected = [p.action, p.clark_action, p.satellite_action,
-                    p.open_action, p.clear_layers_action, p.update_action, p.help_action]
+                    p.open_action, p.layers_action, p.clear_layers_action, p.update_action, p.help_action]
         self.assertEqual(p._toolbar.toolButtonStyle(), Qt.ToolButtonTextBesideIcon)
         self.assertEqual([a.iconText() for a in expected], ['HidroCAUMAX v.1.0', 'Hidrograma ModClark',
-                         'Satélite', 'Abrir', 'Limpiar', 'Actualizar', 'Ayuda'])
+                         'Satélite', 'Abrir', 'Capas', 'Limpiar', 'Actualizar', 'Ayuda'])
         self.assertNotIn(p.hydraulics_action, p._toolbar.actions())
         self.iface.addPluginToMenu.assert_any_call(p.MENU, p.hydraulics_action)
         self.assertNotIn(p.reference_action, p._toolbar.actions())
+        self.assertEqual(p.layers_action.icon().cacheKey(), p.reference_action.icon().cacheKey())
         self.assertEqual(p._toolbar.actions(), expected[:1] + [p.free_basin_action, p.max_flow_action, p.rational_menu_action] + expected[1:] + [p._locality_action])
         self.assertEqual(p.free_basin_action.iconText(), 'Cuenca delineado')
         self.assertFalse(p.free_basin_action.icon().isNull())
@@ -568,6 +569,22 @@ class ToolbarTests(unittest.TestCase):
             plugin.update_action.setEnabled(False)
             QTest.mouseClick(button, Qt.LeftButton)
         self.assertEqual(order, [('actualizar', True), 'capas', 'referencias', 'capas', 'referencias'])
+
+    def test_capas_button_completes_both_catalogues_without_starting_an_update(self):
+        plugin = self.plugin
+        plugin._updates.check.reset_mock()
+        project = QgsProject.instance()
+        group = project.layerTreeRoot().addGroup(maps.ROOT_TITLE)
+        self.addCleanup(project.layerTreeRoot().removeChildNode, group)
+        reference = QgsVectorLayer('Point?crs=EPSG:25830', 'Referencia existente', 'memory')
+        project.addMapLayer(reference, False)
+        group.addLayer(reference)
+        with patch.object(plugin._map_services, 'load') as load:
+            QTest.mouseClick(plugin._toolbar.widgetForAction(plugin.layers_action), Qt.LeftButton)
+        self.load_native_layers.assert_called_once()
+        load.assert_called_once()
+        plugin._updates.check.assert_not_called()
+        self.assertIs(project.mapLayer(reference.id()), reference)
 
     def test_logo_restores_tools_and_repeated_clicks_never_disable_them(self):
         p = self.plugin

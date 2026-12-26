@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.346",
+  "revision": "1.0.347",
   "titles": [
     "Portada",
     "Índice",
@@ -2203,15 +2203,15 @@
       }
     ]
   ],
-  "pdf_sha256": "d9edc199e30bc88fa22f36bd9829ff59fbfffe89a329c1739230043aed4006d9",
+  "pdf_sha256": "158af41cad45017a38e8ed98a9d70a6be92975702e1ef1070bf49b0ff7c230fd",
   "sources_sha256": {
-    "scripts/build_manual.py": "2c1746a7248e5e050969a8c2be9f5e227bbcde18314a15b64246eb28e7f53289",
+    "scripts/build_manual.py": "2abf2202550950e36cb519c25b9aec7eb0dccbdaabcbdd0d34b9563b37f089ae",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",
     "scripts/manual_assets/barra-manual.png": "8d3fcaf04b53911755c035288c2709d63539a64b2c2f4dce33edeaa3fc70e1ea",
-    "scripts/manual_assets/barra-principal.png": "795f7392f2e7aeba641b5fb5580c5dcd5f70dea0bf2eac57da2d48336f06be12",
-    "scripts/manual_assets/caudal-cierre-libre.png": "1f914711d8749b0e89a7388e72d0af3db06ae671628c6ea89e5ed97d007d78c1",
+    "scripts/manual_assets/barra-principal.png": "f6ca488bb8e32489534af99164118c67345c29a4bd704974d0d75ce06b4d2713",
+    "scripts/manual_assets/caudal-cierre-libre.png": "0795b04d5c08b7e7940dacdb2df986bbd2b55e8554c7a586b5c212b3a2514ca4",
     "scripts/manual_assets/cierre-libre-qgis.png": "62d7ffe0e084cc42fe11aeecad9572bf21f29972770dd735b27eb0b24ee66689",
     "scripts/manual_assets/cierre-libre.png": "74c8f84e52f04e809abe89c5922c53c7cadd584155cd9a4fa2d44eacbf0723b8",
     "scripts/manual_assets/clark_animacion.png": "70d8ea960ddc6e73481530554c806592c8d291d33d95e5e87bd2392102e3d528",

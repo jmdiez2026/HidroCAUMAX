@@ -1,6 +1,7 @@
 """Select only the free delineations that belong to the current QGIS project."""
 
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 import re
 
@@ -10,6 +11,9 @@ from qgis.core import QgsApplication, QgsProject, QgsTask, QgsVectorLayer, QgsWk
 from .boundary_layers import OWNER_PROPERTY as BOUNDARY, boundary_key
 from .dem_display import SOURCE_PROPERTY
 from .delineation_cleanup import refresh_canvas
+from .free_basin_files import (FreeBasinFilePlan, plan_free_basin_files, plan_legacy_view_files,
+                               remove_free_basin_files)
+from .free_relief_files import RELIEF_FILE_PROPERTY, remove_relief_files
 from .layer_order import ungroup_retired_result
 from .storage_layout import results_directory
 from .watershed_layers import OWNER as WATERSHED
@@ -134,6 +138,53 @@ def remove_legacy_outlet_references(project=None):
     return len(groups)
 
 
+def is_legacy_view(get_property):
+    return bool(get_property(WATERSHED, '') or
+                (get_property(TERRAIN, '') and
+                 (get_property(RESULT, False) or get_property(RELIEF_FILE_PROPERTY, False))))
+
+
+def remove_legacy_views(project, canvas=None):
+    """Drop the old free-basin D8 and relief displays from a loaded QGIS project."""
+    layers = list(project.mapLayers().values())
+    obsolete = [layer for layer in layers
+                if is_legacy_view(layer.customProperty) and not layer.isEditable()]
+    ids = {layer.id() for layer in obsolete}
+    files = plan_legacy_view_files(obsolete, [layer for layer in layers if layer.id() not in ids],
+                                  working_directories(project))
+    del layers, obsolete
+    groups = [group for group in project.layerTreeRoot().findGroups(recursive=True)
+              if is_legacy_view(group.customProperty)]
+    if ids:
+        if canvas is not None:
+            canvas.stopRendering()
+        project.removeMapLayers(list(ids))
+    for group in reversed(groups):
+        ungroup_retired_result(group)
+    if canvas is not None and (ids or groups):
+        refresh_canvas(canvas)
+    return remove_relief_files(files)
+
+
+def without_legacy_views(data):
+    """Skip obsolete display records in saved studies and retain unrelated children."""
+    parents = {None: (None, True)}
+    groups = []
+    for index, info in enumerate(data['groups']):
+        parent, visible = parents[info['group']]
+        if is_legacy_view(info['properties'].get):
+            parents[index] = parent, visible and info['visible']
+        else:
+            parents[index] = len(groups), True
+            groups.append(dict(info, group=parent, visible=visible and info['visible']))
+    layers = []
+    for info in data['layers']:
+        if not is_legacy_view(info['properties'].get):
+            parent, visible = parents[info['group']]
+            layers.append(dict(info, group=parent, visible=visible and info['visible']))
+    return dict(data, groups=groups, layers=layers)
+
+
 def select_delineations(project, dialog=None):
     layers = list(project.mapLayers().values())
     groups = project.layerTreeRoot().findGroups(recursive=True)
@@ -197,10 +248,52 @@ def select_delineations(project, dialog=None):
     return removed, kept, affected_groups, jobs, owners[BOUNDARY]
 
 
-def remove_delineation_layers(project, layer_ids, groups, canvas):
-    canvas.stopRendering()
-    project.removeMapLayers([layer_id for layer_id in layer_ids if project.mapLayer(layer_id)])
-    for group in reversed(groups):
-        if not sip.isdeleted(group) and group.parent() is not None and not group.children():
-            group.parent().removeChildNode(group)
-    refresh_canvas(canvas)
+@dataclass(frozen=True)
+class DelineationRemoval:
+    layer_ids: frozenset
+    groups: tuple
+    jobs: frozenset
+    boundary_keys: frozenset
+    retained_jobs: frozenset
+    files: FreeBasinFilePlan
+
+
+def plan_delineation_removal(project, dialog, *, retained_sources=(), retained_boundary=None):
+    """Capture superseded results before publishing any of their replacements."""
+    removed, kept, groups, jobs, keys = select_delineations(project, dialog)
+    if any(layer.isEditable() and (retained_boundary is not None or layer.isModified()) for layer in removed):
+        raise ValueError('Guarda o descarta las ediciones pendientes de la divisoria.')
+    retained_jobs = {job for source in retained_sources if (job := working_directory(source)) is not None}
+    old_jobs = jobs - retained_jobs
+    old_keys = keys - {retained_boundary}
+    protected = (*(path for path in retained_sources if path), *retained_jobs)
+    if source := project.fileName():
+        protected += (source,)
+    files = plan_free_basin_files(removed, kept, old_jobs, old_keys, protected_paths=protected)
+    return DelineationRemoval(frozenset(layer.id() for layer in removed), tuple(groups),
+                              frozenset(old_jobs), frozenset(old_keys), frozenset(retained_jobs), files)
+
+
+def apply_delineation_removal(project, canvas, plan, *, retained_ids=()):
+    """Release providers, delete their working files and keep failed removals tracked."""
+    kept = set(retained_ids)
+    obsolete = plan.layer_ids - kept
+    if obsolete or plan.groups:
+        canvas.stopRendering()
+        project.removeMapLayers([layer_id for layer_id in obsolete if project.mapLayer(layer_id)])
+        for group in reversed(plan.groups):
+            if (not sip.isdeleted(group) and group.parent() is not None
+                    and not any(node.layerId() in kept for node in group.findLayers())):
+                ungroup_retired_result(group)
+        refresh_canvas(canvas)
+    failed = remove_free_basin_files(plan.files)
+    jobs = plan.retained_jobs | plan.jobs if failed else plan.retained_jobs
+    if jobs:
+        project.writeEntry('HidroCAUMAX', PROJECT_ENTRY, sorted(map(str, jobs)))
+    else:
+        project.removeEntry('HidroCAUMAX', PROJECT_ENTRY)
+    if failed and plan.boundary_keys:
+        project.writeEntry('HidroCAUMAX', PENDING_BOUNDARIES, sorted(plan.boundary_keys))
+    else:
+        project.removeEntry('HidroCAUMAX', PENDING_BOUNDARIES)
+    return failed

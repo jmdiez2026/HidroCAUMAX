@@ -260,11 +260,12 @@ class ProjectMapPickerTests(unittest.TestCase):
             d.d8_help.click()
         self.assertEqual(len(opened), 1)
         document = opened[0].findChild(QTextBrowser)
-        for label in ('Supervisado', 'Oficial MITECO', 'Calcular desde MDT05', 'Resolución MDT'):
+        for label in ('Supervisado', 'Oficial MITECO', 'Cuencas pequeñas, a partir de MDT05', 'Resolución MDT'):
             self.assertIn(label, document.toPlainText())
         self.assertIn('<table', document.toHtml())
         self.assertIn('Hasta 50 km²', document.toPlainText())
         self.assertEqual(d.d8_source.currentData(), 'supervised')
+        self.assertEqual(d.d8_source.itemText(d.d8_source.findData('mdt5')), 'Cuencas pequeñas, a partir de MDT05')
 
     def test_sentinel_background_finds_and_selects_dated_images_without_moving_qgis(self):
         d = self.dialog
