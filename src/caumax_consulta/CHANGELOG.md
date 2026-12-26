@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado → Morfología avanzada de la cuenca**, el amarillo claro empieza con un **35 % de transparencia**. Con fondo, las clases usan un **40 % de opacidad en 2D** y un **32 % en 3D** para dejar ver el relieve o la imagen. **Transparencia** regula el resaltado del 0 al 100 %. En **SNCZI** e **IC-5.2** el resaltado rosa claro empieza con un 15 %.
+
 - En **Cuenca delineado → Morfología avanzada de la cuenca**, activar **Umbral ≥** limpia la selección de una fila y su resaltado al pasar el puntero. El mapa y la gráfica muestran los elementos que cumplen el umbral.
 - La hoja de **Exportar Excel** centra las columnas de superficie y porcentaje. Las presenta con tres y dos decimales respectivamente y conserva la precisión de las celdas que alimentan la gráfica.
 

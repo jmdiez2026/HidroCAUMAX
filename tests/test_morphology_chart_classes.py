@@ -2,6 +2,7 @@
 import csv
 from dataclasses import replace
 import re
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -56,6 +57,42 @@ class MorphologyChartClasses(unittest.TestCase):
         self.assertEqual(selected.pixelColor(19,5),plain.pixelColor(19,5))
         self.assertEqual(selected.pixelColor(35,5),plain.pixelColor(35,5))
         self.assertEqual(selected.pixelColor(25,5),QColor(charts.HIGHLIGHT))
+
+    def test_free_basin_background_is_more_visible_under_classes_and_yellow_selection(self):
+        data = SimpleNamespace(extent=(0, 0, 2, 1), outline=(), outlet=(0, 0))
+        field = SimpleNamespace(name='Altitud', area=[1., 1.], image=np.array([[1, 2]], np.uint16))
+        background = QColor('#e8edf2')
+        yellow = QColor('#fff3a8')
+        colors = charts._ramp(2, False)
+
+        def render(perspective, backdrop, **options):
+            image = QImage(80, 40, QImage.Format_ARGB32)
+            image.fill(background)
+            painter = QPainter(image)
+            try:
+                charts.paint_layers(painter, QRectF(image.rect()), data, field, False, False, 1, None,
+                                    backdrop=backdrop, perspective=perspective,
+                                    highlight_color=yellow, highlight_opacity=.65, **options)
+            finally:
+                painter.end()
+            return image
+
+        def rgb(color):
+            return np.array(color.getRgb()[:3])
+
+        for perspective, old, new in ((False, .56, .40), (True, .43, .32)):
+            with self.subTest(perspective=perspective):
+                normal = render(perspective, True)
+                free = render(perspective, True, emphasize_background=True)
+                for image, opacity in ((normal, old), (free, new)):
+                    base = (1-opacity)*rgb(background) + opacity*rgb(colors[0])
+                    other = (1-opacity)*rgb(background) + opacity*rgb(colors[1])
+                    np.testing.assert_allclose(rgb(image.pixelColor(20, 20)), base, atol=2)
+                    np.testing.assert_allclose(rgb(image.pixelColor(60, 20)),
+                                               .35*other + .65*rgb(yellow), atol=2)
+                plain = render(perspective, False, emphasize_background=True)
+                self.assertEqual(plain, render(perspective, False))
+                self.assertEqual(plain.pixelColor(20, 20), colors[0])
 
     def basin(self, altitude_width=.1):
         f = fixture.FreeBasinChain()

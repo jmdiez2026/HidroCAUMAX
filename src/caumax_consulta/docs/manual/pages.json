@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.341",
+  "revision": "1.0.342",
   "titles": [
     "Portada",
     "Índice",
@@ -2203,9 +2203,9 @@
       }
     ]
   ],
-  "pdf_sha256": "9a7459fc66202c50a3e1822c1afe6ee7cea8c0fda10e5a880ed75071d921742c",
+  "pdf_sha256": "d0c3475501d9a5549209b349d167858ffe362494afb462c00f2eb33c6d951425",
   "sources_sha256": {
-    "scripts/build_manual.py": "f2d696571345c110d2cdee3645ecab5fdbf0c10b36933373d8f75014b072a262",
+    "scripts/build_manual.py": "cbd0dc1b1fb039dea4e993213d4764968dc24a8f1f28bcaf5a9e7d1e4a7b5101",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",
@@ -2238,8 +2238,8 @@
     "scripts/manual_assets/mdt-06-pendientes.png": "b00221b70776bb9e39d279da0a0999b8ec4be35c3b6e43cf474e2a251bd6c17b",
     "scripts/manual_assets/mdt-07-relieve.png": "ca83d56c2398008a4954f87723fafe6c66941c23199b4788afe4c47e38abd3dd",
     "scripts/manual_assets/mdt-08-capaspord8.png": "5d79c1202b9d69aca4f97457968bd5e14b859e074a90bd77345e60c8d4a128a0",
-    "scripts/manual_assets/morfologia-avanzada.png": "1b38bdb989b424b67f7c76b64c548540677e382c8d9c326af9faf5be23ddd8fe",
-    "scripts/manual_assets/morfologia-umbrales.png": "7b5ea87907dd39b52db2c61f72a6eb7daf98fdd60bf9c0416f5bff64bc3833ae",
+    "scripts/manual_assets/morfologia-avanzada.png": "f7059e44c8d70bec344b1f826b178d403229a64c67611e39e35de63752ef76bf",
+    "scripts/manual_assets/morfologia-umbrales.png": "d5659ee3c805a8c871efa3b96134ea3ab117b9299737447b3918cf7b558f1583",
     "scripts/manual_assets/po-02-clases.png": "1a0a337bd10e9d9bbf8a36640044604bf3268015e6b53e3ff54862c224c02704",
     "scripts/manual_assets/po-03-interpretacion.png": "c2937df0cfc00c79d4b71839e7e0dc76dfe2fb44643bf6aa8a62a3fdd6cfde79",
     "scripts/manual_assets/po-04-selector.png": "a4ad37c52be4de4e6253ebe91592a7256bbf117d5e9e1c1516a734d4b71dd4dc",

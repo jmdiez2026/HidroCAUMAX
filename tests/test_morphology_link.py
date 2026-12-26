@@ -233,6 +233,7 @@ class MorphologyLinkTests(unittest.TestCase):
                 d = self.open_viewer(basin)
                 self.assertEqual(d.highlight_transparency.value(),15)
                 self.assertEqual(d.highlight_percentage.text(),'15 %')
+                self.assertAlmostEqual(d.highlight_opacity,.85)
                 self.assertEqual(int(d.table.item(0,1).textAlignment()),int(Qt.AlignRight|Qt.AlignVCenter))
                 d.highlight_transparency.setValue(0)
                 d.interval.setValue(2.)
@@ -474,8 +475,9 @@ class MorphologyLinkTests(unittest.TestCase):
         yellow = QColor('#fff3a8')
         self.assertEqual(QColor(d.highlight_color), yellow)
         slider = d.highlight_transparency
-        self.assertEqual((slider.minimum(), slider.maximum(), slider.value()), (0, 100, 25))
-        self.assertEqual(d.highlight_percentage.text(),'25 %')
+        self.assertEqual((slider.minimum(), slider.maximum(), slider.value()), (0, 100, 35))
+        self.assertEqual(d.highlight_percentage.text(),'35 %')
+        self.assertAlmostEqual(d.highlight_opacity,.65)
         for column, values in ((1, d.field.area/1e4), (2, 100*d.field.area/d.field.valid_m2)):
             self.assertEqual(int(d.table.horizontalHeaderItem(column).textAlignment()),int(Qt.AlignCenter))
             for row, value in enumerate(values):

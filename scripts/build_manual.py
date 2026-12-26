@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.341'
+REVISION = '1.0.342'
 REVIEW_DATE = '26/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -867,12 +867,12 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
 ]))
 ADDITIONS.append(('Morfología avanzada de la cuenca', [
-    para('Pulsa el mapa, la gráfica o la tabla. <b>Transparencia del resaltado</b> (0–100 %) empieza en el <b>25 %</b> en <b>Cuenca delineado</b> (amarillo claro) y en el <b>15 %</b> en SNCZI e IC-5.2 (rosa claro). Arrastra los bordes para ampliar el visor y el separador para dar más altura a la gráfica.'),
-    Image(str(FIGURES / 'morfologia-avanzada.png'), width=300, height=300 * 900 / 1430),
-    para('<para align="center">Palencia · 54,85875 km². Entre <b>1100 y 1150 m</b> hay <b>1391,250 ha</b>, el <b>25,36 %</b> de la superficie válida.<br/>En <b>Cuenca delineado</b> se centran los encabezados y valores de las dos columnas derechas.<br/>El área muestra tres decimales y el porcentaje, dos. Análisis con MDT25 y relieve 3D con MDT5 y 1 km de margen.</para>', 'small'),
+    para('Pulsa el mapa, la gráfica o la tabla. En <b>Cuenca delineado</b>, el amarillo claro empieza al <b>35 % de transparencia</b> y el control <b>Transparencia</b> permite ajustarlo del 0 al 100 %. En SNCZI e IC-5.2 el rosa claro empieza al <b>15 %</b>. Arrastra los bordes o el separador para ampliar el visor o la gráfica.'),
+    Image(str(FIGURES / 'morfologia-avanzada.png'), width=275, height=275 * 900 / 1430),
+    para('<para align="center">Palencia · 54,85875 km². Entre <b>1100 y 1150 m</b> hay <b>1391,250 ha</b>, el <b>25,36 %</b> de la superficie válida.<br/>En <b>Cuenca delineado</b> se centran los encabezados y valores de las dos columnas derechas.<br/>Área con tres decimales y porcentaje con dos. Análisis MDT25, relieve 3D MDT5 y margen de 1 km.</para>', 'small'),
     para('Define las franjas y las curvas de nivel', 'h2'),
     para('Elige <b>Amplitud</b> o <b>Auto</b> en Altitud, Pendiente D8 y TRI de Riley. Activa <b>Curvas de nivel</b> en cualquier variable. Escribe los intervalos o usa las flechas para avanzar de uno en uno.'),
-    para('<b>MDT del dibujo</b> admite 25, 5 y 2 m. Elige <b>Vista</b> 2D o 3D y <b>Fondo</b> por separado. Para <b>Sentinel-2</b>, indica el día. Usa <b>Buffer</b> para ver terreno alrededor de la divisoria, con 1 km de inicio.'),
+    para('Elige <b>Vista</b> 2D o 3D, <b>Fondo</b> y <b>MDT del dibujo</b> (25, 5 o 2 m). Con fondo, las clases de <b>Cuenca delineado</b> usan el <b>40 % de opacidad en 2D</b> y el <b>32 % en 3D</b>. <b>Buffer</b> empieza en 1 km. Para <b>Sentinel-2</b>, indica el día.'),
     para('Gira con el botón derecho o activa <b>Girar</b> y arrastra con el izquierdo. En 3D, el arrastre vertical inclina el modelo. Mantén <b>Mayús</b> y arrastra horizontalmente para girarlo sobre el eje de la vista.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),
     para('<b>Cuenca delineado</b> enlaza QGIS al abrir. En SNCZI e IC-5.2 pulsa <b>Ver en QGIS</b> y <b>Seleccionar en QGIS</b>. El clic conserva la vista. <b>Esc</b> quita los recuadros y recupera la herramienta anterior.'),

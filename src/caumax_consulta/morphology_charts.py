@@ -108,7 +108,7 @@ def mapped_rect(bounds, frame, scale, center):
 
 def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=None,
                  backdrop=False,contours=None,perspective=False,*,highlight_opacity=1.,
-                 highlight_color=HIGHLIGHT, threshold=None):
+                 highlight_color=HIGHLIGHT, threshold=None, emphasize_background=False):
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     west,south,east,north = data.extent
@@ -127,7 +127,9 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
     highlight = _highlight_color(highlight_opacity,highlight_color)
     show_selection = highlight.alpha() > 0
     threshold_rows = set(threshold.indices) if threshold else set()
-    opacity = (.18 if dimensions or network else (.43 if perspective else .56)) if backdrop else (
+    backdrop_opacity = (.32 if perspective else .40) if emphasize_background else (
+        .43 if perspective else .56)
+    opacity = (.18 if dimensions or network else backdrop_opacity) if backdrop else (
         .34 if network else .8 if dimensions else 1.)
     if network:
         result = data.official

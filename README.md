@@ -4,7 +4,7 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 [Manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.341**. -->
+<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.342**. -->
 
 ## Novedades de la versión 1.0.5
 
@@ -31,7 +31,7 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 - En **Morfología avanzada de la cuenca**, introduce la **Amplitud** de las clases para Altitud, Pendiente D8 o TRI de Riley. **Auto** recupera las clases automáticas. En cualquier variable puedes ajustar la equidistancia de las **Curvas de nivel**, que se calculan con el **MDT del dibujo**. Ambos controles admiten valores escritos y sus flechas avanzan de uno en uno.
 - Debajo de la tabla, **Estadísticos** muestra la media, la mediana, los extremos y los percentiles 25 y 90 de las variables continuas. **Interpretación IA** se actualiza al cambiar la vista, los intervalos o el MDT. Pollinations recibe automáticamente un resumen numérico, sin coordenadas, mapas ni archivos.
-- En **Morfología avanzada de la cuenca**, pulsa una zona del mapa, una barra o una fila. En **Cuenca delineado** la selección aparece en **amarillo claro** con un **25 %** de transparencia inicial. Las dos columnas de la derecha centran sus encabezados y valores. **Área (ha)** muestra tres decimales y **% válido**, dos. En **SNCZI** e **IC-5.2** aparece en rosa claro con un **15 %** de transparencia inicial. Ajusta **Transparencia del resaltado** del **0 %** (opaco) al **100 %** (transparente). El ajuste se aplica al gráfico, a las vistas 2D y 3D y a la capa de QGIS. La gráfica acerca los títulos a los ejes y ajusta la densidad de sus marcas enteras al espacio disponible.
+- En **Morfología avanzada de la cuenca**, pulsa una zona del mapa, una barra o una fila. En **Cuenca delineado**, el resaltado amarillo claro empieza con un **35 % de transparencia**. Cuando hay un fondo, las clases se dibujan con un **40 % de opacidad en 2D** y un **32 % en 3D** para que se vea el relieve o la imagen. **Transparencia** ajusta el resaltado del **0 %** (opaco) al **100 %** (transparente) en la gráfica, las vistas y la capa de QGIS. Las dos columnas de la derecha centran sus encabezados y valores. **Área (ha)** muestra tres decimales y **% válido**, dos. En **SNCZI** e **IC-5.2**, el resaltado rosa claro empieza con un **15 % de transparencia**. La gráfica acerca los títulos a los ejes y ajusta la densidad de sus marcas enteras al espacio disponible.
 
 - En **Morfología avanzada de la cuenca**, elige la **Vista** 2D o 3D y el **Fondo** por separado. Puedes usar el relieve de la cuenca, el de la zona, un sombreado multidireccional, Google Satellite, Google Relief o Sentinel-2 con fecha. **Buffer** muestra la franja de terreno alrededor de la divisoria y parte de 1 km cuando lo marcas.
 - Arrastra con el botón derecho o activa **Girar** y arrastra con el izquierdo. En 3D, mueve el ratón hacia arriba o abajo para inclinar la cuenca y cruza la vista cenital para observarla desde el lado opuesto. Con **Mayús** y arrastre horizontal, gírala sobre el eje de la vista. Mantienes el encuadre de QGIS.
@@ -173,7 +173,7 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-<!-- La versión v1.0.341 se distribuye -->
+<!-- La versión v1.0.342 se distribuye -->
 El complemento se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
@@ -181,12 +181,12 @@ El complemento se distribuye en el canal **estable** (`experimental=False`). El 
 Si ya usas HidroCAUMAX, pulsa **Actualizar** en su barra de herramientas de QGIS. El complemento oficial CAUMAX se instala y administra por separado.
 
 <!--
-Descargas de la versión **v1.0.341**:
+Descargas de la versión **v1.0.342**:
 -->
 **Descargas para la versión 1.0.5**
 
 - [Instalador de Windows con desinstalador (1.0.292)](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.292/HidroCAUMAX_v1_0_292_Setup.exe).
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.341/HidroCAUMAX_v1_0_341.zip).
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.342/HidroCAUMAX_v1_0_342.zip).
 
 **Instalación y desinstalación en Windows**
 
@@ -272,7 +272,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.341
+python scripts/build_release.py --output dist --tag v1.0.342
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -280,8 +280,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_341.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.341 --reuse-zip dist/HidroCAUMAX_v1_0_341.zip --installer dist/HidroCAUMAX_v1_0_341_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_342.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.342 --reuse-zip dist/HidroCAUMAX_v1_0_342.zip --installer dist/HidroCAUMAX_v1_0_342_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

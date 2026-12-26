@@ -49,7 +49,8 @@ def render_plan(dialog, destination):
             painter.setRenderHint(QPainter.SmoothPixmapTransform,False)
         paint_layers(painter,rect(data.extent),data,*options(dialog),backdrop=mode!='plain',
                      contours=dialog.contours,highlight_opacity=dialog.highlight_opacity,
-                     highlight_color=dialog.highlight_color,threshold=dialog.threshold_filter.overlay)
+                     highlight_color=dialog.highlight_color,threshold=dialog.threshold_filter.overlay,
+                     emphasize_background=dialog._free_basin)
     finally:
         painter.end()
     ptr = canvas.constBits()
