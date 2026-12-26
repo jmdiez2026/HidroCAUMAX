@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.338'
+REVISION = '1.0.339'
 REVIEW_DATE = '26/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -867,9 +867,9 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
 ]))
 ADDITIONS.append(('Morfología avanzada de la cuenca', [
-    para('Pulsa el mapa, la gráfica o la tabla. La selección se ve en amarillo claro en <b>Cuenca delineado</b> y en rosa claro en SNCZI e IC-5.2. Ajusta <b>Transparencia del resaltado</b> (0–100 %, inicial 15 %). Arrastra los bordes para ampliar el visor y el separador para dar más altura a la gráfica.'),
+    para('Pulsa el mapa, la gráfica o la tabla. <b>Transparencia del resaltado</b> (0–100 %) empieza en el <b>25 %</b> en <b>Cuenca delineado</b> (amarillo claro) y en el <b>15 %</b> en SNCZI e IC-5.2 (rosa claro). Arrastra los bordes para ampliar el visor y el separador para dar más altura a la gráfica.'),
     Image(str(FIGURES / 'morfologia-avanzada.png'), width=300, height=300 * 900 / 1430),
-    para('<para align="center">Palencia · 54,85875 km². El intervalo de <b>1100 a 1150 m</b> ocupa el <b>25,36 %</b> de la superficie válida.<br/>Análisis con MDT25 y relieve 3D con MDT5, sombreado multidireccional y 1 km de margen.</para>', 'small'),
+    para('<para align="center">Palencia · 54,85875 km². Entre <b>1100 y 1150 m</b> hay <b>1391,250 ha</b>, el <b>25,36 %</b> de la superficie válida.<br/>En <b>Cuenca delineado</b> se centran los encabezados y valores de las dos columnas derechas.<br/>El área muestra tres decimales y el porcentaje, dos. Análisis con MDT25 y relieve 3D con MDT5 y 1 km de margen.</para>', 'small'),
     para('Define las franjas y las curvas de nivel', 'h2'),
     para('Elige <b>Amplitud</b> o <b>Auto</b> en Altitud, Pendiente D8 y TRI de Riley. Activa <b>Curvas de nivel</b> en cualquier variable. Escribe los intervalos o usa las flechas para avanzar de uno en uno.'),
     para('<b>MDT del dibujo</b> admite 25, 5 y 2 m. Elige <b>Vista</b> 2D o 3D y <b>Fondo</b> por separado. Para <b>Sentinel-2</b>, indica el día. Usa <b>Buffer</b> para ver terreno alrededor de la divisoria, con 1 km de inicio.'),

@@ -177,7 +177,8 @@ class MorphologyDialog(QDialog):
         self.official_task = self.official = None
         self.metrics = {}
         self.basin = parent
-        self.highlight_color = FREE_BASIN_HIGHLIGHT if is_free_basin_query(parent.query) else HIGHLIGHT
+        self._free_basin = is_free_basin_query(parent.query)
+        self.highlight_color = FREE_BASIN_HIGHLIGHT if self._free_basin else HIGHLIGHT
         root = QVBoxLayout(self)
         root.setContentsMargins(8,8,8,8)
         self.title = QLabel(self)
@@ -252,12 +253,12 @@ class MorphologyDialog(QDialog):
         transparency_label = QLabel('Transparencia del resaltado',self)
         self.highlight_transparency = QSlider(Qt.Horizontal,self)
         self.highlight_transparency.setRange(0,100)
-        self.highlight_transparency.setValue(15)
+        self.highlight_transparency.setValue(25 if self._free_basin else 15)
         self.highlight_transparency.setFixedWidth(104)
         self.highlight_transparency.setAccessibleName(transparency_label.text())
         self.highlight_transparency.setToolTip('Con 0 % el resaltado es opaco. Con 100 % es invisible.')
         transparency_label.setBuddy(self.highlight_transparency)
-        self.highlight_percentage = QLabel('15 %',self)
+        self.highlight_percentage = QLabel(f'{self.highlight_transparency.value()} %',self)
         self.highlight_percentage.setMinimumWidth(self.highlight_percentage.fontMetrics().horizontalAdvance('100 %'))
         self.highlight_percentage.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
         self.highlight_transparency.valueChanged.connect(self._change_highlight_transparency)
@@ -715,7 +716,8 @@ class MorphologyDialog(QDialog):
         result = self.data.official
         rows = result.rows if result else ()
         self._rows(['Río y código','Subcuenca','Área (ha)','Cauce (m)'],[
-            (r.name+'\n'+r.river,r.code,fmt(r.inside_m2/1e4,5),fmt(r.length_m,2)) for r in rows])
+            (r.name+'\n'+r.river,r.code,self._table_number(r.inside_m2/1e4,3,previous_digits=5),
+             fmt(r.length_m,2)) for r in rows])
         self.table.verticalHeader().show()
         self.table.setWordWrap(False)
         self.table.horizontalHeaderItem(2).setToolTip('Superficie de la subcuenca dentro de la divisoria activa')
@@ -1079,15 +1081,25 @@ class MorphologyDialog(QDialog):
             for (_, key), (_, value, unit) in zip(_STATISTICS, self.statistics):
                 self._stat_values[key].setText(fmt(value, 3) + ' ' + unit)
 
+    def _table_number(self, value, digits, *, previous_digits=None):
+        if self._free_basin and value is not None:
+            return f'{value:.{digits}f}'.replace('.', ',')
+        return fmt(value, digits if previous_digits is None else previous_digits)
+
     def _rows(self,headers,rows):
         table=self.table
         table.setColumnCount(len(headers))
         table.setHorizontalHeaderLabels(headers)
+        centered = range(len(headers)-2,len(headers)) if self._free_basin else range(0)
+        for column in centered:
+            table.horizontalHeaderItem(column).setTextAlignment(Qt.AlignCenter)
         table.setRowCount(len(rows))
         for i,row in enumerate(rows):
             for j,text in enumerate(row):
                 item=QTableWidgetItem(str(text))
-                if j:
+                if j in centered:
+                    item.setTextAlignment(Qt.AlignCenter)
+                elif j:
                     item.setTextAlignment(Qt.AlignRight|Qt.AlignVCenter)
                 item.setToolTip(str(text))
                 table.setItem(i,j,item)
@@ -1131,7 +1143,15 @@ class MorphologyDialog(QDialog):
         self.table.clearSelection()
         self.table.scrollToTop()
         if mode=='Dimensiones':
-            rows = [(k,fmt(v,5),u) for k,u,v,_ in data.dimensions]
+            rows = []
+            for name,unit,value,_ in data.dimensions:
+                if unit == 'km²':
+                    text = self._table_number(value,3,previous_digits=5)
+                elif unit == '%':
+                    text = self._table_number(value,2,previous_digits=5)
+                else:
+                    text = fmt(value,5)
+                rows.append((name,text,unit))
             rows.extend(('Anchura a '+fmt(x,2)+' m',fmt(w,3),'m') for x,w,*_ in data.sections)
             self._rows(['Indicador','Valor','Unidad'],rows)
             for i,(_,_,_,definition) in enumerate(data.dimensions):
@@ -1144,7 +1164,8 @@ class MorphologyDialog(QDialog):
         elif mode==GEOMORPHONS:
             f = self.field
             self._rows(['Forma del relieve','Área (ha)','% válido'], [
-                (f'{i} · {name}',fmt(area/1e4,5),fmt(100*area/f.valid_m2,2) if f.valid_m2 else '—')
+                (f'{i} · {name}',self._table_number(area/1e4,3,previous_digits=5),
+                 self._table_number(100*area/f.valid_m2,2) if f.valid_m2 else '—')
                 for i,(name,area) in enumerate(zip(LANDFORMS,f.area),1)
             ] if data.geomorphons is not None else [])
             for i,color in enumerate(LANDFORM_COLORS[:self.table.rowCount()]):
@@ -1159,7 +1180,8 @@ class MorphologyDialog(QDialog):
         elif mode=='Hipsometría':
             curve=self.analysis.diagnostics.get('hypsometric_curve',{})
             self._rows(['Superficie superior (%)','Cota (m)'],
-                [(fmt(100*x,2),fmt(h,2)) for x,h in zip(curve.get('fraction',[]),curve.get('elevation_m',[]))])
+                [(self._table_number(100*x,2),fmt(h,2))
+                 for x,h in zip(curve.get('fraction',[]),curve.get('elevation_m',[]))])
             self.legend.setText('Pulsa el mapa, una fila o la curva para marcar el terreno desde esa cota hacia arriba.')
             self.status.setText('La curva indica qué parte de la superficie válida supera cada cota. '
                 'La opción adimensional normaliza tanto la superficie como el desnivel.')
@@ -1167,7 +1189,7 @@ class MorphologyDialog(QDialog):
             f=self.field
             self._rows(['Intervalo ('+f.unit+')','Área (ha)','% válido'],[
                 (fmt(f.edges[i],3 if f.width else 5)+' – '+fmt(f.edges[i+1],3 if f.width else 5),
-                 fmt(v/1e4,5),fmt(100*v/f.valid_m2,2))
+                 self._table_number(v/1e4,3,previous_digits=5),self._table_number(100*v/f.valid_m2,2))
                 for i,v in enumerate(f.area)])
             colors = _ramp(len(f.area),False)
             for i,color in enumerate(colors):

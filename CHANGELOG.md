@@ -1,6 +1,6 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
-- En **Cuenca delineado → Morfología avanzada de la cuenca**, la selección se resalta en amarillo claro (`#fff3a8`) y las demás clases conservan sus colores. **Transparencia del resaltado** va del 0 al 100 % y empieza en el 15 %. El ajuste se aplica al gráfico, a las vistas 2D y 3D y a la capa de QGIS. En **SNCZI** e **IC-5.2** se mantiene el rosa claro.
+- En **Cuenca delineado → Morfología avanzada de la cuenca**, el resaltado amarillo claro (`#fff3a8`) empieza con un **25 % de transparencia**. Las demás clases conservan sus colores. La tabla centra los encabezados y valores de las dos columnas derechas. Las superficies se muestran con tres decimales y los porcentajes con dos. **Transparencia del resaltado** permite ajustar el valor del 0 al 100 % en el gráfico, las vistas 2D y 3D y la capa de QGIS. En **SNCZI** e **IC-5.2** se mantiene el rosa claro con un **15 %** de transparencia inicial.
 
 - **Cuenca delineado** ocupa el ancho mínimo de sus controles en la esquina superior derecha de QGIS. Las instrucciones y herramientas de localización preceden a las del punto de cierre. Al terminar el delineado, **Análisis de cuenca** se abre justo debajo con el mismo ancho exterior y se extiende hasta el límite del área útil, por encima de la barra de tareas.
 
