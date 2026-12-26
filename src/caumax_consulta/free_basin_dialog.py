@@ -6,11 +6,11 @@ from uuid import uuid4
 import math
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QSignalBlocker, QSize, Qt, QTimer, pyqtSignal
+from qgis.PyQt.QtCore import QPoint, QSignalBlocker, QSize, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QIcon
 from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
                                  QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar,
-                                 QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+                                 QSizePolicy, QStyle, QStyleOptionComboBox, QToolButton, QVBoxLayout, QWidget)
 from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsSettings,
                        QgsCoordinateTransform, QgsCsException, QgsGeometry, QgsPointXY, QgsProject,
                        QgsRasterLayer, QgsRectangle, QgsTask, QgsVectorLayer, QgsWkbTypes)
@@ -145,6 +145,8 @@ class FreeBasinDialog(QDialog):
             step_one = self._add_step(layout, 1, 'Localiza en el mapa principal de QGIS el sector de estudio '
                                       'haciendo uso si lo necesitas de las herramientas de abajo')
         row = QHBoxLayout()
+        if project_canvas:
+            row.setSpacing(4)
         row.addWidget(QLabel('Fondo'))
         self.background = QComboBox(self)
         for label, style in PROJECT_BASEMAPS if project_canvas else BASEMAPS:
@@ -226,7 +228,7 @@ class FreeBasinDialog(QDialog):
                     'QPushButton:checked, QPushButton:pressed { background: #10432e; border-color: #52a67a; } '
                     'QPushButton:focus { border-color: #8cdfae; } '
                     'QPushButton:disabled { background: #647d70; color: #e2e8e4; border-color: #647d70; }')
-                button.setFixedHeight(height)
+                button.setFixedHeight(round(height * .95))
             self.pan_button.setToolTip('Desplazar el mapa principal (Esc)')
             overview.setIcon(picker_icon('vista-inicial'))
             overview.setIconSize(QSize(18,18))
@@ -327,7 +329,8 @@ class FreeBasinDialog(QDialog):
         self.source_row = QWidget(self)
         sources = QHBoxLayout(self.source_row)
         sources.setContentsMargins(0, 0, 0, 0)
-        sources.addWidget(QLabel('Red de drenaje', self))
+        source_label = QLabel('MDT de base' if project_canvas else 'Red de drenaje', self)
+        sources.addWidget(source_label)
         self.d8_source = QComboBox(self)
         self.d8_source.setObjectName('HidroCAUMAXD8Source')
         for label, key in D8_CHOICES:
@@ -340,14 +343,17 @@ class FreeBasinDialog(QDialog):
             self.d8_source.addItem('Calcular desde MDT25 · 25 × 25 m', 'mdt25')
         sources.addWidget(self.d8_source)
         if project_canvas:
+            source_label.setBuddy(self.d8_source)
+            self.d8_source.setAccessibleName(source_label.text())
             self.d8_source.setIconSize(QSize(17, 17))
+            self.d8_source.setFixedHeight(round(self.d8_source.sizeHint().height() * .95))
             self.d8_help = QToolButton(self.source_row)
             self.d8_help.setObjectName('HidroCAUMAXAyudaD8')
             self.d8_help.setIcon(picker_icon('d8-info'))
             self.d8_help.setIconSize(QSize(18, 18))
             self.d8_help.setAutoRaise(True)
-            self.d8_help.setAccessibleName('Ayuda de Red de drenaje')
-            self.d8_help.setToolTip('Comparar las opciones de Red de drenaje')
+            self.d8_help.setAccessibleName('Ayuda del MDT de base')
+            self.d8_help.setToolTip('Comparar las opciones de MDT de base')
             self.d8_help.clicked.connect(self._show_d8_help)
             sources.addWidget(self.d8_help)
         self.d8_file = QPushButton('Elegir ráster D8…', self)
@@ -408,10 +414,13 @@ class FreeBasinDialog(QDialog):
         if not project_canvas:
             self._initial_extent()
         else:
-            self._preferred_width = self.sizeHint().width()
             step_one.setWordWrap(True)
             step_two.setWordWrap(True)
-            self.resize(self._preferred_width, self.sizeHint().height())
+            self._fit_project_dropdowns()
+            width = layout.minimumSize().width()
+            self.resize(width, layout.totalHeightForWidth(width))
+            self.background.currentTextChanged.connect(self._fit_project_dropdowns)
+            self.classification.currentTextChanged.connect(self._fit_project_dropdowns)
         self.finished.connect(self.dispose)
 
     def _add_step(self, layout, number, instruction):
@@ -440,23 +449,44 @@ class FreeBasinDialog(QDialog):
                 self._classification_ready = True
                 self._queue_classification()
 
+    def _fit_project_dropdowns(self, *_):
+        for combo in (self.background, self.classification):
+            option = QStyleOptionComboBox()
+            combo.initStyleOption(option)
+            metrics = combo.fontMetrics()
+            style = combo.style()
+            text = QSize(metrics.horizontalAdvance(combo.currentText()) + 6, metrics.height())
+            combo.setFixedWidth(style.sizeFromContents(QStyle.CT_ComboBox, option, text, combo).width())
+            widest = max(metrics.horizontalAdvance(combo.itemText(i)) for i in range(combo.count()))
+            combo.view().setMinimumWidth(max(combo.width(), widest + 16))
+        self.layout().invalidate()
+        if self.isVisible():
+            self._align_project_dialog()
+
     def _align_project_dialog(self):
         if self._disposed or not self.isVisible():
             return
+        layout = self.layout()
+        layout.activate()
+        width = layout.minimumSize().width()
+        height = max(layout.minimumSize().height(),layout.totalHeightForWidth(width))
+        size = QSize(width,height)
+        if self.size() != size:
+            self.resize(size)
+        self._position_project_dialog()
+        # Showing or hiding controls can leave a frame update queued.
+        QTimer.singleShot(30,self._position_project_dialog)
+
+    def _position_project_dialog(self):
+        if self._disposed or not self.isVisible():
+            return
         window = self.iface.mainWindow()
-        frame = window.frameGeometry()
-        top, left, right = frame.top(), frame.left(), frame.right()+1
+        top, right = window.mapToGlobal(QPoint()).y(), window.frameGeometry().right()+1
         screen = window.screen()
         if screen is not None:
             available = screen.availableGeometry()
-            left = max(left,available.left())
             right = min(right,available.right()+1)
             top = max(top,available.top())
-        frame_width = self.frameGeometry().width()-self.width()
-        layout = self.layout()
-        width = max(layout.minimumSize().width(), min(self._preferred_width, right-left-frame_width))
-        height = max(layout.minimumSize().height(),layout.totalHeightForWidth(width))
-        self.resize(width,height)
         self.move(right-self.frameGeometry().width(),top)
 
     def _queue_classification(self, *_):
@@ -702,6 +732,7 @@ class FreeBasinDialog(QDialog):
             except ValueError as error:
                 with QSignalBlocker(self.background):
                     self.background.setCurrentIndex(0)
+                self._fit_project_dropdowns()
                 self._project_map.change_background(self.background.currentText(), None)
                 self.status.setText(str(error))
                 style = None
@@ -739,6 +770,8 @@ class FreeBasinDialog(QDialog):
             self.attribution.setText('Relieve y cartografía © ' + RELIEF_SOURCES[RELIEF_KEY][1])
         self.messages.pushMessage('HidroCAUMAX', FALLBACK_MESSAGE if showing_relief else FALLBACK_UNAVAILABLE,
                                   level=Qgis.Info if showing_relief else Qgis.Warning, duration=8)
+        if showing_relief:
+            self._fit_project_dropdowns()
 
     def _coordinates(self):
         return read_coordinates(self.x_field.text(), self.y_field.text(), self.coord_crs.crs(),

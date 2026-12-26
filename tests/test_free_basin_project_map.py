@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from osgeo import ogr, osr
 from qgis.PyQt.QtCore import QEvent, QPoint, Qt
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QLabel, QMainWindow, QPushButton, QTextBrowser
+from qgis.PyQt.QtWidgets import QLabel, QMainWindow, QPushButton, QStyle, QStyleOptionComboBox, QTextBrowser
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsPointXY,
                        QgsProject, QgsRectangle, QgsVectorLayer)
 from qgis.gui import QgsLayerTreeMapCanvasBridge, QgsMapCanvas, QgsMapToolPan
@@ -118,6 +118,9 @@ class ProjectMapPickerTests(unittest.TestCase):
         load.assert_not_called()
         self.assertEqual([d.d8_source.itemData(i) for i in range(d.d8_source.count())],
                          ['supervised', 'mdd25', 'mdt5'])
+        self.assertEqual(d.d8_source.accessibleName(), 'MDT de base')
+        self.assertIn('MDT de base', [label.text() for label in d.source_row.findChildren(QLabel)])
+        self.assertEqual(d.d8_source.height(), round(d.d8_source.sizeHint().height() * .95))
         self.assertEqual(d.locality.field.width(),96)
         self.assertIsNone(d.open_file)
         self.main.menuBar().addMenu('Proyecto')
@@ -125,7 +128,7 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.app.processEvents()
         d._align_project_dialog()
         available = self.main.screen().availableGeometry()
-        self.assertEqual(d.frameGeometry().top(), max(self.main.frameGeometry().top(), available.top()))
+        self.assertEqual(d.frameGeometry().top(), max(self.main.mapToGlobal(QPoint()).y(), available.top()))
         self.assertEqual(d.frameGeometry().right(), min(self.main.frameGeometry().right(), available.right()))
         self.assertLess(d.frameGeometry().top(), self.canvas.viewport().mapToGlobal(QPoint()).y())
         self.assertFalse(d.attribution.isVisible())
@@ -147,6 +150,51 @@ class ProjectMapPickerTests(unittest.TestCase):
         QTest.keyClick(self.canvas.viewport(),Qt.Key_Escape)
         self.assertIs(self.canvas.mapTool(),d._pan_tool)
         self.assertTrue(d.isVisible())
+
+    def test_project_dropdowns_show_the_complete_selection_on_one_row(self):
+        d = self.dialog
+        QTest.qWait(150)
+        short_widths = [box.width() for box in (d.background, d.classification)]
+        screen = self.main.screen().availableGeometry()
+        top = max(screen.top(), self.main.mapToGlobal(QPoint()).y())
+        right = min(screen.right(), self.main.frameGeometry().right())
+        epsg = next(label for label in d.findChildren(QLabel)
+                    if label.text() == 'EPSG:25830-ETRS89/UTM30N')
+
+        def verify_row():
+            self.assertEqual(d.width(), d.layout().minimumSize().width())
+            y = d.background.mapTo(d, d.background.rect().center()).y()
+            for widget in (d.background, d.classification, d.locality, epsg):
+                position = widget.mapTo(d, QPoint())
+                self.assertLessEqual(position.y(), y)
+                self.assertLess(y, position.y() + widget.height())
+                self.assertLessEqual(position.x() + widget.width(), d.width())
+            for box in (d.background, d.classification):
+                option = QStyleOptionComboBox()
+                box.initStyleOption(option)
+                field = box.style().subControlRect(QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxEditField, box)
+                metrics = box.fontMetrics()
+                self.assertGreaterEqual(field.width(), metrics.horizontalAdvance(box.currentText()))
+                self.assertGreaterEqual(box.view().minimumWidth(),
+                                        max(metrics.horizontalAdvance(box.itemText(i)) for i in range(box.count())))
+
+        verify_row()
+        with (patch.object(d._project_map, 'change_background'),
+              patch.object(d._project_map, 'set_classification')):
+            d.background.setCurrentIndex(d.background.findData('ign_hillshade'))
+            d.classification.setCurrentIndex(d.classification.findText('Ríos y Cuencas'))
+            QTest.qWait(150)
+            self.assertGreater(d.background.width(), short_widths[0])
+            self.assertGreater(d.classification.width(), short_widths[1])
+            verify_row()
+            d.background.setCurrentIndex(0)
+            d.classification.setCurrentIndex(d.classification.findText('No'))
+            QTest.qWait(150)
+            self.assertEqual([box.width() for box in (d.background, d.classification)], short_widths)
+        self.assertEqual((d.frameGeometry().top(), d.frameGeometry().right()), (top, right))
+        buttons = (d.pick_button, d.coord_button, d.point_button)
+        self.assertEqual({button.height() for button in buttons}, {d.pick_button.height()})
+        self.assertTrue(all(button.height() >= button.iconSize().height() for button in buttons))
 
     def test_drainage_choices_show_icons_and_open_the_illustrated_guide(self):
         d = self.dialog
@@ -350,6 +398,7 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.project.addMapLayer(satellite)
         self.addCleanup(self.project.removeMapLayer, satellite.id())
         dialog.background.setCurrentIndex(dialog.background.findData('p'))
+        terrain_choice_width = dialog.background.width()
         picker = dialog._project_map
         terrain_id = picker.basemap_id
         terrain = self.project.mapLayer(terrain_id)
@@ -360,6 +409,7 @@ class ProjectMapPickerTests(unittest.TestCase):
         picker._use_relief(terrain, relief)
         self.assertEqual(self.canvas.extent(), extent)
         self.assertEqual(dialog.background.currentData(), 'ign_hillshade')
+        self.assertGreater(dialog.background.width(), terrain_choice_width)
         self.assertIsNone(self.project.mapLayer(terrain_id))
         self.assertTrue(root.findLayer(relief_id).isVisible())
         self.assertFalse(root.findLayer(satellite.id()).isVisible())

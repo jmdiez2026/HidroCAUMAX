@@ -5,7 +5,7 @@ from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QTextBrowser, QVBoxLa
 class DrainageHelpDialog(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
-        self.setWindowTitle('HidroCAUMAX · Guía de la red de drenaje')
+        self.setWindowTitle('HidroCAUMAX · Guía del MDT de base')
         self.setWindowIcon(parent.windowIcon())
         available = self.screen().availableGeometry()
         width = min(920, available.width() - 36)

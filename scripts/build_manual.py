@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.329'
+REVISION = '1.0.330'
 REVIEW_DATE = '25/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -845,15 +845,15 @@ ADDITIONS = application_pages() + hydrograph_pages() + hydraulics_pages() + sios
 ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('El modo <b>Supervisado · Resolución adaptativa</b> explora a 100 m y pasa a 200 o 500 m según el coste de la siguiente ventana. Hasta 50 km² propone el cierre a 25 m. En cuencas mayores usa la malla explorada.'),
     para('1. Marca el punto de cierre', 'h2'),
-    para('<b>Cuenca delineado</b> abre arriba a la derecha de QGIS. <b>Vista inicial</b> encuadra la Península. Indica el cierre <b>Con el ratón</b>, por <b>Coordenadas</b> o con un <b>SHP de puntos</b>. <b>Esc</b> vuelve a <b>Desplazar</b> y <b>Borrar delineado</b> prepara el mapa para otro cierre.'),
-    para('<b>SHP de puntos</b> se abre en el selector y marca el cierre temporalmente en el mapa, sin añadir capas. Al abrir un proyecto, se retiran los grupos antiguos de referencia del selector y se conservan los archivos.'),
-    para('Si falla <b>Google Terrain</b>, se activa <b>Relieve sombreado · Topónimos IGN</b> y se conserva la vista en <b>EPSG:25830</b>. <b>Clasificación Cuencas</b> empieza en <b>No</b>. Tramos en cian y subcuencas en rosa.'),
+    para('<b>Cuenca delineado</b> se ancla arriba a la derecha, bajo la barra de título de QGIS. <b>Vista inicial</b> encuadra la Península. Marca el cierre <b>Con el ratón</b>, por <b>Coordenadas</b> o con un <b>SHP de puntos</b>. <b>Esc</b> vuelve a <b>Desplazar</b> y <b>Borrar delineado</b> prepara otro cierre.'),
+    para('<b>SHP de puntos</b> abre en el selector y marca el cierre temporalmente, sin cargar capas. Al abrir proyectos, se retiran sus grupos antiguos y se conservan los archivos.'),
+    para('<b>Fondo</b> y <b>Clasificación Cuencas</b> se ajustan a la opción para compartir fila. La clasificación empieza en <b>No</b>. Tramos en cian y subcuencas en rosa. Si falla <b>Google Terrain</b>, se activa <b>Relieve sombreado · Topónimos IGN</b> y se conserva la vista en <b>EPSG:25830</b>.'),
     Image(str(FIGURES / 'cierre-libre-qgis.png'), width=295, height=295*904/1536),
     para('2. Revisa el cauce y confirma', 'h2'),
     para('Si el clic cae en una celda lateral, el D8 busca un cauce cercano con mayor aporte. La línea amarilla une el clic y el cierre. Ajusta con <b>Aguas arriba</b> o <b>Aguas abajo</b> y pulsa <b>Aceptar cierre</b>.'),
     para('3. Cambia la resolución en Análisis de cuenca', 'h2'),
     para('Elige <b>500, 100, 25, 5 o 2 m</b>, o <b>200 m</b> si partes de MDT500. Los 500 m son del IGN y los 100 m promedian bloques de <b>4 × 4</b> del MDT25. Se conserva la cuenca hasta validar la nueva, con un mínimo de ocho celdas. Para refinar a 25 m basta una ventana fina si hay cobertura completa y un solape del 90 % de ambas divisorias.'),
-    para('Pulsa <b>i</b> en <b>Red de drenaje</b> para comparar los métodos. En QGIS, activa el grupo <b>D8</b> desmarcado en penúltimo lugar para verlo.'),
+    para('Pulsa <b>i</b> en <b>MDT de base</b> para comparar los métodos. En QGIS, activa el grupo <b>D8</b> desmarcado en penúltimo lugar para verlo.'),
     para('El relieve y la altitud usan un VRT que enlaza al MDT en caché. Al cambiar de resolución se retira el archivo de visualización anterior.'),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [

@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado**, **Fondo** y **Clasificación Cuencas** ajustan su anchura a la opción elegida para conservar los controles en una fila. El diálogo se ancla arriba a la derecha, bajo la barra de título de QGIS. Los tres botones de **Punto de cierre** y el desplegable **MDT de base** reducen su altura un 5 %.
+
 - **Clasificación Cuencas** empieza en **No** al abrir **Cuenca delineado**.
 
 - Al pulsar **HidroCAUMAX v.1.0**, las capas nuevas de **CAUMAX_CAPAS** quedan desmarcadas individualmente. Puedes activar cada capa desde el grupo. El orden, de arriba abajo, es **HidroCAUMAX · Capas de referencia**, **CAUMAX_CAPAS** y **Google Terrain** o el **Relieve sombreado · Topónimos IGN** si se activa como fondo. Volver a pulsar el logotipo conserva las capas que marcaste.
