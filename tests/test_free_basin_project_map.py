@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from osgeo import ogr, osr
-from qgis.PyQt.QtCore import QEvent, QPoint, Qt
+from qgis.PyQt.QtCore import QDate, QEvent, QPoint, Qt
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QLabel, QMainWindow, QPushButton, QStyle, QStyleOptionComboBox, QTextBrowser
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsPointXY,
@@ -110,7 +110,7 @@ class ProjectMapPickerTests(unittest.TestCase):
         d = self.dialog
         self.assertEqual([d.background.itemText(i) for i in range(d.background.count())],
                          ['Capas de GIS', 'Google Satellite', 'Google Terrain', 'Google Hybrid', 'Google Road',
-                          'Relieve sombreado · Topónimos IGN'])
+                          'Relieve sombreado · Topónimos IGN', 'Sentinel-2 · Color verdadero'])
         self.assertEqual(d.classification.currentText(), 'No')
         self.assertEqual(d.classification.currentData(), ())
         with patch('caumax_consulta.free_basin_project_map.classification_layer') as load:
@@ -211,6 +211,54 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.assertIn('<table', document.toHtml())
         self.assertIn('Hasta 50 km²', document.toPlainText())
         self.assertEqual(d.d8_source.currentData(), 'supervised')
+
+    def test_sentinel_background_has_its_own_date_without_moving_qgis(self):
+        d = self.dialog
+        canvas = self.canvas
+        QTest.qWait(150)
+        original = (QgsRectangle(canvas.extent()), QgsPointXY(canvas.center()), canvas.scale(),
+                    canvas.rotation(), canvas.mapSettings().destinationCrs())
+        frame = d.frameGeometry()
+        self.assertFalse(d.sentinel_date_row.isVisible())
+        with patch.object(d._project_map, 'change_background') as background:
+            d.background.setCurrentIndex(d.background.findData(picker.SENTINEL_KEY))
+            self.assertTrue(d.sentinel_date_row.isVisible())
+            self.assertTrue(d.sentinel_date.calendarPopup())
+            self.assertEqual(d.sentinel_date.date(), QDate.currentDate().addDays(-1))
+            self.assertEqual(background.call_args.args,
+                             ('Sentinel-2 · Color verdadero', picker.SENTINEL_KEY))
+            self.assertEqual(background.call_args.kwargs['date'], d.sentinel_date.date().toString(Qt.ISODate))
+            first = background.call_args.kwargs['sentinel_status']
+            first('loading', 'Buscando escenas en el mapa actual.')
+            self.assertIn('Buscando', d.sentinel_notice.text())
+            first('unavailable', 'Sin escenas Sentinel-2 para ese día.')
+            self.assertEqual(d.sentinel_notice.text(), 'Imagen no disponible')
+            self.assertIn('Sin escenas', d.sentinel_notice.toolTip())
+            self.assertEqual(d.background.currentData(), picker.SENTINEL_KEY)
+
+            d.sentinel_date.setDate(QDate(2025, 6, 9))
+            self.assertEqual(background.call_args.kwargs['date'], '2025-06-09')
+            current = background.call_args.kwargs['sentinel_status']
+            current('loading', 'Buscando escenas.')
+            first('ready', 'Respuesta obsoleta.')
+            self.assertIn('Buscando', d.sentinel_notice.text())
+            current('ready', 'Imagen del 9 de junio.')
+            self.assertEqual(d.sentinel_notice.text(), 'Imagen disponible')
+            self.assertIn('9 de junio', d.sentinel_notice.toolTip())
+            self.assertEqual(d.attribution.text(), picker.SENTINEL_ATTRIBUTION)
+            self.assertGreater(d.sentinel_date_row.y(), d.background.y())
+            QTest.qWait(150)
+            self.assertEqual((d.frameGeometry().top(), d.frameGeometry().right()),
+                             (frame.top(), frame.right()))
+
+            d.background.setCurrentIndex(0)
+            self.assertFalse(d.sentinel_date_row.isVisible())
+            background.assert_called_with('Capas de GIS', None)
+            count = background.call_count
+            d.sentinel_date.setDate(QDate(2025, 6, 10))
+            self.assertEqual(background.call_count, count)
+        self.assertEqual((canvas.extent(), canvas.center(), canvas.scale(), canvas.rotation(),
+                          canvas.mapSettings().destinationCrs()), original)
 
     def test_retaining_the_grid_requires_the_mdt05_mode_and_a_calculated_five_metre_grid(self):
         d = self.dialog

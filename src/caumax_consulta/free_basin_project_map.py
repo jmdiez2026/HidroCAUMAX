@@ -1,14 +1,17 @@
 """Maps and map tools used by the free outlet picker on QGIS's main canvas."""
+from datetime import date
 from urllib.parse import urlsplit
 
-from qgis.PyQt.QtCore import Qt, pyqtSignal
+from qgis.PyQt.QtCore import Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtWidgets import QApplication
-from qgis.core import QgsDataSourceUri, QgsProject, QgsRasterLayer
+from qgis.core import QgsApplication, QgsDataSourceUri, QgsProject, QgsRasterLayer
 from qgis.gui import QgsMapToolEmitPoint
 
 from .outlet_cartography import RELIEF_SOURCES, classification_layer, relief_layer
 from .map_canvas import register_layer
 from .native_layers_view import TERRAIN_PROPERTY
+from .outlet_sentinel import (SENTINEL_ATTRIBUTION, SENTINEL_DATE_PROPERTY, SENTINEL_KEY,
+                              SENTINEL_LABEL, SentinelBackgroundTask, discard_image, visible_window)
 from .terrain_fallback import (FALLBACK_PROPERTY, RELIEF_KEY, TEMPORARY_BASE_PROPERTY,
                                TerrainFallback, google_parameters, use_terrain_crs)
 
@@ -83,19 +86,30 @@ class ProjectPickerLayers:
         self.hidden_bases = set()
         self.terrain_status = terrain_status
         self.terrain_watch = TerrainFallback(canvas, self._active_terrain, self._use_relief, self._find_relief)
+        self._sentinel_day = None
+        self._sentinel_status = None
+        self._sentinel_request = None
+        self._sentinel_task = None
+        self._sentinel_image = None
+        self._sentinel_timer = QTimer(canvas)
+        self._sentinel_timer.setSingleShot(True)
+        self._sentinel_timer.setInterval(450)
+        self._sentinel_timer.timeout.connect(self._request_sentinel)
+        canvas.extentsChanged.connect(self._schedule_sentinel)
+        canvas.destinationCrsChanged.connect(self._schedule_sentinel)
 
-    def change_background(self, label, style):
+    def change_background(self, label, style, *, date=None, sentinel_status=None):
         if self.canvas.theme() and style is not None:
             raise ValueError('El lienzo sigue un tema de mapa. Usa «Capas de GIS» o cambia el tema en QGIS.')
         self.restore_background()
         if style is None:
             return
+        if style == SENTINEL_KEY:
+            self._select_sentinel(date, sentinel_status)
+            return
         if style in ('p', RELIEF_KEY):
             use_terrain_crs(self.canvas, self.project)
-        root = self.project.layerTreeRoot()
-        visible = [(node, RELIEF_KEY if node.layer().customProperty(FALLBACK_PROPERTY, False)
-                    else _google_style(node.layer())) for node in root.findLayers()
-                   if node.isVisible() and node.layer() is not None]
+        visible = self._visible_bases()
         matching = next((node.layer() for node, code in visible if code == style), None)
         if matching is None:
             layer = relief_layer(style) if style in RELIEF_SOURCES else google_basemap(label, style)
@@ -110,6 +124,92 @@ class ProjectPickerLayers:
         if style == 'p' and not matching.customProperty(TERRAIN_PROPERTY, False):
             self.terrain_id = matching.id()
             self.terrain_watch.start()
+
+    def _visible_bases(self):
+        root = self.project.layerTreeRoot()
+        return [(node, RELIEF_KEY if node.layer().customProperty(FALLBACK_PROPERTY, False)
+                 else _google_style(node.layer())) for node in root.findLayers()
+                if node.isVisible() and node.layer() is not None]
+
+    def _select_sentinel(self, day, status):
+        try:
+            self._sentinel_day = date.fromisoformat(day).isoformat()
+        except (TypeError, ValueError) as error:
+            raise ValueError('Selecciona una fecha válida de Sentinel-2.') from error
+        self._sentinel_status = status
+        self._request_sentinel()
+
+    def _schedule_sentinel(self):
+        if self._sentinel_day is not None:
+            self._sentinel_timer.start()
+
+    def _notify_sentinel(self, state, message):
+        if self._sentinel_status is not None:
+            self._sentinel_status(state, message)
+
+    def _cancel_sentinel(self):
+        task, self._sentinel_task = self._sentinel_task, None
+        if task is not None:
+            task.cancel()
+
+    def _sentinel_view(self):
+        if self.canvas.theme():
+            raise ValueError('Desactiva el tema de mapa de QGIS para mostrar Sentinel-2.')
+        return visible_window(self.canvas, self.project)
+
+    def _request_sentinel(self):
+        if self._sentinel_day is None:
+            return
+        try:
+            view = self._sentinel_view()
+        except ValueError as error:
+            self._cancel_sentinel()
+            self._sentinel_request = None
+            self._notify_sentinel('unavailable', str(error))
+            return
+        if self._sentinel_request is not None and self._sentinel_request.covers(view):
+            return
+        self._cancel_sentinel()
+        window = self._sentinel_request = view.padded()
+        day = self._sentinel_day
+        task = self._sentinel_task = SentinelBackgroundTask(day, window, self._sentinel_finished)
+        self._notify_sentinel('loading', f'Buscando imágenes Sentinel-2 del {day}…')
+        if not QgsApplication.taskManager().addTask(task):
+            self._sentinel_task = None
+            self._sentinel_request = None
+            self._notify_sentinel('unavailable', 'No se pudo iniciar la consulta de Sentinel-2.')
+
+    def _sentinel_finished(self, task, success):
+        if task is not self._sentinel_task or task.day != self._sentinel_day:
+            return
+        self._sentinel_task = None
+        try:
+            if not task.window.covers(self._sentinel_view()):
+                self._schedule_sentinel()
+                return
+        except ValueError as error:
+            self._sentinel_request = None
+            self._notify_sentinel('unavailable', str(error))
+            return
+        if not success or task.result is None:
+            self._notify_sentinel('unavailable', task.error or 'Consulta de Sentinel-2 cancelada.')
+            return
+        layer = QgsRasterLayer(str(task.result), f'{SENTINEL_LABEL} · {task.day}', 'gdal')
+        if not layer.isValid() or layer.renderer() is None:
+            self._notify_sentinel('unavailable', 'QGIS no pudo abrir la imagen Sentinel-2 descargada.')
+            return
+        layer.renderer().setAlphaBand(4)
+        layer.setAttribution(SENTINEL_ATTRIBUTION)
+        layer.setCustomProperty(SENTINEL_DATE_PROPERTY, task.day)
+        self._remove(self.basemap_id)
+        self._add_basemap(layer)
+        discard_image(self._sentinel_image)
+        self._sentinel_image, task.result = task.result, None
+        for node, style in self._visible_bases():
+            if style:
+                self.hidden_bases.add(node.layerId())
+                node.setItemVisibilityChecked(False)
+        self._notify_sentinel('ready', f'Sentinel-2 · {task.day} (UTC)')
 
     def _add_basemap(self, layer):
         root = self.project.layerTreeRoot()
@@ -205,10 +305,15 @@ class ProjectPickerLayers:
             self.project.removeMapLayer(layer_id)
 
     def restore_background(self):
+        self._sentinel_timer.stop()
+        self._sentinel_day = self._sentinel_status = self._sentinel_request = None
+        self._cancel_sentinel()
         self.terrain_id = None
         self.terrain_watch.stop()
         self._remove(self.basemap_id)
         self.basemap_id = None
+        discard_image(self._sentinel_image)
+        self._sentinel_image = None
         root = self.project.layerTreeRoot()
         for layer_id in self.hidden_bases:
             node = root.findLayer(layer_id)
@@ -218,4 +323,7 @@ class ProjectPickerLayers:
 
     def dispose(self):
         self.restore_background()
+        self.canvas.extentsChanged.disconnect(self._schedule_sentinel)
+        self.canvas.destinationCrsChanged.disconnect(self._schedule_sentinel)
+        self._sentinel_timer.deleteLater()
         self.terrain_watch.deleteLater()

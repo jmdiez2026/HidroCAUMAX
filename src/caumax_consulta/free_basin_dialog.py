@@ -6,9 +6,9 @@ from uuid import uuid4
 import math
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QPoint, QSignalBlocker, QSize, Qt, QTimer, pyqtSignal
+from qgis.PyQt.QtCore import QDate, QPoint, QSignalBlocker, QSize, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QIcon
-from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
+from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog,
                                  QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar,
                                  QSizePolicy, QStyle, QStyleOptionComboBox, QToolButton, QVBoxLayout, QWidget)
 from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsSettings,
@@ -24,6 +24,7 @@ from .free_basin_points import PointSource, check_shp_projection, read_coordinat
 from .free_basin_project_map import ProjectOutletTool, ProjectPickerLayers, google_basemap
 from .locality_search import LocalitySearch
 from .outlet_cartography import CLASSIFICATION_OPTIONS, RELIEF_SOURCES
+from .outlet_sentinel import SENTINEL_ATTRIBUTION, SENTINEL_KEY, SENTINEL_LABEL
 from .storage_layout import results_directory
 from .terrain_fallback import FALLBACK_MESSAGE, FALLBACK_UNAVAILABLE, RELIEF_KEY
 
@@ -34,7 +35,8 @@ BASEMAPS = (('Google Terrain', 'p'), ('Google Road', 'm'),
 
 PROJECT_BASEMAPS = (('Capas de GIS', None), ('Google Satellite', 's'), ('Google Terrain', 'p'),
                     ('Google Hybrid', 'y'), ('Google Road', 'm'),
-                    *((label, key) for key, (label, _) in RELIEF_SOURCES.items()))
+                    *((label, key) for key, (label, _) in RELIEF_SOURCES.items()),
+                    (SENTINEL_LABEL, SENTINEL_KEY))
 D8_CHOICES = (
     ('Supervisado · Resolución adaptativa', 'supervised'),
     ('Oficial MITECO · 25 × 25 m (España)', 'mdd25'),
@@ -135,6 +137,7 @@ class FreeBasinDialog(QDialog):
         self._previous_tool = None
         self._classification_generation = 0
         self._classification_ready = False
+        self._sentinel_generation = 0
         layout = QVBoxLayout(self)
         if project_canvas:
             layout.setContentsMargins(10,8,10,8)
@@ -186,6 +189,8 @@ class FreeBasinDialog(QDialog):
         row.addStretch()
         layout.addLayout(row)
         if project_canvas:
+            self.sentinel_date_row = self._date_controls()
+            layout.addWidget(self.sentinel_date_row)
             step_two = self._add_step(layout, 2, 'Localiza el punto de cierre clicando con el ratón directamente, '
                                       'indicando las coordenadas del punto o cargando un shape de punto.\n'
                                       'Al terminar el delineado se abrirá el Análisis de cuenca, '
@@ -438,6 +443,31 @@ class FreeBasinDialog(QDialog):
         glyph.setPixmap(picker_icon(icon).pixmap(QSize(size,size)))
         for widget in (glyph,label) if icon_first else (label,glyph):
             layout.addWidget(widget)
+
+    def _date_controls(self):
+        controls = QWidget(self)
+        row = QHBoxLayout(controls)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        label = QLabel('Fecha Sentinel-2', controls)
+        today = QDate.currentDate()
+        self.sentinel_date = QDateEdit(today.addDays(-1), controls)
+        self.sentinel_date.setObjectName('HidroCAUMAXFechaSentinel2')
+        self.sentinel_date.setAccessibleName(label.text())
+        self.sentinel_date.setDisplayFormat('dd/MM/yyyy')
+        self.sentinel_date.setDateRange(QDate(2015, 6, 23), today)
+        self.sentinel_date.setCalendarPopup(True)
+        self.sentinel_date.setKeyboardTracking(False)
+        self.sentinel_date.dateChanged.connect(self._change_sentinel_date)
+        label.setBuddy(self.sentinel_date)
+        self.sentinel_notice = QLabel(controls)
+        self.sentinel_notice.setTextFormat(Qt.PlainText)
+        row.addWidget(label)
+        row.addWidget(self.sentinel_date)
+        row.addWidget(self.sentinel_notice)
+        row.addStretch()
+        controls.hide()
+        return controls
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -727,9 +757,21 @@ class FreeBasinDialog(QDialog):
     def _change_background(self, *_):
         style = self.background.currentData()
         if self.project_canvas:
+            self._sentinel_generation += 1
+            sentinel = style == SENTINEL_KEY
+            self.sentinel_date_row.setVisible(sentinel)
             try:
-                self._project_map.change_background(self.background.currentText(), style)
+                if sentinel:
+                    self._show_sentinel_background()
+                else:
+                    self._project_map.change_background(self.background.currentText(), style)
             except ValueError as error:
+                if sentinel:
+                    self.sentinel_notice.setText('Imagen no disponible')
+                    self.sentinel_notice.setToolTip(str(error))
+                    self.attribution.hide()
+                    self.messages.pushWarning('Sentinel-2', str(error))
+                    return
                 with QSignalBlocker(self.background):
                     self.background.setCurrentIndex(0)
                 self._fit_project_dropdowns()
@@ -738,6 +780,8 @@ class FreeBasinDialog(QDialog):
                 style = None
             if style in RELIEF_SOURCES:
                 text = 'Relieve y cartografía © ' + RELIEF_SOURCES[style][1]
+            elif sentinel:
+                text = SENTINEL_ATTRIBUTION
             else:
                 text = 'Mapas © Google y sus proveedores' if style else ''
             self.attribution.setText(text)
@@ -755,6 +799,27 @@ class FreeBasinDialog(QDialog):
         # Keep the old provider alive until canvas.setLayers has detached it.
         del previous_base
 
+    def _change_sentinel_date(self, *_):
+        if self.background.currentData() == SENTINEL_KEY:
+            self._change_background()
+
+    def _show_sentinel_background(self):
+        date = self.sentinel_date.date().toString(Qt.ISODate)
+        generation = self._sentinel_generation
+        self.sentinel_notice.clear()
+        self.sentinel_notice.setToolTip('')
+
+        def status(state, message):
+            if self._disposed or generation != self._sentinel_generation:
+                return
+            labels = {'loading': 'Buscando imágenes…', 'ready': 'Imagen disponible',
+                      'unavailable': 'Imagen no disponible'}
+            self.sentinel_notice.setText(labels.get(state, ''))
+            self.sentinel_notice.setToolTip(message)
+
+        self._project_map.change_background(self.background.currentText(), SENTINEL_KEY, date=date,
+                                            sentinel_status=status)
+
     def _refresh_layers(self):
         if self.project_canvas:
             return
@@ -765,8 +830,10 @@ class FreeBasinDialog(QDialog):
 
     def _terrain_status(self, showing_relief):
         if showing_relief:
+            self._sentinel_generation += 1
             with QSignalBlocker(self.background):
                 self.background.setCurrentIndex(self.background.findData(RELIEF_KEY))
+            self.sentinel_date_row.hide()
             self.attribution.setText('Relieve y cartografía © ' + RELIEF_SOURCES[RELIEF_KEY][1])
         self.messages.pushMessage('HidroCAUMAX', FALLBACK_MESSAGE if showing_relief else FALLBACK_UNAVAILABLE,
                                   level=Qgis.Info if showing_relief else Qgis.Warning, duration=8)
