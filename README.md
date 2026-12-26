@@ -4,12 +4,12 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 [Manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.340**. -->
+<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.341**. -->
 
 ## Novedades de la versión 1.0.5
 
 - En **Cuenca delineado → Morfología avanzada de la cuenca**, **Panel de resultados** pliega la tabla, los estadísticos y la interpretación IA para dar más espacio al mapa y a la gráfica. Al desplegarlo se recupera el ancho del panel y la selección.
-- **Umbral ≥** selecciona los valores iguales o superiores al que indiques. En Altitud, Pendiente D8, TRI de Riley e Hipsometría calcula las hectáreas y el porcentaje de superficie válida sobre la malla de análisis. En Dimensiones selecciona anchuras. En Geomorphons filtra por superficie de cada forma. En Pfafstetter filtra por área o longitud interior, según la métrica elegida. La gráfica, las vistas 2D y 3D y la capa GeoTIFF vinculada reflejan el umbral y conservan el encuadre de QGIS. **Mostrar todo** lo desactiva.
+- **Umbral ≥** selecciona los valores iguales o superiores al que indiques. Al activarlo se limpia la selección anterior de una fila. En Altitud, Pendiente D8, TRI de Riley e Hipsometría calcula las hectáreas y el porcentaje de superficie válida sobre la malla de análisis. En Dimensiones selecciona anchuras. En Geomorphons filtra por superficie de cada forma. En Pfafstetter filtra por área o longitud interior, según la métrica elegida. La gráfica, las vistas 2D y 3D y la capa GeoTIFF vinculada reflejan el umbral y conservan el encuadre de QGIS. **Mostrar todo** lo desactiva.
 - **Exportar Excel** guarda la tabla, la gráfica editable y la imagen de la cuenca en una hoja del archivo **.xlsx**. **Guardar imagen** guarda el mapa 2D o 3D como PNG con el triple de píxeles por lado. Al elegir un **MDT de exportación** de 25 o 5 m más fino, se recalcula la morfología, tabla, gráfica e imagen a la resolución seleccionada antes de guardar.
 - En **Cuenca delineado → Morfología avanzada de la cuenca → Fondo → Sentinel-2**, la fecha de referencia admite **Antes** y **Después** (15 y 0 días al empezar). **Imagen** ofrece las adquisiciones UTC de la zona visible en 2D o 3D. La lista se actualiza al cambiar el intervalo o la vista y conserva la fecha elegida mientras esté disponible.
 
@@ -173,7 +173,7 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-<!-- La versión v1.0.340 se distribuye -->
+<!-- La versión v1.0.341 se distribuye -->
 El complemento se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
@@ -181,12 +181,12 @@ El complemento se distribuye en el canal **estable** (`experimental=False`). El 
 Si ya usas HidroCAUMAX, pulsa **Actualizar** en su barra de herramientas de QGIS. El complemento oficial CAUMAX se instala y administra por separado.
 
 <!--
-Descargas de la versión **v1.0.340**:
+Descargas de la versión **v1.0.341**:
 -->
 **Descargas para la versión 1.0.5**
 
 - [Instalador de Windows con desinstalador (1.0.292)](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.292/HidroCAUMAX_v1_0_292_Setup.exe).
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.340/HidroCAUMAX_v1_0_340.zip).
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.341/HidroCAUMAX_v1_0_341.zip).
 
 **Instalación y desinstalación en Windows**
 
@@ -272,7 +272,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.340
+python scripts/build_release.py --output dist --tag v1.0.341
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -280,8 +280,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_340.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.340 --reuse-zip dist/HidroCAUMAX_v1_0_340.zip --installer dist/HidroCAUMAX_v1_0_340_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_341.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.341 --reuse-zip dist/HidroCAUMAX_v1_0_341.zip --installer dist/HidroCAUMAX_v1_0_341_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

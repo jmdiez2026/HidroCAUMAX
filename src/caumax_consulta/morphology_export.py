@@ -30,6 +30,8 @@ def _choose_resolution(dialog, active, finer):
         check.setChecked(index == 0)
         layout.addWidget(check)
     buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, prompt)
+    buttons.button(QDialogButtonBox.Ok).setText('Aceptar')
+    buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
     buttons.accepted.connect(prompt.accept)
     buttons.rejected.connect(prompt.reject)
     layout.addWidget(buttons)
@@ -216,11 +218,18 @@ class MorphologyExport:
                 headers, rows, charts = data
                 charts = tuple(replace(chart, title=f'{chart.title} · MDT {view.analysis.cell_width:g} m')
                                for chart in charts)
+                decimals = {}
+                for index, label in enumerate(headers):
+                    if label == '% válido' or label.endswith('(%)'):
+                        decimals[index] = 2
+                    elif label.startswith('Área ') and label.endswith(('(ha)', '(m²)', '(km²)')):
+                        decimals[index] = 3
                 payload = QBuffer()
                 if not payload.open(QIODevice.WriteOnly) or not image.save(payload, 'PNG'):
                     raise OSError('No se pudo codificar la imagen de la cuenca.')
                 export_workbook(destination, headers, rows, charts,
-                                image=(bytes(payload.data()), image.width(), image.height()))
+                                image=(bytes(payload.data()), image.width(), image.height()),
+                                column_decimals=decimals)
             else:
                 output = QSaveFile(str(destination))
                 if not output.open(QIODevice.WriteOnly):

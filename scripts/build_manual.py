@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.340'
+REVISION = '1.0.341'
 REVIEW_DATE = '26/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -886,7 +886,7 @@ ADDITIONS.append(('Umbrales y exportaciones de morfología', [
     Image(str(FIGURES / 'morfologia-umbrales.png'), width=415, height=415 * 900 / 1430),
     para('<para align="center">Palencia · desde 1150 m se resaltan en amarillo claro 3364,375 ha, el 61,33 % de la superficie válida.</para>', 'small'),
     para('1. Consulta una superficie o un elemento', 'h2'),
-    para('Marca <b>Umbral ≥</b> e indica el valor. En <b>Altitud</b>, <b>Pendiente D8</b>, <b>TRI de Riley</b> e <b>Hipsometría</b> se comparan las celdas del MDT de análisis. El resumen da hectáreas y porcentaje de superficie válida. La amplitud de las clases es independiente del umbral.'),
+    para('Marca <b>Umbral ≥</b> e indica el valor. Al activarlo se limpia la selección de un intervalo. En <b>Altitud</b>, <b>Pendiente D8</b>, <b>TRI de Riley</b> e <b>Hipsometría</b> se comparan las celdas del MDT de análisis. El resumen da hectáreas y porcentaje de superficie válida. La amplitud de clase es independiente.'),
     para('En <b>Dimensiones</b>, el umbral compara anchuras. En <b>Geomorphons</b>, elige la superficie o el porcentaje válido por forma. En <b>Pfafstetter · MITECO</b>, elige el área de subcuenca o la longitud de cauce dentro de la divisoria.'),
     para('La gráfica marca el umbral y las vistas 2D y 3D resaltan la selección, también en el GeoTIFF vinculado. QGIS conserva el encuadre. Pulsa <b>Mostrar todo</b> para desactivar el umbral.'),
     para('En <b>Fondo → Sentinel-2</b>, <b>Antes</b> y <b>Después</b> empiezan en 15 y 0 días. <b>Imagen</b> lista las fechas UTC de la zona visible y conserva la selección mientras siga disponible. El límite es de 90 días, incluida la fecha elegida.'),

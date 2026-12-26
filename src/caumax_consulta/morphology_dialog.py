@@ -737,7 +737,7 @@ class MorphologyDialog(QDialog):
         return super().eventFilter(obj,event)
 
     def preview_row(self,row):
-        if row is not None and not 0 <= row < self.table.rowCount():
+        if row is not None and (self.threshold_filter.active or not 0 <= row < self.table.rowCount()):
             row = None
         if row == self.hovered:
             return

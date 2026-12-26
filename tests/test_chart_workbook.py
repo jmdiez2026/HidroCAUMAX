@@ -52,9 +52,31 @@ class ChartWorkbookTests(unittest.TestCase):
             export_workbook(path, self.headers, self.rows, self.charts)
             self.assert_linked_charts(path)
             with ZipFile(path) as book:
+                self.assertNotIn('xl/styles.xml', book.namelist())
                 sheet = ET.fromstring(book.read('xl/worksheets/sheet1.xml'))
                 self.assertEqual(sheet.find(".//{*}c[@r='B3']/{*}v").text, '55.125')
                 self.assertEqual(sheet.find(".//{*}c[@r='A1']/{*}is/{*}t").text, self.headers[0])
+
+    @unittest.skipIf(load_workbook is None, 'Validación opcional con openpyxl')
+    def test_column_decimals_center_headers_and_keep_full_precision_in_cells_and_chart(self):
+        headers = ('Intervalo (m)', 'Área (ha)', '% válido')
+        rows = [('1100 – 1150', 1391.25, 25.360585139107254), ('1150 – 1200', 1006.3125, 18.3437008681386)]
+        chart = Chart('Altitud', headers[0], headers[2], (Series('% válido', 0, 2),), kind='bar')
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'Altitud.xlsx'
+            export_workbook(path, headers, rows, (chart,), column_decimals={1: 3, 2: 2})
+            book = load_workbook(path)
+            self.addCleanup(book.close)
+            sheet = book.active
+            for row in sheet.rows:
+                self.assertIsNone(row[0].alignment.horizontal)
+                self.assertEqual([cell.alignment.horizontal for cell in row[1:]], ['center', 'center'])
+            self.assertEqual(sheet['B3'].number_format, '0.000')
+            self.assertEqual(sheet['C2'].number_format, '0.00')
+            self.assertEqual(list(sheet.values)[1:], rows)
+            values = sheet._charts[0].series[0].val.numRef
+            self.assertEqual(values.f, 'Datos!$C$2:$C$3')
+            self.assertEqual([point.v for point in values.numCache.pt], [row[2] for row in rows])
 
     def test_scatter_can_start_after_text_and_general_indicators(self):
         headers = ('Indicador', 'Distancia (m)', 'Anchura (m)')

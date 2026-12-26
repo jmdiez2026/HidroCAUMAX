@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
 from qgis.PyQt.QtGui import QColor, QImage
@@ -78,9 +79,11 @@ class MorphologyImageExportTests(unittest.TestCase):
             self.assertTrue(path.is_file())
             self.assertEqual(prepare.call_args.args[2], 5)
             with ZipFile(path) as workbook:
-                sheet = workbook.read('xl/worksheets/sheet1.xml').decode()
+                sheet = ElementTree.fromstring(workbook.read('xl/worksheets/sheet1.xml'))
+                cell = sheet.find('.//{*}c[@r="B2"]')
+                self.assertIsNotNone(cell.get('s'))
                 area = fields[0].area[0]/10000
-                self.assertIn(f'<c r="B2"><v>{float(area)}</v></c>', sheet)
+                self.assertEqual(float(cell.find('{*}v').text), area)
                 self.assertIn('MDT 5 m', workbook.read('xl/charts/chart1.xml').decode())
             self.assertEqual(original, (view.zoom, view.offset, view.angle, view.tilt, view.roll,
                                        d.analysis, d.display_terrain, d._active_terrain_resolution()))

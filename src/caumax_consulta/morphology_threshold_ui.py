@@ -59,7 +59,7 @@ class MorphologyThreshold(QWidget):
         self.spin = spin
         self.check = QCheckBox('Umbral ≥', self)
         self.check.setToolTip('Resalta los valores mayores o iguales al umbral.')
-        self.check.toggled.connect(self.refresh)
+        self.check.toggled.connect(self._toggle)
         self.spin.setAccessibleName('Valor del umbral de morfología')
         self.spin.setMaximumWidth(110)
         self.spin.valueChanged.connect(self._change_value)
@@ -94,6 +94,18 @@ class MorphologyThreshold(QWidget):
             self._task.cancel()
             self._task = None
         self._signature = None
+
+    def _toggle(self, checked):
+        if checked:
+            d = self.dialog
+            d.preview_row(None)
+            if d.selected >= 0 or d.dimension_row >= 0:
+                d.legend.setText('Pulsa el mapa, la gráfica o la tabla para seleccionar.')
+            with QSignalBlocker(d.table):
+                d.table.clearSelection()
+                d.table.setCurrentItem(None)
+            d.selected = d.dimension_row = -1
+        self.refresh()
 
     def refresh(self, *_):
         d = self.dialog

@@ -1,5 +1,8 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado → Morfología avanzada de la cuenca**, activar **Umbral ≥** limpia la selección de una fila y su resaltado al pasar el puntero. El mapa y la gráfica muestran los elementos que cumplen el umbral.
+- La hoja de **Exportar Excel** centra las columnas de superficie y porcentaje. Las presenta con tres y dos decimales respectivamente y conserva la precisión de las celdas que alimentan la gráfica.
+
 - En **Cuenca delineado → Morfología avanzada de la cuenca**, **Panel de resultados** pliega la tabla, los estadísticos y la interpretación IA. **Umbral ≥** mide las superficies en Altitud, Pendiente D8, TRI e Hipsometría, selecciona anchuras en Dimensiones y filtra Geomorphons y Pfafstetter por la métrica activa. La selección se refleja en la gráfica, las vistas 2D y 3D y el GeoTIFF vinculado a QGIS conservando el encuadre.
 - **Exportar Excel** reúne la tabla, la gráfica editable y la imagen en una hoja. **Guardar imagen** exporta la vista en PNG con el triple de píxeles por lado. Elegir un MDT de exportación más fino de 25 o 5 m recalcula la morfología, tabla, gráfica e imagen a la resolución seleccionada antes de guardar.
 - En **Cuenca delineado → Morfología avanzada de la cuenca → Fondo → Sentinel-2**, la fecha de referencia admite **Antes** y **Después** (15 y 0 días al empezar). **Imagen** ofrece las adquisiciones UTC de la zona visible en 2D o 3D. La lista se actualiza al cambiar el intervalo o la vista y conserva la fecha elegida mientras esté disponible.

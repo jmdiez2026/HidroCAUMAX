@@ -70,9 +70,41 @@ def _relationships(items):
         for i, (kind, target) in enumerate(items, 1)) + '</Relationships>')
 
 
-def _worksheet(headers, rows, *, with_map=False):
+def _column_styles(column_decimals, column_count):
+    """Return worksheet style attributes and a minimal, optional Excel style sheet."""
+    styles = [''] * column_count
+    if not column_decimals:
+        return styles, None
+    formats = {}
+    for column, places in column_decimals.items():
+        if type(column) is not int or not 0 <= column < column_count:
+            raise ValueError('La columna de formato está fuera de la tabla.')
+        if type(places) is not int or not 0 <= places <= 15:
+            raise ValueError('Excel admite de 0 a 15 decimales en este formato.')
+        index = formats.setdefault(places, len(formats) + 1)
+        styles[column] = f' s="{index}"'
+    # Custom number formats start at 164. Inline text uses just the alignment.
+    numbers, cells = [], []
+    for places, index in formats.items():
+        code = '0.' + '0' * places if places else '0'
+        numbers.append(f'<numFmt numFmtId="{163 + index}" formatCode="{code}"/>')
+        cells.append(f'<xf numFmtId="{163 + index}" fontId="0" fillId="0" borderId="0" xfId="0" '
+                     'applyNumberFormat="1" applyAlignment="1"><alignment horizontal="center"/></xf>')
+    xml = (f'<styleSheet xmlns="{_SHEET}"><numFmts count="{len(numbers)}">{"".join(numbers)}</numFmts>'
+           '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>'
+           '<fills count="2"><fill><patternFill patternType="none"/></fill>'
+           '<fill><patternFill patternType="gray125"/></fill></fills>'
+           '<borders count="1"><border/></borders>'
+           '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+           f'<cellXfs count="{len(cells) + 1}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+           f'{"".join(cells)}</cellXfs>'
+           '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
+    return styles, xml
+
+
+def _worksheet(headers, rows, styles, *, with_map=False):
     head = ''.join(
-        f'<c r="{_column(i)}1" t="inlineStr"><is><t>{escape(title)}</t></is></c>'
+        f'<c r="{_column(i)}1"{styles[i]} t="inlineStr"><is><t>{escape(title)}</t></is></c>'
         for i, title in enumerate(headers))
     body = []
     widths = [max(17, len(title) + 2) for title in headers]
@@ -81,10 +113,10 @@ def _worksheet(headers, rows, *, with_map=False):
         for i, value in enumerate(row):
             if isinstance(value, str):
                 widths[i] = max(widths[i], len(value) + 2)
-                cells.append(f'<c r="{_column(i)}{row_index}" t="inlineStr">'
+                cells.append(f'<c r="{_column(i)}{row_index}"{styles[i]} t="inlineStr">'
                              f'<is><t xml:space="preserve">{escape(value)}</t></is></c>')
             elif (number := _number(value)) is not None:
-                cells.append(f'<c r="{_column(i)}{row_index}"><v>{number}</v></c>')
+                cells.append(f'<c r="{_column(i)}{row_index}"{styles[i]}><v>{number}</v></c>')
         body.append(f'<row r="{row_index}">{"".join(cells)}</row>')
     columns = ''.join(f'<col min="{i}" max="{i}" width="{min(52, width)}" customWidth="1"/>'
                       for i, width in enumerate(widths, 1))
@@ -222,8 +254,11 @@ def _drawing(chart_column, charts, image=None):
             f'{"".join(frames)}</xdr:wsDr>')
 
 
-def write_xlsx(path, headers, rows, charts, *, image=None):
-    """Write editable charts and an optional (PNG bytes, width px, height px) map."""
+def write_xlsx(path, headers, rows, charts, *, image=None, column_decimals=None):
+    """Write editable charts and an optional (PNG bytes, width px, height px) map.
+
+    column_decimals maps zero-based column indices to displayed decimal places.
+    """
     if not rows or len(rows) > 1048575:
         raise ValueError('Excel admite de 1 a 1048575 filas de datos por hoja.')
     png_type = ''
@@ -238,6 +273,11 @@ def write_xlsx(path, headers, rows, charts, *, image=None):
         '/xl/drawings/drawing1.xml': 'drawing',
         **{f'/xl/charts/chart{i}.xml': 'drawingml.chart' for i in range(1, len(charts) + 1)},
     }
+    styles, style_sheet = _column_styles(column_decimals, len(headers))
+    workbook_links = [('worksheet', 'worksheets/sheet1.xml')]
+    if style_sheet:
+        content_types['/xl/styles.xml'] = 'spreadsheetml.styles'
+        workbook_links.append(('styles', 'styles.xml'))
     types = ''.join(f'<Override PartName="{part}" ContentType="application/vnd.openxmlformats-officedocument.{kind}+xml"/>'
                     for part, kind in content_types.items())
     with ZipFile(path, 'w', compression=ZIP_DEFLATED) as book:
@@ -249,8 +289,10 @@ def write_xlsx(path, headers, rows, charts, *, image=None):
         book.writestr('xl/workbook.xml', f'<workbook xmlns="{_SHEET}" xmlns:r="{_REL}">'
                       '<bookViews><workbookView/></bookViews><sheets>'
                       '<sheet name="Datos" sheetId="1" r:id="rId1"/></sheets></workbook>')
-        book.writestr('xl/_rels/workbook.xml.rels', _relationships((('worksheet', 'worksheets/sheet1.xml'),)))
-        book.writestr('xl/worksheets/sheet1.xml', _worksheet(headers, rows, with_map=image is not None))
+        book.writestr('xl/_rels/workbook.xml.rels', _relationships(workbook_links))
+        if style_sheet:
+            book.writestr('xl/styles.xml', style_sheet)
+        book.writestr('xl/worksheets/sheet1.xml', _worksheet(headers, rows, styles, with_map=image is not None))
         book.writestr('xl/worksheets/_rels/sheet1.xml.rels', _relationships((('drawing', '../drawings/drawing1.xml'),)))
         book.writestr('xl/drawings/drawing1.xml', _drawing(len(headers) + 1, charts, image))
         links = [('chart', f'../charts/chart{i}.xml') for i in range(1, len(charts) + 1)]
@@ -328,7 +370,7 @@ def _convert_xls(source, destination):
         raise OSError('No se pudo convertir el libro a XLS 97-2003. Puedes guardarlo en formato XLSX.')
 
 
-def export_workbook(destination, headers, rows, charts, *, image=None):
+def export_workbook(destination, headers, rows, charts, *, image=None, column_decimals=None):
     """Atomically publish a complete file and leave an existing export on errors."""
     destination = Path(destination).absolute()
     is_xls = destination.suffix.lower() == '.xls'
@@ -336,7 +378,7 @@ def export_workbook(destination, headers, rows, charts, *, image=None):
         raise ValueError('El gráfico supera el límite de filas de XLS. Guárdalo en formato XLSX.')
     with TemporaryDirectory(prefix='.hidrocaumax-excel-', dir=destination.parent) as folder:
         source = Path(folder) / 'grafico.xlsx'
-        write_xlsx(source, headers, rows, charts, image=image)
+        write_xlsx(source, headers, rows, charts, image=image, column_decimals=column_decimals)
         completed = source
         if is_xls:
             completed = source.with_suffix('.xls')
