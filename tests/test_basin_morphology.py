@@ -34,7 +34,22 @@ class MorphologyTests(unittest.TestCase):
         flat = _distribution('Cota','m',np.ones_like(values),valid,None,25.,2)
         self.assertEqual(flat.area.tolist(),[125.])
         self.assertEqual(flat.deviation,0.)
+        self.assertEqual(flat.statistics.median, 1.)
         self.assertIsNone(_distribution('Cota','m',values,valid & False,None,25.,1))
+
+    def test_native_statistics_do_not_depend_on_classes_or_display_sampling(self):
+        values = np.array([[20., 0., np.nan], [30., 10., -9999.]])
+        weights = np.array([[7, 1, 50], [1, 1, 1000]])
+        valid = np.isfinite(values) & (values != -9999.)
+        field = _distribution('Altitud', 'm', values, valid, weights, 25., 2, 50.)
+        self.assertEqual(field.image.tolist(), [[1, 0]])
+        self.assertEqual(field.area.tolist(), [10.])
+        stats = field.statistics
+        self.assertEqual((stats.minimum, stats.maximum, stats.mean), (0., 30., 18.))
+        np.testing.assert_allclose((stats.p25, stats.median, stats.p90), (12.5, 18.75, 28.75))
+        plain = _distribution('Altitud', 'm', values, valid, None, 25., 1).statistics
+        self.assertEqual((plain.minimum, plain.maximum, plain.mean), (0., 30., 15.))
+        self.assertEqual((plain.p25, plain.median, plain.p90), (7.5, 15., 27.))
 
     def test_strahler_y_has_two_first_order_streams_and_one_second_order(self):
         directions = np.array([[2,0,8],[0,4,0],[0,0,0]],dtype='uint8')

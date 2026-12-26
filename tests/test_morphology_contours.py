@@ -1,4 +1,5 @@
 """Sampled contour geometry, safety bounds and reuse across view transforms."""
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -8,6 +9,7 @@ from qgis.PyQt.QtCore import QRectF, Qt
 from qgis.PyQt.QtGui import QImage, QPainter
 
 from caumax_consulta import morphology_contours as contours
+from caumax_consulta.morphology_charts import paint_layers
 from caumax_consulta.morphology_relief import Terrain
 
 
@@ -44,6 +46,33 @@ class MorphologyContourTests(unittest.TestCase):
                           for line in result.minor)
         np.testing.assert_allclose(sections, [(0, 3/8), (5/8, 1)])
         np.testing.assert_equal(z, original)
+
+    def test_map_and_perspective_use_the_contour_terrain_extent(self):
+        display = terrain(np.tile(np.arange(6) * 10 + 5, (8, 1)))
+        lines = contours.build_contours(display, 30)
+        self.assertEqual(lines.extent, display.extent)
+        # The visual terrain extends asymmetrically beyond the active basin.
+        # Its 30 m contour runs at easting 410072, from northing 4413096
+        # down to 4413000. At 2 px/m this gives x=136 and y=16..208.
+        extent = (410024., 4413024., 410084., 4413084.)
+        field = SimpleNamespace(name='Altitud', area=[3600.], image=np.ones((2, 2), np.uint8))
+        for perspective in (False, True):
+            with self.subTest(perspective=perspective):
+                original = None if perspective else Terrain(extent, None, None)
+                data = SimpleNamespace(extent=extent, terrain=original, outline=(), outlet=extent[:2])
+                image = QImage(240, 240, QImage.Format_ARGB32)
+                image.fill(Qt.transparent)
+                painter = QPainter(image)
+                try:
+                    paint_layers(painter, QRectF(40, 40, 120, 120), data, field, False, False, -1,
+                                 None, contours=lines, perspective=perspective)
+                finally:
+                    painter.end()
+                for y in (20, 200):
+                    self.assertGreater(image.pixelColor(136, y).alpha(), 0)
+                    self.assertEqual(image.pixelColor(100, y).alpha(), 0)
+                for y in (8, 216):
+                    self.assertEqual(image.pixelColor(136, y).alpha(), 0)
 
     def test_scaled_and_translated_drawing_and_painter_state(self):
         z = np.tile(np.arange(6) * 10 + 5, (8, 1))

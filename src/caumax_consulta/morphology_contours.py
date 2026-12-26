@@ -13,7 +13,9 @@ from .contour_levels import _levels, _NODATA
 
 @dataclass
 class Contours:
+    """Paths normalized to the visual terrain, independent of the analysis grid."""
     interval: float
+    extent: tuple
     minor: list
     major: list
     labels: dict
@@ -39,7 +41,8 @@ def _check_density(z, valid, levels, minimum):
         raise ValueError('Demasiadas líneas para la vista del MDT. Aumenta la equidistancia.')
 
 
-def _paths(z, valid, levels, interval):
+def _paths(terrain, valid, levels, interval):
+    z = terrain.heights
     rows, cols = z.shape
     raster = gdal.GetDriverByName('MEM').Create('', cols, rows, 1, gdal.GDT_Float64)
     # Positive Y down, normalized to the outer edges of the terrain rectangle.
@@ -58,7 +61,7 @@ def _paths(z, valid, levels, interval):
     if layer.GetFeatureCount() > 10_000:
         raise ValueError('Demasiadas curvas discontinuas. Aumenta la equidistancia.')
     simplify = getattr(ogr, 'GetGEOSVersionMajor', lambda: 0)() > 0
-    result = Contours(interval, [], [], {})
+    result = Contours(interval, tuple(terrain.extent), [], [], {})
     for feature in layer:
         elevation = feature.GetField(0)
         major = round(elevation / interval) % 5 == 0
@@ -100,7 +103,7 @@ def build_contours(terrain, interval):
         raise ValueError('No hay curvas de nivel con esa equidistancia en la vista del MDT.')
     _check_density(z, valid, levels, minimum)
     try:
-        return _paths(z, valid, levels, interval)
+        return _paths(terrain, valid, levels, interval)
     except RuntimeError as error:
         raise ValueError('GDAL no ha podido generar las curvas de nivel.') from error
 

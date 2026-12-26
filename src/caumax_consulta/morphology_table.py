@@ -31,8 +31,9 @@ class MorphologyTable(QTableWidget):
 class MorphologyResultsTable(QTableWidget):
     """Keep the viewer's spare width for the map and chart until a manual drag."""
 
-    def __init__(self, splitter):
-        super().__init__(splitter)
+    def __init__(self, splitter, parent=None):
+        super().__init__(parent or splitter)
+        self._splitter = splitter
         self._manual_width = False
         self.horizontalHeader().setResizeContentsPrecision(-1)
         splitter.setStretchFactor(0, 1)
@@ -63,7 +64,7 @@ class MorphologyResultsTable(QTableWidget):
         width += 2 * self.frameWidth() + self.verticalScrollBar().sizeHint().width()
         if not self.verticalHeader().isHidden():
             width += self.verticalHeader().sizeHint().width()
-        splitter = self.parentWidget()
+        splitter = self._splitter
         splitter.setSizes([max(1, splitter.width() - splitter.handleWidth() - width), width])
 
 

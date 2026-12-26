@@ -155,7 +155,7 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
             _draw_mask(p,rect,(field.image>0)&(data.elevations>=above),highlight)
     if contours is not None:
         from .morphology_contours import draw_contours
-        bounds = mapped_rect(data.terrain.extent,rect,scale,((west+east)/2,(south+north)/2))
+        bounds = mapped_rect(contours.extent,rect,scale,((west+east)/2,(south+north)/2))
         draw_contours(p,bounds,contours,basin_rect=rect,perspective=perspective)
     if network and result:
         for i,row in enumerate(result.rows):
@@ -193,7 +193,11 @@ def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle
     field = field or data.distributions[0]
     if backdrop:
         p.fillRect(QRectF(box.right()-36,box.top()+4,30,46),QColor(255,255,255,215))
-        p.fillRect(QRectF(box.left(),box.bottom()-40,box.width(),40),QColor(255,255,255,225))
+        y = box.bottom()-40
+        shade = QColor(255,255,255,225)
+        p.fillRect(QRectF(box.left(),y,min(170.,box.width()*.5),40),shade)
+        legend_width = box.width()*.44
+        p.fillRect(QRectF(box.right()-legend_width,y,legend_width,40),shade)
     _font(p,12,True)
     p.drawText(QRectF(box.right()-34,box.top()+6,26,19),Qt.AlignCenter,'N')
     p.setPen(QPen(QColor(_INK),2))
@@ -275,27 +279,44 @@ def axis_ticks(low,high,target):
     return ticks,suffix,step
 
 
-def _axes(p,box,rect,x_range,y_range,x_title,y_title,network,count):
+def _axes(p,box,x_range,y_range,x_title,y_title,categorical,count):
     left,right = x_range
     bottom,top = y_range
+    _font(p,12,True)
+    title_height = p.fontMetrics().height()
+    _font(p,11)
+    metrics = p.fontMetrics()
+    tick_height = metrics.height()
+    top_margin = tick_height/2+2
+    bottom_margin = tick_height+title_height+8
+    yticks,yunit,ystep = axis_ticks(bottom,top,(box.height()-top_margin-bottom_margin)/(tick_height+4))
+    y_width = max((metrics.horizontalAdvance(label) for _,label in yticks),default=0)
+    rect = box.adjusted(title_height+y_width+12,top_margin,-8,-bottom_margin)
+
     def x(v):
         return rect.left()+rect.width()*(v-left)/(right-left)
     def y(v):
         return rect.bottom()-rect.height()*(v-bottom)/(top-bottom)
-    _font(p,11)
-    if network:
-        xstep = max(1,math.ceil(count*38/rect.width()))
+    if categorical:
+        width = metrics.horizontalAdvance(str(count))+10
+        xstep = max(1,math.ceil(count*width/rect.width()))
         xticks,xunit = [(i,str(i)) for i in range(1,count+1,xstep)],''
     else:
-        density = rect.width()/44
+        density = rect.width()/29
         xticks,xunit,xstep = axis_ticks(left,right,density)
-        width = max(p.fontMetrics().horizontalAdvance(label) for _,label in xticks)+10
+        width = max((metrics.horizontalAdvance(label) for _,label in xticks),default=0)+8
         if width > rect.width()*xstep/(right-left):
-            xticks,xunit,xstep = axis_ticks(left,right,rect.width()/(width*1.3))
-    yticks,yunit,ystep = axis_ticks(bottom,top,rect.height()/25)
+            xticks,xunit,xstep = axis_ticks(left,right,rect.width()/(width*1.2))
     for ticks,step,low,high,horizontal in ((xticks,xstep,left,right,True),
                                             (yticks,ystep,bottom,top,False)):
+        last_right = box.left()-4
         for value,label in ticks:
+            if horizontal:
+                w = metrics.horizontalAdvance(label)
+                cx = min(box.right()-w/2-2,x(value))
+                if cx-w/2 < last_right+4:
+                    continue
+                last_right = cx+w/2
             p.setPen(QPen(QColor('#dce7ea'),.8))
             if horizontal:
                 p.drawLine(QPointF(x(value),rect.top()),QPointF(x(value),rect.bottom()))
@@ -303,17 +324,17 @@ def _axes(p,box,rect,x_range,y_range,x_title,y_title,network,count):
                 p.drawLine(QPointF(rect.left(),y(value)),QPointF(rect.right(),y(value)))
             p.setPen(QColor(_INK))
             if horizontal:
-                cx = min(box.right()-p.fontMetrics().horizontalAdvance(label)/2-2,x(value))
-                p.drawText(QRectF(cx-50,rect.bottom()+5,100,15),Qt.AlignCenter,label)
+                p.drawText(QRectF(cx-w/2-1,rect.bottom()+4,w+2,tick_height),Qt.AlignCenter,label)
             else:
-                p.drawText(QRectF(box.left()+16,y(value)-8,rect.left()-box.left()-24,16),
+                p.drawText(QRectF(rect.left()-y_width-6,y(value)-tick_height/2,y_width,tick_height),
                            Qt.AlignVCenter|Qt.AlignRight,label)
         p.setPen(QPen(QColor('#668291'),1))
-        if horizontal and network:
+        if horizontal and categorical:
             for value,_ in ticks:
                 p.drawLine(QPointF(x(value),rect.bottom()),QPointF(x(value),rect.bottom()+5))
             continue
-        divisions = 5
+        displayed_step = abs(int(ticks[1][1])-int(ticks[0][1])) if len(ticks)>1 else 1
+        divisions = 5 if displayed_step%5==0 else 2 if displayed_step%2==0 else 1
         for i in range(math.ceil(low/step*divisions-1e-8),math.floor(high/step*divisions+1e-8)+1):
             value = i*step/divisions
             length = 5 if i%divisions==0 else 2
@@ -323,16 +344,17 @@ def _axes(p,box,rect,x_range,y_range,x_title,y_title,network,count):
                 p.drawLine(QPointF(rect.left()-length,y(value)),QPointF(rect.left(),y(value)))
     p.drawPolyline(QPolygonF([rect.topLeft(),rect.bottomLeft(),rect.bottomRight()]))
     _font(p,12,True)
-    p.drawText(QRectF(rect.left(),rect.bottom()+20,rect.width(),19),Qt.AlignCenter,x_title+xunit)
+    p.drawText(QRectF(rect.left(),rect.bottom()+tick_height+5,rect.width(),title_height),
+               Qt.AlignCenter,x_title+xunit)
     p.save()
-    p.translate(box.left()+10,rect.center().y())
+    p.translate(box.left()+title_height/2+2,rect.center().y())
     p.rotate(-90)
     title = y_title+yunit
     while p.fontMetrics().horizontalAdvance(title)>rect.height()+10 and p.font().pixelSize()>8:
         _font(p,p.font().pixelSize()-1,True)
-    p.drawText(QRectF(-rect.height()/2-8,-10,rect.height()+16,20),Qt.AlignCenter,title)
+    p.drawText(QRectF(-rect.height()/2-8,-title_height/2,rect.height()+16,title_height),Qt.AlignCenter,title)
     p.restore()
-    return x,y
+    return rect,x,y
 
 
 def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, metric='', *,
@@ -343,7 +365,6 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
         p.fillRect(box,QColor('white'))
         highlight = _highlight_color(highlight_opacity)
         show_selection = highlight.alpha() > 0
-        rect = box.adjusted(64,14,-20,-40)
         network = mode==MODE
         forms = mode==GEOMORPHONS
         bars = network or field is not None
@@ -397,7 +418,7 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
             left,right = field.edges[0],field.edges[-1]
             x_title = field.name+' ('+field.unit+')'
             y_title = 'Área válida (%)' if metric in ('','% válido') else metric
-        if not len(values) or rect.isEmpty():
+        if not len(values) or box.width()<100 or box.height()<65:
             _font(p,11)
             p.drawText(box,Qt.AlignCenter|Qt.TextWordWrap,error)
             return None
@@ -413,7 +434,7 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
                 lower -= margin
         else:
             top += (top-lower)*.04
-        x,y = _axes(p,box,rect,(left,right),(lower,top),x_title,y_title,network or forms,len(values))
+        rect,x,y = _axes(p,box,(left,right),(lower,top),x_title,y_title,network or forms,len(values))
         if not bars:
             points = [QPointF(x(t),y(v)) for t,v in zip(xs,values)]
             p.setPen(QPen(QColor('#007a80'),2))

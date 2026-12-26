@@ -1,15 +1,17 @@
-"""Linked morphology preview and opt-in interpretation with a local network double."""
+"""Automatic morphology interpretation with a local network double."""
 import json
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import numpy as np
 from qgis.core import QgsApplication
-from qgis.PyQt.QtWidgets import QCheckBox, QComboBox, QDialog, QPushButton
+from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QCheckBox, QComboBox, QDialog, QVBoxLayout, QWidget
 
 from test_ai_analysis import FakeManager, FakeReply, response
-from caumax_consulta import ai_analysis
+from caumax_consulta import ai_analysis, morphology_ai
 from caumax_consulta.basin_morphology import _distribution
 from caumax_consulta.morphology_ai import MorphologyAI, summary
 from caumax_consulta.pfafstetter import METRICS, MODE, Official
@@ -29,9 +31,11 @@ class MorphologyAITests(unittest.TestCase):
         ai_analysis._NEXT_REQUEST_AT = 0.
         self.addCleanup(ai_analysis._CACHE.clear)
         self.addCleanup(setattr, ai_analysis, '_NEXT_REQUEST_AT', 0.)
+        debounce = patch.object(morphology_ai, '_DEBOUNCE_MS', 20)
+        debounce.start()
+        self.addCleanup(debounce.stop)
         d = self.d = QDialog()
         self.addCleanup(d.deleteLater)
-        d.ai = QPushButton()
         d.mode = QComboBox()
         d.mode.addItems(['Altitud','TRI de Riley','Pendiente D8','Dimensiones','Hipsometría',MODE])
         d.relative = QCheckBox()
@@ -39,6 +43,10 @@ class MorphologyAITests(unittest.TestCase):
         d.plot_metric.addItems(['% válido','Área (ha)','Anchura (m)',*METRICS])
         d.selected = 0
         d.dimension_row = -1
+        d.statistics = (('Mediana', 741., 'm'), ('Percentil 90', 744., 'm'),
+                        ('Percentil 25', 740., 'm'), ('SECRET', 345678., 'm'),
+                        ('Media', 987654., 'SECRET'), ('Máximo', float('nan'), 'm'))
+        d._active_terrain_resolution = lambda: 5
         d.contours = SimpleNamespace(interval=2.5)
         d.analysis = SimpleNamespace(cell_width=2., cell_height=2., touches_boundary=True,
             diagnostics=dict(hypsometric_curve=dict(fraction=[0.,.5,1.], elevation_m=[744.,741.,740.]),
@@ -55,6 +63,17 @@ class MorphologyAITests(unittest.TestCase):
                                 np.ones((2,2),bool),None,4.,1,width=2.)
         self.ai = MorphologyAI(d)
         self.addCleanup(self.ai.stop)
+        results = QWidget(d)
+        QVBoxLayout(d).addWidget(results)
+        QVBoxLayout(results).addWidget(self.ai.panel)
+        d.show()
+
+    def wait(self, predicate):
+        for _ in range(160):
+            if predicate():
+                return
+            QTest.qWait(10)
+        self.fail(self.ai.status.text())
 
     def test_summaries_exclude_coordinates_and_private_details(self):
         d = self.d
@@ -98,26 +117,25 @@ class MorphologyAITests(unittest.TestCase):
             self.assertIn('Fila 2 · área interior 4 m²',text)
             self.assertIn('cauce interior 0 m',text)
         d.selected = 1
-        self.ai.show()
+        self.ai.schedule()
         self.assertEqual(self.manager.requests, [])
-        self.ai.send.click()
-        self.app.processEvents()
+        self.wait(lambda: len(self.manager.requests) == 1)
         payload = json.loads(self.manager.requests[0][1])
-        self.assertIn('Selección · Fila 2',payload['messages'][1]['content'])
+        self.assertIn('Fila 2 · área interior', payload['messages'][1]['content'])
+        self.assertNotIn('Selección ·', payload['messages'][1]['content'])
         for secret in ('SECRET','A123465','M874542','A678052','M148577','345678','987654'):
             self.assertNotIn(secret,json.dumps(payload))
 
-    def test_no_pfafstetter_measurements_disables_submission(self):
+    def test_no_pfafstetter_measurements_prevents_submission(self):
         d = self.d
         d.mode.setCurrentText(MODE)
         d.plot_metric.setCurrentText(METRICS[0])
-        self.ai.show()
         for missing in (None,Official(principal='SECRET')):
             d.data.official = missing
-            self.ai.reset()
-            self.assertFalse(self.ai.send.isEnabled())
-            self.assertFalse(self.ai.preview.toPlainText())
-            self.assertTrue(self.ai.status.text())
+            self.ai.schedule()
+            self.assertFalse(self.ai._debounce.isActive())
+            self.assertFalse(self.ai.answer.toPlainText())
+            self.assertIn('Esperando', self.ai.status.text())
         self.assertEqual(self.manager.requests,[])
 
     def test_many_pfafstetter_rows_still_include_the_selected_small_subbasin(self):
@@ -132,29 +150,35 @@ class MorphologyAITests(unittest.TestCase):
         self.assertIn('Selección · Fila 101 · área interior 4 m²',text)
         self.assertLess(len(text.splitlines()),25)
 
-    def test_consent_exact_preview_and_invalidation(self):
+    def test_panel_automatically_interprets_the_global_summary(self):
         ai = self.ai
-        ai.show()
-        self.app.processEvents()
+        self.assertFalse(ai.panel.isWindow())
+        self.assertIsNot(ai.parent(), self.d)
+        self.assertTrue(ai.answer.isReadOnly())
+        ai.schedule()
+        self.d.plot_metric.setCurrentText('Área (ha)')
+        ai.schedule()
         self.assertEqual(self.manager.requests, [])
-        ai.send.click()
-        self.app.processEvents()
+        self.wait(lambda: len(self.manager.requests) == 1)
         payload = json.loads(self.manager.requests[0][1])
-        self.assertEqual(payload['messages'][1]['content'], ai.preview.toPlainText())
+        text = payload['messages'][1]['content']
+        self.assertEqual(text, summary(self.d, include_selection=False))
+        self.assertIn('Altitud · Área (ha)', text)
+        self.assertIn('MDT de cálculo 2 × 2 m', text)
+        self.assertIn('MDT visual 5 m · solo dibujo', text)
+        self.assertIn('Percentil 90 744 m · Percentil 25 740 m', text)
+        for secret in ('SECRET', '345678', '987654', 'Selección ·'):
+            self.assertNotIn(secret, text)
         self.assertTrue(payload['private'])
         self.manager.reply.buffer.extend(response(json.dumps(
             dict(interpretacion='Una franja ocupa la mayor superficie.', comprobacion='Verifica la cobertura.'))))
         self.manager.reply.finished.emit()
         self.assertIn('Verifica la cobertura.', ai.answer.toPlainText())
         self.d.selected = 1
-        ai.reset()
-        self.assertIn('Selección · 742 a 744 m', ai.preview.toPlainText())
-        self.assertFalse(ai.answer.toPlainText())
+        ai.schedule()
+        self.assertFalse(ai._debounce.isActive())
+        self.assertIn('Verifica la cobertura.', ai.answer.toPlainText())
         self.assertEqual(len(self.manager.requests), 1)
-        self.d.ai.setEnabled(False)
-        ai.reset()
-        self.assertFalse(ai.send.isEnabled())
-        self.assertFalse(ai.preview.toPlainText())
 
     def test_long_histogram_keeps_exact_selection_in_a_short_preview(self):
         x = np.arange(4096, dtype=float).reshape(64, 64) + .5
@@ -166,26 +190,61 @@ class MorphologyAITests(unittest.TestCase):
         self.assertIn('por grupos de intervalos', text)
         self.assertLess(len(text.splitlines()), 25)
 
-    def test_reselection_and_close_cancel_inflight_requests(self):
-        for cancel in (self.ai.reset, self.ai.close, self.ai.stop):
-            self.ai.show()
-            ai_analysis._NEXT_REQUEST_AT = 0.
-            reply = self.manager.reply = FakeReply()
-            self.ai.send.click()
-            self.app.processEvents()
-            self.assertIsNotNone(self.ai.request)
-            cancel()
-            self.assertTrue(reply.aborted)
-            self.assertIsNone(self.ai.request)
-            reply.finished.emit()
-            self.assertFalse(self.ai.answer.toPlainText())
+    def test_a_changed_view_cancels_the_previous_request_and_ignores_late_answers(self):
+        self.ai.schedule()
+        self.wait(lambda: len(self.manager.requests) == 1)
+        first = self.manager.reply
+        self.d._active_terrain_resolution = lambda: 2
+        self.ai.schedule()
+        self.assertTrue(first.aborted)
+        first.buffer.extend(response(json.dumps(
+            dict(interpretacion='Respuesta obsoleta.', comprobacion='Respuesta obsoleta.'))))
+        first.finished.emit()
+        self.assertNotIn('obsoleta', self.ai.answer.toPlainText())
+        self.manager.reply = FakeReply()
+        ai_analysis._NEXT_REQUEST_AT = 0.
+        self.wait(lambda: len(self.manager.requests) == 2)
+        self.assertIn('MDT visual 2 m', json.loads(self.manager.requests[-1][1])['messages'][1]['content'])
+        self.ai.stop()
+        self.assertTrue(self.manager.reply.aborted)
+        self.assertIsNone(self.ai.request)
+        self.assertFalse(self.ai.answer.toPlainText())
+
+    def test_pollinations_rate_limit_retries_the_latest_summary_once(self):
+        ai_analysis._NEXT_REQUEST_AT = time.monotonic() + 10.
+        self.ai.schedule()
+        self.wait(lambda: self.ai.request is not None and self.ai.request._cooldown.isActive())
+        self.assertEqual(len(self.manager.requests), 0)
+        self.assertIn('La mediana', self.ai.answer.toPlainText())
+        self.d._active_terrain_resolution = lambda: 2
+        self.ai.schedule()
+        ai_analysis._NEXT_REQUEST_AT = 0.
+        self.wait(lambda: len(self.manager.requests) == 1)
+        status = self.manager.reply
+        self.manager.reply = FakeReply()
+        status.status = 429
+        status.retry_after = b'1'
+        status.finished.emit()
+        self.wait(lambda: self.ai.request is not None and self.ai.request._cooldown.isActive())
+        self.assertEqual(len(self.manager.requests), 1)
+        retry = self.ai.request
+        ai_analysis._NEXT_REQUEST_AT = 0.
+        retry._cooldown.stop()
+        retry.start()
+        self.assertEqual(len(self.manager.requests), 2)
+        self.assertEqual(self.manager.requests[-1][1], self.manager.requests[0][1])
+        self.manager.reply.status = 429
+        self.manager.reply.finished.emit()
+        self.assertIsNone(self.ai.request)
+        self.assertFalse(self.ai._debounce.isActive())
+        self.assertIn('Lectura local', self.ai.status.text())
+        self.assertIn('La mediana', self.ai.answer.toPlainText())
 
     def test_bad_reply_preserves_local_results(self):
-        self.ai.show()
-        self.ai.send.click()
-        self.app.processEvents()
+        self.ai.schedule()
+        self.wait(lambda: len(self.manager.requests) == 1)
+        local = self.ai.answer.toPlainText()
         self.manager.reply.buffer.extend(response('{"interpretacion":"incompleta"}'))
         self.manager.reply.finished.emit()
         self.assertIn('incompleta', self.ai.status.text())
-        self.assertFalse(self.ai.answer.toPlainText())
-        self.assertEqual(self.ai.preview.toPlainText(), summary(self.d))
+        self.assertEqual(self.ai.answer.toPlainText(), local)

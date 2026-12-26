@@ -22,6 +22,16 @@ from .terrain_surface import surface_window
 MAX_INTERVALS = 4096
 
 
+@dataclass(frozen=True)
+class ContinuousStatistics:
+    mean: float
+    median: float
+    minimum: float
+    maximum: float
+    p25: float
+    p90: float
+
+
 @dataclass
 class Distribution:
     name: str
@@ -35,6 +45,7 @@ class Distribution:
     width: float = 0.
     minimum: float = None
     maximum: float = None
+    statistics: ContinuousStatistics = None
 
 
 @dataclass
@@ -60,6 +71,7 @@ class Morphology:
     elevations: np.ndarray = None
     official: object = None
     geomorphons: object = None
+    section_statistics: ContinuousStatistics = None
 
 
 def _rings(geometry):
@@ -144,7 +156,28 @@ def distribution_edges(low, high, width=0.):
     return edges
 
 
-def _distribution(name, unit, field, valid, weights, cell_area, stride, width=0.):
+def _statistics(values, mass, mean, low, high):
+    if low == high:
+        return ContinuousStatistics(mean, low, low, high, low, high)
+    if mass is None:
+        # Partition the disposable values array in place to limit peak memory.
+        p25, median, p90 = np.percentile(values, (25., 50., 90.), overwrite_input=True)
+    else:
+        # As in the weighted hypsometric curve, interpolate between the
+        # midpoints of the cumulative area contributed by each sorted cell.
+        order = np.argsort(values, kind='stable')
+        sorted_mass = mass[order].astype(float, copy=False)
+        cumulative = np.cumsum(sorted_mass)
+        total = cumulative[-1]
+        sorted_mass *= .5
+        cumulative -= sorted_mass
+        del sorted_mass
+        p25, median, p90 = np.interp(total * np.array([.25, .50, .90]),
+                                     cumulative, values[order])
+    return ContinuousStatistics(mean, float(median), low, high, float(p25), float(p90))
+
+
+def _distribution(name, unit, field, valid, weights, cell_area, stride, width=0., *, previous=None):
     values = field[valid]
     if not values.size:
         return None
@@ -154,15 +187,25 @@ def _distribution(name, unit, field, valid, weights, cell_area, stride, width=0.
     area = np.histogram(values, bins=edges, weights=mass)[0].astype(float)
     if mass is None:
         area *= cell_area
-    mean = float(np.average(values, weights=mass))
-    sigma = math.sqrt(float(np.average((values-mean)**2, weights=mass)))
+    valid_area = float(area.sum())
+    statistics = None
+    if (previous is not None and previous.name == name
+            and (previous.minimum, previous.maximum) == (low, high)
+            and math.isclose(previous.valid_m2, valid_area)):
+        statistics = previous.statistics
+    if statistics is None:
+        mean = float(np.average(values, weights=mass))
+        sigma = math.sqrt(float(np.average((values-mean)**2, weights=mass)))
+        statistics = _statistics(values, mass, mean, low, high)
+    else:
+        mean, sigma = statistics.mean, previous.deviation
     # 0 is transparent. The map is a display sample, the table is full scale.
     small = field[::stride,::stride]
     image = np.zeros(small.shape, dtype=np.uint8 if len(area) <= 255 else np.uint16)
     show = valid[::stride,::stride]
     image[show] = np.searchsorted(edges[1:-1],small[show],side='right')+1
-    return Distribution(name, unit, edges, area, float(area.sum()), mean, sigma, image,
-                        float(width), low, high)
+    return Distribution(name, unit, edges, area, valid_area, mean, sigma, image,
+                        float(width), low, high, statistics)
 
 
 def _network(directions, valid, outlet, dx, dy, weights, threshold, stride, cancelled):
@@ -242,7 +285,8 @@ def _terrain_window(dem, inside, window, cancelled):
     return halo,valid,stride
 
 
-def _distributions(halo, inside, valid, grid, weights, stride, widths, cancelled, only=None):
+def _distributions(halo, inside, valid, grid, weights, stride, widths, cancelled, only=None,
+                   previous=None):
     dx,dy = grid[2:]
     fields = []
     def include(name,unit,data,selection):
@@ -250,7 +294,8 @@ def _distributions(halo, inside, valid, grid, weights, stride, widths, cancelled
             return
         b._check_cancel(cancelled)
         width = widths.get(name,0.) if widths else 0.
-        field = _distribution(name,unit,data,selection,weights,dx*dy,stride,width)
+        field = _distribution(name,unit,data,selection,weights,dx*dy,stride,width,
+                              previous=previous)
         if field is not None:
             fields.append(field)
     include('Altitud','m',halo[1:-1,1:-1],valid)
@@ -263,14 +308,15 @@ def _distributions(halo, inside, valid, grid, weights, stride, widths, cancelled
     return fields
 
 
-def reclassify(analysis, dem_path, d8_path, name, width, cancelled=lambda:False):
-    """Rebuild a distribution from the original grid, without tracing the network."""
+def reclassify(analysis, dem_path, d8_path, name, width, cancelled=lambda:False, *, previous=None):
+    """Rebuild classes and reuse optional statistics from the same grid and field."""
     b._check_cancel(cancelled)
     d8 = b._open_raster(d8_path,'direcciones D8')
     dem = b._open_raster(dem_path,'elevaciones')
     inside,window,weights,_,grid = _grid(d8,dem,analysis,cancelled)
     halo,valid,stride = _terrain_window(dem,inside,window,cancelled)
-    fields = _distributions(halo,inside,valid,grid,weights,stride,{name:width},cancelled,only=name)
+    fields = _distributions(halo,inside,valid,grid,weights,stride,{name:width},cancelled,only=name,
+                            previous=previous)
     if not fields:
         raise ValueError(f'No hay datos válidos para {name}.')
     b._check_cancel(cancelled)
@@ -305,6 +351,9 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
     geometry = ogr.CreateGeometryFromWkb(bytes(analysis.geometry_wkb))
     rings = tuple(_rings(geometry))
     far,length,sections,widest = _dimensions(rings,np.asarray(origin),cancelled)
+    section_widths = np.asarray([section[1] for section in sections])
+    section_statistics = _statistics(section_widths, None, float(section_widths.mean()),
+                                     float(section_widths.min()), float(section_widths.max()))
     progress(28)
     fields = _distributions(halo,inside,valid,grid,weights,stride,widths,cancelled)
     heights = fields[0]
@@ -370,4 +419,5 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
     progress(100)
     return Morphology((x0,y0-height*dy,x0+width*dx,y0),rings,course,origin,far,high,
                       (analysis.outlet_x,analysis.outlet_y),sections,widest,dims,fields,orders,
-                      threshold,connected,area,network,note,terrain,elevations)
+                      threshold,connected,area,network,note,terrain,elevations,
+                      section_statistics=section_statistics)

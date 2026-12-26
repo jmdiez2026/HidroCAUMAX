@@ -74,6 +74,9 @@ class MorphologyReclassification(unittest.TestCase):
         widths = {'Altitud':5.,'Pendiente D8':.25,'TRI de Riley':.1}
         result = morph.calculate(*args,widths=widths)
         self.assertEqual({field.name:field.width for field in result.distributions},widths)
+        sections = [section[1] for section in result.sections]
+        self.assertEqual(result.section_statistics.maximum, max(sections))
+        self.assertAlmostEqual(result.section_statistics.median, np.median(sections))
         with patch.object(morph,'_network',side_effect=AssertionError), \
                 patch.object(morph,'_dimensions',side_effect=AssertionError), \
                 patch('caumax_consulta.morphology_relief.sample',side_effect=AssertionError):
@@ -83,6 +86,16 @@ class MorphologyReclassification(unittest.TestCase):
                 np.testing.assert_array_equal(updated.area,field.area)
                 np.testing.assert_array_equal(updated.edges,field.edges)
                 np.testing.assert_array_equal(updated.image,field.image)
+                self.assertEqual(updated.statistics, field.statistics)
+                self.assertEqual(field.statistics.mean, field.mean)
+                self.assertLessEqual(field.statistics.minimum, field.statistics.p25)
+                self.assertLessEqual(field.statistics.p25, field.statistics.median)
+                self.assertLessEqual(field.statistics.median, field.statistics.p90)
+                self.assertLessEqual(field.statistics.p90, field.statistics.maximum)
+                with patch.object(morph, '_statistics', side_effect=AssertionError):
+                    automatic = morph.reclassify(*args, field.name, 0., previous=field)
+                self.assertIs(automatic.statistics, field.statistics)
+                self.assertEqual(automatic.deviation, field.deviation)
             auto = morph.reclassify(*args,'Altitud',0.)
             self.assertEqual(len(auto.area),12)
             with self.assertRaises(InterruptedError):

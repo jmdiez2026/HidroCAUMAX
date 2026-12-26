@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.331'
+REVISION = '1.0.332'
 REVIEW_DATE = '26/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -865,16 +865,17 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
 ]))
 ADDITIONS.append(('Morfología avanzada de la cuenca', [
-    para('En <b>Morfometría → Morfología avanzada de la cuenca</b>, pulsa el mapa, la gráfica o la tabla para resaltar en rosa. Ajusta <b>Transparencia del resaltado</b> (0–100 %, inicial 15 %). La tabla compacta deja más espacio al mapa y a la gráfica.'),
-    Image(str(FIGURES / 'morfologia-avanzada.png'), width=374, height=374 * 900 / 1430),
+    para('Pulsa el mapa, la gráfica o la tabla para resaltar en rosa. Ajusta <b>Transparencia del resaltado</b> (0–100 %, inicial 15 %). Redimensiona el diálogo por los bordes o las esquinas. Mueve el separador para dar más altura a la gráfica.'),
+    Image(str(FIGURES / 'morfologia-avanzada.png'), width=319, height=319 * 900 / 1430),
     para('Define las franjas y las curvas de nivel', 'h2'),
-    para('En <b>Altitud</b>, <b>Pendiente D8</b> o <b>TRI de Riley</b>, fija la <b>Amplitud</b> y pulsa Intro. El límite superior pasa a la franja siguiente, salvo el máximo. <b>Auto</b> recupera las clases. Activa <b>Curvas de nivel</b> y fija la equidistancia en metros.'),
-    para('Arriba, <b>MDT del dibujo</b> usa el MDT activo. Elige 25, 5 o 2 m para preparar otro relieve según la cobertura y el tamaño de la ventana. Se aplica en 2D, 3D y QGIS. Las estadísticas usan el MDT de análisis. En 3D, usa la rueda y <b>Girar</b>.'),
+    para('Ajusta la <b>Amplitud</b> en Altitud, Pendiente D8 y TRI de Riley. <b>Auto</b> recupera las clases automáticas. Activa <b>Curvas de nivel</b> en cualquier variable. Ambos controles avanzan de uno en uno con las flechas y admiten valores escritos.'),
+    para('<b>MDT del dibujo</b> admite 25, 5 y 2 m según cobertura y tamaño de la ventana. Actualiza el relieve y las curvas en 2D, 3D y QGIS. En 3D, usa la rueda y <b>Girar</b>.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),
     para('En <b>Cuenca delineado</b>, QGIS se enlaza al abrir sin cambiar el encuadre. En SNCZI e IC-5.2 pulsa <b>Ver en QGIS</b> y <b>Seleccionar en QGIS</b>. Ocultar la capa con <b>Ver en QGIS</b> pausa los clics en QGIS y conserva la selección del visor. <b>Esc</b> recupera la herramienta anterior.'),
     para('En <b>Geomorphons</b>, compara las diez formas del relieve en ha, m² o porcentaje. El cálculo usa ocho direcciones, un radio de cinco celdas y 1° de planitud.'),
-    para('En <b>Pfafstetter · MITECO</b>, el WMS identifica la cuenca y subcuenca del cierre. <b>Entorno WMS</b> muestra los ríos cercanos. El WFS aporta las geometrías que se recortan a la divisoria. En la fila 2 del ejemplo, el Guadarrama recorre 2.774,98 m dentro de ella.'),
-    para('<b>Análisis IA</b> muestra un resumen local de la selección. Solo <b>Enviar resumen a la IA</b> comparte ese texto con Pollinations, sin mapas ni coordenadas. Contrasta los resultados en QGIS.'),
+    para('En <b>Pfafstetter · MITECO</b>, <b>Entorno WMS</b> muestra los ríos cercanos. Las geometrías WFS se recortan a la divisoria. En el ejemplo, el Guadarrama recorre 2.774,98 m dentro de ella.'),
+    para('Debajo de la tabla, <b>Estadísticos</b> muestra media, mediana, mínimo, máximo, P90 y P25. Altitud, pendiente, TRI e hipsometría usan la malla de análisis. En Dimensiones se resumen las anchuras de las secciones.'),
+    para('<b>Interpretación IA</b> usa los resultados de la vista. Se actualiza al cambiar los intervalos o el MDT. Pollinations recibe automáticamente un resumen numérico, sin mapas, coordenadas ni archivos.'),
 ]))
 ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('Usa la divisoria activa para comparar la lluvia histórica y los escenarios de cambio climático antes de abrir el Método racional.'),

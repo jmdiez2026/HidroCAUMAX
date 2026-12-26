@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import numpy as np
 from osgeo import gdal
-from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, Qt
+from qgis.PyQt.QtCore import QEvent, QObject, QPointF, QRectF, QTimer, Qt, pyqtSignal
 from qgis.core import QgsPointXY, QgsRectangle
 from qgis.gui import QgsMapMouseEvent, QgsMapToolPan, QgsRubberBand
 from qgis.PyQt.QtGui import QColor
@@ -17,6 +17,23 @@ from caumax_consulta.morphology_charts import HIGHLIGHT
 from caumax_consulta.morphology_relief import sample
 from caumax_consulta.pfafstetter import MODE, Official
 from caumax_consulta.pfafstetter_data import PfafstetterRecord
+
+
+class _MorphologyReply(QObject):
+    status_changed = pyqtSignal(str)
+    finished = pyqtSignal()
+
+    def __init__(self, parent, context):
+        super().__init__(parent)
+        self.result_text = 'Interpretación de prueba\n' + context['summary']
+        self.status_text = ''
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.finished)
+        self.timer.start(0)
+
+    def cancel(self):
+        self.timer.stop()
 
 
 class MorphologyLinkTests(unittest.TestCase):
@@ -31,6 +48,9 @@ class MorphologyLinkTests(unittest.TestCase):
         self.addCleanup(f.tearDown)
         f.query = replace(f.query,source_kind='rational')
         self.dialogs = (f.dialog,f.make_dialog())
+        reply = patch('caumax_consulta.morphology_ai.MorphologyRequest', side_effect=_MorphologyReply)
+        self.ai_request = reply.start()
+        self.addCleanup(reply.stop)
 
     def wait(self,d):
         for _ in range(250):
@@ -51,6 +71,14 @@ class MorphologyLinkTests(unittest.TestCase):
         d.mode.setCurrentText('Altitud')
         d.background.setCurrentIndex(d.background.findData('plain'))
         return d
+
+    def wait_for_interpretation(self, d, *labels):
+        for _ in range(160):
+            QTest.qWait(20)
+            text = d.interpretation.answer.toPlainText()
+            if text.startswith('Interpretación de prueba') and all(label in text for label in labels):
+                return text
+        self.fail(d.interpretation.answer.toPlainText())
 
     def position(self,d,row,col):
         """Project the centre of one of the nine known fixture cells."""
@@ -233,40 +261,72 @@ class MorphologyLinkTests(unittest.TestCase):
                 d.close()
                 basin.close()
 
-    @patch('caumax_consulta.morphology_ai.MorphologyRequest')
-    def test_local_preview_and_independent_widths(self,request):
-        for basin in self.dialogs:
+    def test_automatic_interpretation_statistics_and_independent_widths(self):
+        f = self.fixture
+        f.query = replace(f.query, flow=None, period=None, source_kind='free_basin')
+        for basin in (*self.dialogs, f.make_dialog()):
             with self.subTest(method=basin.query.source_kind):
                 d = self.open_viewer(basin)
+                self.assertTrue(d.statistics_box.isVisible())
+                self.assertTrue(d.interpretation.panel.isVisible())
+                self.assertEqual(d.interval.singleStep(), 1.)
+                self.assertEqual(d.contour_interval.singleStep(), 1.)
+                self.assertLess(d.table.y(), d.statistics_box.y())
+                self.assertLess(d.statistics_box.y(), d.interpretation.panel.y())
+                self.assertEqual(d.table.width(), d.interpretation.panel.width())
+                self.assertGreater(d.split.sizes()[0], d.split.sizes()[1])
+                self.assertGreaterEqual(d.chart.height(), 200)
+                self.assertEqual(set(d._hidrocaumax_edge_resize.handles), {
+                    'Left', 'Right', 'Top', 'Bottom',
+                    'TopLeft', 'TopRight', 'BottomLeft', 'BottomRight',
+                })
+                labels = ('Media', 'Mediana', 'Mínimo', 'Máximo', 'Percentil 90', 'Percentil 25')
+                self.assertEqual(tuple(label for label, _, _ in d.statistics), labels)
+                self.wait_for_interpretation(d, 'Altitud', '12 intervalos', 'Percentil 90', 'Percentil 25')
+                elevations = d.statistics
                 d.interval.setValue(2.)
                 self.wait(d)
                 d.plot_metric.setCurrentText('Área (m²)')
+                self.assertEqual(d.statistics, elevations)
+                self.wait_for_interpretation(d, 'Altitud · Área (m²)', '6 intervalos', 'amplitud 2 m')
+                calls = self.ai_request.call_count
                 d.table.selectRow(1)
-                d.ai.click()
-                preview = d.interpretation.preview.toPlainText
-                self.assertIn('Altitud · Área (m²)',preview())
-                self.assertIn('108 a 110 m',preview())
-                self.assertIn('6 intervalos',preview())
-                self.assertIn('amplitud 2 m',preview())
+                QTest.qWait(650)
+                self.assertEqual(self.ai_request.call_count, calls)
                 for name,width,unit in [('Pendiente D8',.5,'%'),('TRI de Riley',.25,'m')]:
                     d.mode.setCurrentText(name)
-                    self.assertIn(name,preview())
                     self.assertEqual(d.interval.value(),0.)
                     self.assertEqual(d.interval.suffix().strip(),unit)
                     d.interval.setValue(width)
                     self.wait(d)
                     self.assertEqual(d.field.width,width)
+                    self.assertEqual(d.interval.singleStep(), 1.)
+                    self.assertTrue(all(stat[-1] == unit for stat in d.statistics))
                     self.click_cell(d,0,0)
                     self.assertEqual(d.selected,0)
-                    self.assertIn('Selección',preview())
+                self.wait_for_interpretation(d, 'TRI de Riley', 'amplitud 0,25 m')
+                d.mode.setCurrentText('Hipsometría')
+                self.assertEqual(d.statistics, elevations)
+                d.mode.setCurrentText('Dimensiones')
+                self.assertIn('anchura',d.statistics_box.title())
+                d.plot_metric.setCurrentText('Anchura (km)')
+                self.assertTrue(all(stat[-1] == 'km' for stat in d.statistics))
+                self.sample_classification(d)
+                d.mode.setCurrentText(MODE)
+                self.assertFalse(d.statistics_box.isVisible())
+                self.assertTrue(d.show_contours.isVisible())
+                d.contour_interval.setValue(3.)
+                d.contour_interval.stepUp()
+                d.show_contours.setChecked(True)
+                self.assertEqual(d.contours.interval, 4.)
+                d.show_contours.setChecked(False)
                 d.mode.setCurrentText('Altitud')
                 self.assertEqual(d.interval.value(),2.)
                 self.assertEqual(d.plot_metric.currentText(),'Área (m²)')
                 d.automatic.click()
                 self.wait(d)
                 self.assertEqual(d.table.rowCount(),12)
-                self.assertIn('12 intervalos',preview())
-                request.assert_not_called()
+                self.wait_for_interpretation(d, '12 intervalos', 'amplitud automática')
                 d.close()
                 basin.close()
 
@@ -559,6 +619,9 @@ class MorphologyLinkTests(unittest.TestCase):
                 original_field = d.field
                 original_size = d.map.base.size()
                 original_analysis = d.analysis
+                original_statistics = d.statistics
+                d.show_contours.setChecked(True)
+                self.assertEqual(d.contours.extent, original_terrain.extent)
 
                 def complete(resolution, expected):
                     with patch('caumax_consulta.morphology_dialog.QgsApplication.taskManager') as manager:
@@ -582,6 +645,9 @@ class MorphologyLinkTests(unittest.TestCase):
                 self.assertIs(basin.analysis, original_analysis)
                 self.assertIs(d.data.terrain, original_terrain)
                 self.assertIs(d.field, original_field)
+                self.assertEqual(d.statistics, original_statistics)
+                self.assertEqual(d.contours.extent, fine.extent)
+                self.wait_for_interpretation(d, 'MDT visual 5 m', 'Percentil 90')
                 self.assertEqual(d.selected, 1)
                 self.assertEqual(d.table.currentRow(), 1)
                 self.assertEqual(d.link.layer_id, layer.id())

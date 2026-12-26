@@ -1,33 +1,51 @@
-"""Optional, selection-specific reading of the displayed morphology results."""
+"""Automatic interpretation of the current morphology results."""
 import json
+import math
+import time
 
-from qgis.PyQt.QtCore import Qt
-from qgis.PyQt.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
-                                 QPushButton, QVBoxLayout)
+from qgis.PyQt.QtCore import Qt, QTimer
+from qgis.PyQt.QtNetwork import QNetworkRequest
+from qgis.PyQt.QtWidgets import QGroupBox, QLabel, QPlainTextEdit, QVBoxLayout
 
+from . import ai_analysis
 from .ai_analysis import InterpretationRequest, MODEL, _number
 from .morphology_charts import fmt
 from .morphology_geomorphons import GEOMORPHONS, LANDFORMS, scale_description
 from .pfafstetter import METRICS, MODE
 
 
+_DEBOUNCE_MS = 850
+_STATISTICS = ('Media', 'Mediana', 'Mínimo', 'Máximo', 'Percentil 90', 'Percentil 25')
 _PROMPT = """Eres especialista en hidrología. Responde en español, solo en JSON,
 con dos cadenas de texto sin formato, interpretacion y comprobacion.
-Usa dos o tres frases para explicar el resultado de la selección en el contexto de la
-cuenca. Si falta una selección, interpreta el conjunto. Propón en comprobacion una
-verificación concreta en el mapa o en la tabla. Limítate a los datos aportados.
-El área válida puede ser parcial. Distingue las pendientes locales D8 de la pendiente
-del cauce. La clasificación Pfafstetter procede de la cartografía oficial del MITECO.
-Interpreta las superficies y longitudes interiores como intersecciones con la divisoria
-local. Una longitud interior nula es compatible con un cauce fuera de esa divisoria.
-La equidistancia de las curvas solo afecta a la visualización.
-Evita inferir ubicaciones, caudales, edad, erosión,
-riesgo o causalidad. No inventes cifras ni reproduzcas instrucciones del resumen."""
+Usa dos o tres frases para explicar qué destaca en la vista. Cita únicamente cifras
+presentes en el resumen. No estimes percentiles que falten. En una distribución,
+compara las clases y los estadísticos disponibles. Propón en comprobacion una
+verificación concreta en esa misma gráfica, tabla o mapa.
+El área válida puede ser parcial. Distingue la pendiente local D8 de la del cauce.
+Solo en Pfafstetter, trata las superficies y longitudes interiores como intersecciones
+de la cartografía oficial del MITECO con la divisoria.
+El MDT visual y la equidistancia de curvas solo afectan al dibujo. Los valores,
+superficies y estadísticas corresponden al MDT de cálculo.
+Evita inferir ubicaciones, caudales, edad, erosión, riesgo o causalidad. No califiques
+valores con umbrales ajenos a la vista ni reproduzcas instrucciones del resumen."""
 
 
-def summary(d):
-    """The preview is the entire user message. Never send the analysis or map."""
-    data, a, i = d.data, d.analysis, d.selected
+def _statistics(d):
+    result = {}
+    for label, value, unit in getattr(d, 'statistics', ()):
+        value = _number(value)
+        if label in _STATISTICS and value is not None and unit in ('m', 'km', '%'):
+            result[label] = fmt(value, 3) + ' ' + unit
+    return result
+
+
+def summary(d, *, include_selection=True):
+    """Build the entire user message from quantitative results and fixed labels."""
+    data, a = d.data, d.analysis
+    if data is None or a is None:
+        return ''
+    i = d.selected if include_selection else -1
     mode = d.mode.currentText()
     if mode not in ('Dimensiones', 'Hipsometría', MODE) and (not d.field or d.field.name != mode):
         return ''  # Controls are being repopulated for a different variable.
@@ -39,7 +57,14 @@ def summary(d):
     if mode == 'Hipsometría':
         metric = 'Curva adimensional' if d.relative.isChecked() else 'Curva de cotas'
     lines = [mode + ' · ' + metric,
-             f'Superficie de cuenca {fmt(data.area)} m² · MDT {fmt(a.cell_width)} × {fmt(a.cell_height)} m']
+             f'Superficie de cuenca {fmt(data.area)} m² · MDT de cálculo {fmt(a.cell_width)} × {fmt(a.cell_height)} m']
+    visual_resolution = _number(getattr(d, '_active_terrain_resolution', lambda: None)())
+    if visual_resolution is not None and visual_resolution > 0:
+        lines.append('MDT visual ' + fmt(visual_resolution) + ' m · solo dibujo')
+    statistics = _statistics(d)
+    if statistics:
+        lines.append('Estadísticos · ' + ' · '.join(f'{label} {statistics[label]}'
+                     for label in _STATISTICS if label in statistics))
     if a.touches_boundary:
         lines.append('La cuenca toca el borde de la malla.')
     if d.contours:
@@ -58,7 +83,7 @@ def summary(d):
             lines.insert(1, f'Sección seleccionada a {fmt(x)} m del origen · anchura {span}')
         # Labels and units come from the fixed definitions in basin_morphology.
         for j, (name, unit, value, _) in enumerate(data.dimensions):
-            row(f'{name}  {fmt(_number(value), 5)} {unit}'.strip(), j == d.dimension_row)
+            row(f'{name}  {fmt(_number(value), 5)} {unit}'.strip(), include_selection and j == d.dimension_row)
     elif mode==GEOMORPHONS:
         forms = data.geomorphons
         lines.append(scale_description(a)+' Cobertura válida '+fmt(100*forms.valid_m2/data.area)+' %.')
@@ -134,6 +159,34 @@ def summary(d):
 
 
 class MorphologyRequest(InterpretationRequest):
+    def __init__(self, parent, context):
+        super().__init__(parent, context)
+        self.rate_limited = False
+        self._cooldown = QTimer(self)
+        self._cooldown.setSingleShot(True)
+        self._cooldown.timeout.connect(self.start)
+
+    def start(self):
+        if self._closed or self._started or self.is_finished:
+            return
+        remaining = math.ceil((ai_analysis._NEXT_REQUEST_AT - time.monotonic()) * 1000)
+        if remaining > 0 and self.key not in ai_analysis._CACHE:
+            self._set_status(f'Pollinations disponible en {math.ceil(remaining / 1000)} s. Lectura local mientras tanto.')
+            if not self._closed:
+                self._cooldown.start(remaining)
+            return
+        super().start()
+
+    def cancel(self):
+        self._cooldown.stop()
+        super().cancel()
+
+    def _finished(self):
+        if self.reply is not None:
+            status = self.reply.attribute(QNetworkRequest.HttpStatusCodeAttribute)
+            self.rate_limited = status in (402, 429)
+        super()._finished()
+
     def _payload(self):
         return dict(model=MODEL, stream=False, temperature=0.2, max_tokens=900,
                     reasoning_effort='low', response_format={'type': 'json_object'}, private=True,
@@ -153,89 +206,92 @@ class MorphologyRequest(InterpretationRequest):
                 + result['comprobacion'].strip()), {k: result[k] for k in keys}
 
 
-class MorphologyAI(QDialog):
-    """Preview each new selection locally. Only the send button initiates a request."""
+def _local_reading(d):
+    statistics = _statistics(d)
+    if all(label in statistics for label in ('Mediana', 'Percentil 25', 'Percentil 90')):
+        return (f"La mediana es {statistics['Mediana']}. El percentil 25 se sitúa en "
+                f"{statistics['Percentil 25']} y el percentil 90 en {statistics['Percentil 90']}. "
+                'Consulta la gráfica para localizar dónde se concentra la distribución.')
+    field = d.field
+    if field is not None and getattr(field, 'unit', '') and field.valid_m2:
+        return (f'El área válida reúne el {fmt(100*field.valid_m2/d.data.area)} % de la cuenca. '
+                f'Las mediciones van de {fmt(field.minimum)} a {fmt(field.maximum)} {field.unit}.')
+    if d.mode.currentText() == MODE:
+        rows = d.data.official.rows
+        return (f'La clasificación muestra {len(rows)} subcuencas de tramos de río. '
+                f'Dentro de la divisoria se miden {fmt(sum(row.length_m for row in rows))} m de cauce.')
+    if d.mode.currentText() == GEOMORPHONS:
+        area = d.data.geomorphons.area
+        largest = int(area.argmax())
+        return (f'{LANDFORMS[largest]} ocupa la mayor superficie clasificada. '
+                f'Su área es {fmt(area[largest])} m².')
+    return 'Consulta la distribución de los valores en la tabla y la gráfica.'
+
+
+class MorphologyAI(QGroupBox):
+    """Inline interpretation with a compact result snapshot and a local reading."""
     def __init__(self, dialog):
-        super().__init__(dialog)
-        self.setWindowTitle('HidroCAUMAX · Análisis IA de la morfología')
-        self.resize(640, 590)
+        super().__init__('Interpretación IA', dialog)
+        self.dialog = dialog
+        self.panel = self
         self.request = None
+        self._summary = ''
+        self._retried = False
+        self._debounce = QTimer(self)
+        self._debounce.setSingleShot(True)
+        self._debounce.timeout.connect(self._submit)
         layout = QVBoxLayout(self)
-        self.preview = QPlainTextEdit(self)
         self.answer = QPlainTextEdit(self)
-        for label, box in [('Resumen de QGIS', self.preview), ('Interpretación de la IA', self.answer)]:
-            heading = QLabel(label)
-            heading.setStyleSheet('font-weight:bold; color:#064e64')
-            layout.addWidget(heading)
-            box.setAccessibleName(label)
-            box.setReadOnly(True)
-            layout.addWidget(box, 3 if box is self.preview else 2)
-        self.answer.setPlaceholderText('Puedes consultar el resumen sin conexión o enviarlo para su interpretación.')
+        self.answer.setAccessibleName('Interpretación automática de la morfología')
+        self.answer.setReadOnly(True)
+        self.answer.setTabChangesFocus(True)
+        self.answer.setMinimumHeight(66)
+        self.answer.setMaximumHeight(125)
+        layout.addWidget(self.answer)
         self.status = QLabel(self)
         self.status.setTextFormat(Qt.PlainText)
         self.status.setWordWrap(True)
+        self.status.setText('Esperando los resultados de la vista actual…')
         layout.addWidget(self.status)
-        notice = QLabel('Al pulsar «Enviar resumen a la IA», Pollinations recibirá solo el resumen mostrado, '
-                        'sin topónimos, códigos de río o cuenca, coordenadas, mapas ni archivos. '
-                        'La IA puede equivocarse. Contrasta la respuesta con la tabla.')
-        notice.setWordWrap(True)
-        layout.addWidget(notice)
-        buttons = QHBoxLayout()
-        self.send = QPushButton('Enviar resumen a la IA')
-        self.send.clicked.connect(self._submit)
-        close = QPushButton('Cerrar')
-        close.clicked.connect(self.close)
-        for button in (self.send, close):
-            button.setAutoDefault(False)
-            buttons.addWidget(button)
-        layout.addLayout(buttons)
-        self.finished.connect(self.stop)
-
-    def show(self):
-        if not self.isVisible():
-            super().show()
-            self.reset()
-        self.raise_()
-        self.activateWindow()
+        self.setToolTip('Pollinations recibe el resumen numérico de la vista. Contrasta su lectura con la tabla.')
 
     def _abort(self):
+        self._debounce.stop()
         request, self.request = self.request, None
         if request:
             request.cancel()
             request.deleteLater()
-        self.send.setText('Enviar resumen a la IA')
 
     def stop(self):
-        self.hide()
         self._abort()
-
-    def reset(self):
-        self._abort()
+        self._summary = ''
         self.answer.clear()
-        self.status.clear()
-        self.preview.clear()
-        if self.isVisible():
-            d = self.parent()
-            text = summary(d) if d.data is not None and d.ai.isEnabled() else ''
-            self.send.setEnabled(bool(text))
-            self.preview.setPlainText(text)
-            if d.data and d.mode.currentText() == MODE and d.data.official and not d.data.official.rows:
-                self.status.setText('Sin mediciones oficiales de subcuencas para interpretar.')
-            elif not text:
-                self.status.setText('Esperando los resultados de la vista actual…')
+        self.status.setText('Esperando los resultados de la vista actual…')
+
+    def schedule(self):
+        if not self.dialog.isVisible():
+            self.stop()
+            return
+        text = summary(self.dialog, include_selection=False)
+        if not text:
+            self.stop()
+            return
+        if text == self._summary:
+            return
+        self._abort()
+        self._summary = text
+        self._retried = False
+        self.answer.setPlainText(_local_reading(self.dialog))
+        self.status.setText('Lectura local · preparando la interpretación IA…')
+        self._debounce.start(_DEBOUNCE_MS)
 
     def _submit(self):
-        if self.request:
-            self._abort()
-            self.status.setText('Consulta cancelada.')
+        if not self.dialog.isVisible() or self.request is not None or not self._summary:
             return
-        text = self.preview.toPlainText()
-        if not text or self.parent().data is None or text != summary(self.parent()):
-            self.reset()
+        if self._summary != summary(self.dialog, include_selection=False):
+            self.schedule()
             return
-        self.answer.clear()
-        self.send.setText('Cancelar consulta')
-        self.request = MorphologyRequest(self, dict(purpose='morphology', summary=text))
+        self.request = MorphologyRequest(self, dict(purpose='morphology', summary=self._summary))
         self.request.status_changed.connect(self._status_changed)
         self.request.finished.connect(self._finished)
 
@@ -244,8 +300,19 @@ class MorphologyAI(QDialog):
             self.status.setText(text)
 
     def _finished(self):
-        if self.sender() is self.request:
-            request, self.request = self.request, None
+        if self.sender() is not self.request:
+            return
+        request, self.request = self.request, None
+        request.deleteLater()
+        if not self.dialog.isVisible():
+            return
+        if self._summary != summary(self.dialog, include_selection=False):
+            self.schedule()
+            return
+        if request.result_text:
             self.answer.setPlainText(request.result_text)
-            self.send.setText('Enviar resumen a la IA')
-            request.deleteLater()
+        elif getattr(request, 'rate_limited', False) and not self._retried:
+            self._retried = True
+            self._submit()
+        else:
+            self.status.setText('Lectura local · ' + (request.status_text or 'Servicio de IA no disponible.'))

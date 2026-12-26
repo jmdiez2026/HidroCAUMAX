@@ -164,3 +164,30 @@ class MorphologyChartClasses(unittest.TestCase):
                 self.assertAlmostEqual(number,int(label)*10.**exponent)
                 self.assertGreaterEqual(number,low-1e-8)
                 self.assertLessEqual(number,high+1e-8)
+
+    def test_plot_fits_close_titles_and_more_readable_integer_labels(self):
+        painted = []
+
+        class CapturePainter(QPainter):
+            def drawText(self, rect, flags, text):
+                painted.append((self.transform().mapRect(rect), text))
+                return super().drawText(rect, flags, text)
+
+        image = QImage(626,205,QImage.Format_ARGB32)
+        frame = QRectF(image.rect())
+        painter = CapturePainter(image)
+        try:
+            grid,_,_ = charts._axes(painter,frame,(0.,100.),(0.,100.),'Altitud (m)','Área (%)',False,12)
+        finally:
+            painter.end()
+        xticks = [bounds for bounds, label in painted if bounds.top() >= grid.bottom() and label.isdigit()]
+        yticks = [bounds for bounds, label in painted if bounds.right() < grid.left() and label.isdigit()]
+        self.assertGreater(len(xticks), len(charts.axis_ticks(0.,100.,(626-84)/44)[0]))
+        self.assertGreater(len(yticks), len(charts.axis_ticks(0.,100.,(205-54)/25)[0]))
+        self.assertTrue(all(left.right() < right.left() for left,right in zip(xticks,xticks[1:])))
+        self.assertTrue(all(lower.top() > upper.bottom() for lower,upper in zip(yticks,yticks[1:])))
+        x_title, y_title = (bounds for bounds, label in painted if label in ('Altitud (m)','Área (%)'))
+        self.assertLessEqual(x_title.top() - xticks[0].bottom(), 2)
+        self.assertLessEqual(yticks[0].left() - y_title.right(), 5)
+        self.assertTrue(frame.contains(x_title))
+        self.assertTrue(frame.contains(y_title))
