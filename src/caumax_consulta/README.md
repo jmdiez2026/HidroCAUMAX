@@ -4,7 +4,7 @@ Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. Incluye procesamient
 
 [Manual de usuario](docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- La versión técnica del paquete es **1.0.334** y la identificación visible es **HidroCAUMAX v.1.0** -->
+<!-- La versión técnica del paquete es **1.0.335** y la identificación visible es **HidroCAUMAX v.1.0** -->
 
 ## Novedades de la versión 1.0.5
 
@@ -26,7 +26,8 @@ Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. Incluye procesamient
 - Debajo de la tabla, **Estadísticos** muestra la media, la mediana, los extremos y los percentiles 25 y 90 de las variables continuas. **Interpretación IA** se actualiza al cambiar la vista, los intervalos o el MDT. Pollinations recibe automáticamente un resumen numérico, sin coordenadas, mapas ni archivos.
 - Pulsa una zona del mapa, una barra o una fila para resaltarla en rosa claro. **Transparencia del resaltado** va del **0 %** (opaco) al **100 %** (transparente) y empieza en **15 %**. El ajuste se aplica al gráfico, a las vistas 2D y 3D y a la capa de QGIS. La gráfica acerca los títulos a los ejes y ajusta la densidad de sus marcas enteras al espacio disponible.
 
-- En **Morfología avanzada de la cuenca**, elige **Google Satellite**, **Relieve MDT** o **Altimetría 3D**. Arrastra con el botón derecho o activa **Girar** y arrastra con el izquierdo. El giro es continuo en 2D y 3D. En perspectiva, el desplazamiento vertical del ratón cambia también la inclinación. Usa la rueda para acercarte y **Encajar** para recuperar la vista completa. Los giros del visor conservan el encuadre de QGIS.
+- En **Morfología avanzada de la cuenca**, elige la **Vista** 2D o 3D y el **Fondo** por separado. Puedes usar el relieve de la cuenca, el de la zona, un sombreado multidireccional, Google Satellite, Google Relief o Sentinel-2 con fecha. **Buffer** muestra la franja de terreno alrededor de la divisoria y parte de 1 km cuando lo marcas.
+- Arrastra con el botón derecho o activa **Girar** y arrastra con el izquierdo. En 3D, mueve el ratón hacia arriba o abajo para inclinar la cuenca y cruza la vista cenital para observarla desde el lado opuesto. Con **Mayús** y arrastre horizontal, gírala sobre el eje de la vista. Mantienes el encuadre de QGIS.
 
 - En **Cuenca delineado → Supervisado**, la exploración pasa de 100 m a las mallas nativas del IGN de 200 o 500 m según la extensión y el coste de descarga. Si el clic cae junto a un cauce, sigue su conexión D8 antes de estimar el tamaño de la cuenca. Hasta 50 km² propone un cierre a 25 m. Las cuencas mayores conservan la malla explorada y se pueden afinar en **Análisis de cuenca → Resolución MDT**, con un paso a 200 m desde MDT500.
 
@@ -271,11 +272,11 @@ El runtime empaquetado es para Windows de 64 bits. Linux/macOS pueden utilizar m
 2. Abre QGIS y comprueba en **Complementos → Administrar e instalar complementos → Instalados** que estén activos **HidroCAUMAX** y el complemento oficial **CAUMAX 3.0**, que se instala por separado.
 3. Para quitar HidroCAUMAX, cierra QGIS y entra en **Configuración de Windows → Aplicaciones → Aplicaciones instaladas**. Busca **HidroCAUMAX 1.0 · QGIS 3 · default** y elige **Desinstalar**. Se conservan los proyectos y resultados de `C:\HidroCAUMAX`, las copias anteriores y el complemento oficial CAUMAX.
 
-Pulsa **Actualizar** en la barra de HidroCAUMAX o instala el complemento desde la [publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.334).
+Pulsa **Actualizar** en la barra de HidroCAUMAX o instala el complemento desde la [publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.335).
 
 En Windows, cierra QGIS y ejecuta el EXE para instalar HidroCAUMAX en el perfil `default`. Para otro perfil, utiliza el ZIP desde QGIS. Si ya tenías CAUMAX, se conservan su carpeta y su estado de activación.
 
-1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala [el ZIP de HidroCAUMAX](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.334/HidroCAUMAX_v1_0_334.zip), sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
+1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala [el ZIP de HidroCAUMAX](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.335/HidroCAUMAX_v1_0_335.zip), sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
 2. Activa CAUMAX e HidroCAUMAX en el administrador de complementos. Carga las capas de CAUMAX y abre **Mapa de caudales máximos → Consulta de capas de caudales máximos**. Selecciona periodo y punto y pulsa **Consultar**.
 3. Una consulta válida habilita **Cuenca hidrográfica**, a la izquierda del informe nativo. Su texto conserva el **110 %** del tamaño de los botones de la derecha. La anchura reserva espacio para el texto completo y el logotipo **GEA-UVa**.
 4. Pulsa el botón para calcular la cuenca. El diálogo se alinea con el borde derecho de QGIS, usa toda su altura y aproximadamente el **36 %** de su anchura. Sigue los cambios de posición y tamaño de QGIS. **Morfología de la Cuenca** presenta la tabla blanca de 19 parámetros: **Parámetro, Valor, Unidad e Interpretación**, con anchuras orientativas **40/13/9/38 %** y espacio mínimo para leer la cabecera Unidad. Valor y Unidad se centran. Interpretación se rellena automáticamente al terminar el cálculo; cada texto ocupa como máximo tres líneas y se conserva completo, con su criterio y referencia, en la ayuda de la celda. Las observaciones técnicas se conservan en los resultados y el informe; se retira su recuadro bajo la tabla.

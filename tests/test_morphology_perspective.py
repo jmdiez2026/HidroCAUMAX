@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 from qgis.PyQt.QtGui import QImage
 
-from caumax_consulta.morphology_relief import Perspective, Terrain, image, shade
+from caumax_consulta.morphology_relief import Perspective, Terrain, camera_pose, image, shade
 
 
 def pixels(raster):
@@ -70,3 +70,20 @@ class MorphologyPerspectiveTests(unittest.TestCase):
                 y, x = wall[len(wall)//2]
                 self.assertIsNone(mesh.locate(float(x)+.5, float(y)+.5))
         self.assertGreater(sizes[1], 2*sizes[0])
+
+    def test_passing_the_zenith_keeps_screen_orientation_and_ground_coordinates(self):
+        poses = []
+        for inclination in (89.99,90.01):
+            angle,tilt,roll = camera_pose(34.,inclination,27.)
+            mesh = Perspective(self.terrain,self.terrain.extent,angle,resolution=360,tilt=tilt)
+            left,top,w,h = mesh.clip
+            cos,sin = np.cos(np.radians(roll)),np.sin(np.radians(roll))
+            points = []
+            for u,v in ((.22,.24),(.64,.3),(.45,.75)):
+                index = np.argmin((mesh.uv[0]-u)**2+(mesh.uv[1]-v)**2)
+                row,col = mesh.dest[0][index]-top,mesh.dest[1][index]-left
+                np.testing.assert_allclose(mesh.locate(col+.5,row+.5),(u,v),atol=.015)
+                x,y = col+.5-w/2,row+.5-h/2
+                points.append((cos*x-sin*y,sin*x+cos*y))
+            poses.append(points)
+        np.testing.assert_allclose(poses[0],poses[1],atol=2.)

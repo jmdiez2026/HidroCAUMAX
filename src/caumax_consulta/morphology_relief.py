@@ -7,7 +7,15 @@ from osgeo import gdal
 
 DEFAULT_TILT = 40.5
 MIN_TILT = 10.
-MAX_TILT = 88.
+MAX_TILT = 170.
+
+
+def camera_pose(azimuth, inclination, roll):
+    """Keep the camera above the surface when crossing the zenith."""
+    inclination = min(MAX_TILT,max(MIN_TILT,inclination))
+    if inclination > 90.:
+        return (azimuth+180.) % 360.,180.-inclination,(roll+180.) % 360.
+    return azimuth % 360.,inclination,roll % 360.
 
 
 @dataclass
@@ -43,9 +51,11 @@ def sample(dem, window):
     return Terrain(bounds,z,shade(z,width*dx/cols,-height*dy/rows))
 
 
-def shade(z,dx,dy):
+def shade(z,dx,dy,*,multidirectional=False):
     """Hypsometric tints with directional light and diffuse sky fill."""
     valid = np.isfinite(z)
+    if not valid.any():
+        return np.zeros(z.shape+(4,),np.uint8)
     low,high = map(float,np.percentile(z[valid],(1,99)))
     span = max(.01,high-low)
     a = np.where(valid,z,low)
@@ -64,6 +74,11 @@ def shade(z,dx,dy):
     light += .23*np.clip((-.48*gx+.40*gy+.77)/norm,0,1)
     ramp = np.array([[42,79,67],[66,108,76],[105,133,85],[144,152,98],
                      [173,151,108],[163,126,97],[170,145,124],[202,189,168],[232,225,209]])
+    if multidirectional:
+        light = .34+.15/norm
+        for east,south,weight in ((.62,.50,.34),(-.60,.46,.22),(.44,-.54,.20),(-.50,-.45,.16)):
+            light += weight*np.clip((east*gx+south*gy+.67)/norm,0,1)
+        ramp = np.array([[75,92,91],[143,151,145],[187,184,172],[216,207,187],[244,237,219]])
     stops = np.linspace(0,1,len(ramp))
     rgba = np.empty(z.shape+(4,),np.uint8)
     for channel,tints in enumerate(ramp.T):
@@ -114,7 +129,8 @@ class Perspective:
         n = self.resolution = min(2048,max(64,int(resolution)))
         axis = np.linspace(-1.22,1.22,n,dtype=np.float32)*span
         depth = axis[:,None]
-        inclination = np.radians(np.clip(tilt, MIN_TILT, MAX_TILT))
+        # The widget applies this effective projection's roll after cropping.
+        inclination = np.radians(min(90., max(MIN_TILT, tilt)))
         ground_scale, height_scale = float(np.sin(inclination)), float(np.cos(inclination))
         factor = 1-depth*height_scale/(3.04*span)
         a = np.radians(angle)

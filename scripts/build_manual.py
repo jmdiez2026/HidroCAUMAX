@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.334'
+REVISION = '1.0.335'
 REVIEW_DATE = '26/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -867,10 +867,11 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
 ]))
 ADDITIONS.append(('Morfología avanzada de la cuenca', [
     para('Pulsa el mapa, la gráfica o la tabla para resaltar en rosa. Ajusta <b>Transparencia del resaltado</b> (0–100 %, inicial 15 %). Redimensiona el diálogo por los bordes o las esquinas. Mueve el separador para dar más altura a la gráfica.'),
-    Image(str(FIGURES / 'morfologia-avanzada.png'), width=319, height=319 * 900 / 1430),
+    Image(str(FIGURES / 'morfologia-avanzada.png'), width=260, height=260 * 900 / 1430),
     para('Define las franjas y las curvas de nivel', 'h2'),
     para('Ajusta la <b>Amplitud</b> en Altitud, Pendiente D8 y TRI de Riley. <b>Auto</b> recupera las clases automáticas. Activa <b>Curvas de nivel</b> en cualquier variable. Ambos controles avanzan de uno en uno con las flechas y admiten valores escritos.'),
-    para('<b>MDT del dibujo</b> admite 25, 5 y 2 m según cobertura y tamaño de la ventana. Arrastra con el botón derecho o activa <b>Girar</b> y arrastra con el izquierdo. En 3D, el arrastre vertical ajusta la inclinación.'),
+    para('<b>MDT del dibujo</b> admite 25, 5 y 2 m. Elige <b>Vista</b> 2D o 3D y <b>Fondo</b> por separado. Para <b>Sentinel-2</b>, indica el día. Usa <b>Buffer</b> para ver terreno alrededor de la divisoria, con 1 km de inicio.'),
+    para('Gira con el botón derecho o activa <b>Girar</b> y arrastra con el izquierdo. En 3D, el arrastre vertical inclina el modelo. Mantén <b>Mayús</b> y arrastra horizontalmente para girarlo sobre el eje de la vista.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),
     para('En <b>Cuenca delineado</b>, QGIS se enlaza al abrir. En SNCZI e IC-5.2 pulsa <b>Ver en QGIS</b> y <b>Seleccionar en QGIS</b>. Un clic conserva el encuadre. <b>Esc</b> retira los recuadros del complemento y devuelve la herramienta anterior.'),
     para('En <b>Geomorphons</b>, compara las diez formas del relieve en ha, m² o porcentaje. El cálculo usa ocho direcciones, un radio de cinco celdas y 1° de planitud.'),

@@ -1,16 +1,20 @@
 """Interactive basin preview; the navigation state never changes the analysis."""
 from math import atan2, ceil, cos, degrees, radians, sin
 
-from qgis.core import (QgsCoordinateReferenceSystem, QgsMapRendererParallelJob,
-                       QgsMapSettings, QgsRasterLayer, QgsRectangle)
-from qgis.PyQt.QtCore import QPointF, QRectF, QSize, Qt, QTimer
+from qgis.core import QgsRasterLayer
+from qgis.PyQt.QtCore import QPointF, QRectF, Qt, QTimer
 from qgis.PyQt.QtGui import QColor, QImage, QPainter, QTransform
 from qgis.PyQt.QtWidgets import QWidget
 
 from .map_services import GOOGLE_SERVICE, build_xyz_uri
+from .morphology_background import BACKGROUND_OPTIONS, BackgroundLoader
+from .morphology_buffer import buffer_bounds, visible_extent
 from .morphology_charts import mapped_rect, map_key, map_key_rectangles, paint_layers
-from .morphology_relief import DEFAULT_TILT, MAX_TILT, MIN_TILT, Perspective, image
+from .morphology_relief import DEFAULT_TILT, MAX_TILT, MIN_TILT, Perspective, camera_pose, image, shade
 from .pfafstetter import MODE
+
+
+_REMOTE = frozenset(key for _, key in BACKGROUND_OPTIONS)
 
 
 def satellite():
@@ -42,7 +46,11 @@ class BasinMap(QWidget):
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.request)
-        self.job = self.layer = self.photo = self.cache = self.base = None
+        self.loader = BackgroundLoader(self)
+        self.loader.ready.connect(self._background_ready)
+        self.loader.failed.connect(self._background_failed)
+        self._requested = self.photo = self.cache = self.base = None
+        self._base_key = self._surface = None
         self.message = ''
         self.drag = self.press = self.target = None
         self.rotation_mode = False
@@ -51,7 +59,9 @@ class BasinMap(QWidget):
         self.plan_angle = 0.
         self.angle = -32
         self.tilt = DEFAULT_TILT
+        self.roll = 0.
         self.mesh = self.prepared = self.preview_texture = None
+        self.target_rotation = QTransform()
         self._flat_fallback = False
         self.fit()
 
@@ -73,11 +83,14 @@ class BasinMap(QWidget):
     def _idle_cursor(self):
         return Qt.SizeAllCursor if self.rotation_mode else Qt.OpenHandCursor
 
+    def _is_3d(self):
+        return self.dialog.view.currentData() == '3d'
+
     def zoom_by(self, steps, pos=None):
         old = self.zoom
         self.zoom = max(.35,min(12.,old*1.22**steps))
         anchor = QPointF() if pos is None else QPointF(pos)-QRectF(self.rect()).center()
-        anchor += QPointF(0,18 if self.dialog.background.currentData()=='3d' else 12)
+        anchor += QPointF(0,18 if self._is_3d() else 12)
         self.offset = anchor+(self.offset-anchor)*(self.zoom/old)
         self.refresh()
 
@@ -90,9 +103,10 @@ class BasinMap(QWidget):
         if self.spin is not None or self.drag is not None:
             return
         if button == Qt.RightButton or (button == Qt.LeftButton and self.rotation_mode):
-            perspective = self.dialog.background.currentData() == '3d'
+            perspective = self._is_3d()
             azimuth = self.angle if perspective else self.plan_angle
-            self.spin = button, event.localPos(), perspective, azimuth, self.tilt
+            alabeo = self.roll if perspective and event.modifiers() & Qt.ShiftModifier else None
+            self.spin = button,event.localPos(),perspective,azimuth,self.tilt,alabeo
             self.setCursor(Qt.ClosedHandCursor)
             event.accept()
         elif button == Qt.LeftButton:
@@ -101,7 +115,7 @@ class BasinMap(QWidget):
             event.accept()
 
     def _rotate_at(self, pos):
-        _, start, perspective, azimuth, tilt = self.spin
+        _, start, perspective, azimuth, tilt, roll = self.spin
         delta = pos-start
         if not self.rotating:
             if delta.manhattanLength() <= 3:
@@ -110,7 +124,10 @@ class BasinMap(QWidget):
             self.timer.stop()
             self.dialog.preview_row(None)
         angle = (azimuth+.9*delta.x()) % 360
-        if perspective:
+        if roll is not None:
+            self.roll = (roll+.9*delta.x()) % 360.
+            self.target = None
+        elif perspective:
             self.angle = angle
             self.tilt = min(MAX_TILT,max(MIN_TILT,tilt+.45*delta.y()))
             self.cache = self.mesh = self.target = None
@@ -167,16 +184,17 @@ class BasinMap(QWidget):
         if not d.data or not box.contains(pos) or any(panel.contains(pos) for panel in map_key_rectangles(box)):
             return
         scale,center = self.frame()
-        if d.background.currentData()=='3d' and self.target is not None and self.mesh:
+        if self._is_3d() and self.target is not None and self.mesh:
             box = self.target
+            pos = self.target_rotation.inverted()[0].map(pos)
             uv = self.mesh.locate((pos.x()-box.left())*self.mesh.clip[2]/box.width(),
                                   (pos.y()-box.top())*self.mesh.clip[3]/box.height())
             if uv is None:
                 return
-            west,south,east,north = d.display_terrain.extent
+            west,south,east,north = self.prepared[0].extent
             x,y = west+uv[0]*(east-west),north-uv[1]*(north-south)
         else:
-            if d.background.currentData()=='3d' and d.display_terrain is not None and not self._flat_fallback:
+            if self._is_3d() and d.map_terrain is not None and not self._flat_fallback:
                 return
             unrotated = self._plan_rotation(box).inverted()[0].map(pos)
             delta = unrotated-box.center()
@@ -230,32 +248,61 @@ class BasinMap(QWidget):
 
     def stop(self):
         self.timer.stop()
-        if self.job:
-            job,self.job = self.job,None
-            job.finished.disconnect(self.finished)
-            job.cancel()
-            job.deleteLater()
+        self.loader.cancel()
+        self._requested = None
+
+    def terrain_changed(self):
+        self._surface = self._base_key = self.base = self.mesh = self.prepared = None
+        self.cache = self.preview_texture = self.target = None
+        self.refresh()
 
     def refresh(self,*_):
-        self.stop()
+        self.timer.stop()
         d = self.dialog
-        if d.background.currentData()=='3d' and self.in_context:
+        if self._is_3d() and self.in_context:
             self.in_context = False
-        if d.data and d.background.currentData()=='satellite':
-            self.message = 'Cargando Google Satellite…'
-            self.timer.start(220)
+        mode = d.background.currentData()
+        if d.data and mode in _REMOTE:
+            day = d.background_date if mode == 'sentinel' else None
+            if self.photo and (self.photo.key,self.photo.date) != (mode,day):
+                self.photo = None
+            spec = self._background_spec(day)
+            if spec != self._requested:
+                self.loader.cancel()
+                self._requested = None
+                self.message = 'Cargando el fondo…'
+                self.timer.start(220)
         else:
+            self.stop()
             self.photo = None
             self.message = ''
         self.update()
 
+    def _scope(self):
+        d = self.dialog
+        terrain = d.map_terrain
+        distance = d.buffer_distance
+        wide = d.background.currentData() == 'area' and not distance
+        key = (id(d.analysis),id(terrain),distance,wide)
+        if self._surface is None or self._surface[0] != key:
+            if wide and terrain is not None:
+                bounds = projected = terrain.extent
+            else:
+                geometry = d.analysis.geometry_wkb
+                bounds = buffer_bounds(geometry,distance) if distance else d.data.extent
+                projected = (visible_extent(terrain,geometry,distance) if terrain is not None
+                             else None) or bounds
+            self._surface = key,bounds,projected
+        return self._surface[1:]
+
     def frame(self):
         data = self.dialog.data
+        bounds,_ = self._scope()
         left,bottom,right,top = (data.official.bounds if self.in_context and data.official
-                                 and data.official.picture else data.extent)
+                                 and data.official.picture else bounds)
         width,height = right-left,top-bottom
         scale = min((self.width()-48)/width,(self.height()-76)/height)
-        if self.plan_angle and self.dialog.background.currentData() != '3d':
+        if self.plan_angle and not self._is_3d():
             theta = radians(self.plan_angle)
             c,s = abs(cos(theta)),abs(sin(theta))
             scale = min(scale,(self.width()-48)/(width*c+height*s),
@@ -264,61 +311,63 @@ class BasinMap(QWidget):
         return scale,((left+right)/2-self.offset.x()/scale,(top+bottom)/2+(self.offset.y()+12)/scale)
 
     def _plan_rotation(self, box):
+        return self._rotation(box.center()+self.offset-QPointF(0,12),
+                              self.plan_angle if not self._is_3d() else 0.)
+
+    @staticmethod
+    def _rotation(center, angle):
         transform = QTransform()
-        if self.plan_angle and self.dialog.background.currentData() != '3d':
-            center = box.center()+self.offset-QPointF(0,12)
+        if angle:
             transform.translate(center.x(),center.y())
-            transform.rotate(self.plan_angle)
+            transform.rotate(angle)
             transform.translate(-center.x(),-center.y())
         return transform
 
-    def request(self):
-        d = self.dialog
-        if not self.isVisible() or not d.data or d.background.currentData()!='satellite':
-            return
-        try:
-            if self.layer is None:
-                self.layer = satellite()
+    def _background_spec(self, day):
+        mode = self.dialog.background.currentData()
+        if self._is_3d() and self.dialog.map_terrain is not None:
+            _,bounds = self._scope()
+            left,bottom,right,top = bounds
+            width,height = right-left,top-bottom
+            factor = 1440/max(width,height)
+            size = max(1,ceil(width*factor)),max(1,ceil(height*factor))
+        else:
             scale,(x,y) = self.frame()
             box = QRectF(self.rect())
             view = self._plan_rotation(box).inverted()[0].mapRect(box)
             shift = view.center()-box.center()
             x,y = x+shift.x()/scale,y-shift.y()/scale
-            size = QSize(ceil(view.width()),ceil(view.height()))
-            w,h = size.width()/(2*scale),size.height()/(2*scale)
-            settings = QgsMapSettings()
-            settings.setLayers([self.layer])
-            settings.setDestinationCrs(QgsCoordinateReferenceSystem.fromWkt(d.analysis.crs_wkt))
-            settings.setBackgroundColor(QColor(Qt.transparent))
-            settings.setOutputSize(size)
-            settings.setExtent(QgsRectangle(x-w,y-h,x+w,y+h))
-            self.bounds = (x-w,y-h,x+w,y+h)
-            self.job = QgsMapRendererParallelJob(settings)
-            self.job.finished.connect(self.finished)
-            self.job.start()
-        except (ValueError,RuntimeError) as error:
-            self.message = str(error)
+            size = ceil(view.width()),ceil(view.height())
+            w,h = size[0]/(2*scale),size[1]/(2*scale)
+            bounds = x-w,y-h,x+w,y+h
+        return mode, bounds, size, day
+
+    def request(self):
+        d = self.dialog
+        mode = d.background.currentData()
+        if not self.isVisible() or not d.data or mode not in _REMOTE:
+            return
+        spec = self._background_spec(d.background_date if mode == 'sentinel' else None)
+        if spec == self._requested:
+            return
+        self._requested = spec
+        mode,bounds,size,day = spec
+        self.loader.request(mode,bounds,d.analysis.crs_wkt,size,date=day)
+
+    def _background_ready(self, photo):
+        if self._requested and (photo.key,photo.date) == (self._requested[0],self._requested[3]):
+            self.photo = photo
+            self.message = ''
             self.update()
 
-    def finished(self):
-        job = self.job
-        if job is None or self.sender()!=job:
-            return
-        self.job = None
-        photo = job.renderedImage()
-        job.deleteLater()
-        if photo.isNull() or not any(photo.pixelColor(x,y).alpha()
-                for x in range(0,photo.width(),32) for y in range(0,photo.height(),32)):
-            self.message = 'Sin imagen de Google · Revisa la conexión o el zoom'
-        else:
-            self.photo = photo,self.bounds
-            self.message = ''
+    def _background_failed(self, message):
+        self.message = message
         self.update()
 
-    def scene(self, data, args):
-        terrain = self.dialog.display_terrain
-        if self.prepared is None or self.prepared[0] is not terrain or self.prepared[1] != data.extent:
-            self.prepared = terrain,data.extent,Perspective.prepare(terrain, data.extent)
+    def scene(self, terrain, data, args):
+        _,extent = self._scope()
+        if self.prepared is None or self.prepared[0] is not terrain or self.prepared[1] != extent:
+            self.prepared = terrain,extent,Perspective.prepare(terrain,extent)
             self.mesh = None
         screen_pixels = max(self.width(), self.height()) * self.devicePixelRatioF()
         # The projected basin occupies only part of the square raster. Keep
@@ -328,13 +377,14 @@ class BasinMap(QWidget):
         else:
             resolution = min(2048, max(1280, 256 * ceil(2.8 * screen_pixels * max(1., self.zoom) / 256)))
         if self.mesh is None or self.mesh.resolution < resolution:
-            self.mesh = Perspective(terrain, data.extent, self.angle, resolution=resolution,
-                                    tilt=self.tilt, prepared=self.prepared[2])
+            azimuth,tilt,_ = camera_pose(self.angle,self.tilt,self.roll)
+            self.mesh = Perspective(terrain,extent,azimuth,resolution=resolution,
+                                    tilt=tilt,prepared=self.prepared[2])
             self.cache = None
         contours = self.dialog.contours
         opacity = self.dialog.highlight_opacity
         key = (self.dialog.mode.currentIndex(),args[3],id(contours),id(args[0]),id(data.official),
-               id(self.base),opacity if args[3]>=0 else None)
+               id(self.base),id(self.photo),opacity if args[3]>=0 else None)
         if not self.cache or self.cache[0]!=key:
             if self.rotating and self.preview_texture is not None and self.preview_texture[0] == key:
                 texture = self.preview_texture[1]
@@ -347,30 +397,74 @@ class BasinMap(QWidget):
 
     def _draped_texture(self, terrain, data, args, contours, opacity):
         west,south,east,north = terrain.extent
-        left,bottom,right,top = data.extent
+        left,bottom,right,top = self.prepared[1]
         span = max(right-left,top-bottom)
         factor = min(4096/max(east-west,north-south), .62*self.mesh.resolution/span)
-        texture = self.base.scaled(max(2,round((east-west)*factor)),
-                                   max(2,round((north-south)*factor)),Qt.IgnoreAspectRatio,Qt.SmoothTransformation)
+        terrain_image = self.base.scaled(max(2,round((east-west)*factor)),
+                                         max(2,round((north-south)*factor)),Qt.IgnoreAspectRatio,
+                                         Qt.SmoothTransformation)
+        texture = QImage(terrain_image)
         painter = QPainter(texture)
         try:
+            center = (west+east)/2,(south+north)/2
+            if self.photo:
+                original = QRectF(texture.rect())
+                painter.setRenderHint(QPainter.SmoothPixmapTransform)
+                painter.drawImage(mapped_rect(self.photo.bounds,original,factor,center),self.photo.image)
+                painter.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+                painter.drawImage(0,0,terrain_image)
+                painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
             stroke = max(1., factor*span/520)
             painter.scale(stroke,stroke)
             frame = QRectF(0,0,texture.width()/stroke,texture.height()/stroke)
-            rect = mapped_rect(data.extent,frame,factor/stroke,((west+east)/2,(south+north)/2))
-            paint_layers(painter,rect,data,*args,backdrop=True,contours=contours,perspective=True,
+            rect = mapped_rect(data.extent,frame,factor/stroke,center)
+            backdrop = self.dialog.background.currentData() != 'plain'
+            paint_layers(painter,rect,data,*args,backdrop=backdrop,contours=contours,perspective=True,
                          highlight_opacity=opacity)
         finally:
             painter.end()
         return texture
+
+    def _local_image(self, terrain, mode):
+        key = id(terrain),mode
+        if self.base is None or self._base_key != key:
+            pixels = terrain.pixels
+            if mode == 'multidirectional':
+                west,south,east,north = terrain.extent
+                h,w = terrain.heights.shape
+                pixels = shade(terrain.heights,(east-west)/w,(north-south)/h,multidirectional=True)
+            elif mode == 'plain':
+                pixels = pixels.copy()
+                pixels[:,:,:3] = 224,233,237
+            self.base = image(pixels).convertToFormat(QImage.Format_RGBA8888_Premultiplied)
+            self._base_key = key
+        return self.base
+
+    def _draw_perspective(self, painter, box, photo):
+        azimuth,tilt,roll = camera_pose(self.angle,self.tilt,self.roll)
+        theta = radians(roll)
+        c,s = abs(cos(theta)),abs(sin(theta))
+        w,h = photo.width(),photo.height()
+        size = min((self.width()-24)/(w*c+h*s),(self.height()-55)/(w*s+h*c))*self.zoom
+        target = QRectF(0,0,w*size,h*size)
+        target.moveCenter(box.center()+self.offset-QPointF(0,18))
+        self.target = target
+        self.target_rotation = self._rotation(target.center(),roll)
+        painter.save()
+        painter.setWorldTransform(self.target_rotation,True)
+        painter.drawImage(target,photo)
+        painter.restore()
+        direction = radians(azimuth)
+        return roll+degrees(atan2(sin(direction),sin(radians(tilt))*cos(direction)))
 
     def paintEvent(self,event):
         d = self.dialog
         if d.data is None:
             return
         data = d.data
-        terrain = d.display_terrain
+        terrain = d.map_terrain
         mode = d.background.currentData()
+        perspective = self._is_3d()
         scale,center = self.frame()
         box = QRectF(self.rect())
         def place(bounds):
@@ -380,43 +474,34 @@ class BasinMap(QWidget):
             p.fillRect(box,QColor('#edf3f5'))
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             gain = self.target = None
+            north = self.plan_angle if not perspective else 0.
             self._flat_fallback = False
             args = options(d,preview=True)
             p.save()
             p.setWorldTransform(self._plan_rotation(box), True)
-            if mode=='satellite' and self.photo:
-                p.drawImage(place(self.photo[1]),self.photo[0])
-            if mode in ('relief','3d') and terrain is not None:
-                if self.base is None:
-                    self.base = image(terrain.pixels).convertToFormat(QImage.Format_RGBA8888_Premultiplied)
-                if mode=='3d':
-                    try:
-                        photo = self.scene(data,args)
-                    except ValueError as exc:
-                        d.status.setText(str(exc)+' Se muestra el mapa en planta.')
-                        photo = None
-                        self._flat_fallback = True
-                if mode=='3d' and photo is not None:
-                    gain = self.mesh.gain
-                    size = photo.size().scaled(self.width()-24,self.height()-55,Qt.KeepAspectRatio)
-                    target = QRectF(0,0,size.width()*self.zoom,size.height()*self.zoom)
-                    target.moveCenter(box.center()+self.offset-QPointF(0,18))
-                    self.target = target
-                    p.drawImage(target,photo)
+            if terrain is not None and perspective:
+                try:
+                    self._local_image(terrain,mode)
+                    photo = self.scene(terrain,data,args)
+                except ValueError as exc:
+                    d.status.setText(str(exc)+' Se muestra el mapa en planta.')
+                    self._flat_fallback = True
                 else:
-                    p.drawImage(place(terrain.extent),self.base)
-            p.setRenderHint(QPainter.SmoothPixmapTransform,False)
+                    gain = self.mesh.gain
+                    north = self._draw_perspective(p,box,photo)
             if gain is None:
-                paint_layers(p,place(data.extent),data,*args,backdrop=mode!='plain',contours=d.contours,
+                if self.photo:
+                    p.drawImage(place(self.photo.bounds),self.photo.image)
+                elif terrain is not None and mode != 'plain':
+                    p.drawImage(place(terrain.extent),self._local_image(terrain,mode))
+                p.setRenderHint(QPainter.SmoothPixmapTransform,False)
+                backdrop = mode != 'plain' and (self.photo is not None or terrain is not None)
+                paint_layers(p,place(data.extent),data,*args,backdrop=backdrop,contours=d.contours,
                              highlight_opacity=d.highlight_opacity)
             p.restore()
-            north = self.plan_angle if mode != '3d' else 0.
-            if gain is not None:
-                theta = radians(self.angle)
-                north = degrees(atan2(sin(theta),sin(radians(self.tilt))*cos(theta)))
             map_key(p,box,data,d.field,args[2],scale,gain,True,north)
-            if mode=='satellite':
-                label = self.message or GOOGLE_SERVICE.attribution
+            label = self.message or (self.photo.attribution if self.photo else '')
+            if mode in _REMOTE and label:
                 p.fillRect(QRectF(0,0,min(self.width()-38,p.fontMetrics().horizontalAdvance(label)+16),21),
                            QColor(255,255,255,220))
                 p.drawText(6,15,label)

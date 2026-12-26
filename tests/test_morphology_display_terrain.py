@@ -99,6 +99,32 @@ class MorphologyDisplayTerrainTests(unittest.TestCase):
         raster = gdal.Open(str(result.path))
         self.assertEqual(raster.GetGeoTransform()[1:6:4], (2.,-2.))
 
+    def test_one_kilometre_fringe_requests_a_full_window_once_and_reuses_it(self):
+        option = SimpleNamespace(available=True, resolution_m=25, provider='IGN de prueba')
+        def download(source, bounds, wkt, destination, **kwargs):
+            return self.raster(destination, bounds, 25)
+
+        with (patch.object(display, 'discover_resolutions', return_value=[option]),
+              patch.object(display, 'download_dem', side_effect=download) as request):
+            small = display.prepare_display_terrain(self.analysis, 25)
+            original = small.path.read_bytes()
+            kwargs = dict(buffer_m=1000, dem_paths=(small.path,))
+            expanded = display.prepare_display_terrain(self.analysis, 25, **kwargs)
+            cached = display.prepare_display_terrain(self.analysis, 25, **kwargs)
+        self.assertEqual(request.call_count, 2)
+        self.assertNotEqual(small.path, expanded.path)
+        self.assertEqual(small.path.read_bytes(), original)
+        self.assertEqual(cached.path, expanded.path)
+        self.assertEqual(expanded.terrain.extent, (399000,4599000,401150,4601100))
+        self.assertEqual(cached.terrain.heights.shape, (84, 86))
+
+    def test_buffer_never_shrinks_silently_to_fit_a_download_budget(self):
+        with (patch.object(display, 'MAX_DISPLAY_CELLS', 1000),
+              patch.object(display, 'discover_resolutions') as discover):
+            with self.assertRaisesRegex(ValueError, 'resolución visual más gruesa'):
+                display.prepare_display_terrain(self.analysis, 25, buffer_m=1000)
+        discover.assert_not_called()
+
     def test_download_size_and_cancellation_stop_before_publishing_a_raster(self):
         with (patch.object(display,'MAX_DISPLAY_CELLS',4),
               patch.object(display,'discover_resolutions') as discover):

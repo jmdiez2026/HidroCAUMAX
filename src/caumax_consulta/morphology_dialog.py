@@ -2,9 +2,9 @@
 from pathlib import Path
 
 from qgis.core import QgsApplication, QgsTask
-from qgis.PyQt.QtCore import QEvent, QLocale, QRectF, Qt
+from qgis.PyQt.QtCore import QDate, QEvent, QLocale, QRectF, Qt
 from qgis.PyQt.QtGui import QColor, QPainter
-from qgis.PyQt.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog,
+from qgis.PyQt.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog,
     QDoubleSpinBox, QFileDialog, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QMessageBox,
     QPushButton, QSizePolicy, QSlider, QSplitter, QTableWidgetItem, QToolTip,
     QVBoxLayout, QWidget)
@@ -13,6 +13,7 @@ from .basin_morphology import calculate, distribution_edges, reclassify
 from .contour_levels import suggest_contour_interval
 from .dialog_edge_resize import install_dialog_edge_resize
 from .morphology_ai import MorphologyAI
+from .morphology_background import BACKGROUND_OPTIONS
 from .morphology_contours import build_contours
 from .drainage_threshold import recommended_threshold
 from .flow_quantiles import is_free_basin_query
@@ -28,6 +29,9 @@ from .pfafstetter import MODE, METRICS, Official, OfficialTask
 
 _STATISTICS = (('Media', 'mean'), ('Mediana', 'median'), ('Mínimo', 'minimum'),
                ('Máximo', 'maximum'), ('Percentil 90', 'p90'), ('Percentil 25', 'p25'))
+_BACKGROUNDS = (('Relieve de la cuenca', 'basin'), ('Relieve de la zona', 'area'),
+                ('Relieve sombreado multidireccional', 'multidirectional'),
+                ('Sin fondo', 'plain')) + BACKGROUND_OPTIONS
 
 
 class _Compute(QgsTask):
@@ -62,11 +66,12 @@ class _Compute(QgsTask):
 
 
 class _DisplayTerrainTask(QgsTask):
-    def __init__(self, analysis, resolution, dem_paths, callback):
+    def __init__(self, analysis, resolution, dem_paths, callback, *, buffer_m=0):
         super().__init__(f'Preparar MDT de {resolution} m para el dibujo', QgsTask.CanCancel)
         self.analysis = analysis
         self.resolution = resolution
         self.dem_paths = dem_paths
+        self.buffer_m = buffer_m
         self.callback = callback
         self.result = None
         self.error = ''
@@ -75,7 +80,8 @@ class _DisplayTerrainTask(QgsTask):
         try:
             from .morphology_display_terrain import prepare_display_terrain
             self.result = prepare_display_terrain(self.analysis, self.resolution, self.isCanceled,
-                lambda _, percent: self.setProgress(percent), dem_paths=self.dem_paths)
+                lambda _, percent: self.setProgress(percent), dem_paths=self.dem_paths,
+                buffer_m=self.buffer_m)
             return not self.isCanceled()
         except Exception as error:
             self.error = str(error)
@@ -156,9 +162,10 @@ class MorphologyDialog(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
         self.setWindowTitle('HidroCAUMAX · Morfología de la cuenca')
-        self.resize(1060,760)
+        self.resize(1060,790)
         self.data = self.analysis = self.task = self.field = None
         self._display_terrain = self._terrain_resolution = self._terrain_task = None
+        self._buffer_task = self._buffer_terrain = self._map_terrain_cache = None
         self.hovered = None
         self.forms_error = ''
         self.selected = self.dimension_row = -1
@@ -270,25 +277,60 @@ class MorphologyDialog(QDialog):
         left = QWidget(self.split)
         stack = QVBoxLayout(left)
         stack.setContentsMargins(0,0,0,0)
+        self.view = QComboBox(self)
+        self.view.setAccessibleName('Vista del mapa')
+        self.view.addItem('2D', '2d')
+        self.view.addItem('3D', '3d')
+        self.view.setCurrentIndex(1)
         self.background = QComboBox(self)
         self.background.setAccessibleName('Fondo del mapa')
-        for label,key in [('2D · Sin fondo','plain'),('2D · Google Satellite','satellite'),
-                          ('2D · Relieve MDT','relief'),('Altimetría 3D','3d')]:
+        for label,key in _BACKGROUNDS:
             self.background.addItem(label,key)
-        self.background.setCurrentIndex(3)
+        self.show_buffer = QCheckBox('Buffer', self)
+        self.show_buffer.setToolTip('Muestra el terreno junto a la divisoria dentro de la distancia elegida.')
+        self.buffer_width = QDoubleSpinBox(self)
+        self.buffer_width.setAccessibleName('Anchura del buffer')
+        self.buffer_width.setDecimals(2)
+        self.buffer_width.setRange(.01, 50)
+        self.buffer_width.setSingleStep(.1)
+        self.buffer_width.setSuffix(' km')
+        self.buffer_width.setValue(1.)
+        self.buffer_width.setKeyboardTracking(False)
+        self.buffer_width.setEnabled(False)
+        today = QDate.currentDate()
+        self.sentinel_date = QDateEdit(today.addDays(-1), self)
+        self.sentinel_date.setAccessibleName('Fecha Sentinel-2')
+        self.sentinel_date.setDisplayFormat('dd/MM/yyyy')
+        self.sentinel_date.setDateRange(QDate(2015, 6, 23), today)
+        self.sentinel_date.setKeyboardTracking(False)
+        self.sentinel_date.setCalendarPopup(True)
+        self._date_label = QLabel('Fecha Sentinel-2', self)
+        self._date_label.setBuddy(self.sentinel_date)
+        self._date_label.hide()
+        self.sentinel_date.hide()
+        self._buffer_feedback = QLabel(self)
+        self._buffer_feedback.setTextFormat(Qt.PlainText)
+        self._buffer_feedback.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.map = BasinMap(self)
         self.chart = _Chart(self)
         tools = QHBoxLayout()
         tools.setSpacing(4)
+        tools.addWidget(QLabel('Vista', self))
+        tools.addWidget(self.view)
+        tools.addWidget(QLabel('Fondo', self))
         tools.addWidget(self.background,1)
         self.rotate = QPushButton('Girar',self)
         self.rotate.setCheckable(True)
-        self.rotate.setToolTip('Activa el giro al arrastrar con el botón izquierdo. También puedes arrastrar con el derecho.')
+        self.rotate.setToolTip('Arrastra con el botón derecho o activa Girar y arrastra con el izquierdo. '
+                               'En 3D, mantén Mayús para voltear la figura sobre el eje de la vista.')
         self.rotate.setAutoDefault(False)
         self.rotate.toggled.connect(self.map.set_rotation_mode)
         tools.addWidget(self.rotate)
-        self.background.currentIndexChanged.connect(self.map.refresh)
-        self.background.currentIndexChanged.connect(lambda *_: self.link and self.link.schedule())
+        self.view.currentIndexChanged.connect(self.map.refresh)
+        self.background.currentIndexChanged.connect(self._change_background)
+        self.sentinel_date.dateChanged.connect(self.map.refresh)
+        self.show_buffer.toggled.connect(self._change_buffer)
+        self.buffer_width.valueChanged.connect(self._change_buffer)
         for label,help_text,callback in (
                 ('−','Alejar',lambda: self.map.zoom_by(-1)),
                 ('+','Acercar',lambda: self.map.zoom_by(1)),
@@ -301,6 +343,11 @@ class MorphologyDialog(QDialog):
             button.clicked.connect(callback)
             tools.addWidget(button)
         stack.addLayout(tools)
+        surroundings = QHBoxLayout()
+        for control in (self.show_buffer, self.buffer_width, self._date_label, self.sentinel_date):
+            surroundings.addWidget(control)
+        surroundings.addWidget(self._buffer_feedback, 1)
+        stack.addLayout(surroundings)
         self.link = None
         self.legend = QLabel(self)
         self.legend.setWordWrap(True)
@@ -416,6 +463,104 @@ class MorphologyDialog(QDialog):
             return None
         return self._display_terrain or self.data.terrain
 
+    @property
+    def background_date(self):
+        return self.sentinel_date.date().toString(Qt.ISODate)
+
+    @property
+    def buffer_distance(self):
+        return 1000 * self.buffer_width.value() if self.show_buffer.isChecked() else 0.
+
+    @property
+    def map_terrain(self):
+        terrain = self.display_terrain
+        if terrain is None:
+            return None
+        distance = self.buffer_distance
+        if self.background.currentData() == 'area' and not distance:
+            return terrain
+        if distance and self._buffer_terrain is not None:
+            terrain = self._buffer_terrain
+        key = (id(terrain), distance)
+        if self._map_terrain_cache is None or self._map_terrain_cache[0] != key:
+            from .morphology_buffer import clip_terrain
+            masked = clip_terrain(terrain, self.analysis.geometry_wkb, distance, self.analysis.crs_wkt)
+            self._map_terrain_cache = key, masked
+        return self._map_terrain_cache[1]
+
+    def _change_background(self):
+        dated = self.background.currentData() == 'sentinel'
+        self._date_label.setVisible(dated)
+        self.sentinel_date.setVisible(dated)
+        self.map.terrain_changed()
+        if self.link:
+            self.link.schedule()
+
+    def _terrain_paths(self):
+        paths = [self.basin.query.dem_path]
+        controller = getattr(self.basin, '_resolution_controller', None)
+        if controller is not None:
+            paths.extend(variant['query'].dem_path for variant in controller.variants.values())
+        return tuple(dict.fromkeys(paths))
+
+    def _cancel_buffer(self):
+        task, self._buffer_task = self._buffer_task, None
+        if task is not None:
+            task.callback = None
+            task.cancel()
+
+    def _change_buffer(self):
+        from .morphology_buffer import covers_buffer
+
+        terrain = self.display_terrain
+        distance = self.buffer_distance
+        self.buffer_width.setEnabled(bool(distance and terrain is not None))
+        if self._buffer_task is not None and distance == self._buffer_task.buffer_m:
+            return
+        self._cancel_buffer()
+        self._buffer_feedback.clear()
+        self._buffer_feedback.setToolTip('')
+        self.map.terrain_changed()
+        if not distance or terrain is None:
+            return
+        geometry = self.analysis.geometry_wkb
+        if covers_buffer(self._buffer_terrain or terrain, geometry, distance):
+            return
+        resolution = self._active_terrain_resolution()
+        resolution = int(resolution) if resolution in (25, 5, 2) else 25
+        task = self._buffer_task = _DisplayTerrainTask(
+            self.analysis, resolution, self._terrain_paths(), self._buffer_finished,
+            buffer_m=distance)
+        self._buffer_feedback.setText('Preparando el relieve de los alrededores…')
+        if not QgsApplication.taskManager().addTask(task):
+            task.error = 'No se pudo iniciar la preparación del buffer.'
+            self._buffer_finished(task, False)
+
+    def _buffer_finished(self, task, success):
+        if task is not self._buffer_task:
+            return
+        self._buffer_task = None
+        if self.data is None or self.analysis is not self.basin.analysis or task.buffer_m != self.buffer_distance:
+            return
+        if success and task.result is not None:
+            self._buffer_terrain = task.result.terrain
+            self._buffer_feedback.clear()
+            self.map.terrain_changed()
+        else:
+            self._buffer_feedback.setText('Vista parcial del buffer')
+            self._buffer_feedback.setToolTip(task.error or 'Preparación del buffer cancelada.')
+
+    def _update_background_controls(self):
+        has_terrain = self.display_terrain is not None
+        self.view.model().item(1).setEnabled(has_terrain)
+        for key in ('basin', 'area', 'multidirectional'):
+            self.background.model().item(self.background.findData(key)).setEnabled(has_terrain)
+        self.show_buffer.setEnabled(has_terrain)
+        if not has_terrain:
+            self.view.setCurrentIndex(0)
+            if self.background.currentData() in ('basin', 'area', 'multidirectional'):
+                self.background.setCurrentIndex(self.background.findData('plain'))
+
     def _active_terrain_resolution(self):
         if self._terrain_resolution is not None:
             return self._terrain_resolution
@@ -458,12 +603,8 @@ class MorphologyDialog(QDialog):
         if self._terrain_resolution == resolution:
             self._apply_display_terrain(self._display_terrain, resolution)
             return
-        paths = [self.basin.query.dem_path]
-        controller = getattr(self.basin, '_resolution_controller', None)
-        if controller is not None:
-            paths.extend(variant['query'].dem_path for variant in controller.variants.values())
         task = self._terrain_task = _DisplayTerrainTask(
-            self.analysis, resolution, tuple(dict.fromkeys(paths)), self._display_terrain_finished)
+            self.analysis, resolution, self._terrain_paths(), self._display_terrain_finished)
         self._sync_terrain_buttons()
         if not QgsApplication.taskManager().addTask(task):
             task.error = 'No se pudo iniciar la preparación del relieve.'
@@ -490,16 +631,15 @@ class MorphologyDialog(QDialog):
         self._display_terrain, self._terrain_resolution = terrain, resolution
         self._sync_terrain_buttons()
         if changed:
-            self.map.base = self.map.mesh = self.map.cache = self.map.target = None
+            self._cancel_buffer()
+            self._buffer_terrain = self._map_terrain_cache = None
             if self.link:
                 self.link.new_grid()
                 self.link.schedule()
-        for index in (2, 3):
-            self.background.model().item(index).setEnabled(self.display_terrain is not None)
+        self._update_background_controls()
         self.show_contours.setEnabled(self.display_terrain is not None)
         self.contour_interval.setEnabled(self.display_terrain is not None)
-        if self.background.currentData() not in ('relief', '3d') and self.display_terrain is not None:
-            self.background.setCurrentIndex(self.background.findData('relief'))
+        self._change_buffer()
         if changed and self.show_contours.isChecked():
             self.contours = None
             self.update_contours()
@@ -536,7 +676,8 @@ class MorphologyDialog(QDialog):
 
     def show_context(self):
         if self.data and self.data.official and self.data.official.picture:
-            self.background.setCurrentIndex(0)
+            self.view.setCurrentIndex(0)
+            self.background.setCurrentIndex(self.background.findData('plain'))
             self.map.context()
 
     def load_official(self):
@@ -665,10 +806,12 @@ class MorphologyDialog(QDialog):
         super().showEvent(event)
         if self.data and self.analysis is self.basin.analysis:
             self._start_free_map_link()
+            self._change_buffer()
             self.interpretation.schedule()
 
     def hideEvent(self,event):
         self._cancel_display_terrain()
+        self._cancel_buffer()
         self.interpretation.stop()
         if self.link:
             self.link.stop_picking()
@@ -688,6 +831,7 @@ class MorphologyDialog(QDialog):
 
     def stop(self,*_,keep_picker=False):
         self._cancel_display_terrain()
+        self._cancel_buffer()
         self.map.stop()
         self.interpretation.stop()
         if self.official_task is not None:
@@ -715,6 +859,7 @@ class MorphologyDialog(QDialog):
             self.stop()
             self.analysis = None
             self._display_terrain = self._terrain_resolution = None
+            self._buffer_terrain = self._map_terrain_cache = None
             self._busy('Esperando a que finalice el cálculo de la divisoria activa…')
             self.apply.setEnabled(False)
             return
@@ -726,6 +871,7 @@ class MorphologyDialog(QDialog):
             return
         self.stop()
         self._display_terrain = self._terrain_resolution = None
+        self._buffer_terrain = self._map_terrain_cache = None
         self.link = self.contours = self.official = None
         self.widths = {}
         a = self.analysis = basin.analysis
@@ -741,6 +887,9 @@ class MorphologyDialog(QDialog):
         self.preview_row(None)
         self.data = self.field = self.contours = None
         self._sync_terrain_buttons()
+        self.show_buffer.setEnabled(False)
+        self.buffer_width.setEnabled(False)
+        self._buffer_feedback.clear()
         self.interpretation.stop()
         self.statistics = ()
         self.statistics_box.hide()
@@ -826,11 +975,8 @@ class MorphologyDialog(QDialog):
         if not self.show_contours.isChecked():
             height = self.data.distributions[0]
             self.contour_interval.setValue(suggest_contour_interval(height.minimum,height.maximum))
-        for index in (2,3):
-            self.background.model().item(index).setEnabled(self.display_terrain is not None)
-        if self.display_terrain is None and self.background.currentIndex() in (2,3):
-            self.background.setCurrentIndex(0)
-        self.map.refresh()
+        self._update_background_controls()
+        self._change_buffer()
         for control in (self.mode,self.reset,self.csv,self.pdf,self.relative):
             control.setEnabled(True)
         previous=self.mode.currentText()

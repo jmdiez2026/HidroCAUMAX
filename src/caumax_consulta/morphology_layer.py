@@ -43,7 +43,7 @@ def render_plan(dialog, destination):
         def rect(extent):
             return mapped_rect(extent,QRectF(0,0,w/2,h/2),scale/2,center)
         terrain = dialog.display_terrain
-        if mode in ('relief','3d') and terrain is not None:
+        if mode in ('area','basin','multidirectional') and terrain is not None:
             painter.setRenderHint(QPainter.SmoothPixmapTransform)
             painter.drawImage(rect(terrain.extent),image(terrain.pixels))
             painter.setRenderHint(QPainter.SmoothPixmapTransform,False)

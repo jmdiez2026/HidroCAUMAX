@@ -10,8 +10,8 @@ import numpy as np
 from osgeo import gdal, ogr
 
 from .basin import _geotransform, _spatial_reference
-from .crop_buffer_view import _rasterize_basin_mask
 from .dem_provider import _check, _reference, discover_resolutions, download_dem
+from .morphology_buffer import buffer_bounds, terrain_mask
 from .morphology_relief import Terrain, sample
 from .national_mdt2 import prepare_mdt2
 from .storage_layout import results_directory
@@ -37,10 +37,12 @@ def _bounds(geometry):
     return left, bottom, right, top
 
 
-def _request_bounds(basin, step):
+def _request_bounds(basin, step, *, buffered=False):
     left, bottom, right, top = basin
     padding = max(.16 * max(right-left, top-bottom), 2*step)
-    for margin in (padding, 2*step):
+    # A specified fringe is already included in the envelope. Never shrink it
+    # silently to make the request fit the display cell budget.
+    for margin in ((0,) if buffered else (padding, 2*step)):
         bounds = (math.floor((left-margin)/step)*step, math.floor((bottom-margin)/step)*step,
                   math.ceil((right+margin)/step)*step, math.ceil((top+margin)/step)*step)
         x0, y0, x1, y1 = bounds
@@ -70,17 +72,7 @@ def _crop_window(dataset, basin, bounds, step):
 def _require_coverage(terrain, geometry_wkb, wkt):
     if terrain is None:
         raise ValueError('El MDT visual no contiene cotas válidas para esta cuenca.')
-    rows, cols = terrain.heights.shape
-    west, south, east, north = terrain.extent
-    mask = gdal.GetDriverByName('MEM').Create('', cols, rows, 1, gdal.GDT_Byte)
-    mask.SetProjection(wkt)
-    mask.SetGeoTransform((west,(east-west)/cols,0,north,0,-(north-south)/rows))
-    _rasterize_basin_mask(mask, geometry_wkb, wkt)
-    inside = mask.ReadAsArray() != 0
-    if not inside.any():
-        # A small headwater may occupy only part of one coarser display cell.
-        _rasterize_basin_mask(mask, geometry_wkb, wkt, all_touched=True)
-        inside = mask.ReadAsArray() != 0
+    inside = terrain_mask(terrain, geometry_wkb, wkt)
     if not inside.any() or not np.isfinite(terrain.heights[inside]).all():
         raise ValueError('Faltan cotas del MDT visual dentro de la divisoria.')
 
@@ -144,7 +136,7 @@ def _download(step, geometry, bounds, wkt, staged, cancelled, publish, read):
 
 
 def prepare_display_terrain(analysis, resolution, cancelled=lambda:False, publish=lambda text,percent:None,
-                            *, dem_paths=()):
+                            *, dem_paths=(), buffer_m=0):
     """Use a same-resolution local grid or fetch only the basin's visual window."""
     _check(cancelled)
     step = float(resolution)
@@ -158,8 +150,8 @@ def prepare_display_terrain(analysis, resolution, cancelled=lambda:False, publis
     if (geometry is None or geometry.IsEmpty() or not geometry.IsValid()
             or ogr.GT_Flatten(geometry.GetGeometryType()) not in (ogr.wkbPolygon,ogr.wkbMultiPolygon)):
         raise ValueError('La divisoria activa no es válida para preparar el MDT visual.')
-    basin = _bounds(geometry)
-    bounds = _request_bounds(basin, step)
+    basin = buffer_bounds(geometry_wkb, buffer_m) if buffer_m else _bounds(geometry)
+    bounds = _request_bounds(basin, step, buffered=bool(buffer_m))
     key = sha256(repr((step,bounds,wkt)).encode('utf-8')).hexdigest()[:24]
     folder = results_directory('Morfologia','MDT_visual',key)
     destination = folder / f'mdt{step}.tif'

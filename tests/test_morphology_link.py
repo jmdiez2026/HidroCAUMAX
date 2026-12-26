@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import numpy as np
 from osgeo import gdal
-from qgis.PyQt.QtCore import QEvent, QObject, QPointF, QRectF, QTimer, Qt, pyqtSignal
+from qgis.PyQt.QtCore import QDate, QEvent, QObject, QPointF, QRectF, QTimer, Qt, pyqtSignal
 from qgis.core import QgsPointXY, QgsRectangle
 from qgis.gui import QgsMapMouseEvent, QgsMapToolPan, QgsRubberBand
 from qgis.PyQt.QtGui import QColor
@@ -14,7 +14,7 @@ from qgis.PyQt.QtTest import QTest
 
 import test_drainage_dialog as fixture
 from caumax_consulta.morphology_charts import HIGHLIGHT
-from caumax_consulta.morphology_relief import sample
+from caumax_consulta.morphology_relief import Terrain, sample
 from caumax_consulta.pfafstetter import MODE, Official
 from caumax_consulta.pfafstetter_data import PfafstetterRecord
 
@@ -69,8 +69,12 @@ class MorphologyLinkTests(unittest.TestCase):
         d = basin._morphology_dialog
         self.wait(d)
         d.mode.setCurrentText('Altitud')
-        d.background.setCurrentIndex(d.background.findData('plain'))
+        self.show_map(d, '2d', 'plain')
         return d
+
+    def show_map(self, d, view, background):
+        d.view.setCurrentIndex(d.view.findData(view))
+        d.background.setCurrentIndex(d.background.findData(background))
 
     def wait_for_interpretation(self, d, *labels):
         for _ in range(160):
@@ -80,13 +84,74 @@ class MorphologyLinkTests(unittest.TestCase):
                 return text
         self.fail(d.interpretation.answer.toPlainText())
 
+    def test_view_background_date_and_one_kilometre_buffer_are_visual(self):
+        basin = self.dialogs[0]
+        d = self.open_viewer(basin)
+        canvas = basin.iface.mapCanvas()
+        original_extent = QgsRectangle(canvas.extent())
+        original_analysis = d.analysis
+        original_statistics = d.statistics
+        original_dem = d.display_terrain
+        self.assertEqual(d.buffer_width.value(), 1.)
+        self.assertFalse(d.buffer_width.isEnabled())
+        self.assertEqual({d.background.itemData(i) for i in range(d.background.count())},
+                         {'plain', 'basin', 'area', 'satellite', 'google_relief', 'sentinel', 'multidirectional'})
+        self.show_map(d, '2d', 'area')
+        self.assertIs(d.map_terrain, original_dem)
+        self.show_map(d, '2d', 'basin')
+        clipped = d.map_terrain
+        self.assertLess(np.count_nonzero(clipped.pixels[..., 3]),
+                        np.count_nonzero(original_dem.pixels[..., 3]))
+
+        west, south, east, north = d.data.extent
+        wide_extent = (west-1400, south-1400, east+1400, north+1400)
+        heights = np.full((120, 120), 120., dtype=np.float32)
+        wide = Terrain(wide_extent, heights, np.full((*heights.shape, 4), 255, dtype=np.uint8))
+        outcome = SimpleNamespace(terrain=wide)
+        with patch('caumax_consulta.morphology_display_terrain.prepare_display_terrain',
+                   return_value=outcome) as prepare, patch(
+                       'caumax_consulta.morphology_dialog.QgsApplication.taskManager'):
+            d.show_buffer.click()
+            task = d._buffer_task
+            self.assertTrue(d.buffer_width.isEnabled())
+            self.assertEqual(d.buffer_distance, 1000)
+            self.assertIsNotNone(task)
+            self.assertTrue(task.run(), task.error)
+            task.finished(True)
+        self.assertEqual(prepare.call_args.kwargs['buffer_m'], 1000)
+        cropped_buffer = d.map_terrain
+        self.assertEqual(cropped_buffer.extent, wide_extent)
+        self.assertGreater(np.count_nonzero(cropped_buffer.pixels[...,3]),
+                           np.count_nonzero(clipped.pixels[...,3]))
+        self.assertEqual(int(cropped_buffer.pixels[0,0,3]), 0)
+        self.assertIs(d.display_terrain, original_dem)
+        self.assertIs(d.analysis, original_analysis)
+        self.assertEqual(d.statistics, original_statistics)
+        self.assertEqual(canvas.extent(), original_extent)
+
+        with patch('caumax_consulta.morphology_background.BackgroundLoader.request'):
+            d.background.setCurrentIndex(d.background.findData('sentinel'))
+            self.assertTrue(d.sentinel_date.isVisible())
+            d.sentinel_date.setDate(QDate(2025, 7, 1))
+            d.view.setCurrentIndex(d.view.findData('3d'))
+            self.assertEqual(d.background.currentData(), 'sentinel')
+            self.assertEqual(d.background_date, '2025-07-01')
+            d.background.setCurrentIndex(d.background.findData('multidirectional'))
+            self.assertFalse(d.sentinel_date.isVisible())
+        self.assertFalse(d.map.grab().isNull())
+        d.show_buffer.click()
+        self.assertEqual(d.buffer_distance, 0)
+        self.assertIs(d.display_terrain, original_dem)
+        self.assertEqual(canvas.extent(), original_extent)
+        d.close()
+
     def position(self,d,row,col):
         """Project the centre of one of the nine known fixture cells."""
         view = d.map
         view.grab()
         west,_,_,north = d.data.extent
         x,y = west+25*(col+.5),north-25*(row+.5)
-        if d.background.currentData()=='3d':
+        if d.view.currentData()=='3d':
             target,mesh = view.target,view.mesh
             self.assertIsNotNone(target)
             w,s,e,n = d.data.terrain.extent
@@ -129,8 +194,8 @@ class MorphologyLinkTests(unittest.TestCase):
                 self.assertEqual(forms.valid_m2,d.data.area)
                 self.assertEqual(d.table.rowCount(),10)
                 self.assertFalse(d.interval.isVisible())
-                for background in ('plain','3d'):
-                    d.background.setCurrentIndex(d.background.findData(background))
+                for view, background in (('2d','plain'),('3d','basin')):
+                    self.show_map(d, view, background)
                     self.click_cell(d,1,1)
                     self.assertEqual(d.selected,int(forms.image[1,1])-1)
                     d.chart.grab()
@@ -169,9 +234,9 @@ class MorphologyLinkTests(unittest.TestCase):
                 self.wait(d)
                 self.assertEqual(d.table.rowCount(),6)
                 self.assertEqual(d.field.area.sum(),d.analysis.area_m2)
-                for background in ('plain','3d'):
-                    d.background.setCurrentIndex(d.background.findData(background))
-                    if background=='3d':
+                for view, background in (('2d','plain'),('3d','basin')):
+                    self.show_map(d, view, background)
+                    if view=='3d':
                         d.rotate.click()
                     d.map.zoom_by(1)
                     self.click_cell(d,0,2)  # 108 m, on the second bin's lower edge.
@@ -185,7 +250,7 @@ class MorphologyLinkTests(unittest.TestCase):
                     self.assertEqual(rendered.pixelColor(point*rendered.devicePixelRatio()),
                                      QColor(HIGHLIGHT))
                     d.map.fit()
-                d.background.setCurrentIndex(d.background.findData('relief'))
+                self.show_map(d, '2d', 'basin')
                 d.mode.setCurrentText('Hipsometría')
                 self.click_cell(d,0,0)
                 self.assertEqual(d.selected,d.table.currentRow())
@@ -451,19 +516,19 @@ class MorphologyLinkTests(unittest.TestCase):
         QTest.mouseClick(canvas.viewport(), Qt.LeftButton, pos=pixel)
         assert_linked(0, 0)
 
-        for background, cell in [('plain', (0, 2)), ('3d', (1, 2))]:
-            with self.subTest(background=background):
-                d.background.setCurrentIndex(d.background.findData(background))
+        for camera, background, cell in [('2d', 'plain', (0, 2)), ('3d', 'basin', (1, 2))]:
+            with self.subTest(camera=camera):
+                self.show_map(d, camera, background)
                 self.click_cell(d, *cell)
                 assert_linked(*cell)
-                if background == '3d':
+                if camera == '3d':
                     highlighted = map_color(*cell)
                     slider.setValue(100)
                     self.assertNotEqual(map_color(*cell), highlighted)
                     slider.setValue(0)
                     self.assertEqual(map_color(*cell), highlighted)
 
-        d.background.setCurrentIndex(d.background.findData('plain'))
+        self.show_map(d, '2d', 'plain')
         d.chart.grab()
         self.assertEqual(d.field.image[2, 1], 6)
         QTest.mouseClick(d.chart, Qt.LeftButton, pos=d.chart.hit.points[5].toPoint())
@@ -608,7 +673,7 @@ class MorphologyLinkTests(unittest.TestCase):
                 self.assertTrue(checks[25].isChecked())
                 self.assertIsNone(d._terrain_task)
                 prepare.assert_not_called()
-                d.background.setCurrentIndex(d.background.findData('relief'))
+                self.show_map(d, '2d', 'basin')
                 if d.link is None:
                     d.qgis.click()
                 if not d.pick.isChecked():

@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- **Morfología avanzada de la cuenca** separa la vista 2D y 3D del fondo. Añade relieve local, sombreado multidireccional, Google Relief y Sentinel-2 con fecha. El **Buffer** de anchura ajustable empieza en 1 km y permite ver el terreno alrededor de la divisoria. **Mayús** con arrastre añade giro sobre el eje de la vista 3D.
+
 - La figura de **Morfología avanzada de la cuenca** gira libremente con el ratón en 2D y 3D. El arrastre vertical permite inclinar la perspectiva.
 
 - Un clic de selección en QGIS conserva el encuadre. **Esc** retira los recuadros flotantes del complemento y recupera la herramienta anterior si hay un selector activo.
