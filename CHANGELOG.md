@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- El **Paso 2** de **Cuenca delineado** indica cómo elegir el cierre y dónde cambiar la resolución del MDT al terminar. Los botones **Con el ratón**, **Coordenadas** y **SHP de puntos** reducen su altura un 5 %.
+
 - En **Cuenca delineado → Morfología avanzada de la cuenca**, el amarillo claro empieza con un **85 % de transparencia**. Con fondo, los colores de las clases tienen un **75 % de transparencia en 2D** y un **83 % en 3D**. El amarillo se dibuja directamente sobre el fondo en las zonas seleccionadas. Al ajustar **Transparencia** al 100 %, vuelve a verse la rampa de clases.
 
 - En **Cuenca delineado → Morfología avanzada de la cuenca**, el amarillo claro empieza con un **35 % de transparencia**. Con fondo, las clases usan un **40 % de opacidad en 2D** y un **32 % en 3D** para dejar ver el relieve o la imagen. **Transparencia** regula el resaltado del 0 al 100 %. En **SNCZI** e **IC-5.2** el resaltado rosa claro empieza con un 15 %.

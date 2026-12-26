@@ -202,9 +202,9 @@ class FreeBasinDialog(QDialog):
         if project_canvas:
             self.sentinel_date_row = self._date_controls()
             layout.addWidget(self.sentinel_date_row)
-            step_two = self._add_step(layout, 2, 'Ubica el punto de cierre clicando con el ratón, '
-                                      'indicando sus coordenadas o cargando un shape-punto.\n'
-                                      'Al terminar el delineado se abrirá el Análisis de cuenca, '
+            step_two = self._add_step(layout, 2, 'Ubica el punto de cierre con el ratón, '
+                                      'por las coordenadas o cargando shape-punto.\n'
+                                      'Finalizado el delineado se abrirá "Análisis cuenca", '
                                       'donde podrás cambiar la resolución del MDT')
         self.methods = QWidget(self)
         modes = QHBoxLayout(self.methods)
@@ -236,7 +236,7 @@ class FreeBasinDialog(QDialog):
                 button.setStyleSheet('QPushButton { padding: 5px 8px; } '
                     'QPushButton:checked { background: #d7eee8; color: #155e54; border-radius: 3px; }')
             for button in outlet_buttons:
-                height = round(button.sizeHint().height() * .9)
+                height = round(round(button.sizeHint().height() * .9) * .95)
                 button.setStyleSheet(
                     'QPushButton { padding: 2px 8px; background: #256247; color: #fff; '
                     'border: 1px solid #1e523b; border-radius: 3px; } '

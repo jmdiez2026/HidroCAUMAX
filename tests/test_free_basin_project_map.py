@@ -136,10 +136,10 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.assertIn('<b>Paso 1.</b>', labels)
         self.assertIn('<b>Paso 2.</b>', labels)
         instruction = next(text for text in labels if text.startswith('Ubica el punto de cierre'))
-        self.assertEqual(instruction.splitlines()[0],
-                         'Ubica el punto de cierre clicando con el ratón, '
-                         'indicando sus coordenadas o cargando un shape-punto.')
-        self.assertIn('\nAl terminar el delineado', instruction)
+        self.assertEqual(instruction.splitlines(), [
+            'Ubica el punto de cierre con el ratón, por las coordenadas o cargando shape-punto.',
+            'Finalizado el delineado se abrirá "Análisis cuenca", donde podrás cambiar la resolución del MDT',
+        ])
         overview = next(button for button in d.findChildren(QPushButton) if button.text() == 'Vista inicial')
         self.assertFalse(overview.icon().isNull())
         with patch.object(d, '_frame') as frame:

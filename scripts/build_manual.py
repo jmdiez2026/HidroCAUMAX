@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.343'
+REVISION = '1.0.344'
 REVIEW_DATE = '26/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -848,8 +848,8 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('Abre <b>Cuenca delineado</b> y localiza la zona en QGIS. <b>Vista inicial</b> encuadra la Península.'),
     para('<b>Clasificación Cuencas</b> empieza en <b>No</b>. Tramos en cian y subcuencas en rosa. Si falla <b>Google Terrain</b>, se activa <b>Relieve sombreado · Topónimos IGN</b> sin mover la vista en <b>EPSG:25830</b>.'),
     para('En <b>Fondo → Sentinel-2 · Color verdadero</b>, fija la <b>Fecha final</b>. Los <b>Días de búsqueda</b> se cuentan hacia atrás, incluido ese día (1 a 90, por defecto 15). <b>Imagen</b> propone la fecha UTC más reciente. Al cambiar el intervalo o la zona visible (hasta 400 km de lado), la lista se actualiza sin mover el mapa y conserva tu elección si sigue disponible.'),
-    para('Ubica el punto de cierre clicando con el ratón, indicando sus coordenadas o cargando un shape-punto. <b>Esc</b> vuelve a <b>Desplazar</b> y <b>Borrar delineado</b> prepara otro cierre.'),
-    para('<b>SHP de puntos</b> marca el cierre temporalmente en el selector. Al abrir proyectos, se retiran sus grupos antiguos y se conservan los archivos.'),
+    para('Ubica el punto de cierre con el ratón, por las coordenadas o cargando shape-punto.<br/>Finalizado el delineado se abrirá "Análisis cuenca", donde podrás cambiar la resolución del MDT'),
+    para('<b>Esc</b> vuelve a <b>Desplazar</b> y <b>Borrar delineado</b> prepara otro cierre. <b>SHP de puntos</b> marca el cierre temporalmente. Al abrir proyectos se retiran sus grupos antiguos y se conservan los archivos.'),
     Image(str(FIGURES / 'cierre-libre-qgis.png'), width=225, height=225*904/1536),
     para('2. Revisa el cauce y confirma', 'h2'),
     para('Si el clic cae en una celda lateral, el D8 busca un cauce cercano con mayor aporte. La línea amarilla une el clic y el cierre. Ajusta con <b>Aguas arriba</b> o <b>Aguas abajo</b> y pulsa <b>Aceptar cierre</b>.'),
