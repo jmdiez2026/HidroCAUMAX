@@ -271,7 +271,7 @@ class MorphologyDialog(QDialog):
         transparency_label = QLabel('Transparencia' if self._free_basin else 'Transparencia del resaltado',self)
         self.highlight_transparency = QSlider(Qt.Horizontal,self)
         self.highlight_transparency.setRange(0,100)
-        self.highlight_transparency.setValue(35 if self._free_basin else 15)
+        self.highlight_transparency.setValue(85 if self._free_basin else 15)
         self.highlight_transparency.setFixedWidth(76 if self._free_basin else 104)
         self.highlight_transparency.setAccessibleName('Transparencia del resaltado')
         self.highlight_transparency.setToolTip('Con 0 % el resaltado es opaco. Con 100 % es invisible.')

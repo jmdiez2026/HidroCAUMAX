@@ -127,7 +127,7 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
     highlight = _highlight_color(highlight_opacity,highlight_color)
     show_selection = highlight.alpha() > 0
     threshold_rows = set(threshold.indices) if threshold else set()
-    backdrop_opacity = (.32 if perspective else .40) if emphasize_background else (
+    backdrop_opacity = (.17 if perspective else .25) if emphasize_background else (
         .43 if perspective else .56)
     opacity = (.18 if dimensions or network else backdrop_opacity) if backdrop else (
         .34 if network else .8 if dimensions else 1.)
@@ -155,13 +155,24 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
                 p.strokePath(polygon,outline)
     else:
         class_index = -1 if dimensions or above is not None else selected
-        _draw_classes(p,rect,field.image,colors,class_index,opacity,
+        grid = field.image
+        selection_mask = None
+        reveal_background = backdrop and emphasize_background
+        if show_selection:
+            if threshold is not None and threshold.mask is not None:
+                selection_mask = threshold.mask
+            elif above is not None:
+                selection_mask = (grid>0)&(data.elevations>=above)
+            elif reveal_background and 0 <= class_index < len(colors):
+                selection_mask = grid==class_index+1
+        if reveal_background and selection_mask is not None:
+            # Paint the highlight over the backdrop without stacking two tints.
+            grid = np.where(selection_mask,0,grid)
+            class_index = -1
+        _draw_classes(p,rect,grid,colors,class_index,opacity,
                       highlight_opacity=highlight_opacity,highlight_color=highlight_color)
-        if above is not None and show_selection:
-            # Hipsometry selects a cumulative surface on the original ramp.
-            _draw_mask(p,rect,(field.image>0)&(data.elevations>=above),highlight)
-        if threshold is not None and threshold.mask is not None and show_selection:
-            _draw_mask(p,rect,threshold.mask,highlight)
+        if selection_mask is not None:
+            _draw_mask(p,rect,selection_mask,highlight)
     if contours is not None:
         from .morphology_contours import draw_contours
         bounds = mapped_rect(contours.extent,rect,scale,((west+east)/2,(south+north)/2))

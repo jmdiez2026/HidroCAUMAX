@@ -475,9 +475,9 @@ class MorphologyLinkTests(unittest.TestCase):
         yellow = QColor('#fff3a8')
         self.assertEqual(QColor(d.highlight_color), yellow)
         slider = d.highlight_transparency
-        self.assertEqual((slider.minimum(), slider.maximum(), slider.value()), (0, 100, 35))
-        self.assertEqual(d.highlight_percentage.text(),'35 %')
-        self.assertAlmostEqual(d.highlight_opacity,.65)
+        self.assertEqual((slider.minimum(), slider.maximum(), slider.value()), (0, 100, 85))
+        self.assertEqual(d.highlight_percentage.text(),'85 %')
+        self.assertAlmostEqual(d.highlight_opacity,.15)
         for column, values in ((1, d.field.area/1e4), (2, 100*d.field.area/d.field.valid_m2)):
             self.assertEqual(int(d.table.horizontalHeaderItem(column).textAlignment()),int(Qt.AlignCenter))
             for row, value in enumerate(values):
@@ -540,15 +540,18 @@ class MorphologyLinkTests(unittest.TestCase):
         for camera, background, cell in [('2d', 'plain', (0, 2)), ('3d', 'basin', (1, 2))]:
             with self.subTest(camera=camera):
                 self.show_map(d, camera, background)
+                if camera == '3d':
+                    d.reset.click()
+                    self.wait(d)
+                    original = colors_at(*cell)
                 self.click_cell(d, *cell)
                 assert_linked(*cell)
                 self.assertEqual(map_color(*cell), yellow)
                 if camera == '3d':
                     slider.setValue(100)
-                    underlying = map_color(*cell)
-                    self.assertNotEqual(underlying, yellow)
-                    slider.setValue(50)
-                    assert_half_highlight(map_color(*cell), underlying)
+                    self.wait(d)
+                    self.assertEqual(colors_at(*cell), original)
+                    self.assertEqual(d.selected, int(d.field.image[cell])-1)
                     slider.setValue(0)
                     self.assertEqual(map_color(*cell), yellow)
 

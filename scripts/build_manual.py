@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.342'
+REVISION = '1.0.343'
 REVIEW_DATE = '26/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -867,12 +867,12 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
 ]))
 ADDITIONS.append(('Morfología avanzada de la cuenca', [
-    para('Pulsa el mapa, la gráfica o la tabla. En <b>Cuenca delineado</b>, el amarillo claro empieza al <b>35 % de transparencia</b> y el control <b>Transparencia</b> permite ajustarlo del 0 al 100 %. En SNCZI e IC-5.2 el rosa claro empieza al <b>15 %</b>. Arrastra los bordes o el separador para ampliar el visor o la gráfica.'),
+    para('Pulsa el mapa, la gráfica o la tabla. El amarillo de <b>Cuenca delineado</b> empieza al <b>85 % de transparencia</b>. Ajusta del 0 al 100 % con <b>Transparencia</b>. En SNCZI e IC-5.2 el rosa empieza al <b>15 %</b>. Arrastra los bordes o el separador para ampliar el visor o la gráfica.'),
     Image(str(FIGURES / 'morfologia-avanzada.png'), width=275, height=275 * 900 / 1430),
     para('<para align="center">Palencia · 54,85875 km². Entre <b>1100 y 1150 m</b> hay <b>1391,250 ha</b>, el <b>25,36 %</b> de la superficie válida.<br/>En <b>Cuenca delineado</b> se centran los encabezados y valores de las dos columnas derechas.<br/>Área con tres decimales y porcentaje con dos. Análisis MDT25, relieve 3D MDT5 y margen de 1 km.</para>', 'small'),
     para('Define las franjas y las curvas de nivel', 'h2'),
     para('Elige <b>Amplitud</b> o <b>Auto</b> en Altitud, Pendiente D8 y TRI de Riley. Activa <b>Curvas de nivel</b> en cualquier variable. Escribe los intervalos o usa las flechas para avanzar de uno en uno.'),
-    para('Elige <b>Vista</b> 2D o 3D, <b>Fondo</b> y <b>MDT del dibujo</b> (25, 5 o 2 m). Con fondo, las clases de <b>Cuenca delineado</b> usan el <b>40 % de opacidad en 2D</b> y el <b>32 % en 3D</b>. <b>Buffer</b> empieza en 1 km. Para <b>Sentinel-2</b>, indica el día.'),
+    para('Elige <b>Vista</b>, <b>Fondo</b> y <b>MDT del dibujo</b> (25, 5 o 2 m). Con fondo, las clases de <b>Cuenca delineado</b> tienen un <b>75 % de transparencia en 2D</b> y un <b>83 % en 3D</b>. El amarillo se dibuja sobre el fondo. Al 100 % reaparece la rampa de clases.'),
     para('Gira con el botón derecho o activa <b>Girar</b> y arrastra con el izquierdo. En 3D, el arrastre vertical inclina el modelo. Mantén <b>Mayús</b> y arrastra horizontalmente para girarlo sobre el eje de la vista.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),
     para('<b>Cuenca delineado</b> enlaza QGIS al abrir. En SNCZI e IC-5.2 pulsa <b>Ver en QGIS</b> y <b>Seleccionar en QGIS</b>. El clic conserva la vista. <b>Esc</b> quita los recuadros y recupera la herramienta anterior.'),
@@ -889,7 +889,7 @@ ADDITIONS.append(('Umbrales y exportaciones de morfología', [
     para('Marca <b>Umbral ≥</b> e indica el valor. Al activarlo se limpia la selección de un intervalo. En <b>Altitud</b>, <b>Pendiente D8</b>, <b>TRI de Riley</b> e <b>Hipsometría</b> se comparan las celdas del MDT de análisis. El resumen da hectáreas y porcentaje de superficie válida. La amplitud de clase es independiente.'),
     para('En <b>Dimensiones</b>, el umbral compara anchuras. En <b>Geomorphons</b>, elige la superficie o el porcentaje válido por forma. En <b>Pfafstetter · MITECO</b>, elige el área de subcuenca o la longitud de cauce dentro de la divisoria.'),
     para('La gráfica marca el umbral y las vistas 2D y 3D resaltan la selección, también en el GeoTIFF vinculado. QGIS conserva el encuadre. Pulsa <b>Mostrar todo</b> para desactivar el umbral.'),
-    para('En <b>Fondo → Sentinel-2</b>, <b>Antes</b> y <b>Después</b> empiezan en 15 y 0 días. <b>Imagen</b> lista las fechas UTC de la zona visible y conserva la selección mientras siga disponible. El límite es de 90 días, incluida la fecha elegida.'),
+    para('<b>Buffer</b> empieza en 1 km. En <b>Fondo → Sentinel-2</b>, <b>Antes</b> y <b>Después</b> empiezan en 15 y 0 días. <b>Imagen</b> lista las fechas UTC de la zona visible y conserva la selección mientras siga disponible. El límite es de 90 días, incluida la fecha elegida.'),
     para('2. Guarda la vista y los datos', 'h2'),
     para('<b>Exportar Excel</b> reúne la tabla, la gráfica editable y la imagen de la cuenca en una hoja <b>.xlsx</b>. <b>Guardar imagen</b> exporta el mapa en PNG con el triple de píxeles por lado.'),
     para('Si eliges un <b>MDT de exportación</b> más fino de 25 o 5 m, se recalcula la morfología, tabla, gráfica e imagen a la resolución seleccionada antes de guardar.'),
