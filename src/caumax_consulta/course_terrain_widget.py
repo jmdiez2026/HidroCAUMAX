@@ -5,15 +5,16 @@ import math
 
 import numpy as np
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
+from qgis.PyQt.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QFont, QFontInfo, QFontMetrics, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QStyle,
                                  QToolTip, QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsCsException, QgsGeometry, QgsPointXY, QgsProject, QgsTask, QgsWkbTypes)
-from qgis.gui import QgsMapToolPan, QgsRubberBand, QgsVertexMarker
+from qgis.gui import QgsRubberBand, QgsVertexMarker
 
 from .chart_export import ChartExport
+from .hypsometry_map import ChartMapClicks
 from .chart_workbook import Chart, Series
 from .course_flow_profile import _integer_tick_step, course_centres
 from .course_terrain import (CENTRAL_SLOPE, MEAN_SLOPE, PROFILE_HEIGHTS, cell_slopes,
@@ -313,7 +314,7 @@ class CourseTerrainWidget(QWidget):
         self.central_stations = self.central_values = np.empty(0)
         self.visible = np.empty(0, dtype=int)
         self.limits = self.selected = None
-        self._task = self._canvas = self._viewport = self._marker = self._press = None
+        self._task = self._canvas = self._clicks = self._marker = None
         self._highlight = None
         self.analysis = None
         self.note = 'Perfil longitudinal pendiente de cálculo.'
@@ -397,8 +398,7 @@ class CourseTerrainWidget(QWidget):
             QgsApplication.taskManager().addTask(self._task)
         self._canvas = canvas
         if canvas is not None:
-            self._viewport = canvas.viewport()
-            self._viewport.installEventFilter(self)
+            self._clicks = ChartMapClicks.bind(canvas, self, self._select_map)
             canvas.destinationCrsChanged.connect(self._update_marker)
         self.plot.update()
 
@@ -554,32 +554,12 @@ class CourseTerrainWidget(QWidget):
         self._update_marker()
         self.plot.update()
 
-    def eventFilter(self, watched, event):
-        kind = event.type()
-        if (watched is self._viewport and kind in (QEvent.MouseButtonPress, QEvent.MouseMove,
-                                                   QEvent.MouseButtonRelease, QEvent.MouseButtonDblClick)):
-            tool = self._canvas.mapTool()
-            if (not self.isVisible() or not self.isEnabled() or not len(self.visible)
-                    or tool is not None and not isinstance(tool, QgsMapToolPan)
-                    or kind == QEvent.MouseButtonDblClick):
-                self._press = None
-            elif kind == QEvent.MouseButtonPress:
-                self._press = (event.pos() if event.button() == Qt.LeftButton
-                               and event.modifiers() == Qt.NoModifier else None)
-            elif kind == QEvent.MouseMove and self._press is not None:
-                if (event.pos() - self._press).manhattanLength() > 4:
-                    self._press = None
-            elif kind == QEvent.MouseButtonRelease:
-                press, self._press = self._press, None
-                if (press is not None and event.button() == Qt.LeftButton
-                        and event.modifiers() == Qt.NoModifier and (event.pos() - press).manhattanLength() <= 4):
-                    self._select_map(event.pos())
-        return super().eventFilter(watched, event)
-
     def _transform(self, source, target):
         return QgsCoordinateTransform(source, target, QgsProject.instance())
 
     def _select_map(self, pos):
+        if not len(self.visible):
+            return
         try:
             canvas_crs = self._canvas.mapSettings().destinationCrs()
             native_crs = QgsCoordinateReferenceSystem.fromWkt(self.analysis.crs_wkt)
@@ -642,12 +622,11 @@ class CourseTerrainWidget(QWidget):
 
     def unbind_map(self):
         self.clear_selection()
-        self._press = None
         if self._canvas is not None and not sip.isdeleted(self._canvas):
             self._canvas.destinationCrsChanged.disconnect(self._update_marker)
-        if self._viewport is not None and not sip.isdeleted(self._viewport):
-            self._viewport.removeEventFilter(self)
-        self._canvas = self._viewport = None
+        if self._clicks is not None and not sip.isdeleted(self._clicks):
+            self._clicks.unbind(self)
+        self._canvas = self._clicks = None
 
     def clear(self):
         self.unbind_map()

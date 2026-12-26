@@ -9,15 +9,18 @@ from unittest.mock import patch
 
 import numpy as np
 from osgeo import gdal
-from qgis.PyQt.QtCore import QPoint, Qt
+from qgis.PyQt import sip
+from qgis.PyQt.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+from qgis.PyQt.QtGui import QMouseEvent
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QGraphicsSimpleTextItem
+from qgis.PyQt.QtWidgets import QGraphicsRectItem, QGraphicsSimpleTextItem
 from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsPointXY, QgsRectangle
 from qgis.gui import QgsMapToolEmitPoint, QgsMapToolPan
 
 import test_drainage_dialog as fixture
 from caumax_consulta.basin_dialog import BasinDialog
 from caumax_consulta.crop_edit import CropEditTask
+from caumax_consulta.delineation_cleanup import register_overlay
 from caumax_consulta.hypsometric_selection import AltitudeSelectionTask
 from caumax_consulta.hypsometry import curve_plot_point
 from caumax_consulta.po_clip import PoClipTask
@@ -238,6 +241,72 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertEqual(profile.heights[profile.selected], 116.0)
         self.assertEqual(widget.selected_elevation_m(), 116.0)
         self.assert_clean_map()
+
+    def test_graph_clicks_leave_view_fixed_and_pan_drag_still_works(self):
+        widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        profile = self.fixture.dialogs[-1].course_terrain_widget
+        canvas, viewport = self.canvas, self.canvas.viewport()
+        canvas.setRotation(16)
+
+        def view():
+            return (QgsRectangle(canvas.extent()), QgsRectangle(canvas.mapSettings().extent()),
+                    QgsPointXY(canvas.center()), canvas.scale(), canvas.rotation(),
+                    canvas.mapSettings().destinationCrs())
+
+        def drag(start, delta):
+            end = start + QPoint(delta, 0)
+            QTest.mousePress(viewport, Qt.LeftButton, pos=start)
+            QCoreApplication.sendEvent(viewport, QMouseEvent(
+                QEvent.MouseMove, QPointF(end), QPointF(viewport.mapToGlobal(end)),
+                Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
+            QTest.mouseRelease(viewport, Qt.LeftButton, pos=end)
+
+        before = view()
+        changes = []
+        canvas.extentsChanged.connect(lambda: changes.append(view()))
+        self.map_click(500087.5, 4699937.5)
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
+        self.assertEqual(widget.selected_elevation_m(), 113.)
+        point = self.to_map.transform(QgsPointXY(500037.5, 4699912.5))
+        pixel = self.pan.toCanvasCoordinates(point)
+        drag(pixel, 3)
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
+        self.assertEqual(widget.selected_elevation_m(), 116.)
+        self.assertEqual(profile.heights[profile.selected], 116.)
+        drag(QPoint(15, 20), 1)  # A miss outside the basin must not recenter either.
+        QTest.mouseDClick(viewport, Qt.LeftButton, pos=pixel)
+        QTest.mouseRelease(viewport, Qt.LeftButton, pos=pixel)
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
+        self.assertEqual(view(), before)
+        self.assertFalse(changes)
+        drag(pixel, 30)
+        self.assertNotEqual(view(), before)
+        self.assertEqual(widget.selected_elevation_m(), 116.)
+        moved = view()
+        QTest.keyClick(viewport, Qt.Key_Escape)
+        self.map_click(500087.5, 4699937.5)
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
+        self.assertEqual(widget.selected_elevation_m(), 113.)
+        self.assertEqual(view(), moved)
+        self.assertIs(canvas.mapTool(), self.pan)
+
+    def test_escape_removes_only_plugin_callouts_including_old_marker_children(self):
+        widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        self.map_click(500037.5, 4699912.5)
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
+        marker = self.fixture.dialogs[-1].course_terrain_widget._marker
+        scene = self.canvas.scene()
+        elevation = register_overlay(self.canvas, scene.addRect(1, 2, 30, 40))
+        profile = QGraphicsRectItem(marker)
+        foreign = scene.addRect(0, 0, 20, 20)
+        for box in (elevation, profile, foreign):
+            QGraphicsSimpleTextItem('Abscisado 1 km', box)
+        QTest.keyClick(self.canvas.viewport(), Qt.Key_Escape)
+        self.assertTrue(sip.isdeleted(elevation))
+        self.assertTrue(sip.isdeleted(profile))
+        self.assertIs(marker.scene(), scene)
+        self.assertIs(foreign.scene(), scene)
+        self.assertEqual(foreign.childItems()[0].text(), 'Abscisado 1 km')
 
     def test_map_cleanup_preserves_displayed_raster_and_late_task_outputs(self):
         for kind, title in (('rational', 'IC-5.2'), ('caumax_raster', 'SNCZI')):

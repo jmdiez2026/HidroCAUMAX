@@ -1,8 +1,13 @@
-"""Small georeferenced elevation sample and north-up perspective for Morphology."""
+"""Small georeferenced elevation sample and adjustable perspective for Morphology."""
 from dataclasses import dataclass
 
 import numpy as np
 from osgeo import gdal
+
+
+DEFAULT_TILT = 40.5
+MIN_TILT = 10.
+MAX_TILT = 88.
 
 
 @dataclass
@@ -83,24 +88,35 @@ class Perspective:
     above the silhouette of nearer ground are visible. Reuse this lookup when
     the user selects another interval or section.
     """
-    def __init__(self, terrain, extent, angle, *, resolution=900):
-        west,south,east,north = terrain.extent
+    @staticmethod
+    def prepare(terrain, extent):
+        """Retain the same valid heights and vertical scale during an orbit."""
         z = terrain.heights
-        h,w = z.shape
         left,bottom,right,top = extent
-        cx,cy = (left+right)/2,(top+bottom)/2
         span = max(right-left,top-bottom)
         finite = np.isfinite(z)
-        if span <= 0 or east <= west or north <= south or not finite.any():
+        if span <= 0 or not finite.any():
             raise ValueError('No hay superficie del MDT visible.')
         low, high = map(float,np.percentile(z[finite],(1,99)))
         base = (low+high)/2
-        self.gain = min(3.,.44*span/max(.01,float(high-low)))
-        terrain_z = np.where(finite,z-base,0).astype(np.float32)
+        gain = min(3.,.44*span/max(.01,float(high-low)))
+        return finite, np.where(finite,z-base,0).astype(np.float32), gain
+
+    def __init__(self, terrain, extent, angle, *, resolution=900, tilt=DEFAULT_TILT, prepared=None):
+        west,south,east,north = terrain.extent
+        h,w = terrain.heights.shape
+        left,bottom,right,top = extent
+        cx,cy = (left+right)/2,(top+bottom)/2
+        span = max(right-left,top-bottom)
+        if east <= west or north <= south:
+            raise ValueError('No hay superficie del MDT visible.')
+        finite, terrain_z, self.gain = self.prepare(terrain, extent) if prepared is None else prepared
         n = self.resolution = min(2048,max(64,int(resolution)))
         axis = np.linspace(-1.22,1.22,n,dtype=np.float32)*span
         depth = axis[:,None]
-        factor = 1-depth/(4*span)
+        inclination = np.radians(np.clip(tilt, MIN_TILT, MAX_TILT))
+        ground_scale, height_scale = float(np.sin(inclination)), float(np.cos(inclination))
+        factor = 1-depth*height_scale/(3.04*span)
         a = np.radians(angle)
         cosine,sine = float(np.cos(a)),float(np.sin(a))
         self.back = np.zeros((n,n,4),np.uint8)
@@ -120,7 +136,7 @@ class Perspective:
             nearest_i = np.rint(u).astype(np.int32)
             nearest_j = np.rint(v).astype(np.int32)
             valid &= finite[nearest_j,nearest_i]
-            profile = (depth*.65-altitude*.76*self.gain)/factor
+            profile = (depth*ground_scale-altitude*height_scale*self.gain)/factor
             for c in range(horizontal.shape[1]):
                 idx = np.flatnonzero(valid[:,c])
                 if not idx.size:
@@ -134,7 +150,8 @@ class Perspective:
 
                 front = idx[-1]
                 color = terrain.pixels[nearest_j[front,c],nearest_i[front,c],:3]
-                _draw_edge(self.back[:,column],axis,profile[front,c],.038*span/factor[front,0],color)
+                wall_depth = .05 * height_scale * span / factor[front,0]
+                _draw_edge(self.back[:,column],axis,profile[front,c],wall_depth,color)
         ground = screen_u >= 0
         r,c = np.nonzero(ground)
         if not r.size:

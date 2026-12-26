@@ -13,7 +13,7 @@ from pathlib import Path
 
 from osgeo import gdal, ogr, osr
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem,
@@ -503,6 +503,7 @@ class CourseFlowProfile(QWidget):
         self._cell_width = self._cell_height = 0.
         self._period, self._extrapolate = 100., True
         self._map_tool = self._previous_tool = None
+        self._escape_targets = ()
         self._marker = self._outline = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 6, 0, 0)
@@ -785,9 +786,24 @@ class CourseFlowProfile(QWidget):
             return
         self._previous_tool = self._canvas.mapTool()
         self._map_tool = QgsMapToolEmitPoint(self._canvas)
+        from .layer_hover import SUPPRESS_LAYER_HOVER
+        self._map_tool.setProperty(SUPPRESS_LAYER_HOVER, True)
         self._map_tool.canvasClicked.connect(self._map_clicked)
         self._canvas.mapToolSet.connect(self._tool_changed)
+        self._escape_targets = self._canvas, self._canvas.viewport(), self.window()
+        for target in self._escape_targets:
+            target.installEventFilter(self)
         self._canvas.setMapTool(self._map_tool)
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if (watched in self._escape_targets and kind in (QEvent.KeyPress, QEvent.ShortcutOverride)
+                and event.key() == Qt.Key_Escape):
+            if kind == QEvent.KeyPress:
+                self._stop_map_pick()
+            event.accept()
+            return True
+        return super().eventFilter(watched, event)
 
     def _tool_changed(self, current, previous):
         if previous is self._map_tool and current is not self._map_tool:
@@ -795,21 +811,26 @@ class CourseFlowProfile(QWidget):
 
     def _stop_map_pick(self, restore=True):
         tool, self._map_tool = self._map_tool, None
-        if self._canvas is not None:
+        targets, self._escape_targets = self._escape_targets, ()
+        for target in targets:
+            if not sip.isdeleted(target):
+                target.removeEventFilter(self)
+        canvas = tool.canvas() if tool is not None and not sip.isdeleted(tool) else None
+        if canvas is not None and not sip.isdeleted(canvas):
             try:
-                self._canvas.mapToolSet.disconnect(self._tool_changed)
+                canvas.mapToolSet.disconnect(self._tool_changed)
             except (TypeError, RuntimeError):
                 pass
-        if tool is not None:
+        if tool is not None and not sip.isdeleted(tool):
             try:
                 tool.canvasClicked.disconnect(self._map_clicked)
             except (TypeError, RuntimeError):
                 pass
-            if (restore and self._canvas is not None and self._canvas.mapTool() is tool):
+            if (restore and canvas is not None and not sip.isdeleted(canvas) and canvas.mapTool() is tool):
                 if self._previous_tool is not None and not sip.isdeleted(self._previous_tool):
-                    self._canvas.setMapTool(self._previous_tool)
+                    canvas.setMapTool(self._previous_tool)
                 else:
-                    self._canvas.unsetMapTool(tool)
+                    canvas.unsetMapTool(tool)
             tool.deleteLater()
         self._previous_tool = None
         self.map_button.blockSignals(True)
@@ -850,7 +871,7 @@ class CourseFlowProfile(QWidget):
         try:
             from .delineation_cleanup import register_overlay
             row = self._rows[self._selected]
-            station, x, y = row[:3]
+            _, x, y = row[:3]
             operation = QgsCoordinateTransform(
                 QgsCoordinateReferenceSystem.fromWkt(self._crs),
                 self._canvas.mapSettings().destinationCrs(), QgsProject.instance())
@@ -861,18 +882,14 @@ class CourseFlowProfile(QWidget):
             marker.setIconType(QgsVertexMarker.ICON_CROSS)
             marker.setIconSize(17)
             marker.setPenWidth(3)
-            q = self._flows[self._selected]
-            marker.setToolTip(
-                'Abscisado desde el cierre: ' + f'{station:.2f} km · Q: '
-                + ('sin dato SNCZI (NoData)' if q is None else
-                   f'{q:.2f} m³/s' + (' (estimación D8)' if self._estimated[self._selected]
-                                    else ' (oficial SNCZI)')))
+            marker.setAcceptedMouseButtons(Qt.NoButton)
             self._marker = marker
             outline = register_overlay(
                 self._canvas, QgsRubberBand(self._canvas, QgsWkbTypes.PolygonGeometry))
             outline.setColor(QColor('#D55E0F'))
             outline.setFillColor(QColor(232, 116, 22, 38))
             outline.setWidth(2)
+            outline.setAcceptedMouseButtons(Qt.NoButton)
             vertices = [(x-self._cell_width/2, y-self._cell_height/2),
                         (x+self._cell_width/2, y-self._cell_height/2),
                         (x+self._cell_width/2, y+self._cell_height/2),

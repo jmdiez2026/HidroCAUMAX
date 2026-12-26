@@ -10,10 +10,11 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QCoreApplication, QEvent, QPointF, Qt
 from qgis.PyQt.QtGui import QMouseEvent
 from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QDialog
 from qgis.core import (QgsApplication, QgsFeature, QgsGeometry, QgsPointXY, QgsProject,
                        QgsRasterLayer, QgsRectangle, QgsVectorLayer)
 from qgis.gui import QgsMapCanvas, QgsMapToolPan
-from caumax_consulta.layer_hover import LayerHover
+from caumax_consulta.layer_hover import LayerHover, SUPPRESS_LAYER_HOVER
 
 
 class LayerHoverTests(unittest.TestCase):
@@ -122,3 +123,34 @@ class LayerHoverTests(unittest.TestCase):
         self.hover.stop()
         self.move(0)
         self.assertFalse(self.hover.timer.isActive())
+
+    def test_escape_from_canvas_or_dialog_dismisses_the_owned_tip(self):
+        self.hover.timer.setInterval(20)
+        dialog = QDialog()
+        self.addCleanup(dialog.deleteLater)
+        for receiver in (self.canvas, dialog):
+            with self.subTest(receiver=type(receiver).__name__):
+                self.move(0)
+                QTest.qWait(60)
+                tip = self.show.call_args.args[1]
+                with (patch('caumax_consulta.layer_hover.QToolTip.text', return_value=tip),
+                      patch('caumax_consulta.layer_hover.QToolTip.hideText') as hide):
+                    QTest.keyClick(receiver, Qt.Key_Escape)
+                hide.assert_called_once()
+                self.assertFalse(self.hover.timer.isActive())
+                self.assertIsNone(self.hover._position)
+                self.assertEqual(self.hover._text, '')
+
+    def test_linked_selection_tool_suppresses_tips_until_pan_returns(self):
+        self.hover.timer.setInterval(20)
+        linked = QgsMapToolPan(self.canvas)
+        linked.setProperty(SUPPRESS_LAYER_HOVER, True)
+        self.canvas.setMapTool(linked)
+        self.move(0)
+        QTest.qWait(60)
+        self.show.assert_not_called()
+        self.assertFalse(self.hover.timer.isActive())
+        self.canvas.setMapTool(self.pan)
+        self.move(0)
+        QTest.qWait(60)
+        self.show.assert_called_once()

@@ -10,8 +10,10 @@ from osgeo import gdal, osr
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from qgis.PyQt.QtCore import QPoint, Qt
 from qgis.PyQt.QtTest import QSignalSpy, QTest
-from qgis.core import QgsApplication, QgsGeometry, QgsPointXY
+from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry, QgsPointXY, QgsRectangle
+from qgis.gui import QgsMapCanvas, QgsMapToolPan
 from caumax_consulta import course_flow_profile as cp
+from caumax_consulta.layer_hover import SUPPRESS_LAYER_HOVER
 
 
 class CourseFlowProfileTests(unittest.TestCase):
@@ -89,6 +91,47 @@ class CourseFlowProfileTests(unittest.TestCase):
                          QPoint(round(point.x()), round(point.y())))
         self.assertEqual(len(chosen), 1)
         self.assertEqual(chosen[0][0], 1)
+
+    def test_map_selection_keeps_cell_and_profile_value_without_map_tip(self):
+        canvas = QgsMapCanvas()
+        self.addCleanup(canvas.close)
+        canvas.setRenderFlag(False)
+        canvas.setDestinationCrs(QgsCoordinateReferenceSystem.fromWkt(self.wkt))
+        canvas.setExtent(QgsRectangle(499925, 4699900, 500125, 4700100))
+        canvas.setRotation(13)
+        canvas.show()
+        previous = QgsMapToolPan(canvas)
+        canvas.setMapTool(previous)
+        profile = cp.CourseFlowProfile()
+        self.addCleanup(profile.close)
+        self.addCleanup(profile.dispose)
+        profile._canvas = canvas
+        profile._crs = self.wkt
+        profile._cell_width = profile._cell_height = 25.
+        rows = [(*point, (i+1,)*6) for i, point in enumerate(cp.course_centres(self.line, self.wkt))]
+        profile.restore_snapshot({'rows': rows})
+        self.app.processEvents()
+        original = (QgsRectangle(canvas.extent()), QgsPointXY(canvas.center()), canvas.scale(),
+                    canvas.rotation(), canvas.mapSettings().destinationCrs())
+        profile.map_button.setChecked(True)
+        tool = canvas.mapTool()
+        self.assertTrue(tool.property(SUPPRESS_LAYER_HOVER))
+        point = tool.toCanvasCoordinates(QgsPointXY(*rows[1][1:3]))
+        QTest.mouseClick(canvas.viewport(), Qt.LeftButton, pos=point)
+        self.assertEqual(profile._selected, 1)
+        self.assertIn('2.00 m³/s', profile.label.text())
+        self.assertEqual(profile._marker.toolTip(), '')
+        self.assertEqual(profile._outline.toolTip(), '')
+        self.assertTrue(profile._outline.isVisible())
+        self.assertEqual((canvas.extent(), canvas.center(), canvas.scale(), canvas.rotation(),
+                          canvas.mapSettings().destinationCrs()), original)
+
+        for receiver in (canvas.viewport(), profile.window()):
+            QTest.keyClick(receiver, Qt.Key_Escape)
+            self.assertIs(canvas.mapTool(), previous)
+            self.assertFalse(profile.map_button.isChecked())
+            self.assertEqual(profile._selected, 1)
+            profile.map_button.setChecked(True)
 
 
 if __name__ == '__main__':

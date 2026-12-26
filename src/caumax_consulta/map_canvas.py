@@ -33,6 +33,28 @@ def register_layer(project, layer, add_to_legend=True):
     return project.addMapLayer(layer, add_to_legend)
 
 
+def clear_selection_labels(canvas):
+    """Retire old profile and hypsometry callouts without removing their markers."""
+    from qgis.PyQt.QtWidgets import QGraphicsRectItem, QGraphicsSimpleTextItem, QGraphicsTextItem
+    from .delineation_cleanup import OVERLAY_OWNER, OVERLAY_OWNER_ROLE, remove_overlay
+
+    if canvas is None or sip.isdeleted(canvas):
+        return False
+    removed = False
+    # Older builds tagged either the box itself or its parent marker.
+    for item in canvas.scene().items():
+        if not isinstance(item, QGraphicsRectItem) or sip.isdeleted(item):
+            continue
+        if not any(isinstance(child, (QGraphicsSimpleTextItem, QGraphicsTextItem))
+                   for child in item.childItems()):
+            continue
+        if any(owner is not None and owner.data(OVERLAY_OWNER_ROLE) == OVERLAY_OWNER
+               for owner in (item, item.parentItem())):
+            remove_overlay(item)
+            removed = True
+    return removed
+
+
 @contextmanager
 def preserve_view(iface):
     """Publish a batch of layers, including through the native CAUMAX loader."""

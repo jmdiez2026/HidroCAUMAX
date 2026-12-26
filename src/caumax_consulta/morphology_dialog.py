@@ -16,6 +16,7 @@ from .morphology_ai import MorphologyAI
 from .morphology_contours import build_contours
 from .drainage_threshold import recommended_threshold
 from .flow_quantiles import is_free_basin_query
+from .map_canvas import clear_selection_labels
 from .morphology_charts import HIGHLIGHT, draw_plot, export, fmt, _ramp
 from .morphology_map import BasinMap
 from .morphology_table import MorphologyResultsTable
@@ -281,13 +282,11 @@ class MorphologyDialog(QDialog):
         tools.setSpacing(4)
         tools.addWidget(self.background,1)
         self.rotate = QPushButton('Girar',self)
-        self.rotate.setToolTip('Girar la perspectiva 45°')
+        self.rotate.setCheckable(True)
+        self.rotate.setToolTip('Activa el giro al arrastrar con el botón izquierdo. También puedes arrastrar con el derecho.')
         self.rotate.setAutoDefault(False)
-        self.rotate.clicked.connect(self.map.orbit)
-        self.rotate.setVisible(True)
+        self.rotate.toggled.connect(self.map.set_rotation_mode)
         tools.addWidget(self.rotate)
-        self.background.currentIndexChanged.connect(
-            lambda *_: self.rotate.setVisible(self.background.currentData()=='3d'))
         self.background.currentIndexChanged.connect(self.map.refresh)
         self.background.currentIndexChanged.connect(lambda *_: self.link and self.link.schedule())
         for label,help_text,callback in (
@@ -674,6 +673,18 @@ class MorphologyDialog(QDialog):
         if self.link:
             self.link.stop_picking()
         super().hideEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            if self.link:
+                handled = self.link.escape_picking()
+            else:
+                canvas = getattr(self.basin.iface, 'mapCanvas', lambda: None)()
+                handled = clear_selection_labels(canvas)
+            if handled:
+                event.accept()
+                return
+        super().keyPressEvent(event)
 
     def stop(self,*_,keep_picker=False):
         self._cancel_display_terrain()

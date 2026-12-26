@@ -6,7 +6,7 @@ from osgeo import gdal
 from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException,
                        QgsProject, QgsRasterLayer)
 from qgis.gui import QgsMapTool
-from qgis.PyQt.QtCore import QPoint, QRectF, Qt, QTimer
+from qgis.PyQt.QtCore import QEvent, QPoint, QRectF, Qt, QTimer
 from qgis.PyQt.QtGui import QImage, QPainter
 
 from .morphology_charts import mapped_rect, paint_layers
@@ -15,7 +15,7 @@ from .morphology_relief import image
 from .storage_layout import results_directory
 from .morphology_geomorphons import GEOMORPHONS
 from .pfafstetter import MODE
-from .map_canvas import preserve_view, register_layer
+from .map_canvas import clear_selection_labels, preserve_view, register_layer
 
 
 def render_plan(dialog, destination):
@@ -73,6 +73,8 @@ def render_plan(dialog, destination):
 class _PickMorphology(QgsMapTool):
     def __init__(self,canvas,link):
         super().__init__(canvas)
+        from .layer_hover import SUPPRESS_LAYER_HOVER
+        self.setProperty(SUPPRESS_LAYER_HOVER, True)
         self.link = link
         self.press = None
         self.setCursor(Qt.CrossCursor)
@@ -91,7 +93,7 @@ class _PickMorphology(QgsMapTool):
             settings = self.canvas().mapSettings()
             transform = QgsCoordinateTransform(settings.destinationCrs(),
                 QgsCoordinateReferenceSystem.fromWkt(d.analysis.crs_wkt),project)
-            point = transform.transform(event.mapPoint())
+            point = transform.transform(event.originalMapPoint())
             nearby = transform.transform(self.toMapCoordinates(event.pos()+QPoint(3,0)))
             tolerance = max(.001,point.distance(nearby))
             return d.map.row_at_xy(point.x(),point.y(),tolerance)
@@ -101,6 +103,9 @@ class _PickMorphology(QgsMapTool):
     def canvasPressEvent(self,event):
         self.press = (event.pos() if event.button()==Qt.LeftButton
                       and event.modifiers()==Qt.NoModifier else None)
+
+    def canvasDoubleClickEvent(self,event):
+        self.press = None
 
     def canvasMoveEvent(self,event):
         if self.press is not None and (event.pos()-self.press).manhattanLength() > 3:
@@ -114,16 +119,30 @@ class _PickMorphology(QgsMapTool):
 
     def keyPressEvent(self,event):
         if event.key()==Qt.Key_Escape:
-            self.link.stop_picking()
+            self.link.escape_picking()
             event.accept()
         else:
             super().keyPressEvent(event)
 
+    def eventFilter(self, watched, event):
+        # QGIS can consume Escape to abort a pending render before forwarding
+        # the key to the active tool.
+        if event.type() in (QEvent.ShortcutOverride, QEvent.KeyPress) and event.key()==Qt.Key_Escape:
+            event.accept()
+            if event.type()==QEvent.KeyPress:
+                self.link.escape_picking()
+            return True
+        return super().eventFilter(watched, event)
+
     def activate(self):
         super().activate()
+        self.canvas().installEventFilter(self)
+        self.canvas().viewport().installEventFilter(self)
         self.link.dialog.pick.setChecked(True)
 
     def deactivate(self):
+        self.canvas().removeEventFilter(self)
+        self.canvas().viewport().removeEventFilter(self)
         self.press = None
         self.link.dialog.preview_row(None)
         self.link.dialog.pick.setChecked(False)
@@ -148,6 +167,14 @@ class MorphologyLayer:
         if canvas.mapTool() is not self.picker:
             self.previous_tool = canvas.mapTool()
             canvas.setMapTool(self.picker)
+
+    def escape_picking(self):
+        canvas = self.dialog.basin.iface.mapCanvas()
+        cleared = clear_selection_labels(canvas)
+        if self.picker is None or canvas.mapTool() is not self.picker:
+            return cleared
+        self.stop_picking()
+        return True
 
     def stop_picking(self):
         if self.picker is None:

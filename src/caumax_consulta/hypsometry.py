@@ -12,7 +12,7 @@ from qgis.PyQt.QtWidgets import (QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel,
 
 from .chart_export import ChartExport
 from .chart_workbook import Chart, Series
-from .map_canvas import register_layer
+from .map_canvas import preserve_view, register_layer
 
 
 def _set_contour_labeling(layer, interval, features, enabled):
@@ -671,6 +671,10 @@ class HypsometricWidget(QWidget):
         QgsApplication.taskManager().addTask(task)
 
     def _add_map_overlay(self, layer, *, below_layer_id=None):
+        with preserve_view(self._iface):
+            return self._publish_map_overlay(layer, below_layer_id)
+
+    def _publish_map_overlay(self, layer, below_layer_id):
         from qgis.core import QgsProject
         from .delineation_cleanup import HYPSOMETRIC_CONTOURS_OWNER, HYPSOMETRIC_SELECTION_OWNER
 

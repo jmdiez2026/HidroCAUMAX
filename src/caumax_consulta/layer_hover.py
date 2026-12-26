@@ -5,13 +5,16 @@ import textwrap
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QObject, QPoint, Qt, QTimer
-from qgis.PyQt.QtWidgets import QToolTip
+from qgis.PyQt.QtWidgets import QApplication, QToolTip
 from qgis.core import (QgsCoordinateTransform, QgsCsException, QgsProject,
                        QgsRasterLayer, QgsVectorLayer)
 from qgis.gui import QgsMapCanvas
 
 from .layer_hover_raster import raster_lines
 from .layer_hover_vector import vector_lines
+
+
+SUPPRESS_LAYER_HOVER = 'HidroCAUMAXSuppressLayerHover'
 
 
 def _study_layer(layer, node):
@@ -44,7 +47,7 @@ class LayerHover(QObject):
         super().__init__(parent)
         self.iface = iface
         self.dialogs = dialogs
-        self.canvas = self.viewport = self._position = None
+        self.canvas = self.viewport = self._application = self._position = None
         self._text = ''
         self.timer = QTimer(self)
         self.timer.setTimerType(Qt.PreciseTimer)
@@ -58,7 +61,10 @@ class LayerHover(QObject):
             return
         self.stop()
         self.canvas, self.viewport = canvas, canvas.viewport()
-        self.viewport.installEventFilter(self)
+        # Escape may belong to the canvas or a linked dialog. Observe the app
+        # without consuming the keystroke or touching anyone else's tooltip.
+        self._application = QApplication.instance()
+        self._application.installEventFilter(self)
         for signal in self._signals():
             signal.connect(self._clear)
 
@@ -69,15 +75,15 @@ class LayerHover(QObject):
 
     def stop(self):
         self._clear()
-        if self.viewport is not None and not sip.isdeleted(self.viewport):
-            self.viewport.removeEventFilter(self)
+        if self._application is not None and not sip.isdeleted(self._application):
+            self._application.removeEventFilter(self)
         if self.canvas is not None and not sip.isdeleted(self.canvas):
             for signal in self._signals():
                 try:
                     signal.disconnect(self._clear)
                 except (RuntimeError, TypeError):
                     pass
-        self.canvas = self.viewport = None
+        self.canvas = self.viewport = self._application = None
 
     def _clear(self, *_):
         self.timer.stop()
@@ -87,11 +93,13 @@ class LayerHover(QObject):
         self._text = ''
 
     def eventFilter(self, watched, event):
+        kind = event.type()
+        if kind in (QEvent.KeyPress, QEvent.ShortcutOverride) and event.key() == Qt.Key_Escape:
+            self._clear()
         if watched is not self.viewport:
             return False
-        kind = event.type()
         if kind == QEvent.MouseMove:
-            if event.buttons() != Qt.NoButton:
+            if event.buttons() != Qt.NoButton or self._linked_tool_active():
                 self._clear()
             elif event.pos() != self._position:
                 self._clear()
@@ -103,6 +111,10 @@ class LayerHover(QObject):
         elif kind == QEvent.ToolTip and self._text and QToolTip.text() == self._text:
             return True
         return False
+
+    def _linked_tool_active(self):
+        tool = self.canvas.mapTool()
+        return tool is not None and bool(tool.property(SUPPRESS_LAYER_HOVER))
 
     def _po_state(self, layer):
         if layer.customProperty('HidroCAUMAX/hydrology_clipped') != 'po_internal':
@@ -141,7 +153,8 @@ class LayerHover(QObject):
 
     def _show(self):
         if (self._position is None or self.viewport is None or sip.isdeleted(self.viewport)
-                or not self.viewport.isVisible() or not self.viewport.rect().contains(self._position)):
+                or not self.viewport.isVisible() or not self.viewport.rect().contains(self._position)
+                or self._linked_tool_active()):
             return
         settings = self.canvas.mapSettings()
         layers = settings.layers(True)

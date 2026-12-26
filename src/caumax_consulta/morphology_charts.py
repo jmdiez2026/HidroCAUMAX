@@ -189,29 +189,35 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
     p.restore()
 
 
+def map_key_rectangles(box):
+    y = box.bottom()-40
+    legend_width = box.width()*.44
+    return (QRectF(box.right()-50,box.top()+4,44,44),
+            QRectF(box.left(),y,min(170.,box.width()*.5),40),
+            QRectF(box.right()-legend_width,y,legend_width,40))
+
+
 def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle=0):
     field = field or data.distributions[0]
     if backdrop:
-        p.fillRect(QRectF(box.right()-36,box.top()+4,30,46),QColor(255,255,255,215))
-        y = box.bottom()-40
+        compass, ruler, legend = map_key_rectangles(box)
+        p.fillRect(compass,QColor(255,255,255,215))
         shade = QColor(255,255,255,225)
-        p.fillRect(QRectF(box.left(),y,min(170.,box.width()*.5),40),shade)
-        legend_width = box.width()*.44
-        p.fillRect(QRectF(box.right()-legend_width,y,legend_width,40),shade)
-    _font(p,12,True)
-    p.drawText(QRectF(box.right()-34,box.top()+6,26,19),Qt.AlignCenter,'N')
+        p.fillRect(ruler,shade)
+        p.fillRect(legend,shade)
     p.setPen(QPen(QColor(_INK),2))
-    nx,ny = box.right()-21,box.top()+24
+    center = QPointF(box.right()-28,box.top()+26)
+    bearing = math.radians(angle)
     p.save()
-    if perspective is not None:
-        a = math.radians(angle)
-        p.translate(nx,ny+10)
-        p.rotate(math.degrees(math.atan2(math.sin(a),.65*math.cos(a))))
-        p.translate(-nx,-ny-10)
-    p.drawLine(QPointF(nx,ny),QPointF(nx,ny+20))
+    p.translate(center)
+    p.rotate(angle)
+    p.drawLine(QPointF(0,-8),QPointF(0,10))
     p.setBrush(QColor(_INK))
-    p.drawPolygon(QPolygonF([QPointF(nx,ny),QPointF(nx-3,ny+7),QPointF(nx+3,ny+7)]))
+    p.drawPolygon(QPolygonF([QPointF(0,-8),QPointF(-3,-2),QPointF(3,-2)]))
     p.restore()
+    _font(p,11,True)
+    label = center+QPointF(15*math.sin(bearing),-15*math.cos(bearing))
+    p.drawText(QRectF(label.x()-6,label.y()-7,12,14),Qt.AlignCenter,'N')
     x,y = box.left()+12,box.bottom()-18
     if perspective is not None:
         p.drawText(QRectF(x,y-15,box.width()*.5,22),Qt.AlignLeft,

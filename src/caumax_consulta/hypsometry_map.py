@@ -1,13 +1,83 @@
 """Observe ordinary map clicks and mark the selected hypsometric point."""
 
+from weakref import WeakKeyDictionary, WeakMethod
+
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QEvent, QObject, Qt
-from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtCore import QCoreApplication, QEvent, QObject, Qt
+from qgis.PyQt.QtGui import QColor, QMouseEvent
 from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsCsException, QgsPointXY, QgsProject)
 from qgis.gui import QgsMapToolPan, QgsVertexMarker
 
 from .delineation_cleanup import register_overlay, remove_overlay
+from .map_canvas import clear_selection_labels
+
+
+class ChartMapClicks(QObject):
+    """Offer one click to both graphs before Pan recentres the QGIS canvas."""
+
+    @classmethod
+    def bind(cls, canvas, owner, callback):
+        clicks = canvas.findChild(cls) or cls(canvas)
+        clicks.listeners[owner] = WeakMethod(callback)
+        return clicks
+
+    def __init__(self, canvas):
+        super().__init__(canvas)
+        self.canvas = canvas
+        self.listeners = WeakKeyDictionary()
+        self.forwarding = False
+        self.press = None
+        canvas.installEventFilter(self)
+        canvas.viewport().installEventFilter(self)
+
+    def unbind(self, owner):
+        self.listeners.pop(owner, None)
+        self.press = None
+
+    def _active(self):
+        for owner, callback in list(self.listeners.items()):
+            select = callback()
+            if select and not sip.isdeleted(owner) and owner.isVisible() and owner.isEnabled():
+                yield select
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if kind == QEvent.KeyPress and event.key() == Qt.Key_Escape:
+            self.press = None
+            return clear_selection_labels(self.canvas)
+        if self.forwarding or watched is self.canvas or kind not in (
+                QEvent.MouseButtonPress, QEvent.MouseMove, QEvent.MouseButtonRelease,
+                QEvent.MouseButtonDblClick):
+            return False
+        tool = self.canvas.mapTool()
+        if tool is not None and not isinstance(tool, QgsMapToolPan):
+            self.press = None
+            return False
+        if kind in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick):
+            self.press = None
+            if (event.button() == Qt.LeftButton and event.modifiers() == Qt.NoModifier
+                    and any(self._active())):
+                self.press = QMouseEvent(QEvent.MouseButtonPress, event.localPos(), event.screenPos(),
+                                         event.button(), event.buttons(), event.modifiers())
+                return True
+        elif self.press is not None:
+            # Pan recentres even on a stationary click. Give it the complete
+            # original gesture only once the pointer has actually started a drag.
+            if (event.pos() - self.press.pos()).manhattanLength() > 4 or event.modifiers():
+                press, self.press = self.press, None
+                self.forwarding = True
+                try:
+                    QCoreApplication.sendEvent(watched, press)
+                finally:
+                    self.forwarding = False
+                return False
+            if kind == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
+                self.press = None
+                for select in self._active():
+                    select(event.pos())
+            return True
+        return False
 
 
 class HypsometryMapSelection(QObject):
@@ -15,7 +85,7 @@ class HypsometryMapSelection(QObject):
         super().__init__(owner)
         self.owner = owner
         self.on_click = on_click
-        self.canvas = self.viewport = self._press = None
+        self.canvas = self.clicks = None
         self.marker = self._selected = None
 
     def bind(self, canvas):
@@ -25,43 +95,16 @@ class HypsometryMapSelection(QObject):
         if canvas is None or sip.isdeleted(canvas):
             return
         self.canvas = canvas
-        self.viewport = canvas.viewport()
-        self.viewport.installEventFilter(self)
+        self.clicks = ChartMapClicks.bind(canvas, self.owner, self.on_click)
         canvas.destinationCrsChanged.connect(self._render)
 
     def unbind(self):
         self.clear()
-        self._press = None
         if self.canvas is not None and not sip.isdeleted(self.canvas):
             self.canvas.destinationCrsChanged.disconnect(self._render)
-        if self.viewport is not None and not sip.isdeleted(self.viewport):
-            self.viewport.removeEventFilter(self)
-        self.canvas = self.viewport = None
-
-    def eventFilter(self, watched, event):
-        kind = event.type()
-        if watched is not self.viewport or kind not in (
-                QEvent.MouseButtonPress, QEvent.MouseMove, QEvent.MouseButtonRelease,
-                QEvent.MouseButtonDblClick):
-            return False
-        tool = self.canvas.mapTool()
-        if (not self.owner.isVisible() or not self.owner.isEnabled()
-                or tool is not None and not isinstance(tool, QgsMapToolPan)
-                or kind == QEvent.MouseButtonDblClick):
-            self._press = None
-        elif kind == QEvent.MouseButtonPress:
-            self._press = (event.pos() if event.button() == Qt.LeftButton
-                           and event.modifiers() == Qt.NoModifier else None)
-        elif kind == QEvent.MouseMove and self._press is not None:
-            if (event.pos() - self._press).manhattanLength() > 4:
-                self._press = None
-        elif kind == QEvent.MouseButtonRelease:
-            press, self._press = self._press, None
-            if (press is not None and event.button() == Qt.LeftButton
-                    and event.modifiers() == Qt.NoModifier
-                    and (event.pos() - press).manhattanLength() <= 4):
-                self.on_click(event.pos())
-        return False
+        if self.clicks is not None and not sip.isdeleted(self.clicks):
+            self.clicks.unbind(self.owner)
+        self.canvas = self.clicks = None
 
     def point_at(self, pos, crs_wkt):
         native = QgsCoordinateReferenceSystem.fromWkt(crs_wkt)

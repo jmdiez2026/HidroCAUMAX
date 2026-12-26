@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.333'
+REVISION = '1.0.334'
 REVIEW_DATE = '26/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -870,9 +870,9 @@ ADDITIONS.append(('Morfología avanzada de la cuenca', [
     Image(str(FIGURES / 'morfologia-avanzada.png'), width=319, height=319 * 900 / 1430),
     para('Define las franjas y las curvas de nivel', 'h2'),
     para('Ajusta la <b>Amplitud</b> en Altitud, Pendiente D8 y TRI de Riley. <b>Auto</b> recupera las clases automáticas. Activa <b>Curvas de nivel</b> en cualquier variable. Ambos controles avanzan de uno en uno con las flechas y admiten valores escritos.'),
-    para('<b>MDT del dibujo</b> admite 25, 5 y 2 m según cobertura y tamaño de la ventana. Actualiza el relieve y las curvas en 2D, 3D y QGIS. En 3D, usa la rueda y <b>Girar</b>.'),
+    para('<b>MDT del dibujo</b> admite 25, 5 y 2 m según cobertura y tamaño de la ventana. Arrastra con el botón derecho o activa <b>Girar</b> y arrastra con el izquierdo. En 3D, el arrastre vertical ajusta la inclinación.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),
-    para('En <b>Cuenca delineado</b>, QGIS se enlaza al abrir sin cambiar el encuadre. En SNCZI e IC-5.2 pulsa <b>Ver en QGIS</b> y <b>Seleccionar en QGIS</b>. Ocultar la capa con <b>Ver en QGIS</b> pausa los clics en QGIS y conserva la selección del visor. <b>Esc</b> recupera la herramienta anterior.'),
+    para('En <b>Cuenca delineado</b>, QGIS se enlaza al abrir. En SNCZI e IC-5.2 pulsa <b>Ver en QGIS</b> y <b>Seleccionar en QGIS</b>. Un clic conserva el encuadre. <b>Esc</b> retira los recuadros del complemento y devuelve la herramienta anterior.'),
     para('En <b>Geomorphons</b>, compara las diez formas del relieve en ha, m² o porcentaje. El cálculo usa ocho direcciones, un radio de cinco celdas y 1° de planitud.'),
     para('En <b>Pfafstetter · MITECO</b>, <b>Entorno WMS</b> muestra los ríos cercanos. Las geometrías WFS se recortan a la divisoria. En el ejemplo, el Guadarrama recorre 2.774,98 m dentro de ella.'),
     para('Debajo de la tabla, <b>Estadísticos</b> muestra media, mediana, mínimo, máximo, P90 y P25. Altitud, pendiente, TRI e hipsometría usan la malla de análisis. En Dimensiones se resumen las anchuras de las secciones.'),

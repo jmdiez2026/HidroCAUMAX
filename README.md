@@ -4,7 +4,7 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 [Manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.333**. -->
+<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.334**. -->
 
 ## Novedades de la versión 1.0.5
 
@@ -26,7 +26,7 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 - Debajo de la tabla, **Estadísticos** muestra la media, la mediana, los extremos y los percentiles 25 y 90 de las variables continuas. **Interpretación IA** se actualiza al cambiar la vista, los intervalos o el MDT. Pollinations recibe automáticamente un resumen numérico, sin coordenadas, mapas ni archivos.
 - Pulsa una zona del mapa, una barra o una fila para resaltarla en rosa claro. **Transparencia del resaltado** va del **0 %** (opaco) al **100 %** (transparente) y empieza en **15 %**. El ajuste se aplica al gráfico, a las vistas 2D y 3D y a la capa de QGIS. La gráfica acerca los títulos a los ejes y ajusta la densidad de sus marcas enteras al espacio disponible.
 
-- En **Morfología avanzada de la cuenca**, elige **Google Satellite**, **Relieve MDT** o **Altimetría 3D**. En 3D, usa la rueda para acercarte y pulsa **Girar** para cambiar la perspectiva. El detalle se adapta a la pantalla y al zoom. El sombreado destaca las laderas, los cauces y la divisoria se ven más nítidos y el canto del terreno es más fino. Las mediciones conservan la malla original y la selección sigue vinculada. **Encajar** recupera la vista completa. La capa en planta permanece en QGIS al cerrar el visor.
+- En **Morfología avanzada de la cuenca**, elige **Google Satellite**, **Relieve MDT** o **Altimetría 3D**. Arrastra con el botón derecho o activa **Girar** y arrastra con el izquierdo. El giro es continuo en 2D y 3D. En perspectiva, el desplazamiento vertical del ratón cambia también la inclinación. Usa la rueda para acercarte y **Encajar** para recuperar la vista completa. Los giros del visor conservan el encuadre de QGIS.
 
 - En **Cuenca delineado → Supervisado**, la exploración pasa de 100 m a las mallas nativas del IGN de 200 o 500 m según la extensión y el coste de descarga. Si el clic cae junto a un cauce, sigue su conexión D8 antes de estimar el tamaño de la cuenca. Hasta 50 km² propone un cierre a 25 m. Las cuencas mayores conservan la malla explorada y se pueden afinar en **Análisis de cuenca → Resolución MDT**, con un paso a 200 m desde MDT500.
 
@@ -165,7 +165,7 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-<!-- La versión v1.0.333 se distribuye -->
+<!-- La versión v1.0.334 se distribuye -->
 El complemento se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
@@ -173,12 +173,12 @@ El complemento se distribuye en el canal **estable** (`experimental=False`). El 
 Si ya usas HidroCAUMAX, pulsa **Actualizar** en su barra de herramientas de QGIS. El complemento oficial CAUMAX se instala y administra por separado.
 
 <!--
-Descargas de la versión **v1.0.333**:
+Descargas de la versión **v1.0.334**:
 -->
 **Descargas para la versión 1.0.5**
 
 - [Instalador de Windows con desinstalador (1.0.292)](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.292/HidroCAUMAX_v1_0_292_Setup.exe).
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.333/HidroCAUMAX_v1_0_333.zip).
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.334/HidroCAUMAX_v1_0_334.zip).
 
 **Instalación y desinstalación en Windows**
 
@@ -264,7 +264,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.333
+python scripts/build_release.py --output dist --tag v1.0.334
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -272,8 +272,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_333.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.333 --reuse-zip dist/HidroCAUMAX_v1_0_333.zip --installer dist/HidroCAUMAX_v1_0_333_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_334.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.334 --reuse-zip dist/HidroCAUMAX_v1_0_334.zip --installer dist/HidroCAUMAX_v1_0_334_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.
