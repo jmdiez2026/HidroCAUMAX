@@ -199,6 +199,57 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.assertEqual({button.height() for button in buttons}, {d.pick_button.height()})
         self.assertTrue(all(button.height() >= button.iconSize().height() for button in buttons))
 
+    def test_project_dialog_refits_optional_rows_and_follows_qgis_move_and_resize(self):
+        d = self.dialog
+        screen = self.main.screen().availableGeometry()
+        self.main.move(screen.left() + 70, screen.top() + 75)
+        self.main.resize(screen.width() - 115, min(470, screen.height() // 2))
+        QTest.qWait(125)
+        original_size = d.size()
+        original_view = QgsRectangle(self.canvas.extent())
+        original_right = d.frameGeometry().right()
+        self.assertEqual(d.frameGeometry().top(), self.main.mapToGlobal(QPoint()).y())
+        self.assertEqual(original_right, self.main.frameGeometry().right())
+
+        d.coord_button.click()
+        QTest.qWait(125)
+        self.assertTrue(d.coordinates.isVisible())
+        self.assertGreater(d.height(), original_size.height())
+        self.assertEqual(d.frameGeometry().right(), original_right)
+        self.assertEqual(self.canvas.extent(), original_view)
+        d.pan_button.click()
+        QTest.qWait(125)
+        self.assertEqual(d.size(), original_size)
+
+        space_left = original_right - screen.left() - d.frameGeometry().width() + 1
+        self.assertGreater(space_left, 0)
+        shift = min(45, space_left)
+        self.main.resize(self.main.width() - shift, self.main.height())
+        QTest.qWait(125)
+        self.assertEqual(d.frameGeometry().right(), original_right - shift)
+        self.main.move(screen.right() - 100, screen.bottom() - 45)
+        QTest.qWait(125)
+        self.assertEqual(d.frameGeometry().bottomRight(), screen.bottomRight())
+        self.assertTrue(screen.contains(d.frameGeometry()))
+
+    def test_project_dialog_aligns_using_the_visible_native_frames(self):
+        d = self.dialog
+        screen = self.main.screen().availableGeometry()
+
+        def visible_frame(widget):
+            rectangle = widget.frameGeometry()
+            return (rectangle.adjusted(7, 3, -4, -1) if widget is d
+                    else rectangle.adjusted(8, -5, -11, -5))
+
+        with patch.object(picker, '_visible_frame', side_effect=visible_frame):
+            self.main.move(screen.left() + 70, screen.top() + 75)
+            self.main.resize(screen.width() - 115, min(470, screen.height() // 2))
+            QTest.qWait(125)
+            frame = visible_frame(d)
+        self.assertEqual(frame.right(), visible_frame(self.main).right())
+        self.assertEqual(frame.top(), self.main.mapToGlobal(QPoint()).y())
+        self.assertTrue(screen.contains(frame))
+
     def test_drainage_choices_show_icons_and_open_the_illustrated_guide(self):
         d = self.dialog
         self.assertTrue(all(not d.d8_source.itemIcon(i).isNull() for i in range(d.d8_source.count())))

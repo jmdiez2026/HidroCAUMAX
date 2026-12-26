@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- **Cuenca delineado** ocupa el ancho mínimo de sus controles en la esquina superior derecha de QGIS. Las instrucciones y herramientas de localización preceden a las del punto de cierre. Al terminar el delineado, **Análisis de cuenca** se abre justo debajo con el mismo ancho exterior y se extiende hasta el límite del área útil, por encima de la barra de tareas.
+
 - **Cuenca delineado → Fondo → Sentinel-2 · Color verdadero** permite elegir en **Imagen** una de las fechas UTC disponibles para el área visible. La consulta abarca de 1 a 90 días hacia atrás desde **Fecha final**, incluida. **Días de búsqueda** empieza en 15. Al cambiar el intervalo o la zona, se conserva la imagen si su fecha sigue disponible o se elige la más reciente. El fondo se carga en EPSG:25830 sin mover el mapa.
 
 - **Morfología avanzada de la cuenca** separa la vista 2D y 3D del fondo. Añade relieve local, sombreado multidireccional, Google Relief y Sentinel-2 con fecha. El **Buffer** de anchura ajustable empieza en 1 km y permite ver el terreno alrededor de la divisoria. **Mayús** con arrastre añade giro sobre el eje de la vista 3D.
@@ -14,7 +16,7 @@
 
 - En **Morfología avanzada de la cuenca**, el selector **MDT del dibujo** empieza con el MDT activo. Elige **25, 5 o 2 m** para preparar otra malla según la cobertura y el tamaño de la ventana. El relieve se actualiza en 2D, 3D y en la capa vinculada de QGIS. El análisis y sus estadísticas conservan su malla. La tabla compacta de la derecha deja más espacio a las figuras y a la gráfica.
 
-- En **Cuenca delineado**, **Fondo** y **Clasificación Cuencas** ajustan su anchura a la opción elegida para conservar los controles en una fila. El diálogo se ancla arriba a la derecha, bajo la barra de título de QGIS. Los tres botones de **Punto de cierre** y el desplegable **MDT de base** reducen su altura un 5 %.
+- En **Cuenca delineado**, los tres botones de **Punto de cierre** y el desplegable **MDT de base** reducen su altura un 5 %.
 
 - **Clasificación Cuencas** empieza en **No** al abrir **Cuenca delineado**.
 

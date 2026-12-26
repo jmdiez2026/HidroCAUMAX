@@ -94,6 +94,22 @@ def _initial_basin_frame(available, *, source_frame=None, source_client_top=None
     return QRect(right - width + 1, top, width, available.bottom() - top + 1)
 
 
+def _apply_basin_frame(dialog, frame, target):
+    """Resize the client to fit the target frame, including its decorations."""
+    from .native_dialog_resize import _visible_frame
+
+    border_width = max(0, frame.width() - dialog.width())
+    border_height = max(0, frame.height() - dialog.height())
+    width = max(1, target.width() - border_width)
+    height = max(1, target.height() - border_height)
+    dialog.setMinimumSize(min(dialog.minimumWidth(), width), min(dialog.minimumHeight(), height))
+    dialog.resize(width, height)
+    actual = _visible_frame(dialog)
+    destination = QPoint(target.right() - actual.width() + 1, target.top())
+    if actual.topLeft() != destination:
+        dialog.move(dialog.pos() + destination - actual.topLeft())
+
+
 def _rational_morphology_color(key):
     """Mix the existing selection blue with white, keeping text opaque."""
     fraction = {'area_km2': .50, 'tc_h': .50, 'tc_10_85_h': .875}.get(key)
@@ -1071,6 +1087,7 @@ class BasinDialog(QDialog):
                 self._connect_parent(button.toggled, self._parent_query_changed)
         self._qgis_window = getattr(self.iface, 'mainWindow', lambda: None)()
         self._placement_origin = None
+        self._outlet_picker = None
         if parent is not None:
             origin = parent.window()
             if isinstance(origin, QDialog) and origin is not self._qgis_window:
@@ -1211,7 +1228,21 @@ class BasinDialog(QDialog):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if not self._initial_placement_done:
+        if self._outlet_picker is not None or not self._initial_placement_done:
+            self._placement_timer.start(0)
+
+    def set_outlet_picker(self, picker):
+        """Follow the visible closure picker when the free basin analysis shares the screen."""
+        from qgis.PyQt import sip
+
+        previous = self._outlet_picker
+        if previous is not picker:
+            if previous is not None and not sip.isdeleted(previous):
+                previous.removeEventFilter(self)
+            self._outlet_picker = picker
+            if picker is not None:
+                picker.installEventFilter(self)
+        if picker is not None and self.isVisible():
             self._placement_timer.start(0)
 
     def eventFilter(self, watched, event):
@@ -1222,10 +1253,12 @@ class BasinDialog(QDialog):
             top = watched.contentsMargins().top() + watched.layout().contentsMargins().top()
             pin.setFixedHeight(min(25, max(1, top - 2)))
             pin.move(max(0, watched.width() - pin.width() - 3), 0)
-        if (not getattr(self, '_disposed', True)
-                and not self._initial_placement_done
-                and watched is getattr(self, '_qgis_window', None)
-                and event.type() in (QEvent.Move, QEvent.Resize, QEvent.WindowStateChange)):
+        picker = getattr(self, '_outlet_picker', None)
+        follows_picker = picker is not None and watched is picker
+        follows_qgis = (watched is getattr(self, '_qgis_window', None)
+                        and (picker is not None or not getattr(self, '_initial_placement_done', True)))
+        if (not getattr(self, '_disposed', True) and (follows_picker or follows_qgis)
+                and event.type() in (QEvent.Move, QEvent.Resize, QEvent.Show, QEvent.WindowStateChange)):
             self._placement_timer.start(0)
         if (hasattr(self, '_row_timer')
                 and watched in (self.table.viewport(), getattr(self, '_resolution_checks_widget', None),
@@ -1236,11 +1269,20 @@ class BasinDialog(QDialog):
         return super().eventFilter(watched, event)
 
     def _place_beside_map(self):
-        """Place once over the source CAUMAX dialog, then leave user geometry alone."""
-        if self._disposed or self._initial_placement_done or not self.isVisible():
+        """Stack with the closure picker, or use the standard opening position."""
+        if self._disposed or not self.isVisible():
             return
         if self.isMaximized() or self.isMinimized():
             self._initial_placement_done = True
+            return
+        picker = getattr(self, '_outlet_picker', None)
+        if picker is not None:
+            from qgis.PyQt import sip
+            if not sip.isdeleted(picker) and picker.isVisible() and not picker.isMinimized():
+                if self._place_under_outlet_picker(picker):
+                    self._initial_placement_done = True
+                    return
+        if self._initial_placement_done:
             return
         origin = self._placement_origin
         try:
@@ -1267,16 +1309,22 @@ class BasinDialog(QDialog):
             source_client_top=source_top, fallback_frame=fallback,
             minimum_width=self.minimumWidth() + border_width,
             minimum_frame_height=(1 if origin is not None else self.minimumHeight()) + border_height)
-        # A small source window or work area can be below the usual minimum.
-        # Preserve its requested exterior bounds; internal areas can scroll.
-        width = max(1, target.width() - border_width)
-        height = max(1, target.height() - border_height)
-        self.setMinimumSize(min(self.minimumWidth(), width), min(self.minimumHeight(), height))
-        self.resize(width, height)
-        actual = _visible_frame(self)
-        destination = QPoint(target.right() - actual.width() + 1, target.top())
-        self.move(self.pos() + destination - actual.topLeft())
+        _apply_basin_frame(self, frame, target)
         self._initial_placement_done = True
+
+    def _place_under_outlet_picker(self, picker):
+        from .native_dialog_resize import _visible_frame
+
+        source = _visible_frame(picker)
+        screen = QApplication.screenAt(source.topRight())
+        available = screen.availableGeometry() if screen is not None else _available_screen_geometry(picker)
+        frame = _visible_frame(self)
+        height = available.bottom() - source.bottom()
+        if source.isEmpty() or height <= frame.height() - self.height():
+            return False
+        target = QRect(source.left(), source.bottom() + 1, source.width(), height)
+        _apply_basin_frame(self, frame, target)
+        return True
 
     def _fit_rows(self):
         if self._disposed:
@@ -5943,6 +5991,7 @@ class BasinDialog(QDialog):
         unregister_dialog(self)
         self._close_outlet_selection()
         self._placement_timer.stop()
+        self.set_outlet_picker(None)
         self._row_timer.stop()
         self._stop_analysis_scroll_restore()
         if self._qgis_window is not None:

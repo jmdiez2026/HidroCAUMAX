@@ -6,9 +6,9 @@ from uuid import uuid4
 import math
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QDate, QPoint, QSignalBlocker, QSize, Qt, QTimer, pyqtSignal
+from qgis.PyQt.QtCore import QDate, QEvent, QPoint, QSignalBlocker, QSize, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QIcon
-from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog,
+from qgis.PyQt.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog,
                                  QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar,
                                  QSizePolicy, QSpinBox, QStyle, QStyleOptionComboBox, QToolButton,
                                  QVBoxLayout, QWidget)
@@ -24,6 +24,7 @@ from .supervised_outlet import ReviewNeeded, ReviewSession
 from .free_basin_points import PointSource, check_shp_projection, read_coordinates, to_map_point
 from .free_basin_project_map import ProjectOutletTool, ProjectPickerLayers, google_basemap
 from .locality_search import LocalitySearch
+from .native_dialog_resize import _visible_frame
 from .outlet_cartography import CLASSIFICATION_OPTIONS, RELIEF_SOURCES
 from .outlet_sentinel import (SENTINEL_FIRST_DAY, SENTINEL_KEY, SENTINEL_LABEL,
                               SENTINEL_MAX_SEARCH_DAYS, SENTINEL_SEARCH_DAYS)
@@ -118,6 +119,7 @@ class FreeBasinDialog(QDialog):
         self.on_clear = on_clear
         self.clear_delineation_button = None
         self.project_canvas = project_canvas
+        self._project_window = iface.mainWindow() if project_canvas else None
         self.working_crs = QgsCoordinateReferenceSystem(CRS)
         self.setObjectName('HidroCAUMAXDelineadoCuenca')
         self.setWindowTitle('HidroCAUMAX · Cuenca delineado' if project_canvas
@@ -140,6 +142,10 @@ class FreeBasinDialog(QDialog):
         self._classification_generation = 0
         self._classification_ready = False
         self._sentinel_generation = 0
+        if project_canvas:
+            self._geometry_timer = QTimer(self)
+            self._geometry_timer.setSingleShot(True)
+            self._geometry_timer.timeout.connect(self._align_project_dialog)
         layout = QVBoxLayout(self)
         if project_canvas:
             layout.setContentsMargins(10,8,10,8)
@@ -166,7 +172,8 @@ class FreeBasinDialog(QDialog):
             for label, keys in CLASSIFICATION_OPTIONS:
                 self.classification.addItem(label, keys)
             self.classification.setCurrentIndex(self.classification.findData(()))
-            self._add_label_icon(row, 'espana', 'Clasificación Cuencas', 17)
+            classification_label = self._add_label_icon(row, 'espana', 'Clasificación Cuencas', 17)
+            classification_label.setWordWrap(True)
             row.addWidget(self.classification)
             self.classification.currentIndexChanged.connect(self._queue_classification)
         else:
@@ -183,7 +190,9 @@ class FreeBasinDialog(QDialog):
         row.addWidget(self.locality)
         self.open_file = None
         if project_canvas:
-            row.addWidget(QLabel('EPSG:25830-ETRS89/UTM30N', self))
+            crs_label = QLabel('EPSG:25830-ETRS89/UTM30N', self)
+            crs_label.setWordWrap(True)
+            row.addWidget(crs_label)
         else:
             self.open_file = QPushButton('Añadir capa de referencia…', self)
             self.open_file.clicked.connect(self._choose_file)
@@ -218,7 +227,7 @@ class FreeBasinDialog(QDialog):
             self._modes.addButton(button)
         for button in outlet_buttons:
             modes.addWidget(button)
-        self.position_label = QLabel('X —  Y —' if project_canvas else 'ETRS89 / UTM 30N', self)
+        self.position_label = QLabel('X\u00a0—  Y\u00a0—' if project_canvas else 'ETRS89 / UTM 30N', self)
         if project_canvas:
             for button, icon in ((self.pick_button, 'raton'), (self.coord_button, 'coord'),
                                  (self.point_button, 'shp'), (self.pan_button, 'mano')):
@@ -240,7 +249,8 @@ class FreeBasinDialog(QDialog):
             overview.setIcon(picker_icon('vista-inicial'))
             overview.setIconSize(QSize(18,18))
             overview.setToolTip('Encuadrar España peninsular')
-            self.position_label.setFixedWidth(self.fontMetrics().horizontalAdvance('X 8888888,88  Y 8888888,88')+8)
+            self.position_label.setWordWrap(True)
+            self.position_label.setMinimumWidth(self.fontMetrics().horizontalAdvance('Y 8888888,88') + 8)
             modes.addWidget(self.position_label)
             modes.addStretch()
             layout.addWidget(self.methods)
@@ -428,6 +438,8 @@ class FreeBasinDialog(QDialog):
             self.resize(width, layout.totalHeightForWidth(width))
             self.background.currentTextChanged.connect(self._fit_project_dropdowns)
             self.classification.currentTextChanged.connect(self._fit_project_dropdowns)
+            self.installEventFilter(self)
+            self._project_window.installEventFilter(self)
         self.finished.connect(self.dispose)
 
     def _add_step(self, layout, number, instruction):
@@ -445,6 +457,7 @@ class FreeBasinDialog(QDialog):
         glyph.setPixmap(picker_icon(icon).pixmap(QSize(size,size)))
         for widget in (glyph,label) if icon_first else (label,glyph):
             layout.addWidget(widget)
+        return label
 
     def _date_controls(self):
         controls = QWidget(self)
@@ -477,8 +490,6 @@ class FreeBasinDialog(QDialog):
         self.sentinel_images = QComboBox(controls)
         self.sentinel_images.setObjectName('HidroCAUMAXImagenSentinel2')
         self.sentinel_images.setAccessibleName('Imagen Sentinel-2')
-        self.sentinel_images.setMinimumContentsLength(10)
-        self.sentinel_images.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.sentinel_images.setPlaceholderText('—')
         self.sentinel_images.setEnabled(False)
         self.sentinel_images.currentIndexChanged.connect(self._change_sentinel_image)
@@ -495,52 +506,72 @@ class FreeBasinDialog(QDialog):
     def showEvent(self, event):
         super().showEvent(event)
         if self.project_canvas:
-            QTimer.singleShot(0,self._align_project_dialog)
-            # Some window managers report the native frame after the first show event.
-            QTimer.singleShot(120,self._align_project_dialog)
+            self._queue_project_geometry(0)
+            # Windows may report the final visible frame after Show.
+            if QApplication.platformName() == 'windows':
+                QTimer.singleShot(120, self._queue_project_geometry)
             if not self._classification_ready:
                 self._classification_ready = True
                 self._queue_classification()
 
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if watched is self:
+            if kind in (QEvent.FontChange, QEvent.StyleChange):
+                self._fit_project_dropdowns()
+            elif kind == QEvent.LayoutRequest:
+                self._queue_project_geometry()
+        elif watched is self._project_window and kind in (QEvent.Move, QEvent.Resize, QEvent.Show,
+                                                           QEvent.WindowStateChange):
+            self._queue_project_geometry()
+        return super().eventFilter(watched, event)
+
+    def _queue_project_geometry(self, delay=25):
+        if not self._disposed and self.isVisible():
+            self._geometry_timer.start(delay)
+
     def _fit_project_dropdowns(self, *_):
-        for combo in (self.background, self.classification):
+        samples = ((self.background, self.background.currentText()),
+                   (self.classification, self.classification.currentText()),
+                   (self.sentinel_images, '88/88/8888'))
+        for combo, sample in samples:
             option = QStyleOptionComboBox()
             combo.initStyleOption(option)
             metrics = combo.fontMetrics()
             style = combo.style()
-            text = QSize(metrics.horizontalAdvance(combo.currentText()) + 6, metrics.height())
+            text = QSize(metrics.horizontalAdvance(sample) + 6, metrics.height())
             combo.setFixedWidth(style.sizeFromContents(QStyle.CT_ComboBox, option, text, combo).width())
-            widest = max(metrics.horizontalAdvance(combo.itemText(i)) for i in range(combo.count()))
+            widest = max((metrics.horizontalAdvance(combo.itemText(i)) for i in range(combo.count())),
+                         default=text.width())
             combo.view().setMinimumWidth(max(combo.width(), widest + 16))
         self.layout().invalidate()
-        if self.isVisible():
-            self._align_project_dialog()
+        self._queue_project_geometry()
 
     def _align_project_dialog(self):
-        if self._disposed or not self.isVisible():
+        window = self._project_window
+        if (self._disposed or not self.isVisible() or self.isMinimized() or sip.isdeleted(window)
+                or not window.isVisible() or window.isMinimized()):
             return
         layout = self.layout()
         layout.activate()
         width = layout.minimumSize().width()
-        height = max(layout.minimumSize().height(),layout.totalHeightForWidth(width))
-        size = QSize(width,height)
+        height = max(layout.minimumSize().height(), layout.totalHeightForWidth(width))
+        size = QSize(width, height)
         if self.size() != size:
             self.resize(size)
-        self._position_project_dialog()
-        # Showing or hiding controls can leave a frame update queued.
-        QTimer.singleShot(30,self._position_project_dialog)
-
-    def _position_project_dialog(self):
-        if self._disposed or not self.isVisible():
-            return
-        window = self.iface.mainWindow()
-        top, right = window.mapToGlobal(QPoint()).y(), window.frameGeometry().right()+1
-        screen = window.screen()
+            if QApplication.platformName() == 'windows':
+                self._queue_project_geometry(30)
+        corner = QPoint(_visible_frame(window).right(), window.mapToGlobal(QPoint()).y())
+        frame = _visible_frame(self)
+        screen = QApplication.screenAt(corner) or window.screen() or QApplication.primaryScreen()
+        right, top = corner.x(), corner.y()
         if screen is not None:
             available = screen.availableGeometry()
-            right = min(right,available.right()+1)
-            top = max(top,available.top())
-        self.move(right-self.frameGeometry().width(),top)
+            right = max(available.left() + frame.width() - 1, min(right, available.right()))
+            top = max(available.top(), min(top, available.bottom() - frame.height() + 1))
+        origin = QPoint(right - frame.width() + 1, top)
+        if origin != frame.topLeft():
+            self.move(self.pos() + origin - frame.topLeft())
 
     def _queue_classification(self, *_):
         self._classification_generation += 1
@@ -758,7 +789,7 @@ class FreeBasinDialog(QDialog):
             if self._marker is not None:
                 self._marker.hide()
             self._marked_point = None
-            self.position_label.setText('X —  Y —' if self.project_canvas else 'ETRS89 / UTM 30N')
+            self.position_label.setText('X\u00a0—  Y\u00a0—' if self.project_canvas else 'ETRS89 / UTM 30N')
             self._set_status('')
 
     def _point_error(self, message):
@@ -998,7 +1029,7 @@ class FreeBasinDialog(QDialog):
 
     def _display_position(self,point,decimals):
         if self.project_canvas:
-            self.position_label.setText(f'X {point.x():.2f}  Y {point.y():.2f}')
+            self.position_label.setText(f'X\u00a0{point.x():.2f}  Y\u00a0{point.y():.2f}')
         else:
             self.position_label.setText(
                 f'X {point.x():.{decimals}f}   Y {point.y():.{decimals}f}   ·   EPSG:25830')
@@ -1269,6 +1300,10 @@ class FreeBasinDialog(QDialog):
             self._task.cancel()
             self._task = None
         if self.project_canvas:
+            self._geometry_timer.stop()
+            if not sip.isdeleted(self._project_window):
+                self._project_window.removeEventFilter(self)
+            self.removeEventFilter(self)
             project = QgsProject.instance()
             project.aboutToBeCleared.disconnect(self.reject)
             self.canvas.xyCoordinates.disconnect(self._position)

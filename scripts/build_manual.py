@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.336'
+REVISION = '1.0.337'
 REVIEW_DATE = '26/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -79,7 +79,7 @@ CHAPTERS = [
  ]),
  ('Primeros pasos en QGIS', [
    ('Coordenadas y encuadre', 'QGIS conserva el encuadre y el SRC al pulsar una tabla, un gráfico o un resultado. Los cierres se transforman al SRC de cálculo, normalmente <b>EPSG:25830</b>. Para mover el mapa, usa la mano, el zoom, <b>Vista inicial</b> o <b>Buscar localidad</b>.'),
-   ('Delimitar desde el terreno', 'Abre <b>Cuenca delineado</b> en la barra y elige <b>Con el ratón</b> para marcar la salida en QGIS. <b>Esc</b> recupera la mano. El análisis se abre al completar la cuenca.'),
+   ('Delimitar desde el terreno', 'Pulsa <b>Cuenca delineado</b> en la barra. La ventana se abre en la esquina superior derecha de QGIS con el ancho mínimo que necesitan sus controles. Localiza la zona de estudio y pulsa <b>Con el ratón</b> para marcar la salida. <b>Esc</b> recupera la mano. Al terminar el delineado, <b>Análisis de cuenca</b> se abre justo debajo, con el mismo ancho exterior, y aprovecha el espacio hasta la barra de tareas.'),
    ('Analizar una consulta de caudales máximos', 'Carga la cartografía de CAUMAX. Abre <b>Consulta de capas de caudales máximos</b>, elige un período y sitúa el punto mediante sus coordenadas o sobre el mapa. Pulsa <b>Consultar</b> y abre <b>SNZI-Análisis Cuenca</b>. Allí puedes revisar el cierre, delinear y obtener los productos de cuenca.'),
    ('Analizar una aplicación IC-5.2', 'Abre <b>Método Racional</b> y elige el periodo. Para una sección de cierre fuera de la red negra, marca <b>Cuenca pequeña · MDT25</b> (pág. 9). Pulsa <b>Seleccionar en mapa</b> y señala el cierre. El programa calcula las variables intermedias, aplica el corrector regional medio de P₀ y obtiene el caudal punta. Comprueba la divisoria en <b>IC-5.2 Análisis Cuenca</b>.'),
    ('Trabajar con las ventanas y el mapa', 'Las consultas de Máximos y Método racional se abren a la derecha de QGIS, a la altura del borde superior del mapa. La ventana de <b>Análisis Cuenca</b> se sitúa justo debajo del título de la consulta. Puedes moverla y cambiar su tamaño. Si minimizas una ventana, usa la chincheta para fijar su barra y haz doble clic en el título para restaurarla.'),
@@ -844,11 +844,12 @@ class Guide(Flowable):
 ADDITIONS = application_pages() + hydrograph_pages() + hydraulics_pages() + siose_pages()
 ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('<b>Supervisado · Resolución adaptativa</b> explora a 100 m o pasa a 200 o 500 m según el coste. Hasta 50 km² propone el cierre a 25 m. Por encima usa la malla explorada.'),
-    para('1. Marca el punto de cierre', 'h2'),
-    para('<b>Cuenca delineado</b> se abre arriba a la derecha de QGIS. <b>Vista inicial</b> encuadra la Península. Ubica el punto de cierre clicando con el ratón, indicando sus coordenadas o cargando un shape-punto. <b>Esc</b> vuelve a <b>Desplazar</b> y <b>Borrar delineado</b> prepara otro cierre.'),
-    para('<b>SHP de puntos</b> marca el cierre temporalmente en el selector. Al abrir proyectos, se retiran sus grupos antiguos y se conservan los archivos.'),
+    para('1. Localiza la zona y marca el punto de cierre', 'h2'),
+    para('Abre <b>Cuenca delineado</b> y localiza la zona en QGIS. <b>Vista inicial</b> encuadra la Península.'),
     para('<b>Clasificación Cuencas</b> empieza en <b>No</b>. Tramos en cian y subcuencas en rosa. Si falla <b>Google Terrain</b>, se activa <b>Relieve sombreado · Topónimos IGN</b> sin mover la vista en <b>EPSG:25830</b>.'),
     para('En <b>Fondo → Sentinel-2 · Color verdadero</b>, fija la <b>Fecha final</b>. Los <b>Días de búsqueda</b> se cuentan hacia atrás, incluido ese día (1 a 90, por defecto 15). <b>Imagen</b> propone la fecha UTC más reciente. Al cambiar el intervalo o la zona visible (hasta 400 km de lado), la lista se actualiza sin mover el mapa y conserva tu elección si sigue disponible.'),
+    para('Ubica el punto de cierre clicando con el ratón, indicando sus coordenadas o cargando un shape-punto. <b>Esc</b> vuelve a <b>Desplazar</b> y <b>Borrar delineado</b> prepara otro cierre.'),
+    para('<b>SHP de puntos</b> marca el cierre temporalmente en el selector. Al abrir proyectos, se retiran sus grupos antiguos y se conservan los archivos.'),
     Image(str(FIGURES / 'cierre-libre-qgis.png'), width=225, height=225*904/1536),
     para('2. Revisa el cauce y confirma', 'h2'),
     para('Si el clic cae en una celda lateral, el D8 busca un cauce cercano con mayor aporte. La línea amarilla une el clic y el cierre. Ajusta con <b>Aguas arriba</b> o <b>Aguas abajo</b> y pulsa <b>Aceptar cierre</b>.'),
