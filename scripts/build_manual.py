@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.344'
+REVISION = '1.0.345'
 REVIEW_DATE = '26/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -79,7 +79,7 @@ CHAPTERS = [
  ]),
  ('Primeros pasos en QGIS', [
    ('Coordenadas y encuadre', 'QGIS conserva el encuadre y el SRC al pulsar una tabla, un gráfico o un resultado. Los cierres se transforman al SRC de cálculo, normalmente <b>EPSG:25830</b>. Para mover el mapa, usa la mano, el zoom, <b>Vista inicial</b> o <b>Buscar localidad</b>.'),
-   ('Delimitar desde el terreno', 'Pulsa <b>Cuenca delineado</b> en la barra. La ventana se abre en la esquina superior derecha de QGIS con el ancho mínimo que necesitan sus controles. Localiza la zona de estudio y pulsa <b>Con el ratón</b> para marcar la salida. <b>Esc</b> recupera la mano. Al terminar el delineado, <b>Análisis de cuenca</b> se abre justo debajo, con el mismo ancho exterior, y aprovecha el espacio hasta la barra de tareas.'),
+   ('Delimitar desde el terreno', 'Pulsa <b>Cuenca delineado</b> en la barra. Se abre en la esquina superior derecha de QGIS. Localiza la zona de estudio y pulsa <b>Con el ratón</b> para marcar la salida. <b>Esc</b> recupera la mano. Al terminar, el selector se oculta y <b>Análisis de cuenca</b> ocupa su posición con el mismo ancho. Se extiende hasta el límite del área útil, por encima de la barra de tareas.'),
    ('Analizar una consulta de caudales máximos', 'Carga la cartografía de CAUMAX. Abre <b>Consulta de capas de caudales máximos</b>, elige un período y sitúa el punto mediante sus coordenadas o sobre el mapa. Pulsa <b>Consultar</b> y abre <b>SNZI-Análisis Cuenca</b>. Allí puedes revisar el cierre, delinear y obtener los productos de cuenca.'),
    ('Analizar una aplicación IC-5.2', 'Abre <b>Método Racional</b> y elige el periodo. Para una sección de cierre fuera de la red negra, marca <b>Cuenca pequeña · MDT25</b> (pág. 9). Pulsa <b>Seleccionar en mapa</b> y señala el cierre. El programa calcula las variables intermedias, aplica el corrector regional medio de P₀ y obtiene el caudal punta. Comprueba la divisoria en <b>IC-5.2 Análisis Cuenca</b>.'),
    ('Trabajar con las ventanas y el mapa', 'Las consultas de Máximos y Método racional se abren a la derecha de QGIS, a la altura del borde superior del mapa. La ventana de <b>Análisis Cuenca</b> se sitúa justo debajo del título de la consulta. Puedes moverla y cambiar su tamaño. Si minimizas una ventana, usa la chincheta para fijar su barra y haz doble clic en el título para restaurarla.'),
@@ -859,7 +859,7 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('El relieve y la altitud usan un VRT que enlaza al MDT en caché. Al cambiar de resolución se retira el archivo de visualización anterior.'),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
-    para('En <b>Cuenca delineado → Análisis de cuenca</b>, ajusta la transparencia junto a <b>Ver Malla</b>. <b>Guardar cierre</b> y <b>Guardar divisoria</b> están junto a <b>Exportar D8</b>. <b>Suavizado divisoria</b> está debajo de esos botones, antes de la zona de progreso.'),
+    para('<b>Análisis de cuenca</b> sustituye a <b>Cuenca delineado</b> en la misma posición y con el mismo ancho, hasta la barra de tareas. Ajusta la transparencia junto a <b>Ver Malla</b>. <b>Guardar cierre</b> y <b>Guardar divisoria</b> están junto a <b>Exportar D8</b>. <b>Suavizado divisoria</b> queda debajo, antes de la zona de progreso.'),
     Image(str(FIGURES / 'caudal-cierre-libre.png'), width=310, height=310 * 745 / 740),
     para('<b>Nuevo punto cierre</b> borra las capas y los archivos de trabajo y abre el selector. <b>Borrar delineado</b> limpia ambos diálogos sin mover el mapa. Se conservan las exportaciones y las capas compartidas. Los proyectos <b>.hidrocuenca</b> mantienen su resolución, incluidas las antiguas de 1 y 0,5 m.'),
     para('En <b>Módulos HidroCAUMAX</b>, un cierre en la red negra de CAUMAX (10–50 km²) habilita <b>Método racional</b> si la divisoria activa es inferior a 50 km². En la red violeta (>50 km²), pulsa <b>Capas de máximos</b> para consultar el SNCZI y recorrer el perfil del cauce. Fuera de la red, ambos botones quedan desactivados.'),

@@ -431,15 +431,24 @@ class ProjectMapPickerTests(unittest.TestCase):
             d._project_map.set_classification(())
             self.assertFalse(any(n.isVisible() for n in group.findLayers()))
 
-    def test_publishing_a_catchment_preserves_the_picker_and_pan_mode(self):
+    def test_publishing_hides_the_picker_and_returns_to_pan_only_on_success(self):
         d = self.dialog
         d.pick_button.click()
+        d._set_tool(d._pan_tool)  # The worker switches to pan while computing.
         result = Mock()
+        d.on_result.side_effect = ValueError('Cuenca truncada')
+        d._open_result(result)
+        self.assertTrue(d.isVisible())
+        self.assertIn('Cuenca truncada', d.status.text())
+        self.assertIs(self.canvas.mapTool(), d._pick_tool)
+        d.on_result.reset_mock(side_effect=True)
         d._open_result(result)
         d.on_result.assert_called_once_with(result)
         self.assertIs(self.canvas.mapTool(),d._pan_tool)
-        self.assertTrue(d.isVisible())
+        self.assertFalse(d.isVisible())
         self.assertFalse(d._disposed)
+        d.show()
+        self.assertTrue(d.isVisible())
         self.assertEqual(d.status.text(), '')
         self.assertFalse(d.status.isVisible())
         d.pick_button.click()

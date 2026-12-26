@@ -1203,6 +1203,8 @@ class FreeBasinDialog(QDialog):
         if self.project_canvas:
             self._set_pick(False)
             self._set_status('')
+            # Keep the selected background and its controller alive in QGIS.
+            self.hide()
         else:
             self.accept()
 

@@ -392,9 +392,6 @@ class NativeCaumaxPlugin(QObject):
             self._free_basin_picker = picker
             picker.finished.connect(lambda *_: self._forget_free_picker(picker))
         self._free_basin_picker.show()
-        dialog = self._active_free_basin()
-        if dialog is not None:
-            dialog.set_outlet_picker(self._free_basin_picker)
         self._free_basin_picker.raise_()
         self._free_basin_picker.activateWindow()
         return True
@@ -449,9 +446,6 @@ class NativeCaumaxPlugin(QObject):
     def _forget_free_picker(self, picker):
         if self._free_basin_picker is picker:
             self._free_basin_picker = None
-            dialog = self._active_free_basin()
-            if dialog is not None:
-                dialog.set_outlet_picker(None)
 
     def _free_basin_ready(self, result):
         from qgis.core import QgsCoordinateReferenceSystem
@@ -507,6 +501,9 @@ class NativeCaumaxPlugin(QObject):
                     button.setEnabled(True)
                 button.clicked.connect(lambda checked=False, name=tool: self._open_free_tool(dialog, name))
             dialog._refresh_caumax_modules()
+            picker = self._free_basin_picker
+            if result is not None and picker is not None and picker.isVisible() and not picker.isMinimized():
+                dialog.set_delineation_placement(picker)
         except Exception:
             dialog.close()
             raise
@@ -515,7 +512,6 @@ class NativeCaumaxPlugin(QObject):
         self._dialogs[key] = dialog
         dialog.finished.connect(lambda *_: self._forget(key, dialog))
         dialog.destroyed.connect(lambda *_: self._forget(key, dialog))
-        dialog.set_outlet_picker(getattr(self, '_free_basin_picker', None))
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()
