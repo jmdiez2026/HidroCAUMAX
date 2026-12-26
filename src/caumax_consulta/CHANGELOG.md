@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado → Morfología avanzada de la cuenca**, la selección se resalta en amarillo claro (`#fff3a8`) y las demás clases conservan sus colores. **Transparencia del resaltado** va del 0 al 100 % y empieza en el 15 %. El ajuste se aplica al gráfico, a las vistas 2D y 3D y a la capa de QGIS. En **SNCZI** e **IC-5.2** se mantiene el rosa claro.
+
 - **Cuenca delineado** ocupa el ancho mínimo de sus controles en la esquina superior derecha de QGIS. Las instrucciones y herramientas de localización preceden a las del punto de cierre. Al terminar el delineado, **Análisis de cuenca** se abre justo debajo con el mismo ancho exterior y se extiende hasta el límite del área útil, por encima de la barra de tareas.
 
 - **Cuenca delineado → Fondo → Sentinel-2 · Color verdadero** permite elegir en **Imagen** una de las fechas UTC disponibles para el área visible. La consulta abarca de 1 a 90 días hacia atrás desde **Fecha final**, incluida. **Días de búsqueda** empieza en 15. Al cambiar el intervalo o la zona, se conserva la imagen si su fecha sigue disponible o se elige la más reciente. El fondo se carga en EPSG:25830 sin mover el mapa.
@@ -21,8 +23,6 @@
 - **Clasificación Cuencas** empieza en **No** al abrir **Cuenca delineado**.
 
 - Al pulsar **HidroCAUMAX v.1.0**, las capas nuevas de **CAUMAX_CAPAS** quedan desmarcadas individualmente. Puedes activar cada capa desde el grupo. El orden, de arriba abajo, es **HidroCAUMAX · Capas de referencia**, **CAUMAX_CAPAS** y **Google Terrain** o el **Relieve sombreado · Topónimos IGN** si se activa como fondo. Volver a pulsar el logotipo conserva las capas que marcaste.
-
-- En **Morfología avanzada de la cuenca**, el rosa claro señala solo la selección y se conservan los demás colores. El deslizador **Transparencia del resaltado** va del 0 al 100 % y parte del 15 %. El ajuste se aplica al gráfico, a las vistas 2D y 3D y a la capa de QGIS.
 
 - En **Morfología avanzada de la cuenca → Altimetría 3D**, la perspectiva ajusta el detalle a la escala de pantalla y al zoom. La divisoria y los cauces se ven más definidos, el sombreado realza las laderas y el canto del terreno es más discreto. Las mediciones conservan la malla original y la selección sigue vinculada.
 

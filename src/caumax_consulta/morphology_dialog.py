@@ -18,7 +18,7 @@ from .morphology_contours import build_contours
 from .drainage_threshold import recommended_threshold
 from .flow_quantiles import is_free_basin_query
 from .map_canvas import clear_selection_labels
-from .morphology_charts import HIGHLIGHT, draw_plot, export, fmt, _ramp
+from .morphology_charts import FREE_BASIN_HIGHLIGHT, HIGHLIGHT, draw_plot, export, fmt, _ramp
 from .morphology_map import BasinMap
 from .morphology_table import MorphologyResultsTable
 from .morphology_geomorphons import (
@@ -132,7 +132,8 @@ class _Chart(QWidget):
             mode = d.mode.currentText()
             rect = QRectF(self.rect())
             self.hit = draw_plot(painter,rect,d.data,d.analysis,mode,d.field,d.active_row,d.relative.isChecked(),
-                      d.plot_metric.currentText(),highlight_opacity=d.highlight_opacity)
+                      d.plot_metric.currentText(),highlight_opacity=d.highlight_opacity,
+                      highlight_color=d.highlight_color)
         finally:
             painter.end()
 
@@ -176,6 +177,7 @@ class MorphologyDialog(QDialog):
         self.official_task = self.official = None
         self.metrics = {}
         self.basin = parent
+        self.highlight_color = FREE_BASIN_HIGHLIGHT if is_free_basin_query(parent.query) else HIGHLIGHT
         root = QVBoxLayout(self)
         root.setContentsMargins(8,8,8,8)
         self.title = QLabel(self)
@@ -373,7 +375,9 @@ class MorphologyDialog(QDialog):
         self.table.viewportEntered.connect(lambda: self.preview_row(None))
         self.table.viewport().installEventFilter(self)
         self.table.setAlternatingRowColors(True)
-        self.table.setStyleSheet(f'QTableWidget {{selection-background-color:{HIGHLIGHT}; selection-color:#203449;}}')
+        self.table.setStyleSheet(
+            f'QTableWidget {{selection-background-color:{self.highlight_color}; selection-color:#203449;}}'
+        )
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -662,7 +666,8 @@ class MorphologyDialog(QDialog):
                 previous.setData(Qt.BackgroundRole,None)
         self.hovered = row
         if row is not None:
-            self.table.item(row,0).setBackground(QColor('#ffd0dc'))
+            color = '#ffd0dc' if self.highlight_color == HIGHLIGHT else self.highlight_color
+            self.table.item(row,0).setBackground(QColor(color))
         self.map.update()
         self.chart.update()
 

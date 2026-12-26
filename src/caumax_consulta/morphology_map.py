@@ -420,7 +420,7 @@ class BasinMap(QWidget):
             rect = mapped_rect(data.extent,frame,factor/stroke,center)
             backdrop = self.dialog.background.currentData() != 'plain'
             paint_layers(painter,rect,data,*args,backdrop=backdrop,contours=contours,perspective=True,
-                         highlight_opacity=opacity)
+                         highlight_opacity=opacity,highlight_color=self.dialog.highlight_color)
         finally:
             painter.end()
         return texture
@@ -497,7 +497,7 @@ class BasinMap(QWidget):
                 p.setRenderHint(QPainter.SmoothPixmapTransform,False)
                 backdrop = mode != 'plain' and (self.photo is not None or terrain is not None)
                 paint_layers(p,place(data.extent),data,*args,backdrop=backdrop,contours=d.contours,
-                             highlight_opacity=d.highlight_opacity)
+                             highlight_opacity=d.highlight_opacity,highlight_color=d.highlight_color)
             p.restore()
             map_key(p,box,data,d.field,args[2],scale,gain,True,north)
             label = self.message or (self.photo.attribution if self.photo else '')

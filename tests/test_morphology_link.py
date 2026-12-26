@@ -13,10 +13,12 @@ from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtTest import QTest
 
 import test_drainage_dialog as fixture
-from caumax_consulta.morphology_charts import HIGHLIGHT
 from caumax_consulta.morphology_relief import Terrain, sample
 from caumax_consulta.pfafstetter import MODE, Official
 from caumax_consulta.pfafstetter_data import PfafstetterRecord
+
+
+PINK_HIGHLIGHT = QColor('#ffd1e1')
 
 
 class _MorphologyReply(QObject):
@@ -248,7 +250,7 @@ class MorphologyLinkTests(unittest.TestCase):
                     point = self.position(d,2,1)  # 117 m
                     rendered = d.map.grab().toImage()
                     self.assertEqual(rendered.pixelColor(point*rendered.devicePixelRatio()),
-                                     QColor(HIGHLIGHT))
+                                     PINK_HIGHLIGHT)
                     d.map.fit()
                 self.show_map(d, '2d', 'basin')
                 d.mode.setCurrentText('Hipsometría')
@@ -426,7 +428,7 @@ class MorphologyLinkTests(unittest.TestCase):
                         image = d.chart.grab().toImage()
                         centre = d.chart.hit.points[0]
                         pixel = QPointF(centre.x(),(centre.y()+d.chart.hit.rect.bottom())/2).toPoint()
-                        self.assertEqual(image.pixelColor(pixel*image.devicePixelRatio()),QColor(HIGHLIGHT))
+                        self.assertEqual(image.pixelColor(pixel*image.devicePixelRatio()), PINK_HIGHLIGHT)
                     if mode=='Hipsometría':
                         d.relative.click()
                         d.chart.grab()
@@ -466,6 +468,8 @@ class MorphologyLinkTests(unittest.TestCase):
         self.assertTrue(d.pick.isChecked())
         layer = f.project.mapLayer(d.link.layer_id)
         self.assertIsNotNone(layer)
+        yellow = QColor('#fff3a8')
+        self.assertEqual(QColor(d.highlight_color), yellow)
         slider = d.highlight_transparency
         self.assertEqual((slider.minimum(), slider.maximum(), slider.value()), (0, 100, 15))
         slider.setValue(0)
@@ -500,13 +504,17 @@ class MorphologyLinkTests(unittest.TestCase):
             index = int(d.field.image[row, col])-1
             self.assertEqual(d.selected, index)
             self.assertEqual(d.table.currentRow(), index)
-            self.assertEqual(chart_color(index), QColor(HIGHLIGHT))
-            self.assertEqual(layer_color(row, col), QColor(HIGHLIGHT))
+            self.assertEqual(chart_color(index), yellow)
+            self.assertEqual(layer_color(row, col), yellow)
             self.assertEqual(qgis_view(), view)
             self.assertEqual(visible_bands(), bands)
 
         def colors_at(row, col):
             return map_color(row, col), chart_color(int(d.field.image[row, col])-1), layer_color(row, col)
+
+        def assert_half_highlight(blended, underlying):
+            for actual, base, tint in zip(blended.getRgb(), underlying.getRgb(), yellow.getRgb()):
+                self.assertAlmostEqual(actual, (base+tint)/2, delta=1)
 
         original_colors = colors_at(2, 1)
         other_colors = colors_at(0, 0)
@@ -521,20 +529,32 @@ class MorphologyLinkTests(unittest.TestCase):
                 self.show_map(d, camera, background)
                 self.click_cell(d, *cell)
                 assert_linked(*cell)
+                self.assertEqual(map_color(*cell), yellow)
                 if camera == '3d':
-                    highlighted = map_color(*cell)
                     slider.setValue(100)
-                    self.assertNotEqual(map_color(*cell), highlighted)
+                    underlying = map_color(*cell)
+                    self.assertNotEqual(underlying, yellow)
+                    slider.setValue(50)
+                    assert_half_highlight(map_color(*cell), underlying)
                     slider.setValue(0)
-                    self.assertEqual(map_color(*cell), highlighted)
+                    self.assertEqual(map_color(*cell), yellow)
 
         self.show_map(d, '2d', 'plain')
         d.chart.grab()
         self.assertEqual(d.field.image[2, 1], 6)
         QTest.mouseClick(d.chart, Qt.LeftButton, pos=d.chart.hit.points[5].toPoint())
         assert_linked(2, 1)
-        self.assertEqual(map_color(2, 1), QColor(HIGHLIGHT))
+        self.assertEqual(map_color(2, 1), yellow)
         self.assertEqual(colors_at(0, 0), other_colors)
+
+        slider.setValue(50)
+        self.wait(d)
+        for surface, blended, underlying in zip(('mapa 2D', 'gráfica', 'ráster QGIS'),
+                                                 colors_at(2, 1), original_colors):
+            with self.subTest(surface=surface):
+                assert_half_highlight(blended, underlying)
+        self.assertEqual(colors_at(0, 0), other_colors)
+        self.assertEqual(qgis_view(), view)
 
         slider.setValue(100)
         self.wait(d)
@@ -545,7 +565,7 @@ class MorphologyLinkTests(unittest.TestCase):
         self.assertEqual(qgis_view(), view)
         slider.setValue(0)
         assert_linked(2, 1)
-        self.assertEqual(map_color(2, 1), QColor(HIGHLIGHT))
+        self.assertEqual(map_color(2, 1), yellow)
 
         drag_start = picker.toCanvasCoordinates(QgsPointXY(*coordinates(2, 1)))
         self.assertGreater((pixel-drag_start).manhattanLength(), 10)
@@ -779,7 +799,7 @@ class MorphologyLinkTests(unittest.TestCase):
         for row,col,above in [(0,0,False),(2,0,True),(2,2,True)]:
             point = self.position(d,row,col)
             rendered = d.map.grab().toImage()
-            self.assertEqual(rendered.pixelColor(point*rendered.devicePixelRatio())==QColor(HIGHLIGHT),above)
+            self.assertEqual(rendered.pixelColor(point*rendered.devicePixelRatio()) == PINK_HIGHLIGHT, above)
         self.click_cell(d,2,2)
         self.assertEqual(d.analysis.diagnostics['hypsometric_curve']['elevation_m'][d.selected],118.)
         d.close()

@@ -36,10 +36,11 @@ def _font(p, size, bold=False):
 
 
 HIGHLIGHT = '#ffd1e1'
+FREE_BASIN_HIGHLIGHT = '#fff3a8'
 
 
-def _highlight_color(opacity):
-    color = QColor(HIGHLIGHT)
+def _highlight_color(opacity, color=HIGHLIGHT):
+    color = QColor(color)
     color.setAlphaF(max(0.,min(1.,float(opacity))))
     return color
 
@@ -70,13 +71,14 @@ def _draw_mask(p,rect,mask,color):
     p.restore()
 
 
-def _draw_classes(p,rect,grid,colors,selected,opacity,*,highlight_opacity=1.):
+def _draw_classes(p,rect,grid,colors,selected,opacity,*,highlight_opacity=1.,
+                  highlight_color=HIGHLIGHT):
     p.save()
     p.setOpacity(opacity)
     p.drawImage(rect,_raster(grid,colors))
     p.restore()
     if 0 <= selected < len(colors) and highlight_opacity > 0:
-        _draw_mask(p,rect,grid==selected+1,_highlight_color(highlight_opacity))
+        _draw_mask(p,rect,grid==selected+1,_highlight_color(highlight_opacity,highlight_color))
 
 
 def draw_map(p, box, data, field=None, *, dimensions=False, network=False, selected=-1,
@@ -105,7 +107,8 @@ def mapped_rect(bounds, frame, scale, center):
 
 
 def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=None,
-                 backdrop=False,contours=None,perspective=False,*,highlight_opacity=1.):
+                 backdrop=False,contours=None,perspective=False,*,highlight_opacity=1.,
+                 highlight_color=HIGHLIGHT):
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     west,south,east,north = data.extent
@@ -121,7 +124,7 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
     field = field or data.distributions[0]
     colors = ([QColor(c) for c in LANDFORM_COLORS] if field.name==GEOMORPHONS
               else _ramp(len(field.area),False))
-    highlight = _highlight_color(highlight_opacity)
+    highlight = _highlight_color(highlight_opacity,highlight_color)
     show_selection = highlight.alpha() > 0
     opacity = (.18 if dimensions or network else (.43 if perspective else .56)) if backdrop else (
         .34 if network else .8 if dimensions else 1.)
@@ -149,7 +152,8 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
                 p.strokePath(polygon,outline)
     else:
         class_index = -1 if dimensions or above is not None else selected
-        _draw_classes(p,rect,field.image,colors,class_index,opacity,highlight_opacity=highlight_opacity)
+        _draw_classes(p,rect,field.image,colors,class_index,opacity,
+                      highlight_opacity=highlight_opacity,highlight_color=highlight_color)
         if above is not None and show_selection:
             # Hipsometry selects a cumulative surface on the original ramp.
             _draw_mask(p,rect,(field.image>0)&(data.elevations>=above),highlight)
@@ -364,12 +368,12 @@ def _axes(p,box,x_range,y_range,x_title,y_title,categorical,count):
 
 
 def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, metric='', *,
-              highlight_opacity=1.):
+              highlight_opacity=1., highlight_color=HIGHLIGHT):
     p.save()
     try:
         p.setRenderHint(QPainter.Antialiasing)
         p.fillRect(box,QColor('white'))
-        highlight = _highlight_color(highlight_opacity)
+        highlight = _highlight_color(highlight_opacity,highlight_color)
         show_selection = highlight.alpha() > 0
         network = mode==MODE
         forms = mode==GEOMORPHONS

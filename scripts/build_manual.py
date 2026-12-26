@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.337'
+REVISION = '1.0.338'
 REVIEW_DATE = '26/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -867,17 +867,18 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
 ]))
 ADDITIONS.append(('Morfología avanzada de la cuenca', [
-    para('Pulsa el mapa, la gráfica o la tabla para resaltar en rosa. Ajusta <b>Transparencia del resaltado</b> (0–100 %, inicial 15 %). Redimensiona el diálogo por los bordes o las esquinas. Mueve el separador para dar más altura a la gráfica.'),
-    Image(str(FIGURES / 'morfologia-avanzada.png'), width=260, height=260 * 900 / 1430),
+    para('Pulsa el mapa, la gráfica o la tabla. La selección se ve en amarillo claro en <b>Cuenca delineado</b> y en rosa claro en SNCZI e IC-5.2. Ajusta <b>Transparencia del resaltado</b> (0–100 %, inicial 15 %). Arrastra los bordes para ampliar el visor y el separador para dar más altura a la gráfica.'),
+    Image(str(FIGURES / 'morfologia-avanzada.png'), width=300, height=300 * 900 / 1430),
+    para('<para align="center">Palencia · 54,85875 km². El intervalo de <b>1100 a 1150 m</b> ocupa el <b>25,36 %</b> de la superficie válida.<br/>Análisis con MDT25 y relieve 3D con MDT5, sombreado multidireccional y 1 km de margen.</para>', 'small'),
     para('Define las franjas y las curvas de nivel', 'h2'),
-    para('Ajusta la <b>Amplitud</b> en Altitud, Pendiente D8 y TRI de Riley. <b>Auto</b> recupera las clases automáticas. Activa <b>Curvas de nivel</b> en cualquier variable. Ambos controles avanzan de uno en uno con las flechas y admiten valores escritos.'),
+    para('Elige <b>Amplitud</b> o <b>Auto</b> en Altitud, Pendiente D8 y TRI de Riley. Activa <b>Curvas de nivel</b> en cualquier variable. Escribe los intervalos o usa las flechas para avanzar de uno en uno.'),
     para('<b>MDT del dibujo</b> admite 25, 5 y 2 m. Elige <b>Vista</b> 2D o 3D y <b>Fondo</b> por separado. Para <b>Sentinel-2</b>, indica el día. Usa <b>Buffer</b> para ver terreno alrededor de la divisoria, con 1 km de inicio.'),
     para('Gira con el botón derecho o activa <b>Girar</b> y arrastra con el izquierdo. En 3D, el arrastre vertical inclina el modelo. Mantén <b>Mayús</b> y arrastra horizontalmente para girarlo sobre el eje de la vista.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),
-    para('En <b>Cuenca delineado</b>, QGIS se enlaza al abrir. En SNCZI e IC-5.2 pulsa <b>Ver en QGIS</b> y <b>Seleccionar en QGIS</b>. Un clic conserva el encuadre. <b>Esc</b> retira los recuadros del complemento y devuelve la herramienta anterior.'),
+    para('<b>Cuenca delineado</b> enlaza QGIS al abrir. En SNCZI e IC-5.2 pulsa <b>Ver en QGIS</b> y <b>Seleccionar en QGIS</b>. El clic conserva la vista. <b>Esc</b> quita los recuadros y recupera la herramienta anterior.'),
     para('En <b>Geomorphons</b>, compara las diez formas del relieve en ha, m² o porcentaje. El cálculo usa ocho direcciones, un radio de cinco celdas y 1° de planitud.'),
-    para('En <b>Pfafstetter · MITECO</b>, <b>Entorno WMS</b> muestra los ríos cercanos. Las geometrías WFS se recortan a la divisoria. En el ejemplo, el Guadarrama recorre 2.774,98 m dentro de ella.'),
-    para('Debajo de la tabla, <b>Estadísticos</b> muestra media, mediana, mínimo, máximo, P90 y P25. Altitud, pendiente, TRI e hipsometría usan la malla de análisis. En Dimensiones se resumen las anchuras de las secciones.'),
+    para('En <b>Pfafstetter · MITECO</b>, <b>Entorno WMS</b> muestra los ríos cercanos. Las geometrías WFS se recortan a la divisoria para medir el tramo interior.'),
+    para('<b>Estadísticos</b> resume media, mediana, mínimo, máximo, P90 y P25. Altitud, pendiente, TRI e hipsometría usan la malla de análisis. Dimensiones resume las anchuras de las secciones.'),
     para('<b>Interpretación IA</b> usa los resultados de la vista. Se actualiza al cambiar los intervalos o el MDT. Pollinations recibe automáticamente un resumen numérico, sin mapas, coordenadas ni archivos.'),
 ]))
 ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [

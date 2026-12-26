@@ -48,7 +48,8 @@ def render_plan(dialog, destination):
             painter.drawImage(rect(terrain.extent),image(terrain.pixels))
             painter.setRenderHint(QPainter.SmoothPixmapTransform,False)
         paint_layers(painter,rect(data.extent),data,*options(dialog),backdrop=mode!='plain',
-                     contours=dialog.contours,highlight_opacity=dialog.highlight_opacity)
+                     contours=dialog.contours,highlight_opacity=dialog.highlight_opacity,
+                     highlight_color=dialog.highlight_color)
     finally:
         painter.end()
     ptr = canvas.constBits()
