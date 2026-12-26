@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado**, la etiqueta **Punto de cierre** aparece en dos líneas, en negro y con peso normal. **Borrar** limpia el delineado. A su derecha, **Análisis Cuenca** se habilita cuando hay una cuenca delineada y permite retomar su análisis después de pulsar **Cerrar**.
+
 - Al terminar **Cuenca delineado**, el selector se oculta y **Análisis de cuenca** ocupa su posición con el mismo ancho. El borde inferior se ajusta al límite del área útil, por encima de la barra de tareas.
 
 - El **Paso 2** de **Cuenca delineado** indica cómo elegir el cierre y dónde cambiar la resolución del MDT al terminar. Los botones **Con el ratón**, **Coordenadas** y **SHP de puntos** reducen su altura un 5 %.

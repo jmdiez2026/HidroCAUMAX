@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.345'
+REVISION = '1.0.346'
 REVIEW_DATE = '26/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -849,7 +849,7 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('<b>Clasificación Cuencas</b> empieza en <b>No</b>. Tramos en cian y subcuencas en rosa. Si falla <b>Google Terrain</b>, se activa <b>Relieve sombreado · Topónimos IGN</b> sin mover la vista en <b>EPSG:25830</b>.'),
     para('En <b>Fondo → Sentinel-2 · Color verdadero</b>, fija la <b>Fecha final</b>. Los <b>Días de búsqueda</b> se cuentan hacia atrás, incluido ese día (1 a 90, por defecto 15). <b>Imagen</b> propone la fecha UTC más reciente. Al cambiar el intervalo o la zona visible (hasta 400 km de lado), la lista se actualiza sin mover el mapa y conserva tu elección si sigue disponible.'),
     para('Ubica el punto de cierre con el ratón, por las coordenadas o cargando shape-punto.<br/>Finalizado el delineado se abrirá "Análisis cuenca", donde podrás cambiar la resolución del MDT'),
-    para('<b>Esc</b> vuelve a <b>Desplazar</b> y <b>Borrar delineado</b> prepara otro cierre. <b>SHP de puntos</b> marca el cierre temporalmente. Al abrir proyectos se retiran sus grupos antiguos y se conservan los archivos.'),
+    para('<b>Esc</b> activa <b>Desplazar</b> y <b>Borrar</b> prepara otro cierre. Con una cuenca delineada, <b>Análisis Cuenca</b> reabre el análisis tras pulsar <b>Cerrar</b>. <b>SHP de puntos</b> marca el cierre temporalmente.'),
     Image(str(FIGURES / 'cierre-libre-qgis.png'), width=225, height=225*904/1536),
     para('2. Revisa el cauce y confirma', 'h2'),
     para('Si el clic cae en una celda lateral, el D8 busca un cauce cercano con mayor aporte. La línea amarilla une el clic y el cierre. Ajusta con <b>Aguas arriba</b> o <b>Aguas abajo</b> y pulsa <b>Aceptar cierre</b>.'),
@@ -861,7 +861,7 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('<b>Análisis de cuenca</b> sustituye a <b>Cuenca delineado</b> en la misma posición y con el mismo ancho, hasta la barra de tareas. Ajusta la transparencia junto a <b>Ver Malla</b>. <b>Guardar cierre</b> y <b>Guardar divisoria</b> están junto a <b>Exportar D8</b>. <b>Suavizado divisoria</b> queda debajo, antes de la zona de progreso.'),
     Image(str(FIGURES / 'caudal-cierre-libre.png'), width=310, height=310 * 745 / 740),
-    para('<b>Nuevo punto cierre</b> borra las capas y los archivos de trabajo y abre el selector. <b>Borrar delineado</b> limpia ambos diálogos sin mover el mapa. Se conservan las exportaciones y las capas compartidas. Los proyectos <b>.hidrocuenca</b> mantienen su resolución, incluidas las antiguas de 1 y 0,5 m.'),
+    para('<b>Nuevo punto cierre</b> borra las capas y archivos de trabajo y abre el selector. <b>Borrar delineado</b> limpia los resultados sin mover el mapa. Se conservan las exportaciones y las capas compartidas. Los proyectos <b>.hidrocuenca</b> mantienen su resolución, incluidas las de 1 y 0,5 m.'),
     para('En <b>Módulos HidroCAUMAX</b>, un cierre en la red negra de CAUMAX (10–50 km²) habilita <b>Método racional</b> si la divisoria activa es inferior a 50 km². En la red violeta (>50 km²), pulsa <b>Capas de máximos</b> para consultar el SNCZI y recorrer el perfil del cauce. Fuera de la red, ambos botones quedan desactivados.'),
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),

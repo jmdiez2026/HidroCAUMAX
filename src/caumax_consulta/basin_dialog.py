@@ -233,6 +233,7 @@ class BasinDialog(QDialog):
                             else 'HidroCAUMAX · SNCZI-Análisis Cuenca')
         self.setStyleSheet(BLUE_BUTTON_STYLE)
         self.setAttribute(Qt.WA_DeleteOnClose)
+        self._retain_free_analysis = False
         self.setModal(False)
         self.setWindowModality(Qt.NonModal)
         self._place_once = True
@@ -1238,7 +1239,33 @@ class BasinDialog(QDialog):
         source = _visible_frame(picker)
         available = _available_screen_geometry(picker)
         self._delineation_target = _initial_basin_frame(available, source_frame=source)
+        self._initial_placement_done = False
         _apply_basin_frame(self, _visible_frame(self), self._delineation_target)
+        if self.isVisible():
+            self._placement_timer.start(0)
+
+    def retain_free_analysis_on_close(self):
+        """Allow the outlet dialog to reopen this analysis with its live MDT."""
+        self._retain_free_analysis = True
+        self.setAttribute(Qt.WA_DeleteOnClose, False)
+        QgsProject.instance().aboutToBeCleared.connect(self._close_free_analysis_for_project_change)
+
+    def _close_free_analysis_for_project_change(self):
+        self.dispose()
+        self.close()
+
+    def done(self, result):
+        if (result == QDialog.Rejected and self._retain_free_analysis
+                and not self._disposed and not self._delineation_cleared and self.analysis is not None):
+            self._close_outlet_selection()
+            self._stop_flow_animation()
+            for dialog in (self._morphology_dialog, self._maximum_dialog, self._d8_window):
+                if dialog is not None:
+                    dialog.close()
+            self._view3d.stop()
+            self.hide()
+            return
+        super().done(result)
 
     def eventFilter(self, watched, event):
         if (watched is getattr(self, 'resolution_group', None)
@@ -5904,6 +5931,10 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         self._disposed = True
+        if self._retain_free_analysis:
+            self._retain_free_analysis = False
+            QgsProject.instance().aboutToBeCleared.disconnect(self._close_free_analysis_for_project_change)
+            self.setAttribute(Qt.WA_DeleteOnClose)
         self._clark_episode_cache = None
         for dialog in (self._morphology_dialog,self._maximum_dialog):
             if dialog is not None:

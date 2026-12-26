@@ -4,7 +4,7 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 [Manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.345**. -->
+<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.346**. -->
 
 ## Novedades de la versión 1.0.5
 
@@ -19,7 +19,7 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 - En **Cuenca delineado → Fondo → Sentinel-2 · Color verdadero**, fija el último día en **Fecha final**. **Días de búsqueda** admite de 1 a 90 días hacia atrás, incluido el elegido. Con el 15 de julio y los 15 días predeterminados, la búsqueda abarca del 1 al 15 de julio. **Imagen** muestra las fechas UTC con imágenes Sentinel-2 L2A de la zona visible y selecciona la más reciente. Si eliges otra, HidroCAUMAX la conserva mientras siga disponible. Al cambiar el intervalo o la zona, la lista se actualiza sin mover el mapa. La vista admite hasta 400 km de lado.
 
-- **Cuenca delineado** se abre en la esquina superior derecha de QGIS, con el ancho mínimo que necesitan sus controles. Primero localiza la zona de estudio y después indica el punto de cierre. Al terminar el delineado, el selector se oculta y **Análisis de cuenca** ocupa la misma posición con el mismo ancho. Su borde inferior se ajusta al límite del área útil, por encima de la barra de tareas.
+- **Cuenca delineado** se abre en la esquina superior derecha de QGIS, con el ancho mínimo que necesitan sus controles. Primero localiza la zona de estudio y después indica el punto de cierre. Al terminar el delineado, el selector se oculta y **Análisis de cuenca** ocupa la misma posición con el mismo ancho. Su borde inferior se ajusta al límite del área útil, por encima de la barra de tareas. Con una cuenca delineada, puedes retomar el análisis después de pulsar **Cerrar**. Abre **Cuenca delineado** y pulsa **Análisis Cuenca**.
 
 - En **Cuenca delineado**, **Vista inicial** encuadra España peninsular. El mapa empieza en **Desplazar**. Pulsa **Con el ratón** para marcar el cierre y **Esc** para volver a la mano. **Clasificación Cuencas** empieza en **No**. Activa los tramos en cian, las subcuencas en rosa o ambas capas del WMS del MITECO. El fondo admite las capas del proyecto, Google y el relieve sombreado del IGN con topónimos y vías.
 
@@ -63,7 +63,7 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 - En **Morfometría → Morfología avanzada de la cuenca**, mide el eje y las anchuras, selecciona intervalos de altitud, pendiente y TRI en el mapa y compara la hipsometría y la clasificación Pfafstetter modificada del MITECO. Puedes exportar PDF y CSV desde los tres accesos al análisis.
 - En **Lluvias Máximas**, elige el período y el escenario del CEDEX. **Aplicar Ccc al Método Racional** guarda la elección para el próximo cálculo de cierre libre. **Capas de máximos** consulta el SNCZI en las coordenadas del cierre y muestra el perfil de la cuenca. Si el punto carece de dato, el cierre y el caudal IC-5.2 se conservan.
 - **MDT de 2×2 m** busca hojas del CNIG en Descargas y en la carpeta de resultados MDT02. Comprueba los servicios autonómicos según la zona. Usa cotas de 2 m en Castilla y León, Navarra y Cataluña, y la media de cuatro cotas de 1 m en Andalucía, Euskadi y la Comunitat Valenciana. Si falta cobertura, consulta el aviso de hojas MTN25 y pulsa **Abrir MDT02 del CNIG…**. Tras descargarlas, vuelve a marcar 2 m o selecciona los archivos manualmente.
-- **Nuevo punto cierre** borra los delineados de cierre libre y sus archivos de trabajo y abre **Cuenca delineado** para elegir un punto nuevo. **Borrar delineado** hace la misma limpieza desde ambos diálogos y deja el mapa listo para otra selección. Se conservan los `.hidrocuenca` guardados, las exportaciones y las capas de referencia o compartidas.
+- **Nuevo punto cierre** borra los delineados de cierre libre y sus archivos de trabajo y abre **Cuenca delineado** para elegir un punto nuevo. **Borrar** en el selector y **Borrar delineado** en el análisis hacen la misma limpieza y dejan el mapa listo para otra selección. Se conservan los `.hidrocuenca` guardados, las exportaciones y las capas de referencia o compartidas.
 - En **Cuenca delineado**, QGIS conserva las capas de relieve y altitud del MDT activo. Ambas usan un VRT que apunta al terreno en caché. Al cambiar de resolución se elimina el archivo de visualización anterior y el terreno sigue disponible. El grupo **D8** aparece desmarcado en penúltimo lugar, debajo de los resultados. Márcalo en QGIS para mostrarlo.
 - **Exportar D8** guarda el terreno, las direcciones o las capas vectoriales. **Guardar cierre** y **Guardar divisoria** exportan sus geometrías desde la misma fila. El deslizador compacto de transparencia está junto a **Ver Malla**.
 - En **Método racional**, marca **Cuenca pequeña · MDT25** y pulsa **Seleccionar en mapa** para calcular el caudal de un arroyo fuera de la red negra. HidroCAUMAX delimita la cuenca desde la celda de 25 m del clic y conserva la configuración de CAUMAX.
@@ -173,7 +173,7 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-<!-- La versión v1.0.345 se distribuye -->
+<!-- La versión v1.0.346 se distribuye -->
 El complemento se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
@@ -181,12 +181,12 @@ El complemento se distribuye en el canal **estable** (`experimental=False`). El 
 Si ya usas HidroCAUMAX, pulsa **Actualizar** en su barra de herramientas de QGIS. El complemento oficial CAUMAX se instala y administra por separado.
 
 <!--
-Descargas de la versión **v1.0.345**:
+Descargas de la versión **v1.0.346**:
 -->
 **Descargas para la versión 1.0.5**
 
 - [Instalador de Windows con desinstalador (1.0.292)](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.292/HidroCAUMAX_v1_0_292_Setup.exe).
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.345/HidroCAUMAX_v1_0_345.zip).
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.346/HidroCAUMAX_v1_0_346.zip).
 
 **Instalación y desinstalación en Windows**
 
@@ -272,7 +272,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.345
+python scripts/build_release.py --output dist --tag v1.0.346
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -280,8 +280,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_345.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.345 --reuse-zip dist/HidroCAUMAX_v1_0_345.zip --installer dist/HidroCAUMAX_v1_0_345_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_346.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.346 --reuse-zip dist/HidroCAUMAX_v1_0_346.zip --installer dist/HidroCAUMAX_v1_0_346_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

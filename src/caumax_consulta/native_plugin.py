@@ -387,10 +387,12 @@ class NativeCaumaxPlugin(QObject):
         if self._free_basin_picker is None:
             from .free_basin_dialog import FreeBasinDialog
             picker = FreeBasinDialog(self.iface, self._free_basin_ready, project_canvas=True,
-                                     on_clear=self._erase_free_delineations)
+                                     on_clear=self._erase_free_delineations,
+                                     on_analysis=self._reopen_free_analysis)
             picker.setWindowIcon(self.free_basin_action.icon())
             self._free_basin_picker = picker
             picker.finished.connect(lambda *_: self._forget_free_picker(picker))
+        self._sync_free_analysis_button()
         self._free_basin_picker.show()
         self._free_basin_picker.raise_()
         self._free_basin_picker.activateWindow()
@@ -435,17 +437,37 @@ class NativeCaumaxPlugin(QObject):
             project.writeEntry('HidroCAUMAX', PROJECT_ENTRY, sorted(map(str, jobs)))
             project.writeEntry('HidroCAUMAX', PENDING_BOUNDARIES, sorted(keys))
             messages.pushWarning('Borrar delineado',
-                f'{len(failed)} archivos siguen en uso o han cambiado. Puedes volver a pulsar «Borrar delineado».')
+                f'{len(failed)} archivos siguen en uso o han cambiado. Puedes volver a pulsar el botón de borrado.')
         else:
             project.removeEntry('HidroCAUMAX', PROJECT_ENTRY)
             project.removeEntry('HidroCAUMAX', PENDING_BOUNDARIES)
             if ids or files.paths:
                 messages.pushSuccess('HidroCAUMAX', 'Delineado borrado.')
+        self._sync_free_analysis_button()
         return self._open_free_basin() if new else True
 
     def _forget_free_picker(self, picker):
         if self._free_basin_picker is picker:
             self._free_basin_picker = None
+
+    def _sync_free_analysis_button(self):
+        if self._free_basin_picker is not None:
+            analysis = self._active_free_basin()
+            self._free_basin_picker.set_analysis_available(analysis is not None and analysis.analysis is not None)
+
+    def _reopen_free_analysis(self):
+        dialog = self._active_free_basin()
+        picker = self._free_basin_picker
+        if dialog is None or dialog.analysis is None or picker is None:
+            self._sync_free_analysis_button()
+            return False
+        if dialog.isMinimized() or dialog.isMaximized():
+            dialog.showNormal()
+        dialog.set_delineation_placement(picker)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        return True
 
     def _free_basin_ready(self, result):
         from qgis.core import QgsCoordinateReferenceSystem
@@ -508,14 +530,22 @@ class NativeCaumaxPlugin(QObject):
             dialog.close()
             raise
         if previous is not None:
+            previous.dispose()
             previous.close()
         self._dialogs[key] = dialog
-        dialog.finished.connect(lambda *_: self._forget(key, dialog))
-        dialog.destroyed.connect(lambda *_: self._forget(key, dialog))
+        dialog.retain_free_analysis_on_close()
+        dialog.finished.connect(lambda *_: self._forget_free_analysis(dialog))
+        dialog.destroyed.connect(lambda *_: self._forget_free_analysis(dialog))
+        self._sync_free_analysis_button()
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()
         return dialog
+
+    def _forget_free_analysis(self, dialog):
+        if self._dialogs.get('free_basin') is dialog:
+            self._forget('free_basin', dialog)
+            self._sync_free_analysis_button()
 
     def _active_free_basin(self):
         from qgis.PyQt import sip
@@ -815,6 +845,7 @@ class NativeCaumaxPlugin(QObject):
                     'HidroCAUMAX', message, level=Qgis.Info, duration=10)
         finally:
             self.clear_layers_action.setEnabled(True)
+            self._sync_free_analysis_button()
 
     def _start_results_migration(self):
         """User-initiated, verified copy. No files are removed from old paths."""

@@ -113,11 +113,14 @@ class FreeBasinTask(QgsTask):
 class FreeBasinDialog(QDialog):
     """All outlet sources share the same projected coordinates and D8 task."""
 
-    def __init__(self, iface, on_result, parent=None, *, project_canvas=False, on_clear=None):
+    def __init__(self, iface, on_result, parent=None, *, project_canvas=False, on_clear=None, on_analysis=None):
         super().__init__(parent or iface.mainWindow())
         self.iface, self.on_result = iface, on_result
         self.on_clear = on_clear
+        self.on_analysis = on_analysis
         self.clear_delineation_button = None
+        self.analysis_button = None
+        self._analysis_available = False
         self.project_canvas = project_canvas
         self._project_window = iface.mainWindow() if project_canvas else None
         self.working_crs = QgsCoordinateReferenceSystem(CRS)
@@ -210,8 +213,9 @@ class FreeBasinDialog(QDialog):
         modes = QHBoxLayout(self.methods)
         modes.setContentsMargins(0, 0, 0, 0)
         if project_canvas:
-            self._add_label_icon(modes, 'cierre', '<span style="color:#23613f">Punto de cierre</span>',
-                                 21, icon_first=False)
+            label = self._add_label_icon(modes, 'cierre', 'Punto de\ncierre', 21, icon_first=False)
+            label.setAccessibleName('Punto de cierre')
+            label.setStyleSheet('color: black; font-weight: normal;')
         else:
             modes.addWidget(QLabel('<b>Punto de cierre</b>'))
         self.pick_button = QPushButton('Con el ratón', self)
@@ -259,7 +263,7 @@ class FreeBasinDialog(QDialog):
             navigation.addSpacing(modes.itemAt(0).sizeHint().width()+modes.itemAt(1).sizeHint().width()+2*modes.spacing())
             navigation.addWidget(self.pan_button)
             navigation.addWidget(overview)
-            clear = self.clear_delineation_button = QPushButton('Borrar delineado', self)
+            clear = self.clear_delineation_button = QPushButton('Borrar', self)
             clear.setIcon(picker_icon('borrar-delineado'))
             clear.setIconSize(overview.iconSize())
             clear.setFixedHeight(overview.sizeHint().height())
@@ -267,6 +271,12 @@ class FreeBasinDialog(QDialog):
             clear.setEnabled(callable(self.on_clear))
             clear.clicked.connect(self._request_clear)
             navigation.addWidget(clear)
+            analysis = self.analysis_button = QPushButton('Análisis Cuenca', self)
+            analysis.setFixedHeight(clear.height())
+            analysis.setToolTip('Abrir el análisis de la cuenca delineada')
+            analysis.setEnabled(False)
+            analysis.clicked.connect(self._request_analysis)
+            navigation.addWidget(analysis)
             navigation.addStretch()
             layout.addLayout(navigation)
         else:
@@ -608,6 +618,16 @@ class FreeBasinDialog(QDialog):
     def _request_clear(self):
         if not self._disposed and not self.busy and callable(self.on_clear):
             self.on_clear()
+
+    def set_analysis_available(self, available):
+        self._analysis_available = available
+        if self.analysis_button is not None:
+            self.analysis_button.setEnabled(available and not self.busy)
+
+    def _request_analysis(self):
+        if (not self._disposed and not self.busy and callable(self.on_analysis)
+                and self.on_analysis()):
+            self._leave_for_analysis()
 
     def reset_delineation(self):
         """Return to pan after the plugin clears the basin, preserving the map and input layers."""
@@ -1053,6 +1073,8 @@ class FreeBasinDialog(QDialog):
                 control.setEnabled(not busy and self._review is None and self._supervised_review is None)
         if self.clear_delineation_button is not None:
             self.clear_delineation_button.setEnabled(not busy and not self.busy and callable(self.on_clear))
+        if self.analysis_button is not None:
+            self.analysis_button.setEnabled(self._analysis_available and not busy and not self.busy)
         self.cancel_button.setEnabled(busy)
         self.progress.setVisible(busy)
 
@@ -1201,12 +1223,15 @@ class FreeBasinDialog(QDialog):
             self._set_status('No se ha podido abrir el análisis: ' + str(error))
             return
         if self.project_canvas:
-            self._set_pick(False)
-            self._set_status('')
-            # Keep the selected background and its controller alive in QGIS.
-            self.hide()
+            self._leave_for_analysis()
         else:
             self.accept()
+
+    def _leave_for_analysis(self):
+        self._set_pick(False)
+        self._set_status('')
+        # Keep the selected background and its controller alive in QGIS.
+        self.hide()
 
     def _show_review(self, task, suggestion, original_area_m2):
         self._review = (task, suggestion, original_area_m2)
