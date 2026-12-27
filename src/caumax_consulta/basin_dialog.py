@@ -24,7 +24,7 @@ from qgis.gui import QgsRubberBand, QgsVertexMarker
 
 from .analysis_pin import AnalysisPinButton
 from .parameter_schema import (
-    MORPHOLOGY_TABLE_METRICS, format_value,
+    FREE_MORPHOLOGY_TABLE_METRICS, MORPHOLOGY_TABLE_METRICS, format_value, free_morphometry_values,
     interpret_value, interpretation_reference, morphology_table_label, morphology_table_value,
 )
 from .drainage_threshold import manual_step, recommended_threshold
@@ -299,6 +299,7 @@ class BasinDialog(QDialog):
         self._basin_hydrology_loading = False
         self._legacy_area_generation = 0
         self._legacy_area_task = None
+        self._density_recovery_task = None
         self._clip_edit_task = None
         self._clip_editor = None
         self._retirable_crops = {}
@@ -444,7 +445,8 @@ class BasinDialog(QDialog):
         style_resolution_action(self.morphology_button,'free_basin_1.svg')
         layout.addWidget(self.morphology_button)
         columns = ('Parámetro', 'Valor') if free_basin else ('Parámetro', 'Valor', 'Interpretación')
-        self.table = MorphologyTable(len(MORPHOLOGY_TABLE_METRICS), len(columns), body, copyable=free_basin)
+        self._table_metrics = FREE_MORPHOLOGY_TABLE_METRICS if free_basin else MORPHOLOGY_TABLE_METRICS
+        self.table = MorphologyTable(len(self._table_metrics), len(columns), body, copyable=free_basin)
         self.table.setAccessibleName('Morfología de la cuenca')
         self.morphology_group = self.table  # Preserve section visibility and existing callers.
         self.table.setHorizontalHeaderLabels(columns)
@@ -478,8 +480,8 @@ class BasinDialog(QDialog):
         if free_basin:
             self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
             self.table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-            header.setSectionResizeMode(QHeaderView.ResizeToContents)
-            header.setStretchLastSection(True)
+            header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+            header.setSectionResizeMode(1, QHeaderView.Stretch)
             self.table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         else:
             header.setSectionResizeMode(QHeaderView.Fixed)
@@ -487,8 +489,9 @@ class BasinDialog(QDialog):
                                        else InterpretationDelegate)
             self.table.setItemDelegateForColumn(2, interpretation_delegate(self.table))
         self.table.setMinimumHeight(280)
-        for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
-            cells = (morphology_table_label(metric), 'Calculando…', '')
+        for row, metric in enumerate(self._table_metrics):
+            name = metric.label if free_basin else morphology_table_label(metric)
+            cells = (name, 'Calculando…', '')
             for column, text in enumerate(cells[:len(columns)]):
                 item = QTableWidgetItem(text)
                 item.setToolTip('' if column == 2 else metric.definition)
@@ -524,7 +527,7 @@ class BasinDialog(QDialog):
         if not free_basin:
             layout.addWidget(self.terrain_raster_panel)
         from .course_terrain_widget import CourseTerrainWidget
-        self.course_terrain_widget = CourseTerrainWidget(self)
+        self.course_terrain_widget = CourseTerrainWidget(self, free_basin=free_basin)
         from .hypsometry import HypsometricWidget
         self.hypsometry_widget = HypsometricWidget(
             self, free_basin=free_basin, course_profile=self.course_terrain_widget if free_basin else None)
@@ -1857,7 +1860,7 @@ class BasinDialog(QDialog):
         if ready:
             values['cell_resolution'] = (self.analysis.cell_width, self.analysis.cell_height)
         self.table.horizontalHeaderItem(2).setText('Interpretación')
-        for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
+        for row, metric in enumerate(self._table_metrics):
             text = interpret_value(metric.key, values.get(metric.key), values) if ready else ''
             self.table.item(row, 2).setText(text)
             detail = text + '\n\n' + interpretation_reference(metric.key) if text else ''
@@ -2004,9 +2007,9 @@ class BasinDialog(QDialog):
                 or not self._interpretations_valid or not self._surface_valid
                 or self._task is not None or self._surface_pending or self._resolution_pending):
             return
-        if not 0 <= row < len(MORPHOLOGY_TABLE_METRICS):
+        if not 0 <= row < len(self._table_metrics):
             return
-        metric = MORPHOLOGY_TABLE_METRICS[row]
+        metric = self._table_metrics[row]
         if metric.key != 'tc_10_85_h':
             return
         analysis = self.analysis
@@ -2111,7 +2114,7 @@ class BasinDialog(QDialog):
                 return
         self._clear_interpretations()
         self.context_mdt.setText('MDT activo: cálculo no disponible')
-        for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
+        for row, metric in enumerate(self._table_metrics):
             self.table.item(row, 1).setText(morphology_table_value(metric.key, None))
         self.status.setText(message)
         self._set_resolution_status_text(message)
@@ -2169,6 +2172,7 @@ class BasinDialog(QDialog):
     def _display_analysis(self, quantile_snapshot=None, *, surface_po=None):
         self._stop_flow_animation()
         self._cancel_legacy_area_recovery()
+        self._cancel_density_recovery()
         self._invalidate_po_clip(surface_po)
         self._invalidate_pd_clip()
         self._interpretations_valid = True
@@ -2214,13 +2218,10 @@ class BasinDialog(QDialog):
         self._quantiles_loading=False
         self._update_context()
         self.progress.hide()
-        group_cell_count = is_free_basin_query(self.query)
-        for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
-            value = morphology_table_value(metric.key, self.analysis.values.get(metric.key),
-                                           group_cell_count=group_cell_count)
-            self.table.item(row, 1).setText(value)
+        self._update_morphometry_values()
         for panel in self._morphometry_interpretations:
             panel.reset(None if self._delineation_cleared else self.analysis)
+        self._recover_free_drainage_density()
         self._render_interpretations()
         crs = QgsCoordinateReferenceSystem.fromWkt(self.analysis.crs_wkt)
         summary = (
@@ -4601,13 +4602,60 @@ class BasinDialog(QDialog):
             dialog.dispose()
         self._restore_flow_animation_map()
 
+    def _update_morphometry_values(self):
+        free_basin = is_free_basin_query(self.query)
+        values = free_morphometry_values(self.analysis) if free_basin else self.analysis.values
+        for row, metric in enumerate(self._table_metrics):
+            value = morphology_table_value(metric.key, values.get(metric.key), group_cell_count=free_basin)
+            self.table.item(row, 1).setText(value)
+            if metric.key == 'drainage_density':
+                threshold = self.analysis.diagnostics.get('drainage_density_threshold_m2')
+                detail = (f' Umbral aplicado {format_decimal(threshold / 1e6, ".6g")} km².'
+                          if threshold is not None else '')
+                for column in (0, 1):
+                    self.table.item(row, column).setToolTip(metric.definition + detail)
+
+    def _cancel_density_recovery(self):
+        task, self._density_recovery_task = self._density_recovery_task, None
+        if task is not None:
+            task.cancel()
+
+    def _recover_free_drainage_density(self):
+        analysis = self.analysis
+        if (self._delineation_cleared or not is_free_basin_query(self.query)
+                or 'drainage_density' in analysis.diagnostics):
+            return
+        dem_path, d8_path = self.query.dem_path, self.query.directions_path
+        if not all(path and (str(path).startswith('/vsi') or Path(path).is_file())
+                   for path in (dem_path, d8_path)):
+            return
+        from .basin_morphology import recover_drainage_density
+
+        def complete(error, result=None):
+            if (self._disposed or self.analysis is not analysis or self._delineation_cleared
+                    or self._density_recovery_task is not task):
+                return
+            self._density_recovery_task = None
+            if result is None or error is not None:
+                return
+            density, threshold = result
+            analysis.diagnostics.update(drainage_density=density, drainage_density_threshold_m2=threshold)
+            self._update_morphometry_values()
+            self.runoff_interpretation.reset(analysis)
+
+        task = QgsTask.fromFunction('HidroCAUMAX · Densidad de drenaje de la cuenca guardada',
+            recover_drainage_density, on_finished=complete, analysis=analysis, dem_path=dem_path, d8_path=d8_path)
+        self._density_recovery_task = task
+        if QgsApplication.taskManager().addTask(task) == 0:
+            self._density_recovery_task = None
+
     def _course_terrain_recovered(self, analysis, metrics, heights):
         if self._disposed or self.analysis is not analysis:
             return
         from .course_terrain import PROFILE_HEIGHTS
         analysis.values.update(metrics)
         analysis.diagnostics[PROFILE_HEIGHTS] = heights
-        for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
+        for row, metric in enumerate(self._table_metrics):
             if metric.key in metrics:
                 self.table.item(row, 1).setText(morphology_table_value(metric.key, metrics[metric.key]))
         if self.runoff_interpretation is not None:
@@ -4620,6 +4668,7 @@ class BasinDialog(QDialog):
     def _clear_local_delineation(self):
         if self._disposed:
             return
+        self._cancel_density_recovery()
         self._delineation_cleared = True
         self._block_storm_inputs()
         self.terrain_raster_panel.clear()
@@ -6205,6 +6254,7 @@ class BasinDialog(QDialog):
         except (RuntimeError, TypeError):
             pass
         self._cancel_legacy_area_recovery()
+        self._cancel_density_recovery()
         self._invalidate_po_clip()
         self._invalidate_pd_clip()
         self.hypsometry_widget.dispose(preserve_generated_files=preserve_generated_files)

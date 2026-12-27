@@ -233,15 +233,19 @@ def _distribution(name, unit, field, valid, weights, cell_area, stride, width=0.
                         float(width), low, high, statistics, samples)
 
 
-def _network(directions, valid, outlet, dx, dy, weights, threshold, stride, cancelled):
-    downstream, skips, distances, levels = _flow_tree(directions, valid, outlet, dx, dy, cancelled)
-    del skips, distances
-    cell = dx*dy
+def _network_mass(downstream, levels, weights, cell, cancelled):
     mass = ((downstream >= 0).astype(float)*cell if weights is None else
             np.where(downstream >= 0,weights.ravel(),0.))
     for level in reversed(levels):
         b._check_cancel(cancelled)
         np.add.at(mass,downstream[level],mass[level])
+    return mass
+
+
+def _network(directions, valid, outlet, dx, dy, weights, threshold, stride, cancelled):
+    downstream, skips, distances, levels = _flow_tree(directions, valid, outlet, dx, dy, cancelled)
+    del skips, distances
+    mass = _network_mass(downstream, levels, weights, dx * dy, cancelled)
     # Each parent has all its children at the next depth. Increment only
     # when the largest order among its children occurs more than once.
     order = (mass >= threshold-1.e-8).astype(np.uint8)
@@ -299,6 +303,23 @@ def _grid(d8, dem, analysis, cancelled):
     if width*height > 60000000 or not check['feasible']:
         raise ValueError('La ventana de análisis supera la memoria disponible. Elige un MDT más grueso.')
     return (mask!=0),window,weights,(cell.row-row)*width+cell.col-col,(x0+col*dx,y0+row*sy,dx,-sy)
+
+
+def recover_drainage_density(task, analysis, dem_path, d8_path):
+    """Use the original local D8 grid to backfill a saved study's density."""
+    cancelled = task.isCanceled
+    d8 = b._open_raster(d8_path, 'direcciones D8')
+    dem = b._open_raster(dem_path, 'elevaciones')
+    inside, window, weights, outlet, (_, _, dx, dy) = _grid(d8, dem, analysis, cancelled)
+    directions, valid = _band_data(d8.GetRasterBand(1), window)
+    downstream, skips, distances, levels = _flow_tree(directions, valid & inside, outlet, dx, dy, cancelled)
+    del skips
+    threshold = recommended_threshold(analysis.area_m2, dx * dy)
+    mass = _network_mass(downstream, levels, weights, dx * dy, cancelled)
+    nodes = np.flatnonzero(mass >= threshold - 1.e-8)
+    length = np.sum(distances[nodes] - distances[downstream[nodes]], dtype=np.float64)
+    b._check_cancel(cancelled)
+    return float(1000 * length / analysis.area_m2), threshold
 
 
 def _terrain_window(dem, inside, window, cancelled):

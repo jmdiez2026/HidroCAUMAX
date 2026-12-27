@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado**, **Morfometría** reúne 23 parámetros con los nombres y el orden del Excel de referencia. Distingue la pendiente de extremos J, los promedios JL y J10-85 y la pendiente media D8 de la cuenca. La densidad de drenaje se calcula con el umbral inicial recomendado.
+
 - En **Cuenca delineado**, la tabla de **Morfometría** se recorre con la rueda y permite copiar la selección o la tabla completa. **Interpretación IA** queda en un recuadro blanco sin marco exterior y en un párrafo con coma decimal y los tiempos de concentración al final.
 
 - En **Cuenca delineado**, **Resolución MDT** y **Edición de la Divisoria** aparecen sin marcos. Las coordenadas del cierre y su código EPSG quedan junto a **Suavizada**. **Transparencia** oculta al 100 % el relleno, el contorno, la malla y la divisoria suavizada.

@@ -72,6 +72,9 @@ class FreeBasinChain(unittest.TestCase):
         for field,key in zip(data.distributions,('zmean_m','tri_m','slope_d8_pct')):
             self.assertAlmostEqual(field.mean,s.analysis.values[key])
             self.assertAlmostEqual(field.area.sum(),s.analysis.area_m2)
+        density = next(value for label, _, value, _ in data.dimensions if label == 'Densidad de drenaje')
+        self.assertAlmostEqual(s.analysis.diagnostics['drainage_density'], density)
+        self.assertEqual(s.analysis.diagnostics['drainage_density_threshold_m2'], data.threshold)
         qs = closure_quantiles(s.analysis,25,paths=[s.dem_path]*6)
         self.assertEqual((qs['point']['x'],qs['point']['y']),self.click)
         self.assertEqual(qs['flows'],[200.]*6)
@@ -169,6 +172,42 @@ class FreeBasinChain(unittest.TestCase):
         self.assertEqual(satellite.boundary.currentData(), dialog._boundary_layers.layers['original'].id())
         self.assertAlmostEqual(satellite._area.basin_km2, dialog.analysis.area_m2 / 1e6)
         self.assertIs(plugin._satellite_basin(dialog._boundary_layers.key, satellite._area), dialog)
+
+    def test_free_morphometry_lists_the_two_course_slopes_and_recovers_old_density(self):
+        from caumax_consulta.parameter_schema import morphology_table_value
+
+        plugin, window, held = self._free_analysis_plugin()
+        self.addCleanup(lambda: self.project.removeMapLayers(list(set(self.project.mapLayers()) - held)))
+        self.addCleanup(window.close)
+        self.addCleanup(plugin._close_dialogs)
+        analysis = self.source.analysis
+        density = analysis.diagnostics.pop('drainage_density')
+        threshold = analysis.diagnostics.pop('drainage_density_threshold_m2')
+        result = free_basin_products.build_layers(self.source, self.directory, persist_vectors=False)
+        dialog = plugin._free_basin_ready(result)
+        self._wait(dialog)
+        for _ in range(200):
+            if dialog._density_recovery_task is None:
+                break
+            QTest.qWait(20)
+        self.assertAlmostEqual(analysis.diagnostics['drainage_density'], density)
+        self.assertEqual(analysis.diagnostics['drainage_density_threshold_m2'], threshold)
+        self.assertEqual(dialog.table.rowCount(), 23)
+        numeric = analysis.values
+        diagnostic = analysis.diagnostics
+        j = (diagnostic['main_start_z_m'] - diagnostic['main_outlet_z_m']) / (numeric['main_length_km'] * 1000)
+        self.assertAlmostEqual(numeric['tc_path_slope'], j)
+        self.assertNotAlmostEqual(numeric['main_course_mean_slope'], j)
+        for index, name, key, value in (
+                (8, 'Pendiente media curso principal · J (m/m)', 'tc_path_slope', j),
+                (9, 'Pendiente promedio del curso principal D8 · JL (m/m)',
+                 'main_course_mean_slope', numeric['main_course_mean_slope']),
+                (11, 'Pendiente promedio curso principal D8 · J10-85 (m/m)',
+                 'main_course_mean_slope_10_85', numeric['main_course_mean_slope_10_85']),
+                (19, 'Densidad de Drenaje · DD (km/km²)', 'drainage_density', density),
+                (20, 'Pendiente media de la cuenca [D8] · S (%)', 'slope_d8_pct', numeric['slope_d8_pct'])):
+            self.assertEqual(dialog.table.item(index, 0).text(), name)
+            self.assertEqual(dialog.table.item(index, 1).text(), morphology_table_value(key, value))
 
     def test_full_transparency_hides_both_outlines_and_the_grid_after_reopening(self):
         plugin, window, held = self._free_analysis_plugin()

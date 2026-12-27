@@ -91,7 +91,7 @@ class MorphologyAITests(unittest.TestCase):
         self.wait(lambda: len(self.manager.requests) == 1)
         payload = json.loads(self.manager.requests[0][1])
         summary = json.loads(payload['messages'][1]['content'])
-        self.assertIn(dict(parameter='Área de la cuenca', value=60.68, unit='km²'), summary['parameters'])
+        self.assertIn(dict(parameter='Área de la cuenca · A (km²)', value=60.68, unit='km²'), summary['parameters'])
         self.assertEqual(set(summary), {'parameters'})
         self.assertNotIn('SECRET', json.dumps(payload))
         self.assertTrue(panel.isFlat())

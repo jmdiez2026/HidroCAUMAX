@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.359'
+REVISION = '1.0.360'
 REVIEW_DATE = '27/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -267,7 +267,7 @@ CHAPTERS = [
    ('Resumen de la divisoria', 'El recuadro muestra el área (A), el perímetro (P), la compacidad (Kc) y la circularidad (Ic) con dos decimales. En IC-5.2 se indican también el periodo de retorno y el caudal punta del cálculo activo cuando están disponibles.'),
    ('Suavizada y Grado', 'Marca <b>Suavizada</b> y ajusta <b>Grado</b> entre 1 y 45. La divisoria azul resulta de un suavizado gaussiano. El grado 15 equivale a la dimensión menor de una celda como escala del filtro. El cierre se conserva. Si la geometría pierde validez, partes o huecos, reduce el grado.'),
    ('Superficie activa', 'Con <b>Suavizada</b> marcada, las estadísticas se recalculan sobre ese contorno. Las celdas del borde se ponderan por la superficie que queda dentro de la divisoria y se mantienen las cotas y direcciones originales. Desmarca la casilla para recuperar el análisis de la divisoria de celdas. Espera al final del cálculo antes de exportar.'),
-   ('Morfología de la Cuenca', 'La tabla de ambos diálogos reúne 21 parámetros. Incluye área, perímetro, número de celdas y resolución; elongación, compacidad de Gravelius, circularidad y rugosidad de Melton; pendiente D8 de cuenca, pendientes J y J10-85, índice hipsométrico y TRI de Riley; desnivel, altitudes máxima, mínima y mediana; longitudes L y L10-85, y sus dos tiempos de concentración. La columna <b>Interpretación</b> acompaña los valores. La mediana es el percentil 50.'),
+   ('Morfología de la Cuenca', 'Las tablas de IC-5.2 y SNCZI reúnen 21 parámetros. Incluyen área, perímetro, número de celdas y resolución; elongación, compacidad de Gravelius, circularidad y rugosidad de Melton; pendiente D8 de cuenca, pendientes J y J10-85, índice hipsométrico y TRI de Riley; desnivel, altitudes máxima, mínima y mediana; longitudes L y L10-85, y sus dos tiempos de concentración. La columna <b>Interpretación</b> acompaña los valores. La mediana es el percentil 50.'),
    ('Guardar Cierre y Guardar Divisoria', 'A la derecha de <b>Suavizado divisoria</b>, <b>Guardar Cierre</b> guarda la cruz azul como SHP. Justo debajo, <b>Guardar Divisoria</b> exporta los polígonos a SHP o GPKG. Conserva juntos los archivos auxiliares del SHP. <b>Informe (PDF)</b> documenta la resolución, el cierre y los resultados de la superficie activa.'),
    ('Retirar los dibujos del mapa', '<b>Borrar Delineado</b> retira los delineados generados de la sesión y conserva los cálculos disponibles en el diálogo. <b>Nueva selección</b> inicia una consulta sobre otro punto. Guarda o exporta los resultados que necesites antes de iniciar la nueva consulta.'),
  ]),
@@ -861,10 +861,10 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('En QGIS se muestran la divisoria y el curso principal del MDT activo.'),
 ]))
 closing_analysis_notes = [
-    para('Recorre la tabla con la rueda. Selecciona celdas y pulsa <b>Ctrl+C</b>. En el menú derecho, <b>Copiar tabla</b> incluye encabezados. <b>Interpretación IA</b> sintetiza la morfometría y termina con los tiempos de concentración.'),
-    para('<b>Rásteres Morfología y Drenaje</b> queda bajo el perfil longitudinal, con el resumen debajo de sus controles. Pasa el ratón o pulsa una celda visible para leer su valor. <b>Esc</b> cierra el recuadro.'),
-    para('La fila reúne <b>Nuevo cierre</b>, <b>Guardar cierre</b>, <b>Guardar divisoria</b>, <b>Flujo D8</b> y <b>Vista 3D</b>. <b>Nuevo cierre</b> limpia el delineado y abre el selector. Allí puedes usar <b>Borrar</b>. Se conservan las exportaciones y las capas compartidas.'),
-    para('En <b>Módulos HidroCAUMAX</b>, un cierre en la red negra de CAUMAX (10–50 km²) habilita <b>Método racional</b> si la divisoria activa es inferior a 50 km². En la red violeta (>50 km²), pulsa <b>Capas de máximos</b> para consultar el SNCZI y recorrer el perfil del cauce. Fuera de la red, ambos botones quedan desactivados.'),
+    para('Usa la rueda para recorrer la tabla y <b>Ctrl+C</b> para copiar la selección. En el menú derecho, <b>Copiar tabla</b> incluye encabezados. <b>Interpretación IA</b> termina con los Tc.'),
+    para('<b>Rásteres Morfología y Drenaje</b> y su resumen quedan bajo el perfil. Pasa el ratón o pulsa una celda visible para leer su valor. <b>Esc</b> cierra el recuadro.'),
+    para('<b>Nuevo cierre</b> retira el delineado y abre el selector con <b>Borrar</b>. Conserva las exportaciones y las capas compartidas. A la derecha están <b>Guardar cierre</b>, <b>Guardar divisoria</b>, <b>Flujo D8</b> y <b>Vista 3D</b>.'),
+    para('<b>Método racional</b> se habilita en la red negra CAUMAX (10–50 km²) con área inferior a 50 km². En la red violeta (>50 km²), <b>Capas de máximos</b> abre el SNCZI y el perfil del cauce. Fuera de la red, ambos botones quedan desactivados.'),
 ]
 closing_analysis_view = Table([[
     Image(str(FIGURES / 'caudal-cierre-libre.png'), width=245, height=245 * 1080 / 740),
@@ -875,7 +875,8 @@ closing_analysis_view.setStyle(TableStyle([
     ('LEFTPADDING', (0, 0), (0, 0), 0),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
-    para('<b>Resolución MDT</b> y <b>Edición de la Divisoria</b> aparecen sin marcos. Al 100 %, <b>Transparencia</b> oculta el relleno, el contorno, la malla y la divisoria suavizada. Junto a <b>Suavizada</b> se lee, por ejemplo, <b>Cierre X831262.50 Y4675487.50 EPSG25830</b>. Cada resolución recalcula la divisoria y el curso principal, incluido el tramo del 10 al 85 %. Pulsa <b>Cancelar delineado</b> (STOP) para recuperar el MDT anterior. <b>Morfología de la cuenca Avanzada</b> abre el visor. El número de celdas lleva puntos de millar.'),
+    para('Cada <b>Resolución MDT</b> recalcula la divisoria y el curso principal, incluido el tramo del 10 al 85 %. En <b>Edición de la Divisoria</b>, <b>Transparencia</b> al 100 % oculta relleno, contornos y malla. Junto a <b>Suavizada</b> se indican el cierre y su EPSG. <b>Cancelar delineado</b> (STOP) recupera el MDT anterior. <b>Morfología de la cuenca Avanzada</b> abre el visor.'),
+    para('<b>Morfometría</b> reúne 23 parámetros. <b>J</b> divide el desnivel total del curso por su longitud. <b>JL</b> y <b>J10-85</b> promedian pendientes locales del curso completo y central. <b>S</b> promedia los máximos descensos D8 de la cuenca en %. <b>DD</b> divide la longitud de la red por el área con el umbral inicial recomendado.'),
     closing_analysis_view,
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),

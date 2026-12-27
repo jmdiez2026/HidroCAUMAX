@@ -15,6 +15,7 @@ from .course_terrain import PROFILE_HEIGHTS, cell_slopes, mean_slopes
 from osgeo import ogr
 
 from . import basin as _b
+from .drainage_threshold import recommended_threshold
 from .grid import cell_at_point
 from .hypsometry_data import build_hypsometric_curve
 from .metrics import shape_metrics
@@ -132,7 +133,7 @@ def _profile_value(distances, heights, target):
 
 
 def _paths(directions, mask, elevations, outlet_row, outlet_col,
-           transform, cancelled, weights=None):
+           transform, cancelled, weights=None, *, basin_area_m2=None):
     """Longest D8 course and its Tc; retain old maximum Tc only as diagnostic."""
     rows, cols = mask.shape
     distances = np.full(mask.shape, -1.0, dtype=np.float64)
@@ -199,6 +200,10 @@ def _paths(directions, mask, elevations, outlet_row, outlet_col,
     # square metres, using exact polygon-intersection weights where given.
     area_m2 = np.zeros(mask.size, dtype=np.float64)
     cell_area_m2 = abs(transform[1] * transform[5] - transform[2] * transform[4])
+    threshold = (recommended_threshold(basin_area_m2, cell_area_m2)
+                 if basin_area_m2 is not None else math.inf)
+    drainage_length = 0.
+    distances_flat = distances.ravel()
     weights_flat = None if weights is None else np.asarray(weights, dtype=np.float64).ravel()
     parent_flat = parents.ravel()
     for i, index in enumerate(traversal):
@@ -212,6 +217,8 @@ def _paths(directions, mask, elevations, outlet_row, outlet_col,
         downstream = int(parent_flat[index])
         if downstream >= 0:
             area_m2[downstream] += area_m2[index]
+            if area_m2[index] >= threshold - 1.e-8:
+                drainage_length += distances_flat[index] - distances_flat[downstream]
     profile_areas = np.asarray([area_m2[index] / 1e6 for index in path_indices],
                                dtype='<f8')
     profile_distances = np.empty(len(path_indices), dtype=np.float64)
@@ -267,6 +274,9 @@ def _paths(directions, mask, elevations, outlet_row, outlet_col,
         "main_start_z_m": float(profile_heights[-1]) if np.isfinite(profile_heights[-1]) else None,
         "main_outlet_z_m": float(profile_heights[0]) if np.isfinite(profile_heights[0]) else None,
     }
+    if basin_area_m2 is not None:
+        diagnostics['drainage_density'] = float(1000 * drainage_length / basin_area_m2)
+        diagnostics['drainage_density_threshold_m2'] = threshold
     if best_start is not None:
         row, col = divmod(best_start, cols)
         diagnostics["max_tc_all_paths_start_x"] = transform[0] + (col + 0.5) * transform[1]
@@ -417,7 +427,7 @@ def analyze_basin(directions_path, dem_path, outlet_x, outlet_y,
         main_wkb, main_length, main_slope, tc, tc_length, tc_slope, diagnostics = _paths(
             local_directions, mask, elevations,
             selected.row - window[1], selected.col - window[0], local_transform, cancelled,
-            weights=weights
+            weights=weights, basin_area_m2=area
         )
         grid_wkb, grid_segments = _grid_lines(mask, local_transform, cancelled)
         tc_candidate = tc

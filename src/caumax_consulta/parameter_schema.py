@@ -1,5 +1,5 @@
 """One parameter catalogue for the screen and the PDF."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 
 
@@ -42,6 +42,50 @@ MORPHOLOGY_TABLE_METRICS = (
     *(BY_KEY[key] for key in RATIONAL_TRANSFER_KEYS),
     *(metric for metric in METRICS if metric.key not in RATIONAL_TRANSFER_KEYS),
 )
+
+BY_KEY.update({
+    'tc_path_slope': Metric('tc_path_slope', 'Pendiente media curso principal · J (m/m)', 'm/m', 4,
+        'Desnivel entre cabecera y cierre dividido por la longitud horizontal del curso principal. Pendiente de extremos utilizada en Tc.'),
+    'drainage_density': Metric('drainage_density', 'Densidad de Drenaje · DD (km/km²)', 'km/km²', 2,
+        'Longitud de la red D8 conectada al cierre (km) dividida por el área activa (km²). Usa el umbral inicial recomendado según el área y la resolución.'),
+})
+_FREE_DEFINITIONS = {
+    'tc_10_85_h': 'Tiempo estimado sobre el 75 % central del curso. La pendiente empleada se obtiene '
+                  'dividiendo el desnivel entre las cotas interpoladas al 10 % y al 85 % por la longitud '
+                  'del tramo. El valor requiere cálculo por tramos si el tiempo estimado es de 0,25 h o menos.',
+}
+FREE_MORPHOLOGY_TABLE_METRICS = tuple(replace(BY_KEY[key], label=label,
+    definition=_FREE_DEFINITIONS.get(key, BY_KEY[key].definition)) for key, label in (
+    ('cell_resolution', 'Resolución celda (m)'),
+    ('cell_count', 'Número de celdas · n'),
+    ('area_km2', 'Área de la cuenca · A (km²)'),
+    ('relief_m', 'Desnivel máximo · H (m)'),
+    ('zmax_m', 'Altitud máxima · Hmáx (m)'),
+    ('zmin_m', 'Altitud mínima · Hmín (m)'),
+    ('zmedian_m', 'Altitud mediana · Hmed (m)'),
+    ('main_length_km', 'Longitud del curso principal total · L (km)'),
+    ('tc_path_slope', 'Pendiente media curso principal · J (m/m)'),
+    ('main_course_mean_slope', 'Pendiente promedio del curso principal D8 · JL (m/m)'),
+    ('main_length_10_85_km', 'Longitud del curso principal · L10-85 (km)'),
+    ('main_course_mean_slope_10_85', 'Pendiente promedio curso principal D8 · J10-85 (m/m)'),
+    ('tc_h', 'Tiempo de concentración · Tc (h)'),
+    ('tc_10_85_h', 'Tiempo de concentración · Tc [L10-85] (h)'),
+    ('elongation_ratio', 'Relación de Elongación · RE'),
+    ('perimeter_km', 'Perímetro · P (km)'),
+    ('kc', 'Índica de Compacidad de Gravelius · Kc'),
+    ('ic', 'Índice de Circularidad · Ic'),
+    ('melton', 'Índice de rugosidad de Melton · MRN'),
+    ('drainage_density', 'Densidad de Drenaje · DD (km/km²)'),
+    ('slope_d8_pct', 'Pendiente media de la cuenca [D8] · S (%)'),
+    ('hypsometric', 'Índice hipsométrico · IH'),
+    ('tri_m', 'Índice de Irregularidad del Terreno · TRI (m)'),
+))
+
+
+def free_morphometry_values(analysis):
+    values = dict(analysis.values)
+    values['drainage_density'] = getattr(analysis, 'diagnostics', {}).get('drainage_density')
+    return values
 
 
 def morphology_table_label(metric):

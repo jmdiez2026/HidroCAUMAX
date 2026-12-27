@@ -314,8 +314,9 @@ class CourseTerrainWidget(QWidget):
     recovered = pyqtSignal(object, dict, str)
     selection_reset_requested = pyqtSignal()
 
-    def __init__(self, parent):
+    def __init__(self, parent, *, free_basin=False):
         super().__init__(parent)
+        self._free_basin = free_basin
         self.rows = np.empty((0, 3))
         self.heights = self.slopes = self.values = np.empty(0)
         self.y_bounds = {}
@@ -487,6 +488,9 @@ class CourseTerrainWidget(QWidget):
             central = self.slope_means[CENTRAL_SLOPE]
             labels = ('Pendiente media (L)', 'Pendiente media (L10-85)')
             short_labels = ('J', 'J10-85')
+            if self._free_basin:
+                labels = ('Pendiente promedio D8 (L)', 'Pendiente promedio D8 (L10-85)')
+                short_labels = ('JL', 'J10-85')
             unit, precision = 'm/m', '.4f'
         else:
             total = self.rows[-1, 0]
