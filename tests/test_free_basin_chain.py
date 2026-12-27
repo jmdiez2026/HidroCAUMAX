@@ -251,8 +251,10 @@ class FreeBasinChain(unittest.TestCase):
         self.assertIs(layout.itemAt(layout.indexOf(dialog.course_terrain_widget) + 1).widget(), rasters)
         self.assertIs(rasters.interpretation.parentWidget(), rasters)
         self.assertIs(rasters.layout().itemAt(rasters.layout().count() - 1).widget(), rasters.interpretation)
-        self.assertIn('Lluvias pequeñas', interpretation.answer.text())
-        self.assertIn('Lluvias intensas', interpretation.answer.text())
+        self.assertTrue(interpretation.isFlat())
+        self.assertNotIn('\n', interpretation.answer.text())
+        self.assertIn('Con un tiempo de concentración L de ', interpretation.answer.text())
+        self.assertTrue(interpretation.answer.text().endswith('la saturación previa de las laderas.'))
         self.assertEqual([tabs.tabText(i) for i in range(tabs.count())],
                          ['Morfometría', 'Lluvias Máximas (Pd-T)', 'Umbral Po', 'Agroclimático'])
         self.assertTrue(all(tabs.isTabVisible(i) for i in range(tabs.count())))

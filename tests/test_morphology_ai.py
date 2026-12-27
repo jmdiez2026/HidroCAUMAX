@@ -81,7 +81,7 @@ class MorphologyAITests(unittest.TestCase):
     def test_runoff_uses_current_basin_metrics_and_discards_late_answers(self):
         panel = BasinRunoffInterpretation(self.d)
         self.addCleanup(panel.stop)
-        first = SimpleNamespace(values=dict(area_km2=60.68, elongation_ratio=.61, tc_h=4.32),
+        first = SimpleNamespace(values=dict(area_km2=60.68, elongation_ratio=.61, tc_h=4.32, tc_10_85_h=3.79),
                                 cell_width=100., cell_height=100., dem_path='/private/SECRET.tif')
         panel.suspend(True)
         panel.reset(first)
@@ -94,23 +94,31 @@ class MorphologyAITests(unittest.TestCase):
         self.assertIn(dict(parameter='Área de la cuenca', value=60.68, unit='km²'), summary['parameters'])
         self.assertEqual(set(summary), {'parameters'})
         self.assertNotIn('SECRET', json.dumps(payload))
-        self.assertIn('Lluvias intensas', panel.answer.text())
+        self.assertTrue(panel.isFlat())
+        self.assertIn('L de 4,32 h y L10-85 de 3,79 h', panel.answer.text())
+        self.assertNotIn('\n', panel.answer.text())
 
         reply = self.manager.reply
-        current = SimpleNamespace(values=dict(area_km2=59.82, tc_h=4.2), cell_width=2., cell_height=2.)
+        current = SimpleNamespace(values=dict(area_km2=2.8, tc_h=1.09, tc_10_85_h=.90), cell_width=25., cell_height=25.)
         panel.reset(current)
         self.assertTrue(reply.aborted)
         reply.finished.emit()
         self.assertNotIn('60,68', panel.answer.text())
+        conclusion = ('Con un tiempo de concentración L de 1,09 h y L10-85 de 0,90 h, '
+                      'la respuesta hidrológica es rápida si la lluvia coincide con la saturación previa de las laderas.')
+        self.assertTrue(panel.answer.text().endswith(conclusion))
         self.manager.reply = FakeReply()
         ai_analysis._NEXT_REQUEST_AT = 0.
         self.wait(lambda: len(self.manager.requests) == 2)
+        with self.assertRaises(ValueError):
+            panel._request._interpret(json.dumps({'interpretacion': 'Lluvias intensas\nTexto de ejemplo.'}), False)
         self.manager.reply.buffer.extend(response(json.dumps(dict(
-            conjunto='Relación entre forma y recorrido.', lluvias_pequenas='Aportes cercanos al cauce.',
-            lluvias_intensas='Coincidencia de aportes en el cierre.'))))
+            interpretacion='El área es de 2.8 km² y la malla tiene 4.476 celdas.\n\n'
+                           'La pendiente D8 de 42.31 % describe las laderas y el índice hipsométrico es 0.368.'))))
         self.manager.reply.finished.emit()
-        self.assertIn('Coincidencia de aportes', panel.answer.text())
-        self.assertNotIn('Lectura local', panel.answer.text())
+        self.assertEqual(panel.answer.text(), 'El área es de 2,8 km² y la malla tiene 4.476 celdas. '
+                         'La pendiente D8 de 42,31 % describe las laderas y el índice hipsométrico es 0,368. '
+                         + conclusion)
 
     def test_hypsometry_reads_ordered_altitudes_and_rejects_recommended_checks(self):
         panel = HypsometryInterpretation(self.d)

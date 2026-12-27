@@ -1,19 +1,44 @@
 """Compact tables for the morphology viewer and parameter interpretation."""
 from qgis.PyQt.QtCore import QEvent, Qt, pyqtSignal
-from qgis.PyQt.QtGui import QFontMetrics, QTextLayout, QTextOption
+from qgis.PyQt.QtGui import QFontMetrics, QKeySequence, QTextLayout, QTextOption
 from qgis.PyQt.QtWidgets import (
-    QApplication, QHeaderView, QStyle, QStyledItemDelegate,
+    QAction, QApplication, QHeaderView, QStyle, QStyledItemDelegate,
     QStyleOptionViewItem, QTableWidget, QToolTip,
 )
+
+
+def copy_table(table, *, include_headers=False):
+    """Copy a cell selection or the full table as tab-separated text."""
+    selection = {(index.row(), index.column()) for index in table.selectedIndexes()}
+    if selection and not include_headers:
+        rows, columns = zip(*selection)
+        selected_columns = range(min(columns), max(columns) + 1)
+        lines = ['\t'.join(table.item(row, column).text() if (row, column) in selection else ''
+                           for column in selected_columns)
+                 for row in range(min(rows), max(rows) + 1)]
+    else:
+        columns = range(table.columnCount())
+        lines = ['\t'.join(table.horizontalHeaderItem(column).text() for column in columns)]
+        lines.extend('\t'.join(table.item(row, column).text() for column in columns)
+                     for row in range(table.rowCount()))
+    QApplication.clipboard().setText('\n'.join(lines))
 
 
 class MorphologyTable(QTableWidget):
     """Report deliberate row selections, excluding Qt's initial focus selection."""
     row_chosen = pyqtSignal(int)
 
-    def __init__(self, rows, columns, parent=None):
+    def __init__(self, rows, columns, parent=None, *, copyable=False):
         super().__init__(rows, columns, parent)
+        self._copyable = copyable
         self.cellClicked.connect(self._choose_row)
+        if copyable:
+            copy = QAction('Copiar', self)
+            copy.triggered.connect(lambda: copy_table(self))
+            whole_table = QAction('Copiar tabla', self)
+            whole_table.triggered.connect(lambda: copy_table(self, include_headers=True))
+            self.addActions([copy, whole_table])
+            self.setContextMenuPolicy(Qt.ActionsContextMenu)
 
     def _choose_row(self, row, _column=0):
         item = self.item(row, 0)
@@ -21,6 +46,10 @@ class MorphologyTable(QTableWidget):
             self.row_chosen.emit(row)
 
     def keyPressEvent(self, event):
+        if self._copyable and event.matches(QKeySequence.Copy):
+            copy_table(self)
+            event.accept()
+            return
         previous = self.currentRow()
         super().keyPressEvent(event)
         row = self.currentRow()

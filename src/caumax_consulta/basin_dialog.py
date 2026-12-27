@@ -444,7 +444,7 @@ class BasinDialog(QDialog):
         style_resolution_action(self.morphology_button,'free_basin_1.svg')
         layout.addWidget(self.morphology_button)
         columns = ('Parámetro', 'Valor') if free_basin else ('Parámetro', 'Valor', 'Interpretación')
-        self.table = MorphologyTable(len(MORPHOLOGY_TABLE_METRICS), len(columns), body)
+        self.table = MorphologyTable(len(MORPHOLOGY_TABLE_METRICS), len(columns), body, copyable=free_basin)
         self.table.setAccessibleName('Morfología de la cuenca')
         self.morphology_group = self.table  # Preserve section visibility and existing callers.
         self.table.setHorizontalHeaderLabels(columns)
@@ -452,7 +452,7 @@ class BasinDialog(QDialog):
             self.table.setHorizontalHeader(InterpretationHeader(self.table))
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectItems if free_basin else QAbstractItemView.SelectRows)
         self.table.setAlternatingRowColors(False)
         self.table.setWordWrap(not free_basin)
         self.table.setStyleSheet('''
@@ -476,6 +476,8 @@ class BasinDialog(QDialog):
         header = self.table.horizontalHeader()
         header.setMinimumSectionSize(20)
         if free_basin:
+            self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
+            self.table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             header.setSectionResizeMode(QHeaderView.ResizeToContents)
             header.setStretchLastSection(True)
             self.table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)

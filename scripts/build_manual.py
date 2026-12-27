@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.358'
+REVISION = '1.0.359'
 REVIEW_DATE = '27/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -861,7 +861,7 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('En QGIS se muestran la divisoria y el curso principal del MDT activo.'),
 ]))
 closing_analysis_notes = [
-    para('<b>Interpretación IA</b> lee los parámetros de la tabla y explica la respuesta ante lluvias pequeñas e intensas. Ofrece una lectura local y consulta a Pollinations.'),
+    para('Recorre la tabla con la rueda. Selecciona celdas y pulsa <b>Ctrl+C</b>. En el menú derecho, <b>Copiar tabla</b> incluye encabezados. <b>Interpretación IA</b> sintetiza la morfometría y termina con los tiempos de concentración.'),
     para('<b>Rásteres Morfología y Drenaje</b> queda bajo el perfil longitudinal, con el resumen debajo de sus controles. Pasa el ratón o pulsa una celda visible para leer su valor. <b>Esc</b> cierra el recuadro.'),
     para('La fila reúne <b>Nuevo cierre</b>, <b>Guardar cierre</b>, <b>Guardar divisoria</b>, <b>Flujo D8</b> y <b>Vista 3D</b>. <b>Nuevo cierre</b> limpia el delineado y abre el selector. Allí puedes usar <b>Borrar</b>. Se conservan las exportaciones y las capas compartidas.'),
     para('En <b>Módulos HidroCAUMAX</b>, un cierre en la red negra de CAUMAX (10–50 km²) habilita <b>Método racional</b> si la divisoria activa es inferior a 50 km². En la red violeta (>50 km²), pulsa <b>Capas de máximos</b> para consultar el SNCZI y recorrer el perfil del cauce. Fuera de la red, ambos botones quedan desactivados.'),

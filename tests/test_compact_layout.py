@@ -5,10 +5,10 @@ import sys
 import unittest
 from unittest.mock import Mock, patch
 
-from qgis.PyQt.QtCore import QPoint, Qt
-from qgis.PyQt.QtGui import QFontMetrics
+from qgis.PyQt.QtCore import QPoint, QPointF, Qt
+from qgis.PyQt.QtGui import QFontMetrics, QWheelEvent
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QGroupBox
+from qgis.PyQt.QtWidgets import QAbstractItemView, QGroupBox, QTableWidgetSelectionRange
 
 import test_drainage_dialog as fixture
 from caumax_consulta.basin_dialog import BasinDialog
@@ -169,6 +169,34 @@ class CompactLayoutTests(unittest.TestCase):
                     self.assertLess(degree.geometry().right(), cancel.geometry().left())
                     self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
                     self.assertLess(buttons[-1].geometry().right(), scroll.viewport().width())
+
+        viewport = table.viewport()
+        vertical = table.verticalScrollBar()
+        self.assertFalse(vertical.isVisible())
+        self.assertGreater(vertical.maximum(), 0)
+        table.scrollToTop()
+        center = viewport.rect().center()
+        wheel = QWheelEvent(QPointF(center), QPointF(viewport.mapToGlobal(center)),
+                            QPoint(), QPoint(0, -120), Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
+        self.fixture.app.sendEvent(viewport, wheel)
+        self.assertGreater(vertical.value(), 0)
+        table.scrollToTop()
+        dialog.activateWindow()
+        cell = table.item(0, 1)
+        QTest.mouseClick(viewport, Qt.LeftButton, pos=table.visualItemRect(cell).center())
+        QTest.keyClick(table, Qt.Key_C, Qt.ControlModifier)
+        clipboard = self.fixture.app.clipboard()
+        self.assertEqual(clipboard.text(), cell.text())
+        self.assertEqual(table.selectionMode(), QAbstractItemView.ExtendedSelection)
+        table.setRangeSelected(QTableWidgetSelectionRange(0, 0, 1, 1), True)
+        QTest.keyClick(table, Qt.Key_C, Qt.ControlModifier)
+        expected = '\n'.join('\t'.join(table.item(row, column).text() for column in range(2)) for row in range(2))
+        self.assertEqual(clipboard.text(), expected)
+        self.assertEqual([action.text() for action in table.actions()], ['Copiar', 'Copiar tabla'])
+        table.actions()[1].trigger()
+        lines = clipboard.text().splitlines()
+        self.assertEqual(lines[0], 'Parámetro\tValor')
+        self.assertEqual(len(lines), table.rowCount() + 1)
 
         dialog._active_resolution_key = '0.5'  # Older projects can still use their active terrain.
         dialog._resolution_options(options)

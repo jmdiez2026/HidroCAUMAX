@@ -2,9 +2,10 @@
 
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QKeySequence
-from qgis.PyQt.QtWidgets import (QAbstractItemView, QApplication, QDialog, QDialogButtonBox,
+from qgis.PyQt.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox,
                                QHeaderView, QShortcut, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout)
 
+from .morphology_table import copy_table
 from .native_decimal import format_decimal
 
 
@@ -40,18 +41,4 @@ class HypsometryResultsDialog(QDialog):
         layout.addWidget(buttons)
 
     def _copy(self, *, include_headers=False):
-        table = self.tabs.currentWidget()
-        selection = {(index.row(), index.column()) for index in table.selectedIndexes()}
-        if selection and not include_headers:
-            rows, columns = zip(*selection)
-            first_row, last_row = min(rows), max(rows)
-            first_column, last_column = min(columns), max(columns)
-            lines = ['\t'.join(table.item(row, column).text() if (row, column) in selection else ''
-                               for column in range(first_column, last_column + 1))
-                     for row in range(first_row, last_row + 1)]
-        else:
-            columns = range(table.columnCount())
-            lines = ['\t'.join(table.horizontalHeaderItem(column).text() for column in columns)]
-            lines.extend('\t'.join(table.item(row, column).text() for column in columns)
-                         for row in range(table.rowCount()))
-        QApplication.clipboard().setText('\n'.join(lines))
+        copy_table(self.tabs.currentWidget(), include_headers=include_headers)
