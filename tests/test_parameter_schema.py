@@ -66,6 +66,9 @@ class ParameterSchemaTests(unittest.TestCase):
         self.assertEqual(morphology_table_value('cell_resolution', (25, 5)), '25 × 5')
         self.assertEqual(morphology_table_value('cell_resolution', None), 'n.d.')
         self.assertEqual(morphology_table_value('perimeter_km', 10.123), '10,12')
+        self.assertEqual(morphology_table_value('cell_count', 14957130, group_cell_count=True), '14.957.130')
+        self.assertEqual(morphology_table_value('cell_count', 1000, group_cell_count=True), '1.000')
+        self.assertEqual(morphology_table_value('cell_count', None, group_cell_count=True), 'n.d.')
         # The PDF/report schema intentionally retains separate unit fields.
         self.assertEqual(format_value('cell_resolution', (25, 5)), '25mx5m')
         self.assertEqual(next(m.unit for m in METRICS if m.key == 'perimeter_km'), 'km')

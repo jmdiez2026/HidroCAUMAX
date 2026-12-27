@@ -102,8 +102,10 @@ class CompactLayoutTests(unittest.TestCase):
         self.assertEqual(dialog.contour_transparency.width(), 42)
         layout = dialog.resolution_group.layout()
         smoothing = dialog.original_check.parentWidget()
-        self.assertIs(grid.layout().itemAtPosition(0, 0).widget(), dialog.cell_grid_check)
-        controls = (dialog.original_check, dialog.transparency_label, dialog.contour_transparency,
+        self.assertEqual(smoothing.title(), 'Edición de la Divisoria')
+        self.assertIs(grid.layout().itemAtPosition(0, 0).widget(), boxes[0])
+        controls = (dialog.cell_grid_check, dialog.original_check, dialog.transparency_label,
+                    dialog.contour_transparency,
                     dialog.smooth_check)
         self.assertEqual(tuple(dialog._smoothing_controls_layout.itemAt(i).widget()
                                for i in range(len(controls))), controls)
@@ -145,6 +147,14 @@ class CompactLayoutTests(unittest.TestCase):
                     self.assertLessEqual(max(centers) - min(centers), 1)
                     for left, right in zip(controls, controls[1:]):
                         self.assertLess(left.geometry().right(), right.geometry().left())
+                    degree = dialog.smoothing_degree
+                    cancel = dialog.cancel_delineation_button
+                    self.assertEqual(cancel.text(), 'Cancelar delineado')
+                    self.assertFalse(cancel.icon().isNull())
+                    self.assertFalse(cancel.isEnabled())
+                    self.assertEqual(cancel.height(), degree.height())
+                    self.assertEqual(cancel.y(), degree.y())
+                    self.assertLess(degree.geometry().right(), cancel.geometry().left())
                     self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
                     self.assertLess(buttons[-1].geometry().right(), scroll.viewport().width())
 

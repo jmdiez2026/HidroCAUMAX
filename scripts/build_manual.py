@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.350'
+REVISION = '1.0.351'
 REVIEW_DATE = '27/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -859,12 +859,12 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('En QGIS se muestran la divisoria y el curso principal del MDT activo.'),
 ]))
 closing_analysis_notes = [
-    para('Debajo de la tabla, <b>Interpretación IA</b> relaciona relieve, forma y tiempos de respuesta ante lluvias pequeñas e intensas. Se actualiza con la cuenca activa y ofrece una lectura local durante la consulta a Pollinations. Siguen los controles de <b>Rásteres Morfología y Drenaje</b>.'),
+    para('Pulsa <b>Morfología de la cuenca Avanzada</b> para abrir el visor. <b>Interpretación IA</b> relaciona relieve, forma y tiempos de respuesta ante lluvias pequeñas e intensas. Ofrece lectura local durante la consulta a Pollinations. Debajo están los <b>Rásteres Morfología y Drenaje</b>.'),
     para('La fila reúne <b>Nuevo cierre</b>, <b>Guardar cierre</b>, <b>Guardar divisoria</b>, <b>Flujo D8</b> y <b>Vista 3D</b>. <b>Nuevo cierre</b> limpia el delineado y abre el selector. Allí puedes usar <b>Borrar</b>. Se conservan las exportaciones y las capas compartidas.'),
     para('En <b>Módulos HidroCAUMAX</b>, un cierre en la red negra de CAUMAX (10–50 km²) habilita <b>Método racional</b> si la divisoria activa es inferior a 50 km². En la red violeta (>50 km²), pulsa <b>Capas de máximos</b> para consultar el SNCZI y recorrer el perfil del cauce. Fuera de la red, ambos botones quedan desactivados.'),
 ]
 closing_analysis_view = Table([[
-    Image(str(FIGURES / 'caudal-cierre-libre.png'), width=270, height=270 * 1020 / 740),
+    Image(str(FIGURES / 'caudal-cierre-libre.png'), width=258, height=258 * 1020 / 740),
     closing_analysis_notes,
 ]], colWidths=(276, 207))
 closing_analysis_view.setStyle(TableStyle([
@@ -872,7 +872,7 @@ closing_analysis_view.setStyle(TableStyle([
     ('LEFTPADDING', (0, 0), (0, 0), 0),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
-    para('<b>Análisis de cuenca</b> sustituye a <b>Cuenca delineado</b> hasta la barra de tareas. En <b>Suavizado divisoria</b>, ajusta la <b>Transparencia</b> junto a <b>Contorno</b>. <b>Morfometría</b> muestra <b>Parámetro</b> y <b>Valor</b>, con una línea por parámetro. Cambiar el MDT actualiza la divisoria y el curso principal, incluido su tramo del 10 al 85 %.'),
+    para('En <b>Edición de la Divisoria</b>, <b>Malla</b> precede a <b>Contorno</b> y <b>Transparencia</b> queda a su derecha. Pulsa <b>Cancelar delineado</b> (STOP) para detener el cálculo y recuperar el MDT anterior. Cada resolución recalcula la divisoria y el curso principal, incluido el tramo del 10 al 85 %. <b>Morfometría</b> muestra el número de celdas con puntos de millar.'),
     closing_analysis_view,
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
@@ -893,7 +893,7 @@ ADDITIONS.append(('Morfología avanzada de la cuenca', [
     para('<b>Interpretación IA</b> usa los resultados de la vista. Se actualiza al cambiar los intervalos o el MDT. Pollinations recibe automáticamente un resumen numérico, sin mapas, coordenadas ni archivos.'),
 ]))
 ADDITIONS.append(('Umbrales y exportaciones de morfología', [
-    para('En <b>Cuenca delineado → Morfología avanzada de la cuenca</b>, pulsa <b>Panel de resultados</b> para plegar la tabla, los estadísticos y la interpretación IA. Al abrirlo recuperas su ancho y la selección.'),
+    para('En <b>Cuenca delineado → Morfología de la cuenca Avanzada</b>, <b>Panel de resultados</b> pliega la tabla, los estadísticos y la interpretación IA. Al abrirlo se recuperan el ancho y la selección.'),
     Image(str(FIGURES / 'morfologia-umbrales.png'), width=415, height=415 * 900 / 1430),
     para('<para align="center">Palencia · desde 1150 m se resaltan en amarillo claro 3364,375 ha, el 61,33 % de la superficie válida.</para>', 'small'),
     para('1. Consulta una superficie o un elemento', 'h2'),

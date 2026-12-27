@@ -4,14 +4,14 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 [Manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.350**. -->
+<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.351**. -->
 
 ## Novedades de la versión 1.0.5
 
-- En **Cuenca delineado → Morfología avanzada de la cuenca**, **Panel de resultados** pliega la tabla, los estadísticos y la interpretación IA para dar más espacio al mapa y a la gráfica. Al desplegarlo se recupera el ancho del panel y la selección.
+- En **Cuenca delineado → Morfología de la cuenca Avanzada**, **Panel de resultados** pliega la tabla, los estadísticos y la interpretación IA para dar más espacio al mapa y a la gráfica. Al desplegarlo se recupera el ancho del panel y la selección.
 - **Umbral ≥** selecciona los valores iguales o superiores al que indiques. Al activarlo se limpia la selección anterior de una fila. En Altitud, Pendiente D8, TRI de Riley e Hipsometría calcula las hectáreas y el porcentaje de superficie válida sobre la malla de análisis. En Dimensiones selecciona anchuras. En Geomorphons filtra por superficie de cada forma. En Pfafstetter filtra por área o longitud interior, según la métrica elegida. La gráfica, las vistas 2D y 3D y la capa GeoTIFF vinculada reflejan el umbral y conservan el encuadre de QGIS. **Mostrar todo** lo desactiva.
 - **Exportar Excel** guarda la tabla, la gráfica editable y la imagen de la cuenca en una hoja del archivo **.xlsx**. **Guardar imagen** guarda el mapa 2D o 3D como PNG con el triple de píxeles por lado. Al elegir un **MDT de exportación** de 25 o 5 m más fino, se recalcula la morfología, tabla, gráfica e imagen a la resolución seleccionada antes de guardar.
-- En **Cuenca delineado → Morfología avanzada de la cuenca → Fondo → Sentinel-2**, la fecha de referencia admite **Antes** y **Después** (15 y 0 días al empezar). **Imagen** ofrece las adquisiciones UTC de la zona visible en 2D o 3D. La lista se actualiza al cambiar el intervalo o la vista y conserva la fecha elegida mientras esté disponible.
+- En **Cuenca delineado → Morfología de la cuenca Avanzada → Fondo → Sentinel-2**, la fecha de referencia admite **Antes** y **Después** (15 y 0 días al empezar). **Imagen** ofrece las adquisiciones UTC de la zona visible en 2D o 3D. La lista se actualiza al cambiar el intervalo o la vista y conserva la fecha elegida mientras esté disponible.
 
 - En **Morfología avanzada de la cuenca**, el selector **MDT del dibujo** empieza con el MDT activo. Elige **25, 5 o 2 m** para preparar otra malla según la cobertura y el tamaño de la ventana. El relieve se actualiza en 2D, 3D y en la capa vinculada de QGIS. El análisis y sus estadísticas conservan su malla. La tabla compacta de la derecha deja más espacio a las figuras y a la gráfica.
 
@@ -23,7 +23,7 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 - En **Cuenca delineado**, **Vista inicial** encuadra España peninsular. El mapa empieza en **Desplazar**. Pulsa **Con el ratón** para marcar el cierre y **Esc** para volver a la mano. **Clasificación Cuencas** empieza en **No**. Activa los tramos en cian, las subcuencas en rosa o ambas capas del WMS del MITECO. El fondo admite las capas del proyecto, Google y el relieve sombreado del IGN con topónimos y vías.
 
-- En **Cuenca delineado → Morfología avanzada de la cuenca**, el enlace con QGIS se activa al abrir el visor. Un clic en el mapa de QGIS, la vista 2D o 3D, la gráfica o la tabla actualiza la misma selección y conserva el encuadre. Pulsa **Esc** en el mapa de QGIS o desmarca **Seleccionar en QGIS** para recuperar la herramienta anterior. En **SNCZI** e **IC-5.2**, pulsa **Ver en QGIS** y luego **Seleccionar en QGIS**. En los tres casos, **Ver en QGIS** permite ocultar y volver a mostrar la misma capa. Al ocultarla, se pausa la selección en el mapa y se conserva la del visor. Los datos del perfil y la hipsometría se leen en sus gráficos.
+- En **Cuenca delineado → Morfología de la cuenca Avanzada**, el enlace con QGIS se activa al abrir el visor. Un clic en el mapa de QGIS, la vista 2D o 3D, la gráfica o la tabla actualiza la misma selección y conserva el encuadre. Pulsa **Esc** en el mapa de QGIS o desmarca **Seleccionar en QGIS** para recuperar la herramienta anterior. En **SNCZI** e **IC-5.2**, pulsa **Ver en QGIS** y luego **Seleccionar en QGIS**. En los tres casos, **Ver en QGIS** permite ocultar y volver a mostrar la misma capa. Al ocultarla, se pausa la selección en el mapa y se conserva la del visor. Los datos del perfil y la hipsometría se leen en sus gráficos.
 
 - En **Morfología avanzada de la cuenca → Geomorphons**, explora diez formas del relieve con áreas y porcentajes en una gráfica y una tabla vinculadas al mapa 2D o 3D.
 
@@ -66,8 +66,8 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 - **Nuevo cierre** retira del mapa y del disco el delineado y los archivos de trabajo. Abre **Cuenca delineado** para elegir otro punto. En el selector, **Borrar** limpia el delineado conservando el encuadre. Se conservan los proyectos guardados, las exportaciones y las capas de referencia o compartidas.
 - En **Cuenca delineado** se muestran la divisoria y el curso principal del MDT activo. El relieve, la altitud y el D8 se usan para calcular y visualizar la cuenca en el análisis.
 - Cada delineado finalizado sustituye al anterior. Se retiran sus capas de QGIS y se borran sus archivos de trabajo. Las exportaciones y las fuentes compartidas se conservan.
-- Los botones **Nuevo cierre**, **Guardar cierre**, **Guardar divisoria**, **Flujo D8** y **Vista 3D** aparecen en una sola fila. En **Suavizado divisoria**, **Transparencia** está a la derecha de **Contorno**. El área y el perímetro se consultan en **Morfometría**. Las casillas muestran la unidad una vez, como en **500x500m**.
-- En el análisis de **Cuenca delineado**, la tabla de **Morfometría** muestra **Parámetro** y **Valor**. Cada nombre cabe en una línea. Debajo, **Interpretación IA** relaciona los parámetros y el relieve para explicar la respuesta a lluvias pequeñas e intensas. El recuadro queda sobre **Rásteres Morfología y Drenaje** y se actualiza al cambiar el MDT.
+- Los botones **Nuevo cierre**, **Guardar cierre**, **Guardar divisoria**, **Flujo D8** y **Vista 3D** aparecen en una sola fila. En **Edición de la Divisoria**, **Malla** queda a la izquierda de **Contorno**. **Transparencia** queda a su derecha. El botón STOP **Cancelar delineado** detiene el cálculo y recupera la última cuenca activa. El área y el perímetro se consultan en **Morfometría**. Las casillas muestran la unidad una vez, como en **500x500m**.
+- En el análisis de **Cuenca delineado**, la tabla de **Morfometría** muestra **Parámetro** y **Valor**. Cada nombre cabe en una línea. El número de celdas usa puntos de millar, como 14.957.130. Debajo, **Interpretación IA** relaciona los parámetros y el relieve para explicar la respuesta a lluvias pequeñas e intensas. El recuadro queda sobre **Rásteres Morfología y Drenaje** y se actualiza al cambiar el MDT.
 - **Revisar cierre** abre bajo la barra de avance, a la derecha. Arrastra un borde o una esquina para redimensionar el diálogo.
 - En **Método racional**, marca **Cuenca pequeña · MDT25** y pulsa **Seleccionar en mapa** para calcular el caudal de un arroyo fuera de la red negra. HidroCAUMAX delimita la cuenca desde la celda de 25 m del clic y conserva la configuración de CAUMAX.
 - En **Funciones de distribución** de [HidroMET](https://hidromet-esp.streamlit.app), pulsa **Exportar para HidroCAUMAX**. En **Método racional**, junto al enlace a la serie histórica, pulsa el botón **HidroMET** con el icono azul oficial y abre el archivo `.hidromet`. Compara Gumbel, SQRT-ET máx y Log-Pearson III para tu periodo de retorno. Elige un ajuste, el máximo, la media o el mínimo.
@@ -176,7 +176,7 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La lectura local de los resultados está disponible sin conexión. Los recuadros de **Interpretación IA** consultan Pollinations con un resumen numérico.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-<!-- La versión v1.0.350 se distribuye -->
+<!-- La versión v1.0.351 se distribuye -->
 El complemento se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
@@ -184,12 +184,12 @@ El complemento se distribuye en el canal **estable** (`experimental=False`). El 
 Si ya usas HidroCAUMAX, pulsa **Actualizar** en su barra de herramientas de QGIS. El complemento oficial CAUMAX se instala y administra por separado.
 
 <!--
-Descargas de la versión **v1.0.350**:
+Descargas de la versión **v1.0.351**:
 -->
 **Descargas para la versión 1.0.5**
 
 - [Instalador de Windows con desinstalador (1.0.292)](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.292/HidroCAUMAX_v1_0_292_Setup.exe).
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.350/HidroCAUMAX_v1_0_350.zip).
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.351/HidroCAUMAX_v1_0_351.zip).
 
 **Instalación y desinstalación en Windows**
 
@@ -275,7 +275,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.350
+python scripts/build_release.py --output dist --tag v1.0.351
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -283,8 +283,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_350.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.350 --reuse-zip dist/HidroCAUMAX_v1_0_350.zip --installer dist/HidroCAUMAX_v1_0_350_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_351.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.351 --reuse-zip dist/HidroCAUMAX_v1_0_351.zip --installer dist/HidroCAUMAX_v1_0_351_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

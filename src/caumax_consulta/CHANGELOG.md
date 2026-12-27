@@ -1,5 +1,9 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- **Edición de la Divisoria** sitúa **Malla** a la izquierda de **Contorno**. El botón **Cancelar delineado** lleva la señal STOP y tiene la altura de **Grado**. Detiene el cálculo del MDT solicitado o su recálculo y recupera la última cuenca activa.
+
+- En **Morfometría** del análisis de delineado, el acceso al visor se llama **Morfología de la cuenca Avanzada**. El número de celdas lleva puntos de millar.
+
 - **Interpretación IA**, entre la tabla de **Morfometría** y **Rásteres Morfología y Drenaje**, relaciona los parámetros con la respuesta de la cuenca ante lluvias pequeñas e intensas. Usa los resultados activos y ofrece una lectura local sin conexión.
 
 - **Revisar cierre** se abre bajo la barra de avance y junto al borde derecho de QGIS. La ventana con mapa abre a 615 × 376 píxeles y se redimensiona desde sus cuatro bordes y cuatro esquinas. Los botones tienen la altura de **Aceptar cierre**.

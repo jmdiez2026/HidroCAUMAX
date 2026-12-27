@@ -172,6 +172,7 @@ class FreeBasinChain(unittest.TestCase):
 
     def _check_free_tabs(self, dialog):
         tabs = dialog.analysis_tabs
+        self.assertEqual(dialog.morphology_button.text(), 'Morfología de la cuenca Avanzada')
         interpretation = dialog.runoff_interpretation
         layout = dialog.table.parentWidget().layout()
         self.assertEqual(interpretation.title(), 'Interpretación IA')
@@ -511,6 +512,62 @@ class FreeBasinChain(unittest.TestCase):
                     plugin._close_dialogs()
                     self.project.removeMapLayers(list(set(self.project.mapLayers()) - held))
                     QTest.qWait(80)
+
+    def test_stop_cancels_the_requested_grid_and_its_followup_calculation(self):
+        plugin, window, held = self._free_analysis_plugin()
+        try:
+            dialog = plugin._free_basin_ready(free_basin_products.build_layers(self.source, self.directory))
+            self._wait(dialog)
+            controller = dialog._resolution_controller
+            cancel = dialog.cancel_delineation_button
+            canvas = plugin.iface.mapCanvas()
+            original, extent = dialog.analysis, canvas.extent()
+            pending = Mock()
+
+            def start_download(*_):
+                pending.generation = controller._generation
+                controller._task = pending
+
+            with patch.object(controller, '_start_build', side_effect=start_download):
+                dialog.resolution_checkboxes['5'].click()
+                self.assertTrue(cancel.isEnabled())
+                cancel.click()
+                pending.cancel.assert_called_once()
+                controller._apply_finished(pending, True)
+                self.assertTrue(dialog.resolution_checkboxes['25'].isChecked())
+                self.assertIs(dialog.analysis, original)
+
+            draft = Mock()
+            def start_surface():
+                draft.generation = dialog._surface_generation
+                dialog._surface_task = draft
+
+            with patch.object(free_basin, 'build_free_basin', return_value=self.grid(5)), \
+                    patch.object(dialog, '_start_surface_recalculation', side_effect=start_surface):
+                dialog.resolution_checkboxes['5'].click()
+                for _ in range(150):
+                    if dialog._surface_task is draft:
+                        break
+                    QTest.qWait(20)
+                self.assertIs(dialog._surface_task, draft)
+                self.assertEqual(dialog._active_resolution_key, '5')
+                self.assertTrue(cancel.isEnabled())
+                cancel.click()
+                draft.cancel.assert_called_once()
+                dialog._surface_finished(draft, True)
+
+            self.assertEqual(controller.active_key, '25')
+            self.assertTrue(dialog.resolution_checkboxes['25'].isChecked())
+            self.assertEqual(dialog.analysis.geometry_wkb, original.geometry_wkb)
+            self.assertTrue(dialog.table.isEnabled())
+            self.assertFalse(cancel.isEnabled())
+            self.assertTrue(dialog.resolution_progress.isHidden())
+            self.assertIn('Delineado cancelado', dialog.resolution_status.text())
+            self.assertEqual(canvas.extent(), extent)
+        finally:
+            plugin._close_dialogs()
+            window.close()
+            self.project.removeMapLayers(list(set(self.project.mapLayers()) - held))
 
     def test_active_grid_goes_to_both_tools_and_survives_reopen(self):
         plugin, window, held = self._free_analysis_plugin()

@@ -55,11 +55,13 @@ def morphology_table_label(metric):
     return f'{metric.label} [{unit}]' if unit else metric.label
 
 
-def morphology_table_value(key, value):
-    """Only the onscreen resolution pair omits units already in its heading."""
+def morphology_table_value(key, value, *, group_cell_count=False):
+    """Apply the formats used by the onscreen morphology table."""
     formatted = format_value(key, value)
     if key == 'cell_resolution' and formatted != 'n.d.':
         return formatted.removesuffix('m').replace('mx', ' × ')
+    if key == 'cell_count' and group_cell_count and formatted != 'n.d.':
+        return f'{int(formatted):,}'.replace(',', '.')
     return formatted
 
 

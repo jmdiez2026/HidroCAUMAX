@@ -339,6 +339,7 @@ class BasinDialog(QDialog):
         self._po_mdt_pending = None
         self._po_comparison_target = None
         self._resolution_pending = False
+        self._delineation_origin = None
         self._mdt2_request = None
         self._saving_project = False
         self._resolution_loading = False
@@ -431,7 +432,9 @@ class BasinDialog(QDialog):
         # The Morfometría tab already names the section: present the live
         # table directly, without a redundant group frame or title row.
         self._morphology_dialog = self._maximum_dialog = None
-        self.morphology_button = QPushButton('Morfología avanzada de la cuenca',body)
+        morphology_label = ('Morfología de la cuenca Avanzada' if free_basin
+                            else 'Morfología avanzada de la cuenca')
+        self.morphology_button = QPushButton(morphology_label, body)
         self.morphology_button.setToolTip('Dimensiones, histogramas, hipsometría, TRI, pendientes y clasificación Pfafstetter del MITECO.')
         self.morphology_button.setAutoDefault(False)
         self.morphology_button.setEnabled(False)
@@ -664,7 +667,7 @@ class BasinDialog(QDialog):
         self.status.setText('Delimitando la cuenca y calculando sus parámetros…')
         # Keep diagnostics for reports and saved results, without a visible notes box.
         self.status.hide()
-        smoothing = QGroupBox('Suavizado divisoria', self)
+        smoothing = QGroupBox('Edición de la Divisoria' if free_basin else 'Suavizado divisoria', self)
         smoothing_layout = QHBoxLayout(smoothing)
         smoothing_layout.setContentsMargins(6, 4, 6, 5)
         smoothing_layout.setSpacing(4)
@@ -673,6 +676,10 @@ class BasinDialog(QDialog):
         smoothing_layout.addLayout(smoothing_details, 1)
         smoothing_layout.setAlignment(smoothing_details, Qt.AlignTop)
         controls = QHBoxLayout()
+        self.cell_grid_check = QCheckBox('Malla' if free_basin else 'Ver Malla', smoothing if free_basin else self)
+        self.cell_grid_check.setChecked(True)
+        self.cell_grid_check.toggled.connect(self._grid_visibility_changed)
+        self._resolution_grid_control = None if free_basin else self.cell_grid_check
         self.original_check = QCheckBox('Contorno', smoothing)
         self.original_check.setChecked(True)
         self.original_check.setToolTip('Mostrar la divisoria original y su relleno de celdas.')
@@ -718,6 +725,16 @@ class BasinDialog(QDialog):
         self.export_button.clicked.connect(self._export)
         self._smoothing_controls = (self.original_check, self.transparency_label, self.contour_transparency,
                                     self.smooth_check, degree_label, self.smoothing_degree)
+        self.cancel_delineation_button = None
+        if free_basin:
+            cancel = self.cancel_delineation_button = QPushButton('Cancelar delineado', smoothing)
+            style_resolution_action(cancel, 'outlet/cancelar-delineado-stop.svg')
+            cancel.setStyleSheet(cancel.styleSheet() + 'QPushButton { padding: 1px 3px; }')
+            cancel.setAutoDefault(False)
+            cancel.setToolTip('Detener el cálculo del MDT solicitado y recuperar la última cuenca activa.')
+            cancel.setEnabled(False)
+            cancel.clicked.connect(self._cancel_mdt_delineation)
+            self._smoothing_controls = (self.cell_grid_check, *self._smoothing_controls, cancel)
         self._smoothing_controls_layout = controls
         controls.setSpacing(4)
         for control in self._smoothing_controls:
@@ -808,10 +825,6 @@ class BasinDialog(QDialog):
         self._resolution_layout_columns = None
         self._resolution_checks_widget.installEventFilter(self)
         resolution_layout.addWidget(self._resolution_checks_widget)
-        self.cell_grid_check = QCheckBox('Malla' if free_basin else 'Ver Malla', resolution_group)
-        self.cell_grid_check.setChecked(True)
-        self.cell_grid_check.toggled.connect(self._grid_visibility_changed)
-        self._resolution_grid_control = self.cell_grid_check
         self.resolution_status = QLabel('El MDT original estará disponible al terminar el cálculo.', resolution_group)
         self.resolution_status.setWordWrap(True)
         if free_basin:
@@ -1610,6 +1623,7 @@ class BasinDialog(QDialog):
         self.original_check.setText('Contorno')
         self.original_check.setToolTip('Divisoria original · contorno de celdas')
         if is_free_basin_query(self.query):
+            self._fit_divisoria_controls()
             return
         group = self.export_button.parentWidget()
         controls = self._smoothing_controls
@@ -1639,16 +1653,7 @@ class BasinDialog(QDialog):
             slider_width = min(slider_width, max(40, available - widths[1] - spacing))
             widths[2] = slider_width
         self.contour_transparency.setFixedWidth(slider_width)
-        breaks = (1, 3, 4, len(controls))
-        sizes = []
-        start = 0
-        while start < len(controls):
-            stop = next((end for end in reversed(breaks) if end > start
-                         and sum(widths[start:end]) + spacing * (end - start - 1) <= available),
-                        start + 1)
-            sizes.append(stop - start)
-            start = stop
-        self._flow_smoothing_controls(tuple(sizes))
+        self._wrap_smoothing_controls(widths, available, (1, 3, 4, len(controls)))
         # Keep the existing type size. Measure the unmodified compact QGIS
         # button at the final font, then increase its natural height by 5%.
         # Do not compound the increase when the dialog is resized again.
@@ -1666,6 +1671,36 @@ class BasinDialog(QDialog):
                             round(original_height * 1.05))
             if button.minimumHeight() != requested or button.maximumHeight() != requested:
                 button.setFixedHeight(requested)
+
+    def _fit_divisoria_controls(self):
+        controls = self._smoothing_controls
+        font = QFont(self.font())
+        if font.pointSizeF() > 8.5:
+            font.setPointSizeF(8.5)
+        for control in controls:
+            if control.font() != font:
+                control.setFont(font)
+        height = self.smoothing_degree.sizeHint().height()
+        button = self.cancel_delineation_button
+        button.setFixedHeight(height)
+        icon_size = min(19, max(1, height - 4))
+        button.setIconSize(QSize(icon_size, icon_size))
+        widths = [min(control.maximumWidth(), max(control.sizeHint().width(), control.minimumSizeHint().width()))
+                  for control in controls]
+        available = self._usable_group_width(self.original_check.parentWidget())
+        self._wrap_smoothing_controls(widths, available, (2, 4, 5, len(controls)))
+
+    def _wrap_smoothing_controls(self, widths, available, breaks):
+        spacing = self._smoothing_controls_layout.spacing()
+        sizes = []
+        start = 0
+        while start < len(widths):
+            stop = next((end for end in reversed(breaks) if end > start
+                         and sum(widths[start:end]) + spacing * (end - start - 1) <= available),
+                        start + 1)
+            sizes.append(stop - start)
+            start = stop
+        self._flow_smoothing_controls(tuple(sizes))
 
     def _flow_smoothing_controls(self, sizes):
         if sizes == self._smoothing_row_sizes:
@@ -2124,8 +2159,11 @@ class BasinDialog(QDialog):
         self._quantiles_loading=False
         self._update_context()
         self.progress.hide()
+        group_cell_count = is_free_basin_query(self.query)
         for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
-            self.table.item(row, 1).setText(morphology_table_value(metric.key, self.analysis.values.get(metric.key)))
+            value = morphology_table_value(metric.key, self.analysis.values.get(metric.key),
+                                           group_cell_count=group_cell_count)
+            self.table.item(row, 1).setText(value)
         self._render_interpretations()
         crs = QgsCoordinateReferenceSystem.fromWkt(self.analysis.crs_wkt)
         summary = (
@@ -2340,6 +2378,7 @@ class BasinDialog(QDialog):
             self._basin_hydrology_failed(str(error))
 
     def _refresh_basin_hydrology_controls(self):
+        self._refresh_cancel_delineation()
         busy = self._basin_hydrology_busy()
         drainage_busy = bool(self._drainage_timer.isActive()
             or (self._drainage_controller and self._drainage_controller.busy))
@@ -4144,7 +4183,11 @@ class BasinDialog(QDialog):
 
     def _layout_resolution_options(self):
         """Wrap legacy resolution labels instead of clipping the checkbox text."""
-        controls = [self._resolution_grid_control, *self.resolution_checkboxes.values()]
+        controls = list(self.resolution_checkboxes.values())
+        if self._resolution_grid_control is not None:
+            controls.insert(0, self._resolution_grid_control)
+        if not controls:
+            return
         columns = len(controls)
         available = (self._usable_group_width(self.resolution_group) if self._responsive_rational
                      else max(1, self._resolution_checks_widget.contentsRect().width()))
@@ -4194,6 +4237,8 @@ class BasinDialog(QDialog):
         request, self._mdt2_request = self._mdt2_request, None
         was_pending = self._resolution_pending
         self._resolution_pending = False
+        if not self._surface_pending:
+            self._delineation_origin = None
         self._resolution_discovering = False
         self.resolution_progress.hide()
         controller = self._resolution_controller
@@ -4310,6 +4355,7 @@ class BasinDialog(QDialog):
         self._outlet_manual_token = None
         self._delineation_cleared = False
         self._cache_variant_state()
+        self._remember_delineation_origin()
         self._cancel_drainage()
         self._cancel_basin_hydrology()
         self._cancel_surface()
@@ -4323,6 +4369,7 @@ class BasinDialog(QDialog):
                     context, *point,
                     confirm_different=lambda analysis: self._confirm_different_outlet(dialog, analysis)):
                 self._resolution_pending = False
+                self._delineation_origin = None
                 self._refresh_basin_hydrology_controls()
                 self._resume_outlet_selection()
             else:
@@ -4534,6 +4581,7 @@ class BasinDialog(QDialog):
         if task is not None:
             task.cancel()
         self._resolution_pending = self._resolution_discovering = False
+        self._delineation_origin = None
         self._mdt2_request = None
         self._refresh_mdt2_choice()
         self.progress.hide()
@@ -4578,6 +4626,47 @@ class BasinDialog(QDialog):
         self._cancel_basin_hydrology()
         self._cancel_surface()
 
+    def _remember_delineation_origin(self):
+        if self.cancel_delineation_button is None or self._delineation_origin is not None:
+            return
+        controller, key = self._resolution_controller, self._active_resolution_key
+        variant = controller.variants.get(key) if controller is not None else None
+        if variant is not None:
+            self._delineation_origin = SimpleNamespace(
+                key=key, variant=dict(variant), watershed=controller.watersheds.get(key), applied=False)
+
+    def _can_cancel_delineation(self):
+        origin = self._delineation_origin
+        return (not self._disposed and not self._saving_project and self._resolution_controller is not None
+                and (self._resolution_pending or (self._surface_pending and origin is not None and origin.applied)))
+
+    def _refresh_cancel_delineation(self):
+        if self.cancel_delineation_button is not None:
+            self.cancel_delineation_button.setEnabled(self._can_cancel_delineation())
+
+    def _cancel_mdt_delineation(self):
+        if not self._can_cancel_delineation():
+            return
+        controller = self._resolution_controller
+        origin, self._delineation_origin = self._delineation_origin, None
+        self._mdt2_request = None  # An explicit cancellation must not offer a new MDT download.
+        controller.cancel()
+        if origin is not None and origin.applied:
+            self._leave_resolution(origin.key)
+            self._resolution_pending = False
+            controller.variants[origin.key] = origin.variant
+            if origin.watershed is not None:
+                controller.watersheds[origin.key] = origin.watershed
+            else:
+                controller.watersheds.pop(origin.key, None)
+            controller.active_key = origin.key
+            was_loading, self._resolution_loading = self._resolution_loading, True
+            try:
+                self._resolution_result(origin.key, origin.variant['analysis'], origin.variant['query'])
+            finally:
+                self._resolution_loading = was_loading
+        self._resolution_error('Delineado cancelado.')
+
     def _select_resolution(self, key, *, local_mdt2=None):
         # A later explicit resolution choice supersedes any deferred P₀ default.
         self._po_mdt_pending = None
@@ -4621,6 +4710,7 @@ class BasinDialog(QDialog):
                 self._mdt2_request = None
                 controller.cancel()
                 self._resolution_pending = False
+                self._delineation_origin = None
                 self.resolution_progress.hide()
                 self.resolution_refresh_button.setEnabled(True)
                 self.report_button.setEnabled(True)
@@ -4637,7 +4727,9 @@ class BasinDialog(QDialog):
             return
         if not defer_switch:
             self._clear_interpretations()
+        self._remember_delineation_origin()
         self._resolution_pending = True
+        self._refresh_cancel_delineation()
         self._block_storm_inputs()
         self.terrain_raster_panel.suspend(True)
         self._refresh_flow_animation_button()
@@ -4693,6 +4785,8 @@ class BasinDialog(QDialog):
         self._base_geometry_wkb = bytes((state or {}).get('base_geometry_wkb', analysis.geometry_wkb))
         self._surface_valid = True
         self._active_resolution_key = key
+        if self._resolution_pending and self._delineation_origin is not None:
+            self._delineation_origin.applied = True
         self._resolution_pending = False
         self.resolution_refresh_button.setEnabled(True)
         self._display_analysis()
@@ -4742,6 +4836,9 @@ class BasinDialog(QDialog):
             from .project_panels import restore_cached_panels
             restore_cached_panels(self)
             self._resume_pending_po_reference()
+        if not self._surface_pending:
+            self._delineation_origin = None
+            self._refresh_cancel_delineation()
         if references:
             self.basin_hydrology_widget.restore_po_references(references)
         self._resume_outlet_selection()
@@ -4834,6 +4931,9 @@ class BasinDialog(QDialog):
             return
         if self.analysis is None:
             return
+        self._remember_delineation_origin()
+        if self._delineation_origin is not None and not self._resolution_pending:
+            self._delineation_origin.applied = True
         self._stop_flow_animation()
         self._cancel_legacy_area_recovery()
         self._cancel_clip_edit()
@@ -4972,6 +5072,8 @@ class BasinDialog(QDialog):
             return
         self._surface_task = None
         self._surface_pending = False
+        if success or not self._resolution_pending:
+            self._delineation_origin = None
         if not success:
             self._surface_valid = False
             self._smoothing_error = task.error or 'Recálculo cancelado.'
@@ -5012,6 +5114,8 @@ class BasinDialog(QDialog):
         self._show_smoothing_summary()
         self._refresh_basin_hydrology_controls()
         self._cache_variant_state()
+        if self._resolution_pending:
+            self._remember_delineation_origin()
         issues = []
         thresholds = []
         if task.result.get('p0') is not None:
@@ -5693,6 +5797,7 @@ class BasinDialog(QDialog):
             self._drainage_controller=None
         self._saving_project = False
         self._resolution_pending = False
+        self._delineation_origin = None
         self._resolution_discovering = False
         if self._resolution_controller is not None:
             self._resolution_controller.dispose()
