@@ -35,8 +35,8 @@ class _ExportTask(QgsTask):
 
 
 class ChartExport(QWidget):
-    """Place the export button in the chart's on-screen controls."""
-    def __init__(self, plot, dataset, filename, controls=None):
+    """Add the export button to the controls or let the plot position it."""
+    def __init__(self, plot, dataset, filename, controls=None, *, inside_plot=False):
         super().__init__(plot.parentWidget())
         self.dataset, self.filename = dataset, filename
         self._available = False
@@ -51,18 +51,19 @@ class ChartExport(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        if controls is None:
+        if controls is None and not inside_plot:
             controls = QHBoxLayout()
             controls.setContentsMargins(5, 3, 5, 0)
             controls.addStretch()
             layout.addLayout(controls)
-        self.button = QPushButton('Exportar XLS', self)
+        self.button = QPushButton('Exportar XLS', plot if inside_plot else self)
         self.button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.button.setStyleSheet('QPushButton { padding: 0px 5px; min-height: 0px; }')
         self.button.setToolTip('Guardar los datos y el gráfico vinculado en un libro de Excel.')
         self.button.setEnabled(False)
         self.button.clicked.connect(self._export)
-        controls.addWidget(self.button)
+        if not inside_plot:
+            controls.addWidget(self.button)
         layout.addWidget(plot)
 
     def set_available(self, available):

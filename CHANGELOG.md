@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Curva Hipsométrica** de **Cuenca delineado**, los controles se alinean en una fila. **Exportar XLS** queda dentro de la gráfica. Al pulsar una cota, se resaltan en violeta el perfil y el curso principal desde el cierre hasta el primer cruce. Bajo la curva se leen el porcentaje de área por encima, las celdas resaltadas y el abscisado.
+
 - En **Curva Hipsométrica** de **Cuenca delineado**, el campo **Intervalo** tiene un 10 % menos de altura. Al marcar **Curvas de Nivel** se activa **Etiquetas**.
 
 - **Interpretación IA** debajo de la tabla analiza sus parámetros morfométricos. El resumen de pendientes, TRI, TPI y drenaje queda con los controles de ráster debajo del perfil longitudinal.

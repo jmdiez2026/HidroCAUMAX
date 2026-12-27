@@ -518,13 +518,14 @@ class BasinDialog(QDialog):
         self.terrain_raster_panel = TerrainRasterPanel(self)
         if not free_basin:
             layout.addWidget(self.terrain_raster_panel)
+        from .course_terrain_widget import CourseTerrainWidget
+        self.course_terrain_widget = CourseTerrainWidget(self)
         from .hypsometry import HypsometricWidget
-        self.hypsometry_widget = HypsometricWidget(self, free_basin=free_basin)
+        self.hypsometry_widget = HypsometricWidget(
+            self, free_basin=free_basin, course_profile=self.course_terrain_widget if free_basin else None)
         self.hypsometry_widget.elevation_selection_changed.connect(self._stop_flow_animation)
         self.hypsometry_widget.dimensionless_check.toggled.connect(self._hypsometry_mode_changed)
         layout.addWidget(self.hypsometry_widget)
-        from .course_terrain_widget import CourseTerrainWidget
-        self.course_terrain_widget = CourseTerrainWidget(self)
         self.course_terrain_widget.recovered.connect(self._course_terrain_recovered)
         self.course_terrain_widget.selection_reset_requested.connect(self.hypsometry_widget.clear_selection)
         self.hypsometry_widget.selection_reset_requested.connect(self.course_terrain_widget.clear_selection)
@@ -2141,6 +2142,7 @@ class BasinDialog(QDialog):
         except (AttributeError, RuntimeError):
             canvas = None
         self.course_terrain_widget.set_analysis(self.analysis, self.query.dem_path, canvas)
+        self.hypsometry_widget.sync_course_selection()
         self._basin_hydrology_loading = True
         self.basin_hydrology_widget.set_analysis(self.analysis)
         self._basin_hydrology_loading = False

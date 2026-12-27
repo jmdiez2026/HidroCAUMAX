@@ -19,6 +19,7 @@ from qgis.gui import QgsMapToolEmitPoint, QgsMapToolPan
 
 import test_drainage_dialog as fixture
 from caumax_consulta.basin_dialog import BasinDialog
+from caumax_consulta.course_terrain import PROFILE_HEIGHTS
 from caumax_consulta.crop_edit import CropEditTask
 from caumax_consulta.delineation_cleanup import register_overlay
 from caumax_consulta.hypsometric_selection import AltitudeSelectionTask
@@ -241,6 +242,64 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertEqual(profile.heights[profile.selected], 116.0)
         self.assertEqual(widget.selected_elevation_m(), 116.0)
         self.assert_clean_map()
+
+    def test_free_basin_curve_updates_the_interpolated_course_on_map_and_profile(self):
+        widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        profile = self.fixture.dialogs[-1].course_terrain_widget
+        start, end = profile.rows
+        bounds = self.canvas.extent()
+        curve = self.analysis.diagnostics['hypsometric_curve']
+        lengths = []
+        for target in (81, 63):
+            QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, target))
+            self.wait_for(widget, lambda: widget._selection_layer is not None)
+            index = widget.selection_state()['selected_index']
+            elevation = widget.selected_elevation_m()
+            fraction = (elevation - 112.) / 4.
+            self.assertTrue(0 < fraction < 1)
+            distance, x, y = start + fraction * (end - start)
+            lengths.append(distance)
+            endpoint = self.to_map.transform(QgsPointXY(x, y))
+            line = profile._highlight.asGeometry().asPolyline()
+            self.assertLess(line[0].distance(self.to_map.transform(QgsPointXY(*start[1:]))), 1e-6)
+            self.assertLess(line[-1].distance(endpoint), 1e-6)
+            self.assertLess(profile._marker.center().distance(endpoint), 1e-6)
+            self.assertAlmostEqual(profile._selected_sample(profile.heights), elevation)
+            self.assertIsNone(widget._map_selection.marker)
+            raster = gdal.Open(widget._selection_path)
+            count = np.count_nonzero(raster.ReadAsArray() == 1)
+            raster = None
+            expected = (f'% Área de la cuenca por encima {100 * curve["fraction"][index]:.2f}%'
+                        f' · Celdas resaltadas {count} · Abscisado curso principal {distance:.3f} km')
+            self.assertEqual(widget.selection_label.text(), expected.replace('.', ','))
+            widget.set_dimensionless(True)
+            self.assertEqual(widget.selection_label.text(), expected.replace('.', ','))
+        self.assertLess(lengths[0], lengths[1])
+        self.assertEqual(self.canvas.extent(), bounds)
+        self.assertIs(self.canvas.mapTool(), self.pan)
+
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 0))
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
+        self.assertIsNone(profile.selected)
+        self.assertIsNone(profile._highlight)
+        self.assertTrue(widget.selection_label.text().endswith('Abscisado curso principal —'))
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
+        self.assertIsNotNone(profile._highlight)
+        QTest.mouseDClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
+        self.assertIsNone(profile._highlight)
+        self.assertIsNone(profile._marker)
+        self.assertFalse(widget.selection_label.isVisible())
+
+    def test_free_basin_chart_links_a_recovered_legacy_course(self):
+        widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        profile = self.fixture.dialogs[-1].course_terrain_widget
+        self.analysis.diagnostics.pop(PROFILE_HEIGHTS)
+        profile.set_analysis(self.analysis, self.dem, self.canvas)
+        self.assertIsNotNone(profile._task)
+        widget.select_quantile(70)
+        self.wait_for(widget, lambda: profile._highlight is not None and widget._selection_layer is not None)
+        self.assertIsNone(widget._map_selection.marker)
+        self.assertTrue(widget.selection_label.text().endswith('0,023 km'))
 
     def test_graph_clicks_leave_view_fixed_and_pan_drag_still_works(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')

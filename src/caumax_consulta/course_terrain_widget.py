@@ -50,6 +50,11 @@ def _value_at_station(stations, values, station):
     return np.interp(station, stations[index - 1:index + 1], values[index - 1:index + 1])
 
 
+def _interpolated_sample(samples, index, fraction):
+    start = samples[index]
+    return start + fraction * (samples[index + 1] - start) if fraction else start
+
+
 class _ReadTask(QgsTask):
     def __init__(self, path, crs, centres, callback):
         super().__init__('HidroCAUMAX: perfil longitudinal guardado', QgsTask.CanCancel)
@@ -245,14 +250,18 @@ class _Plot(QWidget):
                                 Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             painter.drawPath(self._line_path(profile.central_stations, profile.central_values, box))
         if profile.selected is not None:
-            index = profile.selected
-            if index > 0:
+            end = profile.selected + 1
+            stations, values = profile.rows[:end, 0], profile.values[:end]
+            station = profile._selected_sample(profile.rows[:, 0])
+            value = profile._selected_sample(profile.values)
+            if profile._selected_fraction:
+                stations, values = np.append(stations, station), np.append(values, value)
+            if len(stations) > 1:
                 painter.setPen(QPen(QColor(HIGHLIGHT_COLOR), PROFILE_LINE_WIDTH + 1,
                                     Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-                painter.drawPath(self._line_path(profile.rows[:index + 1, 0],
-                                                 profile.values[:index + 1], box))
-            if np.isfinite(profile.values[index]):
-                point = self.xy(profile.rows[index, 0], profile.values[index], box)
+                painter.drawPath(self._line_path(stations, values, box))
+            if np.isfinite(value):
+                point = self.xy(station, value, box)
                 painter.setPen(QPen(QColor('#b75617'), 2))
                 painter.setBrush(QColor('#ffa145'))
                 painter.drawEllipse(point, 5, 5)
@@ -314,6 +323,7 @@ class CourseTerrainWidget(QWidget):
         self.central_stations = self.central_values = np.empty(0)
         self.visible = np.empty(0, dtype=int)
         self.limits = self.selected = None
+        self._selected_fraction = 0.
         self._task = self._canvas = self._clicks = self._marker = None
         self._highlight = None
         self.analysis = None
@@ -544,13 +554,38 @@ class CourseTerrainWidget(QWidget):
         return (f'Abscisado {number(station, 3)} km\nAltitud {number(altitude, 2)} m\n'
                 f'Pendiente {number(slope, 4)} m/m')
 
-    def select(self, index):
+    def station_at_elevation(self, elevation, *, select=False):
+        """Locate the first crossing of an elevation along the profile from the outlet."""
+        heights = self.heights
+        match = heights == elevation
+        below, above = heights < elevation, heights > elevation
+        valid = np.isfinite(heights)
+        crossing = (below[:-1] & above[1:]) | (above[:-1] & below[1:])
+        match[:-1] |= valid[:-1] & valid[1:] & crossing
+        indices = np.flatnonzero(match & valid)
+        if not indices.size:
+            if select:
+                self.clear_selection()
+            return None
+        index = int(indices[0])
+        fraction = (0. if heights[index] == elevation else
+                    (elevation - heights[index]) / (heights[index + 1] - heights[index]))
+        if select:
+            self.select(index, fraction=fraction)
+        return float(_interpolated_sample(self.rows[:, 0], index, fraction))
+
+    def _selected_sample(self, samples):
+        return _interpolated_sample(samples, self.selected, self._selected_fraction)
+
+    def select(self, index, *, fraction=0.):
         self.selected = index
+        self._selected_fraction = fraction
         self.plot.update()
         self._update_marker()
 
     def clear_selection(self):
         self.selected = None
+        self._selected_fraction = 0.
         self._update_marker()
         self.plot.update()
 
@@ -597,16 +632,18 @@ class CourseTerrainWidget(QWidget):
         if self._canvas is None or sip.isdeleted(self._canvas) or self.selected is None:
             return
         try:
-            _, x, y = self.rows[self.selected]
+            station, x, y = self._selected_sample(self.rows)
             native = QgsCoordinateReferenceSystem.fromWkt(self.analysis.crs_wkt)
             operation = self._transform(native, self._canvas.mapSettings().destinationCrs())
             point = operation.transform(QgsPointXY(x, y))
-            if self.selected > 0:
+            if station > 0:
                 self._highlight = highlight = register_overlay(
                     self._canvas, QgsRubberBand(self._canvas, QgsWkbTypes.LineGeometry))
                 highlight.setColor(QColor(HIGHLIGHT_COLOR))
                 highlight.setWidth(4)
-                coords = [QgsPointXY(x, y) for x, y in self.rows[:self.selected + 1, 1:]]
+                coords = [QgsPointXY(*xy) for xy in self.rows[:self.selected + 1, 1:]]
+                if self._selected_fraction:
+                    coords.append(QgsPointXY(x, y))
                 highlight.setToGeometry(QgsGeometry.fromPolylineXY(coords), native)
             self._marker = marker = register_overlay(self._canvas, QgsVertexMarker(self._canvas))
             marker.setCenter(point)

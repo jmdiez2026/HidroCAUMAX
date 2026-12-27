@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.353",
+  "revision": "1.0.354",
   "titles": [
     "Portada",
     "Índice",
@@ -2203,15 +2203,15 @@
       }
     ]
   ],
-  "pdf_sha256": "1433d85c92c4252ab7d6128cb2029d14807badd89dcc481d2b094a0121d190f8",
+  "pdf_sha256": "346a24ce6c9f7e41ac51c2484d41737450e1fd0c55453810e0ba1d31c16a6ca2",
   "sources_sha256": {
-    "scripts/build_manual.py": "8566d6aa789f4e54e0f2d7bc57a47814269c6d4969137ff78832b0b5f0dd0db9",
+    "scripts/build_manual.py": "2837628dad7e3d1554cfd31bc654e21f59712a2619adb85e1a510485993d7ff9",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",
     "scripts/manual_assets/barra-manual.png": "8d3fcaf04b53911755c035288c2709d63539a64b2c2f4dce33edeaa3fc70e1ea",
     "scripts/manual_assets/barra-principal.png": "f6ca488bb8e32489534af99164118c67345c29a4bd704974d0d75ce06b4d2713",
-    "scripts/manual_assets/caudal-cierre-libre.png": "268f492d77cf4a223bab0730de223e067d7d0be67e7e9f1cc42453d4f1bfc683",
+    "scripts/manual_assets/caudal-cierre-libre.png": "31d0fc307ec92a0c7f5cb1e6faed4047df1211ac73cca3a4677291229d531d05",
     "scripts/manual_assets/cierre-libre-qgis.png": "62d7ffe0e084cc42fe11aeecad9572bf21f29972770dd735b27eb0b24ee66689",
     "scripts/manual_assets/cierre-libre.png": "74c8f84e52f04e809abe89c5922c53c7cadd584155cd9a4fa2d44eacbf0723b8",
     "scripts/manual_assets/clark_animacion.png": "70d8ea960ddc6e73481530554c806592c8d291d33d95e5e87bd2392102e3d528",
@@ -2221,6 +2221,7 @@
     "scripts/manual_assets/clark_modelo.png": "f0e745092cdb387dc5f675f61267e95f77499a47f529f889d024d52ee563434f",
     "scripts/manual_assets/geomorphons-esquemas.png": "9f38b0e7edc33964b5b6814dbf2ef8bd6c020748700352115c6cd9b35758d70b",
     "scripts/manual_assets/geomorphons-fotografias.png": "339df1c4fec34d37ba3bb63e1f0614954d5186920d3ab1e921eba16841bb010d",
+    "scripts/manual_assets/hipsometria-curso-libre.png": "4a57b1ef3cd1637700d4e9f3f1cf7a5b6df7d788a45875a62d4146731ebc6ee2",
     "scripts/manual_assets/ic-01-circulo.png": "196aaad9201b5baafc5a93f596250f4f8088e4fd5da12937d15a7607a23ec2a7",
     "scripts/manual_assets/ic-02-racional.png": "1bd709e5c81203d9f9664aa077df6348a5491be2cfa453bcbeff9bb04cc7c064",
     "scripts/manual_assets/ic-03-bloques.png": "d9f8d99e93ac5a0b76191977d0f8dee8af3d1aad1ee4d48b978ecc205e9a7157",

@@ -10,13 +10,13 @@ from unittest.mock import patch
 import test_drainage_dialog as drainage_fixture
 
 from osgeo import gdal
-from qgis.PyQt.QtCore import QPoint, QSize, Qt
+from qgis.PyQt.QtCore import QPoint, QRectF, QSize, Qt
 from qgis.PyQt.QtTest import QTest
 from qgis.core import (QgsExpression, QgsExpressionContext, QgsGeometry, QgsMapRendererSequentialJob,
                        QgsMapSettings, QgsRasterLayer, QgsRectangle, QgsVectorLayer, QgsWkbTypes)
 from qgis.gui import QgsLayerTreeMapCanvasBridge
 
-from caumax_consulta.hypsometry import HypsometricWidget, curve_plot_point
+from caumax_consulta.hypsometry import HypsometricWidget, curve_chart_rect, curve_plot_point
 from caumax_consulta.terrain import analyze_basin
 
 
@@ -66,13 +66,29 @@ class TerrainContourDialogTests(unittest.TestCase):
         panel.set_analysis(dialog.analysis)
         panel.bind_qgis_map(dialog.iface, self.fixture.dem)
         panel.show()
-        for width in (680, 420, 680):
+        for width in (680, 420, 322, 680):
             panel.resize(width, 420)
             panel.fit_width(width)
             QTest.qWait(20)
             spin = panel.contour_interval
             self.assertEqual(spin.height(), round(.9 * spin.sizeHint().height()))
             self.assertEqual(spin.text(), '10 m')
+            controls = (panel.contours_check, panel.interval_label, spin, panel.contour_labels_check,
+                        panel.opacity_slider, panel.dimensionless_check)
+            rectangles = [control.rect().translated(control.mapTo(panel.canvas, QPoint()))
+                          for control in controls]
+            centers = [rect.center().y() for rect in rectangles]
+            self.assertLessEqual(max(centers) - min(centers), 1)
+            self.assertTrue(all(left.right() < right.left()
+                                for left, right in zip(rectangles, rectangles[1:])))
+            self.assertTrue(all(panel.canvas.rect().contains(rect) for rect in rectangles))
+            button = panel.export.button
+            self.assertIs(button.parentWidget(), panel.canvas)
+            chart = curve_chart_rect(panel.canvas.plot_bounds(), compact=panel.canvas.compact,
+                                     data=panel.plot_data(), font_family=panel.canvas.font().family())
+            self.assertTrue(chart.contains(QRectF(button.geometry())))
+            self.assertLessEqual(chart.right() - button.geometry().right(), 5)
+            self.assertLessEqual(button.geometry().top() - chart.top(), 4)
 
         self.assertFalse(panel.contour_labels_check.isChecked())
         panel.contours_check.click()

@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.353'
+REVISION = '1.0.354'
 REVIEW_DATE = '27/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -288,8 +288,9 @@ CHAPTERS = [
  ]),
  ('Hipsometría y curvas de nivel', [
    ('Curva Hipsométrica', 'La curva relaciona la altitud con el área acumulada por encima de esa cota. El eje vertical muestra las cotas mínima y máxima de la cuenca en sus extremos. <b>Adimensional</b> expresa ambas magnitudes de forma relativa. El índice hipsométrico compara la cota media con el rango altitudinal.'),
-   ('Seleccionar una cota', 'Haz clic en la curva o en una celda válida del MDT dentro de la cuenca con la herramienta de desplazamiento de QGIS. Junto al gráfico se indican la cota, el área por encima en km² y su porcentaje. En el mapa se marcan el punto y las celdas situadas a esa cota o por debajo, en amarillo. <b>Flujo D8</b> sigue los aportes de esas celdas hasta el cierre.'),
-   ('Transparencia del resaltado', 'La transparencia aumenta de 0 a 100 % hacia la derecha. Si enseñas el mapa junto con el gráfico, ajusta el deslizador para conservar legibles los cauces y el fondo.'),
+   ('Seleccionar una cota', 'Haz clic en la curva o en una celda válida del MDT dentro de la cuenca con la herramienta Desplazar de QGIS. La llamada en la gráfica indica la altitud y el área. En <b>Cuenca delineado</b>, debajo se leen el porcentaje de área por encima, el número de celdas resaltadas y el abscisado del curso principal.'),
+   ('Enlace con el perfil longitudinal', 'Al pulsar la curva en <b>Cuenca delineado</b>, el curso principal se marca en violeta desde el cierre hasta el primer cruce del perfil con la cota. El abscisado se expresa en km. Las celdas a esa cota o por debajo se muestran en amarillo. <b>Flujo D8</b> sigue sus aportes hasta el cierre.'),
+   ('Transparencia y exportación', 'La transparencia aumenta de 0 a 100 % hacia la derecha. En <b>Cuenca delineado</b>, el deslizador y <b>Adimensional</b> siguen a <b>Etiquetas</b>. <b>Exportar XLS</b> está dentro de la esquina superior derecha de la gráfica.'),
    ('Curvas de Nivel, Intervalo y Etiquetas', 'Marca <b>Curvas de Nivel</b> para dibujar las líneas del MDT activo dentro de la divisoria. En <b>Cuenca delineado</b> también se activa <b>Etiquetas</b>. <b>Intervalo</b> fija la equidistancia vertical, de 10 m al abrir el diálogo. Usa las flechas o escribe otro valor. <b>Etiquetas</b> muestra la altitud cada cinco intervalos. Si ninguna de esas cotas cruza la cuenca, se rotula una curva intermedia. Al desmarcar <b>Curvas de Nivel</b> se retiran las líneas. Las curvas y el área resaltada se agrupan en <b>HidroCAUMAX · Hipsometría</b> al principio del árbol de capas de QGIS.'),
  ]),
  ('Perfil longitudinal y selecciones en el mapa', [
@@ -669,10 +670,10 @@ GUIDES = {
     ],
     'Hipsometría y curvas de nivel': [
         ('Leer la distribución de alturas',
-         'Abre <b>Curva Hipsométrica</b> en la cuenca de 18,06 km². El eje horizontal indica cuánto terreno está por encima de cada cota. El extremo izquierdo corresponde a las cotas altas.',
-         [('mdt-02-curva-hipsometrica', 'En la curva con unidades, localiza una cota en metros. Desplázate en horizontal hasta la línea azul y baja al eje de superficie para leer los km² por encima de esa cota.'),
+         'Abre <b>Curva Hipsométrica</b>. El eje horizontal indica cuánto terreno queda por encima de cada cota. El extremo izquierdo corresponde a las cotas altas.',
+         [('hipsometria-curso-libre', 'En <b>Cuenca delineado</b>, pulsa una cota. El tramo violeta une el cierre con el punto de esa altitud en el perfil y en el mapa. Lee la distancia desde el cierre debajo de la curva.'),
           ('mdt-03-curva-adimensional', 'Marca <b>Adimensional</b>. Ahora el eje horizontal expresa la fracción del área total y el vertical, la posición dentro del desnivel de la cuenca.')],
-         'El índice hipsométrico mostrado sigue siendo <b>0,36</b>. La vista adimensional permite comparar cuencas de distinto tamaño y rango de altitudes.'),
+         'La vista adimensional permite comparar cuencas de distinto tamaño y desnivel. En una misma cuenca, el índice hipsométrico se conserva al alternar las vistas.'),
     ],
     'Perfil longitudinal y selecciones en el mapa': [
         ('Del cierre a la cabecera del cauce',
