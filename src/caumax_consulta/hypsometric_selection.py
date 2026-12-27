@@ -15,6 +15,7 @@ from qgis.core import QgsTask
 
 
 MAX_WINDOW_CELLS = 60_000_000
+PREVIEW_MAX_SIDE = 1536
 
 
 def elevation_band(heights, index):
@@ -47,9 +48,9 @@ def _reference(wkt):
     return srs
 
 
-def sample_dem_elevation(dem_path, x, y, point_crs_wkt):
+def sample_dem_elevation(dem_path, x, y, point_crs_wkt, *, dataset=None):
     """Read one physical elevation at the clicked position on the native grid."""
-    dem = gdal.Open(str(dem_path), gdal.GA_ReadOnly)
+    dem = dataset if dataset is not None else gdal.Open(str(dem_path), gdal.GA_ReadOnly)
     if dem is None or dem.RasterCount != 1:
         return None
     source = _reference(point_crs_wkt)
@@ -101,15 +102,7 @@ def _representative_cell(values, valid, elevation, transform, cancelled):
     return tuple(gdal.ApplyGeoTransform(transform, col + .5, row + .5))
 
 
-def altitude_mask(dem_path, geometry_wkb, basin_crs_wkt, lower, upper,
-                  *, cancelled=lambda: False, find_anchor=False):
-    """Return a temporary GeoTIFF with exactly the eligible DEM cells.
-
-    Pixel centres belong to the active geometry (including holes). The
-    selection is computed on original native cells, never on a resampled DEM.
-    """
-    if not lower <= upper or any(math.isnan(v) for v in (lower, upper)):
-        raise ValueError('Intervalo de cotas inválido.')
+def _basin_elevations(dem_path, geometry_wkb, basin_crs_wkt, cancelled, *, preview=False):
     dem = gdal.Open(str(dem_path), gdal.GA_ReadOnly)
     if dem is None or dem.RasterCount != 1:
         raise ValueError('No se encuentra el MDT activo para señalar cotas.')
@@ -136,18 +129,22 @@ def altitude_mask(dem_path, geometry_wkb, basin_crs_wkt, lower, upper,
     width, height = right-left, bottom-top
     if width <= 0 or height <= 0:
         raise ValueError('La cuenca está fuera de la cobertura del MDT.')
-    if width * height > MAX_WINDOW_CELLS:
+    if not preview and width * height > MAX_WINDOW_CELLS:
         raise ValueError('La selección supera el límite seguro de celdas del MDT.')
     if cancelled():
         raise InterruptedError('Selección hipsométrica cancelada.')
-    # The geometric mask is generated in-memory at the native DEM grid.
-    mask_ds = gdal.GetDriverByName('MEM').Create('', width, height, 1, gdal.GDT_Byte)
+    # Keep the original grid for exact selections and small previews.
+    scale = min(1., PREVIEW_MAX_SIDE / max(width, height)) if preview else 1.
+    cols, rows = max(1, round(width * scale)), max(1, round(height * scale))
+    dx, dy = width / cols, height / rows
+    mask_ds = gdal.GetDriverByName('MEM').Create('', cols, rows, 1, gdal.GDT_Byte)
     cropped = (transform[0] + left * transform[1] + top * transform[2],
-               transform[1], transform[2],
+               transform[1] * dx, transform[2] * dy,
                transform[3] + left * transform[4] + top * transform[5],
-               transform[4], transform[5])
+               transform[4] * dx, transform[5] * dy)
+    projection = dem.GetProjectionRef()
     mask_ds.SetGeoTransform(cropped)
-    mask_ds.SetProjection(dem.GetProjectionRef())
+    mask_ds.SetProjection(projection)
     vector_ds = ogr.GetDriverByName('Memory').CreateDataSource('')
     layer = vector_ds.CreateLayer('cuenca', srs=raster_reference, geom_type=ogr.wkbUnknown)
     feature = ogr.Feature(layer.GetLayerDefn())
@@ -160,7 +157,7 @@ def altitude_mask(dem_path, geometry_wkb, basin_crs_wkt, lower, upper,
     if cancelled():
         raise InterruptedError('Selección hipsométrica cancelada.')
     band = dem.GetRasterBand(1)
-    raw = band.ReadAsArray(left, top, width, height)
+    raw = band.ReadAsArray(left, top, width, height, buf_xsize=cols, buf_ysize=rows)
     if raw is None:
         raise ValueError('No se pueden leer las elevaciones del MDT.')
     raw = raw.astype(np.float64, copy=False)
@@ -169,7 +166,7 @@ def altitude_mask(dem_path, geometry_wkb, basin_crs_wkt, lower, upper,
     if nodata is not None:
         valid &= raw != nodata
     if not band.GetMaskFlags() & gdal.GMF_ALL_VALID:
-        valid &= band.GetMaskBand().ReadAsArray(left, top, width, height) != 0
+        valid &= band.GetMaskBand().ReadAsArray(left, top, width, height, buf_xsize=cols, buf_ysize=rows) != 0
     scale, offset = band.GetScale(), band.GetOffset()
     scale = 1. if scale is None else float(scale)
     offset = 0. if offset is None else float(offset)
@@ -177,6 +174,39 @@ def altitude_mask(dem_path, geometry_wkb, basin_crs_wkt, lower, upper,
         raise ValueError('La escala de alturas del MDT no es válida.')
     values = raw * scale + offset
     valid &= coverage & np.isfinite(values)
+    return values, valid, cropped, projection, (cols, rows) == (width, height)
+
+
+def _temporary_elevation_raster(values, transform, projection, dtype, nodata, product, cancelled):
+    fd, path = tempfile.mkstemp(prefix='hidrocaumax_cota_', suffix='.tif')
+    os.close(fd)
+    try:
+        rows, cols = values.shape
+        output = gdal.GetDriverByName('GTiff').Create(
+            path, cols, rows, 1, dtype, options=['COMPRESS=LZW', 'TILED=YES'])
+        if output is None:
+            raise ValueError('No se puede crear el ráster temporal de selección.')
+        output.SetGeoTransform(transform)
+        output.SetProjection(projection)
+        output.GetRasterBand(1).SetNoDataValue(nodata)
+        output.GetRasterBand(1).WriteArray(values)
+        output.SetMetadataItem('HIDROCAUMAX_PRODUCT', product)
+        output.FlushCache()
+        output = None
+        if cancelled():
+            raise InterruptedError('Selección hipsométrica cancelada.')
+        return path
+    except BaseException:
+        Path(path).unlink(missing_ok=True)
+        raise
+
+
+def altitude_mask(dem_path, geometry_wkb, basin_crs_wkt, lower, upper,
+                  *, cancelled=lambda: False, find_anchor=False):
+    """Return a georeferenced GeoTIFF with eligible native DEM cells."""
+    if not lower <= upper or any(math.isnan(v) for v in (lower, upper)):
+        raise ValueError('Intervalo de cotas inválido.')
+    values, valid, cropped, projection, _ = _basin_elevations(dem_path, geometry_wkb, basin_crs_wkt, cancelled)
     anchor = None
     if find_anchor and math.isfinite(upper):
         anchor = _representative_cell(values, valid, upper, cropped, cancelled)
@@ -186,29 +216,36 @@ def altitude_mask(dem_path, geometry_wkb, basin_crs_wkt, lower, upper,
     if cancelled():
         raise InterruptedError('Selección hipsométrica cancelada.')
     count = int(np.count_nonzero(selected))
-    fd, path = tempfile.mkstemp(prefix='hidrocaumax_cota_', suffix='.tif')
-    os.close(fd)
-    try:
-        output = gdal.GetDriverByName('GTiff').Create(
-            path, width, height, 1, gdal.GDT_Byte, options=['COMPRESS=LZW', 'TILED=YES'])
-        if output is None:
-            raise ValueError('No se puede crear el ráster temporal de selección.')
-        output.SetGeoTransform(cropped)
-        output.SetProjection(dem.GetProjectionRef())
-        output.GetRasterBand(1).SetNoDataValue(0)
-        output.GetRasterBand(1).WriteArray(selected.astype(np.uint8))
-        output.SetMetadataItem('HIDROCAUMAX_PRODUCT', 'HYPSOMETRIC_CELL_SELECTION')
-        output.FlushCache()
-        output = None
-        if cancelled():
-            raise InterruptedError('Selección hipsométrica cancelada.')
-        return dict(path=path, count=count, window_cells=width*height,
-                    anchor=anchor, anchor_crs_wkt=dem.GetProjectionRef() if anchor is not None else None)
-    except BaseException:
-        Path(path).unlink(missing_ok=True)
-        raise
-    finally:
-        mask_ds = vector_ds = dem = None
+    path = _temporary_elevation_raster(selected.astype(np.uint8), cropped, projection,
+                                       gdal.GDT_Byte, 0, 'HYPSOMETRIC_CELL_SELECTION', cancelled)
+    return dict(path=path, count=count, window_cells=selected.size,
+                anchor=anchor, anchor_crs_wkt=projection if anchor is not None else None)
+
+
+class AltitudePreviewTask(QgsTask):
+    """Prepare one clipped elevation raster for every hover threshold."""
+
+    def __init__(self, dem_path, geometry_wkb, crs_wkt, callback):
+        super().__init__('HidroCAUMAX: preparar la vista hipsométrica', QgsTask.CanCancel)
+        self.source = str(dem_path), bytes(geometry_wkb), str(crs_wkt)
+        self.callback = callback
+        self.path = self.sorted_elevations = None
+
+    def run(self):
+        try:
+            values, valid, transform, projection, exact = _basin_elevations(
+                *self.source, self.isCanceled, preview=True)
+            if exact:
+                self.sorted_elevations = np.sort(values[valid])
+            values[~valid] = np.nan
+            self.path = _temporary_elevation_raster(values, transform, projection, gdal.GDT_Float64,
+                                                   np.nan, 'HYPSOMETRIC_CELL_PREVIEW', self.isCanceled)
+            return not self.isCanceled()
+        except Exception:
+            return False
+
+    def finished(self, success):
+        self.callback(self, success)
 
 
 class AltitudeSelectionTask(QgsTask):

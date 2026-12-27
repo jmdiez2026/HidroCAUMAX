@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from osgeo import gdal, osr
@@ -60,6 +61,17 @@ class AltitudeMapSelectionTests(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(),before)
         with self.assertRaises(InterruptedError):
             hs.altitude_mask(str(self.path),self.basin,self.wkt,7,15,cancelled=lambda:True)
+
+    def test_hover_preview_limits_the_grid_and_preserves_its_extent(self):
+        task = hs.AltitudePreviewTask(self.path, self.basin, self.wkt, lambda *args: None)
+        with patch.object(hs, 'PREVIEW_MAX_SIDE', 2):
+            self.assertTrue(task.run())
+        self.addCleanup(Path(task.path).unlink, missing_ok=True)
+        with gdal.Open(task.path) as preview:
+            self.assertEqual((preview.RasterXSize, preview.RasterYSize), (2, 2))
+            self.assertEqual(preview.GetGeoTransform(), (500025., 37.5, 0., 4699975., 0., -37.5))
+            self.assertTrue(np.all(np.isin(preview.ReadAsArray(), np.arange(25))))
+        self.assertIsNone(task.sorted_elevations)
 
     def test_brown_selection_and_rightward_total_transparency(self):
         """The selected native cells are brown and rightmost means invisible."""

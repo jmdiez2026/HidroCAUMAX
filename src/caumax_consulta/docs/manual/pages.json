@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.356",
+  "revision": "1.0.357",
   "titles": [
     "Portada",
     "Índice",
@@ -2203,9 +2203,9 @@
       }
     ]
   ],
-  "pdf_sha256": "aec240f680ff8866a3d95a9fecfa19d96ed2bd56441f795bed54d678bbfa5735",
+  "pdf_sha256": "a37b7927a09ded13ee47bd14faade2522ef5e5cf28891d0dc90033dc6e601e3d",
   "sources_sha256": {
-    "scripts/build_manual.py": "077c3b8c965e62554dd2922d9feabf815d5a699169d6f9da4ea3d9e006179974",
+    "scripts/build_manual.py": "4b6e5844d629ccc913b24f60111d7b0439c9caa9530d4c502bd40418b7ad3bc1",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",
@@ -2223,6 +2223,7 @@
     "scripts/manual_assets/geomorphons-fotografias.png": "339df1c4fec34d37ba3bb63e1f0614954d5186920d3ab1e921eba16841bb010d",
     "scripts/manual_assets/hipsometria-curso-libre.png": "4a57b1ef3cd1637700d4e9f3f1cf7a5b6df7d788a45875a62d4146731ebc6ee2",
     "scripts/manual_assets/hipsometria-interpretacion.png": "ca959afbe492a6ab8df24f49577688904cea73061521695628a9556adb2bbba1",
+    "scripts/manual_assets/hipsometria-resaltado-vinculado.png": "38940e5f29f675dd7d578c98ad3f86d8475e517c544f8381b3e0eee824151cdb",
     "scripts/manual_assets/hipsometria-vista-3d.png": "6dea6598165c44a2b0ff6e8c5810bee6a237f5f1a9ba93329c2a3252e5f48b97",
     "scripts/manual_assets/ic-01-circulo.png": "196aaad9201b5baafc5a93f596250f4f8088e4fd5da12937d15a7607a23ec2a7",
     "scripts/manual_assets/ic-02-racional.png": "1bd709e5c81203d9f9664aa077df6348a5491be2cfa453bcbeff9bb04cc7c064",

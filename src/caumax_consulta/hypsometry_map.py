@@ -17,9 +17,12 @@ class ChartMapClicks(QObject):
     """Route stationary clicks before Pan recentres the QGIS canvas."""
 
     @classmethod
-    def bind(cls, canvas, owner, callback):
+    def bind(cls, canvas, owner, callback, *, hover=None):
         clicks = canvas.findChild(cls) or cls(canvas)
         clicks.listeners[owner] = WeakMethod(callback)
+        if hover is not None:
+            clicks.hovers[owner] = ref(hover)
+            canvas.viewport().setMouseTracking(True)
         return clicks
 
     @classmethod
@@ -32,14 +35,20 @@ class ChartMapClicks(QObject):
         super().__init__(canvas)
         self.canvas = canvas
         self.listeners = WeakKeyDictionary()
+        self.hovers = WeakKeyDictionary()
         self._terrain_reader = None
         self.forwarding = False
         self.press = None
         canvas.installEventFilter(self)
         canvas.viewport().installEventFilter(self)
+        canvas.mapToolSet.connect(self._clear_hover)
 
     def unbind(self, owner):
         self.listeners.pop(owner, None)
+        callback = self.hovers.pop(owner, None)
+        hover = callback() if callback is not None else None
+        if hover is not None:
+            hover.clear('map')
         self.press = None
 
     def unbind_terrain_reader(self, reader):
@@ -47,9 +56,15 @@ class ChartMapClicks(QObject):
             self._terrain_reader = None
             self.press = None
 
-    def _active(self):
+    def _terrain(self):
         reader = self._terrain_reader() if self._terrain_reader is not None else None
         if reader is not None and not sip.isdeleted(reader) and reader.has_visible_terrain():
+            return reader
+        return None
+
+    def _active(self):
+        reader = self._terrain()
+        if reader is not None:
             yield reader.read_terrain_cell
             return
         for owner, callback in list(self.listeners.items()):
@@ -57,10 +72,39 @@ class ChartMapClicks(QObject):
             if select and not sip.isdeleted(owner) and owner.isVisible() and owner.isEnabled():
                 yield select
 
+    def _clear_hover(self):
+        for callback in list(self.hovers.values()):
+            hover = callback()
+            if hover is not None and not sip.isdeleted(hover):
+                hover.clear('map')
+
+    def _preview_hover(self, event):
+        if not self.hovers:
+            return
+        tool = self.canvas.mapTool()
+        if (event.buttons() or event.modifiers() or self._terrain() is not None
+                or (tool is not None and not isinstance(tool, QgsMapToolPan))):
+            self._clear_hover()
+            return
+        for owner, callback in list(self.hovers.items()):
+            hover = callback()
+            if hover is None or sip.isdeleted(hover) or sip.isdeleted(owner):
+                continue
+            if owner.isEnabled() and owner.isVisible():
+                hover.schedule('map', event.pos())
+            else:
+                hover.clear('map')
+
     def eventFilter(self, watched, event):
         kind = event.type()
+        if not self.forwarding:
+            if kind == QEvent.MouseMove and watched is not self.canvas:
+                self._preview_hover(event)
+            elif kind in (QEvent.Leave, QEvent.MouseButtonPress, QEvent.MouseButtonDblClick, QEvent.Wheel):
+                self._clear_hover()
         if kind == QEvent.KeyPress and event.key() == Qt.Key_Escape:
             self.press = None
+            self._clear_hover()
             return clear_selection_labels(self.canvas)
         if self.forwarding or watched is self.canvas or kind not in (
                 QEvent.MouseButtonPress, QEvent.MouseMove, QEvent.MouseButtonRelease,
@@ -111,7 +155,7 @@ class HypsometryMapSelection(QObject):
         if canvas is None or sip.isdeleted(canvas):
             return
         self.canvas = canvas
-        self.clicks = ChartMapClicks.bind(canvas, self.owner, self.on_click)
+        self.clicks = ChartMapClicks.bind(canvas, self.owner, self.on_click, hover=self.owner._hover)
         canvas.destinationCrsChanged.connect(self._render)
 
     def unbind(self):

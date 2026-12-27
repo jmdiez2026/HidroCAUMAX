@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import (QBuffer, QIODevice, QLocale, QMimeData, QPointF, QRectF, QSize,
+from qgis.PyQt.QtCore import (QBuffer, QEvent, QIODevice, QLocale, QMimeData, QPointF, QRectF, QSize,
                             QSignalBlocker, Qt, QTimer, pyqtSignal)
 from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (QApplication, QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QMenu,
@@ -401,6 +401,7 @@ class _CurveCanvas(QWidget):
         super().__init__(owner)
         self.owner = owner
         self.setMinimumSize(320, 260)
+        self.setMouseTracking(owner._free_basin)
         self.compact = False
 
     def plot_bounds(self):
@@ -427,19 +428,44 @@ class _CurveCanvas(QWidget):
             index_rect = QRectF(5, position.y(), max(0, position.x() - 10), first_control.height())
         painter.fillRect(self.rect(), QColor('white'))
         paint_hypsometric_curve(painter, bounds, data, compact=self.compact, index_rect=index_rect)
+        hover = self.owner._hover
+        selection = hover.selection if hover is not None and hover.selection is not None else (
+            self.owner._selected_elevation_fraction())
         avoid = QRectF(self.owner._chart_button.geometry()) if self.owner._free_basin else None
-        _paint_curve_selection(painter, bounds, data, self.owner._selected_elevation_fraction(),
-                               compact=self.compact, avoid=avoid)
+        _paint_curve_selection(painter, bounds, data, selection, compact=self.compact, avoid=avoid)
         painter.end()
+
+    def mouseMoveEvent(self, event):
+        hover = self.owner._hover
+        if hover is not None and not event.buttons():
+            data = self.owner.plot_data()
+            chart = curve_chart_rect(self.plot_bounds(), compact=self.compact, data=data,
+                                     font_family=self.font().family())
+            if data['available'] and chart.contains(QPointF(event.pos())) and chart.width() > 0:
+                x = (event.x() - chart.left()) * data['x_display_limits'][1] / chart.width()
+                maximum = 1. if data['dimensionless'] else data['area_km2'] * data['x_scale']
+                if x <= maximum:
+                    hover.schedule('curve', x / maximum)
+                    return
+            hover.clear('curve')
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        if self.owner._hover is not None:
+            self.owner._hover.clear('curve')
+        super().leaveEvent(event)
 
     def contextMenuEvent(self, event):
         if self.owner._free_basin and self.plot_bounds().contains(QPointF(event.pos())):
+            self.owner._hover.clear()
             self.owner._chart_menu(event.globalPos())
             event.accept()
         else:
             super().contextMenuEvent(event)
 
     def mousePressEvent(self, event):
+        if self.owner._hover is not None:
+            self.owner._hover.clear()
         if event.button() != Qt.LeftButton:
             return super().mousePressEvent(event)
         data = self.owner.plot_data()
@@ -527,6 +553,7 @@ class HypsometricWidget(QWidget):
     def __init__(self, parent=None, *, free_basin=False, course_profile=None):
         super().__init__(parent)
         self._free_basin = free_basin
+        self._hover = None
         self._course_profile = course_profile
         self._selection_from_curve = False
         self._course_station = None
@@ -650,8 +677,17 @@ class HypsometricWidget(QWidget):
             layout.addWidget(self.export)
         layout.addWidget(self.selection_label)
         layout.addWidget(self.contour_status)
+        if free_basin:
+            from .hypsometry_hover import HypsometryHover
+            self._hover = HypsometryHover(self)
+            self.view_3d_button.installEventFilter(self)
         self.dimensionless_check.toggled.connect(self._refresh)
         self._refresh()
+
+    def eventFilter(self, watched, event):
+        if watched is self.view_3d_button and event.type() == QEvent.Enter:
+            self._hover.clear('curve')
+        return super().eventFilter(watched, event)
 
     def wrap_controls(self, wrapped):
         if wrapped == self.controls_wrapped:
@@ -675,6 +711,8 @@ class HypsometricWidget(QWidget):
 
     def set_analysis(self, analysis):
         if analysis is not self.analysis:
+            if self._hover is not None:
+                self._hover.reset()
             self._cancel_selection()
             self.analysis = analysis
             self._update_contour_context()
@@ -686,6 +724,8 @@ class HypsometricWidget(QWidget):
     def bind_qgis_map(self, iface, dem_path):
         new_path = str(dem_path or '')
         if self._iface is not iface or self._dem_path != new_path:
+            if self._hover is not None:
+                self._hover.reset()
             self.clear_selection()
             self._iface, self._dem_path = iface, new_path
             self._update_contour_context()
@@ -987,6 +1027,10 @@ class HypsometricWidget(QWidget):
         self.canvas.update()
 
     def sync_course_selection(self):
+        if self._hover is not None and self._hover.selection is not None:
+            self._hover.refresh_course()
+            self._refresh_hover_display()
+            return
         profile = self._course_profile
         elevation = self.selected_elevation_m()
         if profile is None or profile.analysis is not self.analysis or elevation is None:
@@ -996,8 +1040,8 @@ class HypsometricWidget(QWidget):
             self._map_selection.clear()
         self.selection_label.setText(self._selection_summary())
 
-    def _selection_summary(self):
-        selection = self._selected_elevation_fraction()
+    def _selection_summary(self, preview=None):
+        selection = preview.selection if preview is not None else self._selected_elevation_fraction()
         data = self.plot_data()
         if selection is None or not data['available']:
             return ''
@@ -1008,27 +1052,42 @@ class HypsometricWidget(QWidget):
             total = data['area_km2']
         if self._free_basin:
             percent = format_decimal(100 * area / total, '.2f')
-            cells = '…' if self._selection_task is not None else '—'
-            if self._highlighted_cells is not None:
-                cells = f'{self._highlighted_cells:,}'.replace(',', '.')
-            station = '—' if self._course_station is None else format_decimal(self._course_station, '.3f') + ' km'
+            count = preview.count if preview is not None else self._highlighted_cells
+            pending = preview.preparing if preview is not None else self._selection_task is not None
+            cells = '…' if pending else '—'
+            if count is not None:
+                cells = f'{count:,}'.replace(',', '.')
+            distance = preview.station if preview is not None else self._course_station
+            station = '—' if distance is None else format_decimal(distance, '.3f') + ' km'
             return (f'% Área de la cuenca por encima {percent}% · Celdas resaltadas {cells}'
                     f' · Abscisado curso principal {station}')
         relative = f' · {fraction:.3f} (a/A)' if data['dimensionless'] else ''
         return (f'Altitud: {elevation:.2f} m · Área sobre la cota: {area:.3f} km²'
                 f' · {100 * area / total:.2f} % de la cuenca{relative}').replace('.', ',') + '.'
 
+    def _refresh_hover_display(self):
+        preview = self._hover if self._hover.selection is not None else None
+        summary = self._selection_summary(preview)
+        self.selection_label.setText(summary)
+        self.selection_label.setVisible(bool(summary))
+        self.canvas.update()
+
     def _selection_feedback(self, detail):
-        summary = self._selection_summary()
         if self._free_basin:
-            self.selection_label.setText(summary)
+            self._refresh_hover_display()
             self.selection_label.setToolTip(detail)
         else:
-            self.selection_label.setText(f'{summary} {detail}')
+            self.selection_label.setText(f'{self._selection_summary()} {detail}')
 
     def _select_from_map(self, pos):
-        if not self._dem_path or not self.plot_data()['available']:
-            return
+        sample = self._map_sample(pos)
+        if sample is not None:
+            index, selection, point = sample
+            self.select_quantile(index, map_point=point, elevation_and_fraction=selection)
+
+    def _map_sample(self, pos, *, dataset=None):
+        if not self._dem_path or self._map_selection.canvas is None or not self.plot_data()['available']:
+            return None
         from qgis.core import QgsCsException, QgsGeometry
         from .hypsometric_selection import sample_dem_elevation
 
@@ -1038,12 +1097,12 @@ class HypsometricWidget(QWidget):
             basin = QgsGeometry()
             basin.fromWkb(bytes(self.analysis.geometry_wkb))
             if not basin.intersects(QgsGeometry.fromPointXY(point)):
-                return
-            elevation = sample_dem_elevation(self._dem_path, point.x(), point.y(), crs_wkt)
+                return None
+            elevation = sample_dem_elevation(self._dem_path, point.x(), point.y(), crs_wkt, dataset=dataset)
         except (OSError, RuntimeError, TypeError, ValueError, QgsCsException):
-            return
+            return None
         if elevation is None:
-            return
+            return None
 
         curve = self.analysis.diagnostics['hypsometric_curve']
         heights = [-float(value) for value in curve['elevation_m']]
@@ -1059,8 +1118,7 @@ class HypsometricWidget(QWidget):
             weight = (-elevation - heights[left - 1]) / (heights[left] - heights[left - 1])
             fraction = fractions[left - 1] + weight * (fractions[left] - fractions[left - 1])
             index = left - 1 if weight <= .5 else left
-        self.select_quantile(index, map_point=(point.x(), point.y()),
-                             elevation_and_fraction=(elevation, fraction))
+        return index, (elevation, fraction), (point.x(), point.y())
 
     def select_quantile(self, index, *, map_point=None, elevation_and_fraction=None):
         data = self.plot_data()
@@ -1140,6 +1198,8 @@ class HypsometricWidget(QWidget):
             self._selection_layer = qlayer
             self._selection_path = path
             self._highlighted_cells = count
+            if self._hover is not None:
+                self._hover.hide_fixed_layer()
             self._selection_feedback(f'{count} celdas resaltadas en QGIS.')
         except (RuntimeError, ValueError) as error:
             self._selection_feedback('Error de visualización: ' + str(error))
@@ -1153,6 +1213,8 @@ class HypsometricWidget(QWidget):
     def _set_selection_opacity(self, value):
         self.opacity_slider.setToolTip(
             f'Transparencia de las celdas: {value} % (derecha = 100 %)')
+        if self._hover is not None:
+            self._hover.set_opacity(value)
         layer = self._selection_layer
         if layer is not None:
             try:
@@ -1177,6 +1239,8 @@ class HypsometricWidget(QWidget):
                 pass
 
     def _cancel_selection(self, *, preserve_generated_files=False):
+        if self._hover is not None:
+            self._hover.clear()
         self._selection_generation += 1
         task, self._selection_task = self._selection_task, None
         if task is not None:
@@ -1197,6 +1261,7 @@ class HypsometricWidget(QWidget):
     def _refresh(self, *unused):
         data = self.plot_data()
         if self._free_basin:
+            self._hover.clear()
             self.canvas.place_chart_button()
         else:
             self.export.set_available(data['available'])
@@ -1206,11 +1271,23 @@ class HypsometricWidget(QWidget):
             self.selection_label.setText(self._selection_summary())
         self.canvas.update()
 
+    def hideEvent(self, event):
+        if self._hover is not None:
+            self._hover.clear()
+        super().hideEvent(event)
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.EnabledChange and self._hover is not None and not self.isEnabled():
+            self._hover.clear()
+        super().changeEvent(event)
+
     def closeEvent(self, event):
         self.dispose()
         super().closeEvent(event)
 
     def dispose(self, *, preserve_generated_files=False):
+        if self._hover is not None:
+            self._hover.reset()
         self._cancel_selection(preserve_generated_files=preserve_generated_files)
         self.clear_contours()
         self._map_selection.unbind()

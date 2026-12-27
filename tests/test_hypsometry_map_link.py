@@ -89,6 +89,16 @@ class HypsometryMapLinkTests(unittest.TestCase):
                          pos=QPoint(round(pixel.x()), round(pixel.y())))
         return point
 
+    def mouse_move(self, surface, pixel):
+        QCoreApplication.sendEvent(surface, QMouseEvent(
+            QEvent.MouseMove, QPointF(pixel), QPointF(surface.mapToGlobal(pixel)),
+            Qt.NoButton, Qt.NoButton, Qt.NoModifier))
+
+    def map_move(self, x, y):
+        point = self.to_map.transform(QgsPointXY(x, y))
+        pixel = self.canvas.getCoordinateTransform().transform(point.x(), point.y())
+        self.mouse_move(self.canvas.viewport(), QPoint(round(pixel.x()), round(pixel.y())))
+
     def chart_position(self, widget, index):
         plot = widget.canvas
         point = curve_plot_point(widget.plot_data(), plot.plot_bounds(), index,
@@ -243,6 +253,74 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertEqual(profile.heights[profile.selected], 116.0)
         self.assertEqual(widget.selected_elevation_m(), 116.0)
         self.assert_clean_map()
+
+    def test_hover_links_the_curve_and_map_and_clears_on_leaving(self):
+        widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        dialog = self.fixture.dialogs[-1]
+        dialog.body_scroll.ensureWidgetVisible(widget.canvas, 0, 0)
+        self.fixture.app.processEvents()
+        profile = dialog.course_terrain_widget
+        preview = widget._hover
+        bounds = self.canvas.extent()
+        project = self.fixture.project
+        project.setDirty(False)
+
+        self.mouse_move(widget.canvas, self.chart_position(widget, 92))
+        self.wait_for(widget, lambda: preview._layer_id is not None)
+        layer_id = preview._layer_id
+        layer = project.mapLayer(layer_id)
+        self.assertIsNone(widget.selected_elevation_m())
+        self.assertIsNone(widget._selection_task)
+        self.assertIsNotNone(profile._highlight)
+        self.assertTrue(widget.selection_label.isVisible())
+        before = preview.count
+        self.mouse_move(widget.canvas, self.chart_position(widget, 65))
+        self.wait_for(widget, lambda: preview.count is not None and preview.count > before)
+        self.assertEqual(preview._layer_id, layer_id)
+        self.assertIs(project.mapLayer(layer_id), layer)
+        image = layer.renderer().block(1, layer.extent(), layer.width(), layer.height()).image()
+        self.assertEqual(sum(image.pixelColor(x, y).alpha() > 0
+                             for x in range(image.width()) for y in range(image.height())), preview.count)
+
+        QCoreApplication.sendEvent(widget.canvas, QEvent(QEvent.Leave))
+        self.assertIsNone(preview.selection)
+        self.assertIsNone(project.mapLayer(layer_id))
+        self.assertIsNone(profile._highlight)
+        self.assertFalse(widget.selection_label.isVisible())
+
+        self.map_move(500087.5, 4699937.5)
+        self.wait_for(widget, lambda: preview.selection is not None and preview.selection[0] == 113.)
+        self.assertIsNotNone(profile._highlight)
+        self.map_move(500037.5, 4699912.5)
+        self.wait_for(widget, lambda: preview.selection is not None and preview.selection[0] == 116.)
+        self.assertIsNone(widget.selection_state()['selected_index'])
+        self.map_move(500037.5, 4699962.5)  # NoData inside the basin.
+        self.wait_for(widget, lambda: preview.selection is None)
+        self.assertIsNone(profile._marker)
+        self.map_move(500087.5, 4699937.5)
+        self.wait_for(widget, lambda: preview.selection is not None)
+        QCoreApplication.sendEvent(self.canvas.viewport(), QEvent(QEvent.Leave))
+        self.assertIsNone(preview.selection)
+        self.assertFalse(widget.selection_label.isVisible())
+        self.assertFalse(project.isDirty())
+        self.assertEqual(self.canvas.extent(), bounds)
+        self.assertIs(self.canvas.mapTool(), self.pan)
+
+    def test_hover_temporarily_replaces_a_fixed_selection(self):
+        widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        preview = widget._hover
+        widget.select_quantile(81)
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
+        node = self.fixture.project.layerTreeRoot().findLayer(widget._selection_layer.id())
+        fixed = widget.selection_label.text()
+        self.mouse_move(widget.canvas, self.chart_position(widget, 65))
+        self.wait_for(widget, lambda: preview._layer_id is not None)
+        self.assertFalse(node.itemVisibilityChecked())
+        self.assertNotEqual(widget.selection_label.text(), fixed)
+        QCoreApplication.sendEvent(widget.canvas, QEvent(QEvent.Leave))
+        self.assertTrue(node.itemVisibilityChecked())
+        self.assertEqual(widget.selection_label.text(), fixed)
+        self.assertEqual(widget.selection_state()['selected_index'], 81)
 
     def test_free_basin_curve_updates_the_interpolated_course_on_map_and_profile(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')

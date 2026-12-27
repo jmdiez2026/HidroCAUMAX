@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- El **resaltado vinculado al pasar el ratón** actualiza la cota de la curva hipsométrica, el área amarilla del mapa y el tramo del curso principal. La vista previa se retira al salir de la curva o de la cuenca.
+
 - En **Cuenca delineado**, el botón **Vista 3D** de la curva hipsométrica abre el visor avanzado en **Hipsometría**. El menú del botón derecho muestra las dos tablas copiables, copia la gráfica a 2400 px de ancho y exporta las hojas Absoluta y Adimensional con gráficas vinculadas.
 
 - Debajo de **Curva Hipsométrica** de **Cuenca delineado**, **Interpretación IA** abre con la media y mediana de altitud, mínimo, máximo y percentiles 90 y 25. Describe el relieve y la forma adimensional del MDT activo en ambas vistas.

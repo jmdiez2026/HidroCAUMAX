@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.356'
+REVISION = '1.0.357'
 REVIEW_DATE = '27/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -289,7 +289,7 @@ CHAPTERS = [
  ('Hipsometría y curvas de nivel', [
    ('Curva Hipsométrica', 'La curva relaciona la altitud con el área acumulada por encima de esa cota. El eje vertical muestra las cotas mínima y máxima de la cuenca en sus extremos. <b>Adimensional</b> expresa ambas magnitudes de forma relativa. El índice hipsométrico compara la cota media con el rango altitudinal.'),
    ('Interpretación IA', 'Debajo de la gráfica de <b>Cuenca delineado</b> se muestran la media y mediana de altitud, los extremos y los percentiles 90 y 25 del MDT activo. El recuadro explica el desnivel, la integral hipsométrica y el reparto altitudinal. La forma adimensional se interpreta también en la vista con unidades.'),
-   ('Seleccionar una cota', 'Pulsa la curva o una celda válida de la cuenca con <b>Desplazar</b> en QGIS. Las celdas a esa cota o por debajo se marcan en amarillo. En <b>Cuenca delineado</b>, el resumen indica el porcentaje de área por encima, las celdas resaltadas y el abscisado en km. Al pulsar la curva, el tramo violeta llega al primer cruce del curso con la cota. <b>Flujo D8</b> sigue el aporte de las celdas resaltadas.'),
+   ('Resaltado vinculado al pasar el ratón', 'En <b>Cuenca delineado</b>, pasa el puntero por la curva o por la cuenca en QGIS con <b>Desplazar</b>. Se actualizan la cota, el área amarilla y el tramo violeta. La vista previa se retira al salir. Un clic fija la cota. Se marcan las celdas a esa altitud o por debajo. <b>Flujo D8</b> sigue su aporte hasta el cierre.'),
    ('Transparencia y Vista 3D', 'La transparencia aumenta de 0 a 100 % hacia la derecha. En <b>Cuenca delineado</b>, el deslizador y <b>Adimensional</b> siguen a <b>Etiquetas</b>. <b>Vista 3D</b>, dentro de la gráfica, abre Morfología de la cuenca en <b>Hipsometría</b>.'),
    ('Menú de la curva', 'Haz clic con el botón derecho dentro de la gráfica. <b>Tabla de resultados</b> muestra las dos escalas y permite copiar las columnas. <b>Copiar gráfico</b> copia la vista actual a 2400 px de ancho. <b>Exportar XLS</b> guarda las hojas Absoluta y Adimensional, cada una con su tabla y gráfica vinculada. XLS usa Excel o LibreOffice. También puedes guardar en XLSX.'),
    ('Curvas de Nivel, Intervalo y Etiquetas', 'Marca <b>Curvas de Nivel</b> para dibujar las líneas del MDT activo dentro de la divisoria. En <b>Cuenca delineado</b> también se activa <b>Etiquetas</b>. <b>Intervalo</b> fija la equidistancia vertical, de 10 m al abrir el diálogo. Usa las flechas o escribe otro valor. <b>Etiquetas</b> muestra la altitud cada cinco intervalos. Si ninguna de esas cotas cruza la cuenca, se rotula una curva intermedia. Al desmarcar <b>Curvas de Nivel</b> se retiran las líneas. Las curvas y el área resaltada se agrupan en <b>HidroCAUMAX · Hipsometría</b> al principio del árbol de capas de QGIS.'),
@@ -672,9 +672,9 @@ GUIDES = {
     'Hipsometría y curvas de nivel': [
         ('Leer la distribución de alturas',
          'Abre <b>Curva Hipsométrica</b>. El eje horizontal indica cuánto terreno queda por encima de cada cota. El extremo izquierdo corresponde a las cotas altas.',
-         [('hipsometria-interpretacion', 'En <b>Cuenca delineado</b>, abre el menú con el botón derecho para consultar y copiar la tabla, copiar la gráfica o exportar las dos curvas a Excel.'),
+         [('hipsometria-resaltado-vinculado', 'En <b>Cuenca delineado</b>, mueve el puntero sobre la curva o la cuenca. El área resaltada y el tramo del curso principal siguen la cota provisional. Al salir se retira la vista previa.'),
           ('hipsometria-vista-3d', 'Pulsa <b>Vista 3D</b> en la esquina superior derecha de la gráfica. El visor de Morfología se abre en el modo <b>Hipsometría</b> y con el relieve en 3D.')],
-         'La forma de meseta convexa apunta a una cuenca joven. La forma en S indica madurez. Las formas intermedias y las cóncavas con tendencia aluvial se leen como transición. Esta clasificación es orientativa.'),
+         'La forma convexa de meseta apunta a una cuenca joven. La forma en S indica madurez. Una forma cóncava puede indicar transición con tendencia aluvial. En mallas muy grandes, el mapa usa una resolución reducida para la vista previa.'),
     ],
     'Perfil longitudinal y selecciones en el mapa': [
         ('Del cierre a la cabecera del cauce',
