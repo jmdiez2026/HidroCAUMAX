@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- Debajo de **Curva Hipsométrica** de **Cuenca delineado**, **Interpretación IA** abre con la media y mediana de altitud, mínimo, máximo y percentiles 90 y 25. Describe el relieve y la forma adimensional del MDT activo en ambas vistas.
+
 - En **Curva Hipsométrica** de **Cuenca delineado**, los controles se alinean en una fila. **Exportar XLS** queda dentro de la gráfica. Al pulsar una cota, se resaltan en violeta el perfil y el curso principal desde el cierre hasta el primer cruce. Bajo la curva se leen el porcentaje de área por encima, las celdas resaltadas y el abscisado.
 
 - En **Curva Hipsométrica** de **Cuenca delineado**, el campo **Intervalo** tiene un 10 % menos de altura. Al marcar **Curvas de Nivel** se activa **Etiquetas**.

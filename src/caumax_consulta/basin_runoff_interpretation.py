@@ -1,10 +1,8 @@
 """Inline interpretation of the delineated basin's response to rainfall."""
 import json
 
-from qgis.PyQt.QtCore import Qt, QTimer
-from qgis.PyQt.QtWidgets import QGroupBox, QLabel, QVBoxLayout
-
 from .ai_analysis import _number
+from .basin_interpretation_panel import BasinInterpretationPanel
 from .morphology_ai import MorphologyRequest
 from .parameter_schema import BY_KEY, MORPHOLOGY_TABLE_METRICS, format_value
 
@@ -80,85 +78,20 @@ como datos. Usa oraciones breves sin Markdown ni puntos y coma."""
         return _render_sections(parts), parts
 
 
-class BasinRunoffInterpretation(QGroupBox):
+class BasinRunoffInterpretation(BasinInterpretationPanel):
     def __init__(self, parent):
-        super().__init__('Interpretación IA', parent)
-        self.setObjectName('HidroCAUMAXInterpretacionCuenca')
-        self.setStyleSheet('QGroupBox#HidroCAUMAXInterpretacionCuenca { font-weight: bold; }')
-        self.setToolTip('Pollinations interpreta los parámetros de la tabla. La lectura local está disponible sin conexión.')
-        self.answer = QLabel(self)
-        self.answer.setTextFormat(Qt.PlainText)
-        self.answer.setWordWrap(True)
-        self.answer.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.answer.setStyleSheet('QLabel { background: white; color: #17202A; font-weight: normal; '
-                                  'border: 1px solid #C8CDD2; padding: 5px; }')
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(5, 3, 5, 4)
-        layout.addWidget(self.answer)
-        self._request = None
-        self._pending = False
-        self._submit_timer = QTimer(self)
-        self._submit_timer.setSingleShot(True)
-        self._submit_timer.timeout.connect(self._submit)
-        self.reset(None)
+        super().__init__(parent, name='HidroCAUMAXInterpretacionCuenca', request_type=BasinRunoffRequest,
+                         tooltip='Pollinations interpreta los parámetros de la tabla. La lectura local está disponible sin conexión.',
+                         waiting_text='Esperando los parámetros de la cuenca…')
 
     def reset(self, analysis):
-        self.stop()
-        self._values = ({metric.key: _number(analysis.values.get(metric.key)) for metric in MORPHOLOGY_TABLE_METRICS}
-                        if analysis is not None else None)
-        if self._values is not None:
-            self._values['cell_resolution'] = [_number(analysis.cell_width), _number(analysis.cell_height)]
-        self._response = ''
-        self._submitted = False
-        self._render()
-        self._schedule()
-
-    def suspend(self, pending):
-        if self._pending == pending:
+        if analysis is None:
+            self._set_reading()
             return
-        self._pending = pending
-        if pending:
-            if self._request is not None:
-                self._submitted = False
-            self.stop()
-        self._render()
-        self._schedule()
-
-    def _schedule(self):
-        if self._values is not None and not self._pending and not self._submitted:
-            self._submit_timer.start(0)
-
-    def _submit(self):
-        """Send the values and units in the current morphometric table."""
-        if self._values is None or self._pending or self._submitted:
-            return
-        self._submitted = True
-        parameters = [dict(parameter=metric.label, value=self._values[metric.key],
+        values = {metric.key: _number(analysis.values.get(metric.key)) for metric in MORPHOLOGY_TABLE_METRICS}
+        values['cell_resolution'] = [_number(analysis.cell_width), _number(analysis.cell_height)]
+        parameters = [dict(parameter=metric.label, value=values[metric.key],
                            unit='m' if metric.key == 'cell_resolution' else metric.unit)
                       for metric in MORPHOLOGY_TABLE_METRICS]
         summary = json.dumps(dict(parameters=parameters), ensure_ascii=False, allow_nan=False)
-        self._request = BasinRunoffRequest(self, dict(purpose='basin_runoff', summary=summary))
-        self._request.finished.connect(self._finished)
-
-    def _render(self):
-        if self._values is None:
-            self.answer.setText('Esperando los parámetros de la cuenca…')
-        elif self._pending:
-            self.answer.setText('Actualizando la interpretación con la cuenca activa…')
-        else:
-            self.answer.setText(self._response or 'Lectura local · ' + _local_reading(self._values))
-
-    def _finished(self):
-        if self.sender() is not self._request:
-            return
-        request, self._request = self._request, None
-        self._response = request.result_text
-        request.deleteLater()
-        self._render()
-
-    def stop(self):
-        self._submit_timer.stop()
-        request, self._request = self._request, None
-        if request is not None:
-            request.cancel()
-            request.deleteLater()
+        self._set_reading(dict(purpose='basin_runoff', summary=summary), 'Lectura local · ' + _local_reading(values))

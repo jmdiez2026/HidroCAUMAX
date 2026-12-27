@@ -128,6 +128,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
 
     def check_chart_and_map(self, source_kind, title):
         widget = self.open_dialog(source_kind, title)
+        self.assertIsNone(self.fixture.dialogs[-1].hypsometry_interpretation)
         self.assertEqual(self.analysis.diagnostics['dem_missing_cells'], 1)
         curve = self.analysis.diagnostics['hypsometric_curve']
 
@@ -245,7 +246,11 @@ class HypsometryMapLinkTests(unittest.TestCase):
 
     def test_free_basin_curve_updates_the_interpolated_course_on_map_and_profile(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')
-        profile = self.fixture.dialogs[-1].course_terrain_widget
+        dialog = self.fixture.dialogs[-1]
+        profile = dialog.course_terrain_widget
+        reading = dialog.hypsometry_interpretation.answer.text()
+        self.assertFalse(widget.is_dimensionless())
+        self.assertIn('Curva adimensional', reading)
         start, end = profile.rows
         bounds = self.canvas.extent()
         curve = self.analysis.diagnostics['hypsometric_curve']
@@ -274,6 +279,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
             self.assertEqual(widget.selection_label.text(), expected.replace('.', ','))
             widget.set_dimensionless(True)
             self.assertEqual(widget.selection_label.text(), expected.replace('.', ','))
+            self.assertEqual(dialog.hypsometry_interpretation.answer.text(), reading)
         self.assertLess(lengths[0], lengths[1])
         self.assertEqual(self.canvas.extent(), bounds)
         self.assertIs(self.canvas.mapTool(), self.pan)

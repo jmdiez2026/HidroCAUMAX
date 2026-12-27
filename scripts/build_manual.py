@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.354'
+REVISION = '1.0.355'
 REVIEW_DATE = '27/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -288,6 +288,7 @@ CHAPTERS = [
  ]),
  ('Hipsometría y curvas de nivel', [
    ('Curva Hipsométrica', 'La curva relaciona la altitud con el área acumulada por encima de esa cota. El eje vertical muestra las cotas mínima y máxima de la cuenca en sus extremos. <b>Adimensional</b> expresa ambas magnitudes de forma relativa. El índice hipsométrico compara la cota media con el rango altitudinal.'),
+   ('Interpretación IA', 'Debajo de la gráfica de <b>Cuenca delineado</b> se muestran la media y mediana de altitud, los extremos y los percentiles 90 y 25 del MDT activo. El recuadro explica el desnivel, la integral hipsométrica y el reparto altitudinal. La forma adimensional se interpreta también en la vista con unidades.'),
    ('Seleccionar una cota', 'Haz clic en la curva o en una celda válida del MDT dentro de la cuenca con la herramienta Desplazar de QGIS. La llamada en la gráfica indica la altitud y el área. En <b>Cuenca delineado</b>, debajo se leen el porcentaje de área por encima, el número de celdas resaltadas y el abscisado del curso principal.'),
    ('Enlace con el perfil longitudinal', 'Al pulsar la curva en <b>Cuenca delineado</b>, el curso principal se marca en violeta desde el cierre hasta el primer cruce del perfil con la cota. El abscisado se expresa en km. Las celdas a esa cota o por debajo se muestran en amarillo. <b>Flujo D8</b> sigue sus aportes hasta el cierre.'),
    ('Transparencia y exportación', 'La transparencia aumenta de 0 a 100 % hacia la derecha. En <b>Cuenca delineado</b>, el deslizador y <b>Adimensional</b> siguen a <b>Etiquetas</b>. <b>Exportar XLS</b> está dentro de la esquina superior derecha de la gráfica.'),
@@ -671,9 +672,9 @@ GUIDES = {
     'Hipsometría y curvas de nivel': [
         ('Leer la distribución de alturas',
          'Abre <b>Curva Hipsométrica</b>. El eje horizontal indica cuánto terreno queda por encima de cada cota. El extremo izquierdo corresponde a las cotas altas.',
-         [('hipsometria-curso-libre', 'En <b>Cuenca delineado</b>, pulsa una cota. El tramo violeta une el cierre con el punto de esa altitud en el perfil y en el mapa. Lee la distancia desde el cierre debajo de la curva.'),
-          ('mdt-03-curva-adimensional', 'Marca <b>Adimensional</b>. Ahora el eje horizontal expresa la fracción del área total y el vertical, la posición dentro del desnivel de la cuenca.')],
-         'La vista adimensional permite comparar cuencas de distinto tamaño y desnivel. En una misma cuenca, el índice hipsométrico se conserva al alternar las vistas.'),
+         [('hipsometria-interpretacion', 'En <b>Cuenca delineado</b>, <b>Interpretación IA</b> resume las cotas y describe la forma adimensional con cualquier escala de la gráfica.'),
+          ('hipsometria-curso-libre', 'Al pulsar una cota, el tramo violeta une el cierre con esa altitud en el perfil y en el mapa. Lee el abscisado bajo la curva.')],
+         'La forma de meseta convexa apunta a una cuenca joven. La forma en S indica madurez. Las formas intermedias y las cóncavas con tendencia aluvial se leen como transición. Esta clasificación es orientativa.'),
     ],
     'Perfil longitudinal y selecciones en el mapa': [
         ('Del cierre a la cabecera del cauce',

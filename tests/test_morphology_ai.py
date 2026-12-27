@@ -14,6 +14,8 @@ from test_ai_analysis import FakeManager, FakeReply, response
 from caumax_consulta import ai_analysis, morphology_ai
 from caumax_consulta.basin_morphology import _distribution
 from caumax_consulta.basin_runoff_interpretation import BasinRunoffInterpretation
+from caumax_consulta.hypsometry_data import build_hypsometric_curve
+from caumax_consulta.hypsometry_interpretation import HypsometryInterpretation, _shape_reading
 from caumax_consulta.morphology_ai import MorphologyAI, summary
 from caumax_consulta.pfafstetter import METRICS, MODE, Official
 
@@ -109,6 +111,66 @@ class MorphologyAITests(unittest.TestCase):
         self.manager.reply.finished.emit()
         self.assertIn('Coincidencia de aportes', panel.answer.text())
         self.assertNotIn('Lectura local', panel.answer.text())
+
+    def test_hypsometry_reads_ordered_altitudes_and_rejects_recommended_checks(self):
+        panel = HypsometryInterpretation(self.d)
+        self.addCleanup(panel.stop)
+        analysis = SimpleNamespace(
+            values=dict(zmin_m=502., zmax_m=1802., zmean_m=980.4, zmedian_m=960., hypsometric=.368),
+            diagnostics=dict(hypsometric_curve=dict(
+                fraction=[0., .1, .25, .5, .75, 1.], elevation_m=[1802., 1356., 1204., 960., 737., 502.],
+                area_km2=59.97, valid_count=95947), source='SECRET'), dem_path='SECRET.tif')
+        panel.reset(analysis)
+        local_text = panel.answer.text()
+        self.assertTrue(local_text.startswith(
+            'Altitud media 980,4 m · Altitud mediana 960 m · Mínimo 502 m · Máximo 1802 m'
+            ' · Percentil 90 1356 m · Percentil 25 737 m'))
+        self.assertIn('El rango de elevaciones es de 1300 m, de 502 m a 1802 m.', local_text)
+        self.assertIn('La integral hipsométrica es 0,368.', local_text)
+        self.assertIn('Cuenca de transición con tendencia aluvial', local_text)
+        self.wait(lambda: len(self.manager.requests) == 1)
+        payload = json.loads(self.manager.requests[0][1])
+        summary = json.loads(payload['messages'][1]['content'])
+        self.assertEqual(summary['altitudes_m']['p25'], 737.)
+        self.assertNotIn('SECRET', json.dumps(payload))
+        self.manager.reply.buffer.extend(response(json.dumps(dict(
+            interpretacion='Comprobación recomendada: verificar la consistencia del percentil.'))))
+        self.manager.reply.finished.emit()
+        self.assertEqual(panel.answer.text(), local_text)
+
+        self.manager.reply = FakeReply()
+        ai_analysis._NEXT_REQUEST_AT = 0.
+        panel.reset(analysis)
+        self.wait(lambda: len(self.manager.requests) == 2)
+        self.manager.reply.buffer.extend(response(json.dumps(dict(
+            interpretacion='Las cotas medias y bajas reúnen una parte importante de la superficie.'))))
+        self.manager.reply.finished.emit()
+        self.assertIn('Las cotas medias y bajas', panel.answer.text())
+        self.assertTrue(panel.answer.text().startswith('Altitud media 980,4 m · Altitud mediana 960 m'))
+        self.assertIn('Cuenca de transición con tendencia aluvial', panel.answer.text())
+
+    def test_hypsometry_shapes_and_flat_or_older_analyses(self):
+        fractions = (0., .25, .75, 1.)
+        for heights, label in (
+                ((1., .86, .37, 0.), 'Cuenca joven'),
+                ((1., .53, .21, 0.), 'Cuenca madura'),
+                ((1., .50, .15, 0.), 'Cuenca de transición con tendencia aluvial'),
+                ((1., .75, .25, 0.), 'Cuenca de transición.')):
+            with self.subTest(label=label):
+                self.assertTrue(_shape_reading(fractions, heights).startswith(label))
+
+        panel = HypsometryInterpretation(self.d)
+        self.addCleanup(panel.stop)
+        values = dict(zmin_m=-2.5, zmax_m=-2.5, zmean_m=-2.5, zmedian_m=None, hypsometric=None)
+        flat = build_hypsometric_curve([-2.5] * 4, .0025)
+        panel.reset(SimpleNamespace(values=values, diagnostics={'hypsometric_curve': flat}))
+        self.assertIn('Altitud mediana -2,5 m', panel.answer.text())
+        self.assertIn('Percentil 90 -2,5 m · Percentil 25 -2,5 m', panel.answer.text())
+        self.assertIn('El desnivel es cero', panel.answer.text())
+        panel.reset(SimpleNamespace(values=dict(values, zmax_m=8), diagnostics={}))
+        self.assertIn('Percentil 90 — · Percentil 25 —', panel.answer.text())
+        self.assertIn('La distribución adimensional está pendiente de cálculo.', panel.answer.text())
+        self.assertFalse(panel._submit_timer.isActive())
 
     def test_summaries_exclude_coordinates_and_private_details(self):
         d = self.d

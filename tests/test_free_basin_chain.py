@@ -177,6 +177,11 @@ class FreeBasinChain(unittest.TestCase):
         layout = dialog.table.parentWidget().layout()
         self.assertEqual(interpretation.title(), 'Interpretación IA')
         self.assertIs(layout.itemAt(layout.indexOf(dialog.table) + 1).widget(), interpretation)
+        hypsometry = dialog.hypsometry_interpretation
+        self.assertEqual(hypsometry.title(), 'Interpretación IA')
+        self.assertIs(layout.itemAt(layout.indexOf(dialog.hypsometry_widget) + 1).widget(), hypsometry)
+        self.assertIn('Percentil 90', hypsometry.answer.text())
+        self.assertIn('Curva adimensional', hypsometry.answer.text())
         rasters = dialog.terrain_raster_panel
         self.assertLess(layout.indexOf(interpretation), layout.indexOf(dialog.course_terrain_widget))
         self.assertIs(layout.itemAt(layout.indexOf(dialog.course_terrain_widget) + 1).widget(), rasters)
@@ -195,6 +200,7 @@ class FreeBasinChain(unittest.TestCase):
                 tabs.setCurrentIndex(index)
                 self.assertEqual(dialog.morphology_group.isVisible(), index == 0)
                 self.assertEqual(interpretation.isVisible(), index == 0)
+                self.assertEqual(hypsometry.isVisible(), index == 0)
                 self.assertEqual(hydrology.rainfall_group.isVisible(), index == 1)
                 self.assertEqual(hydrology.p0_group.isVisible(), index == 2)
                 self.assertEqual(dialog._agroclimate_controller.widget.isVisible(), index == 3)
