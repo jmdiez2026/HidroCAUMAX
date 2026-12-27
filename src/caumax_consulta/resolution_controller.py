@@ -1046,7 +1046,9 @@ class ResolutionController(QObject):
             data=task.payload
             if self.free_basin and 'network' in data:
                 from .supervised_outlet_dialog import choose_outlet
-                point = choose_outlet(data['network'], self.parent())
+                parent = self.parent()
+                point = choose_outlet(data['network'], parent,
+                                      progress_bar=getattr(parent, 'resolution_progress', None))
                 if self._disposed or task.generation != self._generation:
                     return
                 if point is None:

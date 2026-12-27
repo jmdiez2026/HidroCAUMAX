@@ -119,12 +119,20 @@ class CompactLayoutTests(unittest.TestCase):
         self.assertIsNone(dialog.clear_delineation_button)
         self.assertIsNone(dialog.d8_open_button)
         scroll = dialog._resolution_actions_scroll
+        table = dialog.table
+        self.assertEqual([table.horizontalHeaderItem(i).text() for i in range(table.columnCount())],
+                         ['Parámetro', 'Valor'])
+        self.assertFalse(table.wordWrap())
         for width in (529, 380):
             with self.subTest(width=width):
                 dialog.resize(width, 720)
                 QTest.qWait(100)
                 dialog._fit_rows()
                 self.fixture.app.processEvents()
+                names = [table.item(row, 0).text() for row in range(table.rowCount())]
+                self.assertGreater(table.columnWidth(0),
+                                   max(table.fontMetrics().horizontalAdvance(name) for name in names))
+                self.assertEqual(len({table.rowHeight(row) for row in range(table.rowCount())}), 1)
                 self.assertEqual(len({button.y() for button in buttons}), 1)
                 self.assertEqual(len({button.height() for button in buttons}), 1)
                 for left, right in zip(buttons, buttons[1:]):

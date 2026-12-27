@@ -7,9 +7,12 @@ from unittest.mock import patch
 import numpy as np
 from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsPointXY
 from qgis.gui import QgsMapCanvas
+from qgis.PyQt.QtCore import QPoint, QSize
 from qgis.PyQt.QtGui import QPalette
-from qgis.PyQt.QtWidgets import QDialog, QMainWindow
+from qgis.PyQt.QtWidgets import QDialog, QMainWindow, QProgressBar
 
+from caumax_consulta.basin_dialog import BLUE_BUTTON_STYLE
+from caumax_consulta.native_dialog_resize import _visible_frame
 from caumax_consulta.supervised_outlet import Network, PreviewOutlet, initial_outlet, network_at, validate_basin
 from caumax_consulta.supervised_outlet_dialog import OutletReviewDialog
 
@@ -48,11 +51,32 @@ class SupervisedOutletTests(unittest.TestCase):
         self.assertEqual(len(net.upstream(net.proposed)), 2)
         window = QMainWindow()
         window.canvas = QgsMapCanvas(window)
+        window.setCentralWidget(window.canvas)
+        window.setStyleSheet(BLUE_BUTTON_STYLE)
+        window.resize(750, 520)
+        window.move(0, 0)
+        progress = QProgressBar(window.canvas)
+        progress.setGeometry(565, 50, 165, 20)
+        progress.setValue(67)
+        window.show()
+        self.app.processEvents()
         self.addCleanup(window.close)
-        dialog = OutletReviewDialog(net, window)
+        dialog = OutletReviewDialog(net, window, progress_bar=progress)
         self.addCleanup(dialog.close)
         dialog.show()
         self.app.processEvents()
+        frame = _visible_frame(dialog)
+        right = min(window.screen().availableGeometry().right(), _visible_frame(window).right())
+        self.assertEqual(frame.size(), QSize(615, 376))
+        self.assertEqual(frame.right(), right)
+        self.assertEqual(frame.top(), progress.mapToGlobal(QPoint(0, progress.height())).y())
+        row = dialog.layout().itemAt(dialog.layout().count()-1).layout()
+        buttons = [row.itemAt(index).widget() for index in range(row.count())]
+        self.assertEqual({button.height() for button in buttons}, {dialog.confirm.sizeHint().height()})
+        self.assertEqual(len({button.y() for button in buttons}), 1)
+        edges = dialog._hidrocaumax_edge_resize.handles
+        self.assertEqual(len(edges), 8)
+        self.assertTrue(all(handle.isVisible() for handle in edges.values()))
         self.assertTrue(dialog.branch.isVisible())
         dialog.branch.setCurrentIndex(1)
         dialog.up.click()
@@ -126,7 +150,7 @@ class SupervisedOutletTests(unittest.TestCase):
 
         layout = dialog.layout()
         row = layout.itemAt(layout.count()-1).layout()
-        buttons = [row.itemAt(index).widget() for index in range(1, row.count())]
+        buttons = [row.itemAt(index).widget() for index in range(row.count())]
         self.assertEqual([button.text() for button in buttons],
                          ['Aguas arriba', 'Aguas abajo', 'Volver a la propuesta', 'Aceptar cierre', 'Cancelar'])
         self.assertTrue(all(not button.icon().isNull() for button in buttons))

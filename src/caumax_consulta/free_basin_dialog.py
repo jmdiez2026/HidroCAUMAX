@@ -1078,7 +1078,7 @@ class FreeBasinDialog(QDialog):
         if self.analysis_button is not None:
             self.analysis_button.setEnabled(self._analysis_available and not busy and not self.busy)
         self.cancel_button.setEnabled(busy)
-        self.progress.setVisible(busy)
+        self.progress.setVisible(busy or self._supervised_review is not None)
 
     def _start(self, point, *, suggest_outlet=True, review=None, resume=None):
         x, y = float(point.x()), float(point.y())
@@ -1188,12 +1188,19 @@ class FreeBasinDialog(QDialog):
         from .supervised_outlet_dialog import OutletReviewDialog, choose_outlet
 
         if not self.project_canvas:
-            self._resume_network(task, choose_outlet(task.network, self))
+            self.progress.show()
+            try:
+                chosen = choose_outlet(task.network, self, progress_bar=self.progress)
+            finally:
+                self.progress.hide()
+            self._resume_network(task, chosen)
             return
-        dialog = OutletReviewDialog(task.network, self, project_map=self.canvas)
+        dialog = OutletReviewDialog(task.network, self, project_map=self.canvas,
+                                    progress_bar=self.progress)
         self._supervised_review = dialog
         self._busy(False)
         self._set_status('Revisa la propuesta de cierre sobre el mapa de QGIS.')
+        self._align_project_dialog()
         dialog.finished.connect(lambda code: self._network_review_finished(task, dialog, code))
         dialog.show()
         dialog.raise_()

@@ -159,6 +159,8 @@ def summary(d, *, include_selection=True):
 
 
 class MorphologyRequest(InterpretationRequest):
+    system_prompt = _PROMPT
+
     def __init__(self, parent, context):
         super().__init__(parent, context)
         self.rate_limited = False
@@ -190,7 +192,7 @@ class MorphologyRequest(InterpretationRequest):
     def _payload(self):
         return dict(model=MODEL, stream=False, temperature=0.2, max_tokens=900,
                     reasoning_effort='low', response_format={'type': 'json_object'}, private=True,
-                    messages=[dict(role='system', content=_PROMPT),
+                    messages=[dict(role='system', content=self.system_prompt),
                               dict(role='user', content=self.context['summary'])])
 
     def _interpret(self, content, truncated):

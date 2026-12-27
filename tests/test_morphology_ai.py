@@ -13,6 +13,7 @@ from qgis.PyQt.QtWidgets import QCheckBox, QComboBox, QDialog, QVBoxLayout, QWid
 from test_ai_analysis import FakeManager, FakeReply, response
 from caumax_consulta import ai_analysis, morphology_ai
 from caumax_consulta.basin_morphology import _distribution
+from caumax_consulta.basin_runoff_interpretation import BasinRunoffInterpretation
 from caumax_consulta.morphology_ai import MorphologyAI, summary
 from caumax_consulta.pfafstetter import METRICS, MODE, Official
 
@@ -74,6 +75,39 @@ class MorphologyAITests(unittest.TestCase):
                 return
             QTest.qWait(10)
         self.fail(self.ai.status.text())
+
+    def test_runoff_uses_current_basin_metrics_and_discards_late_answers(self):
+        panel = BasinRunoffInterpretation(self.d)
+        self.addCleanup(panel.stop)
+        first = SimpleNamespace(values=dict(area_km2=60.68, elongation_ratio=.61, tc_h=4.32),
+                                cell_width=100., cell_height=100., dem_path='/private/SECRET.tif')
+        panel.reset(first)
+        terrain = 'Pendiente media de 30,1 %.'
+        panel.complete(terrain)
+        self.wait(lambda: len(self.manager.requests) == 1)
+        payload = json.loads(self.manager.requests[0][1])
+        summary = json.loads(payload['messages'][1]['content'])
+        self.assertIn(dict(parameter='Área de la cuenca', value=60.68, unit='km²'), summary['parameters'])
+        self.assertEqual(summary['terrain'], terrain)
+        self.assertNotIn('SECRET', json.dumps(payload))
+        self.assertIn('Lluvias intensas', panel.answer.text())
+
+        reply = self.manager.reply
+        current = SimpleNamespace(values=dict(area_km2=59.82, tc_h=4.2), cell_width=2., cell_height=2.)
+        panel.reset(current)
+        self.assertTrue(reply.aborted)
+        reply.finished.emit()
+        self.assertNotIn(terrain, panel.answer.text())
+        self.manager.reply = FakeReply()
+        ai_analysis._NEXT_REQUEST_AT = 0.
+        panel.complete('')
+        self.wait(lambda: len(self.manager.requests) == 2)
+        self.manager.reply.buffer.extend(response(json.dumps(dict(
+            conjunto='Relación entre forma y recorrido.', lluvias_pequenas='Aportes cercanos al cauce.',
+            lluvias_intensas='Coincidencia de aportes en el cierre.'))))
+        self.manager.reply.finished.emit()
+        self.assertIn('Coincidencia de aportes', panel.answer.text())
+        self.assertNotIn('Lectura local', panel.answer.text())
 
     def test_summaries_exclude_coordinates_and_private_details(self):
         d = self.d

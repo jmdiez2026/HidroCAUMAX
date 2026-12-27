@@ -480,6 +480,7 @@ class ProjectMapPickerTests(unittest.TestCase):
         task = SimpleNamespace(x=network.original[0], y=network.original[1], network=network,
                                session=ReviewSession(), isCanceled=lambda: False)
         d._task = task
+        d.progress.setValue(67)
         d._set_tool(d._pan_tool)
         original = self.canvas.extent()
         d._completed(task, False)
@@ -489,6 +490,8 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.assertFalse(review.findChildren(QgsMapCanvas))
         self.assertFalse(review.isModal())
         self.assertFalse(d.methods.isEnabled())
+        self.assertTrue(d.progress.isVisible())
+        self.assertEqual(d.progress.value(), 67)
         self.assertEqual(review.marker_outlet.center(), self.to_view.transform(QgsPointXY(*start)))
         review.branch.setCurrentIndex(0)
         review.up.click()
@@ -505,6 +508,7 @@ class ProjectMapPickerTests(unittest.TestCase):
         self.assertIsNone(d._supervised_review)
         self.assertIsNone(review.streams.scene())
         self.assertTrue(d.methods.isEnabled())
+        self.assertTrue(d.progress.isHidden())
 
     def test_official_outlet_review_draws_and_cleans_graphics_on_main_map(self):
         d = self.dialog

@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.349'
+REVISION = '1.0.350'
 REVIEW_DATE = '27/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -852,17 +852,28 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('<b>Esc</b> activa <b>Desplazar</b> y <b>Borrar</b> prepara otro cierre. Con una cuenca delineada, <b>Análisis Cuenca</b> reabre el análisis tras pulsar <b>Cerrar</b>. <b>SHP de puntos</b> marca el cierre temporalmente.'),
     Image(str(FIGURES / 'cierre-libre-qgis.png'), width=225, height=225*904/1536),
     para('2. Revisa el cauce y confirma', 'h2'),
-    para('Si el clic cae en una celda lateral, el D8 busca un cauce cercano con mayor aporte. La línea amarilla une el clic y el cierre. Ajusta con <b>Aguas arriba</b> o <b>Aguas abajo</b> y pulsa <b>Aceptar cierre</b>.'),
+    para('Desde una celda lateral, el D8 busca un cauce con mayor aporte. <b>Revisar cierre</b> abre bajo la barra de avance, a la derecha. Arrastra sus bordes o esquinas para redimensionar. La línea amarilla une el clic y el cierre. Ajusta con <b>Aguas arriba</b> o <b>Aguas abajo</b> y pulsa <b>Aceptar cierre</b>.'),
     para('3. Cambia la resolución en Análisis de cuenca', 'h2'),
     para('Elige <b>500x500m, 100x100m, 25x25m, 5x5m o 2x2m</b>, o <b>200x200m</b> si partes de MDT500. Los 100 m promedian <b>4 × 4</b> celdas del MDT25. El refinado exige al menos ocho celdas. A 25 m, una ventana fina requiere cobertura completa y un solape del 90 % de ambas divisorias.'),
     para('En <b>MDT de base</b>, <b>Cuencas pequeñas, a partir de MDT05</b> calcula el D8 con cotas nativas de 5 m. Pulsa <b>i</b> para comparar métodos en la guía compacta.'),
     para('En QGIS se muestran la divisoria y el curso principal del MDT activo.'),
 ]))
-ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
-    para('<b>Análisis de cuenca</b> sustituye a <b>Cuenca delineado</b> hasta la barra de tareas. En <b>Suavizado divisoria</b>, ajusta la <b>Transparencia</b> a la derecha de <b>Contorno</b>. Consulta el área y el perímetro en <b>Morfometría</b>. Cambiar el MDT actualiza la divisoria y el curso principal, incluido su tramo del 10 al 85 %.'),
-    Image(str(FIGURES / 'caudal-cierre-libre.png'), width=310, height=310 * 745 / 740),
+closing_analysis_notes = [
+    para('Debajo de la tabla, <b>Interpretación IA</b> relaciona relieve, forma y tiempos de respuesta ante lluvias pequeñas e intensas. Se actualiza con la cuenca activa y ofrece una lectura local durante la consulta a Pollinations. Siguen los controles de <b>Rásteres Morfología y Drenaje</b>.'),
     para('La fila reúne <b>Nuevo cierre</b>, <b>Guardar cierre</b>, <b>Guardar divisoria</b>, <b>Flujo D8</b> y <b>Vista 3D</b>. <b>Nuevo cierre</b> limpia el delineado y abre el selector. Allí puedes usar <b>Borrar</b>. Se conservan las exportaciones y las capas compartidas.'),
     para('En <b>Módulos HidroCAUMAX</b>, un cierre en la red negra de CAUMAX (10–50 km²) habilita <b>Método racional</b> si la divisoria activa es inferior a 50 km². En la red violeta (>50 km²), pulsa <b>Capas de máximos</b> para consultar el SNCZI y recorrer el perfil del cauce. Fuera de la red, ambos botones quedan desactivados.'),
+]
+closing_analysis_view = Table([[
+    Image(str(FIGURES / 'caudal-cierre-libre.png'), width=270, height=270 * 1020 / 740),
+    closing_analysis_notes,
+]], colWidths=(276, 207))
+closing_analysis_view.setStyle(TableStyle([
+    ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+    ('LEFTPADDING', (0, 0), (0, 0), 0),
+]))
+ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
+    para('<b>Análisis de cuenca</b> sustituye a <b>Cuenca delineado</b> hasta la barra de tareas. En <b>Suavizado divisoria</b>, ajusta la <b>Transparencia</b> junto a <b>Contorno</b>. <b>Morfometría</b> muestra <b>Parámetro</b> y <b>Valor</b>, con una línea por parámetro. Cambiar el MDT actualiza la divisoria y el curso principal, incluido su tramo del 10 al 85 %.'),
+    closing_analysis_view,
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
 ]))

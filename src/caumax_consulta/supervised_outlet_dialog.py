@@ -5,14 +5,18 @@ from pathlib import Path
 from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException,
                        QgsGeometry, QgsPointXY, QgsProject, QgsRectangle, QgsWkbTypes)
 from qgis.gui import QgsMapCanvas, QgsMapToolPan, QgsRubberBand, QgsVertexMarker
-from qgis.PyQt.QtCore import QSize, Qt
-from qgis.PyQt.QtGui import QColor, QIcon
-from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel,
+from qgis.PyQt.QtCore import QPoint, QSize, Qt, QTimer
+from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtWidgets import (QApplication, QComboBox, QDialog, QHBoxLayout, QLabel,
                                  QPushButton, QVBoxLayout)
 
+from .dialog_edge_resize import install_dialog_edge_resize
 from .native_decimal import format_decimal
+from .native_dialog_resize import _visible_frame
+from .resolution_action_style import style_resolution_action
 
 ICONS = Path(__file__).parent / 'assets' / 'outlet'
+REVIEW_FRAME_SIZE = QSize(615, 376)
 
 
 def _legend_symbol(name, width=16):
@@ -21,21 +25,24 @@ def _legend_symbol(name, width=16):
 
 
 class OutletReviewDialog(QDialog):
-    def __init__(self, network, parent, *, project_map=None):
+    def __init__(self, network, parent, *, project_map=None, progress_bar=None):
         super().__init__(parent)
         self.network = network
         self.crs = QgsCoordinateReferenceSystem.fromWkt(network.wkt)
         self._owns_canvas = project_map is None
+        self._progress_bar = progress_bar
+        self._initial_placement_done = False
         self._disposed = False
         self.setWindowTitle(f'HidroCAUMAX · Revisar cierre · MDT {format_decimal(network.step)} m')
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 10, 12, 8)
         key = QLabel(f'Cruz roja {_legend_symbol("start")} · Punto de partida&nbsp;&nbsp;&nbsp;&nbsp;'
                      f'Línea azul {_legend_symbol("streams", 21)} · Red D8&nbsp;&nbsp;&nbsp;&nbsp;'
                      f'Círculo naranja {_legend_symbol("outlet")} · Cierre propuesto', self)
         key.setWordWrap(True)
         layout.addWidget(key)
         if self._owns_canvas:
-            self.resize(800, 600)
+            self.resize(REVIEW_FRAME_SIZE)
             self.canvas = QgsMapCanvas(self)
             self.canvas.setCanvasColor(QColor('#edf4f7'))
             self.canvas.setDestinationCrs(self.crs)
@@ -64,10 +71,10 @@ class OutletReviewDialog(QDialog):
             self.info.setToolTip('La primera área corresponde al cierre propuesto con el MDT activo. '
                                  'La segunda procede de la delimitación de referencia.')
         layout.addWidget(self.info)
+        self.branch = QComboBox(self)
+        layout.addWidget(self.branch, 0, Qt.AlignLeft)
         row = QHBoxLayout()
         layout.addLayout(row)
-        self.branch = QComboBox(self)
-        row.addWidget(self.branch)
         self.up = QPushButton('Aguas arriba', self)
         self.down = QPushButton('Aguas abajo', self)
         self.reset = QPushButton('Volver a la propuesta', self)
@@ -76,9 +83,10 @@ class OutletReviewDialog(QDialog):
         actions = ((self.up, 'up'), (self.down, 'down'), (self.reset, 'reset'),
                    (self.confirm, 'accept'), (cancel, 'cancel'))
         for button, icon in actions:
-            button.setIcon(QIcon(str(ICONS / f'review-{icon}.svg')))
+            style_resolution_action(button, f'outlet/review-{icon}.svg')
             button.setIconSize(QSize(16, 16))
             button.setAutoDefault(False)
+            row.addWidget(button)
         self.confirm.setStyleSheet(
             'QPushButton { background-color: #d7efdb; color: #174e34; border: 1px solid #78ad85; '
             'border-radius: 3px; padding: 2px 6px; } '
@@ -88,8 +96,8 @@ class OutletReviewDialog(QDialog):
             'QPushButton:disabled { background-color: #eef1ee; color: #707d73; border-color: #cdd7cf; }')
         action_height = self.confirm.sizeHint().height()
         for button, _ in actions:
+            button.ensurePolished()
             button.setFixedHeight(action_height)
-            row.addWidget(button)
         self.up.clicked.connect(lambda: self.move_to(self.branch.currentData()))
         self.down.clicked.connect(lambda: self.move_to(network.downstream[self.point]))
         self.reset.clicked.connect(lambda: self.move_to(network.proposed))
@@ -108,7 +116,40 @@ class OutletReviewDialog(QDialog):
             width = min(natural_width, self.screen().availableGeometry().width() - 24)
             self.resize(width, layout.totalHeightForWidth(width))
             self.canvas.destinationCrsChanged.connect(self._redraw)
+        install_dialog_edge_resize(self)
         self.finished.connect(self.dispose)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._initial_placement_done:
+            QTimer.singleShot(0, self._place_initial_frame)
+
+    def _place_initial_frame(self):
+        """Place the visible frame below the progress bar on its first show."""
+        if self._disposed or self._initial_placement_done or not self.isVisible():
+            return
+        self._initial_placement_done = True
+        parent = self.parentWidget() or self
+        iface = getattr(parent, 'iface', None)
+        owner = (iface.mainWindow() if iface is not None else None) or parent
+        right = _visible_frame(owner).right()
+        bar = self._progress_bar
+        top = (bar.mapToGlobal(QPoint(0, bar.height())).y() if bar is not None and bar.isVisible()
+               else parent.mapToGlobal(QPoint()).y())
+        screen = QApplication.screenAt(QPoint(right, top)) or self.screen()
+        work = screen.availableGeometry()
+        top = max(work.top(), top)
+        frame = _visible_frame(self)
+        decoration = frame.size() - self.size()
+        minimum = self.minimumSize() + decoration
+        preferred = REVIEW_FRAME_SIZE if self._owns_canvas else frame.size()
+        space = QSize(work.width(), max(minimum.height(), work.bottom() + 1 - top))
+        size = preferred.boundedTo(space).expandedTo(minimum) - decoration
+        self.resize(size)
+        frame = _visible_frame(self)
+        origin = QPoint(max(work.left(), min(work.right(), right) + 1 - frame.width()),
+                        max(work.top(), min(top, work.bottom() + 1 - frame.height())))
+        self.move(self.pos() + origin - frame.topLeft())
 
     def marker(self, color, icon, size):
         marker = QgsVertexMarker(self.canvas)
@@ -193,8 +234,8 @@ class OutletReviewDialog(QDialog):
             self.canvas.scene().removeItem(item)
 
 
-def choose_outlet(network, parent):
-    dialog = OutletReviewDialog(network, parent)
+def choose_outlet(network, parent, *, progress_bar=None):
+    dialog = OutletReviewDialog(network, parent, progress_bar=progress_bar)
     try:
         return dialog.point if dialog.exec_() == QDialog.Accepted else None
     finally:

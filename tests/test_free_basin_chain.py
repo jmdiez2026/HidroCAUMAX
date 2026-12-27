@@ -172,6 +172,13 @@ class FreeBasinChain(unittest.TestCase):
 
     def _check_free_tabs(self, dialog):
         tabs = dialog.analysis_tabs
+        interpretation = dialog.runoff_interpretation
+        layout = dialog.table.parentWidget().layout()
+        self.assertEqual(interpretation.title(), 'Interpretación IA')
+        self.assertIs(layout.itemAt(layout.indexOf(dialog.table) + 1).widget(), interpretation)
+        self.assertIs(layout.itemAt(layout.indexOf(interpretation) + 1).widget(), dialog.terrain_raster_panel)
+        self.assertIn('Lluvias pequeñas', interpretation.answer.text())
+        self.assertIn('Lluvias intensas', interpretation.answer.text())
         self.assertEqual([tabs.tabText(i) for i in range(tabs.count())],
                          ['Morfometría', 'Lluvias Máximas (Pd-T)', 'Umbral Po', 'Agroclimático'])
         self.assertTrue(all(tabs.isTabVisible(i) for i in range(tabs.count())))
@@ -182,6 +189,7 @@ class FreeBasinChain(unittest.TestCase):
             for index in (0, 1, 2, 3, 0):
                 tabs.setCurrentIndex(index)
                 self.assertEqual(dialog.morphology_group.isVisible(), index == 0)
+                self.assertEqual(interpretation.isVisible(), index == 0)
                 self.assertEqual(hydrology.rainfall_group.isVisible(), index == 1)
                 self.assertEqual(hydrology.p0_group.isVisible(), index == 2)
                 self.assertEqual(dialog._agroclimate_controller.widget.isVisible(), index == 3)

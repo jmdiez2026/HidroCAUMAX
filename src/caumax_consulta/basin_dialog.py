@@ -438,16 +438,18 @@ class BasinDialog(QDialog):
         self.morphology_button.clicked.connect(self._open_morphology)
         style_resolution_action(self.morphology_button,'free_basin_1.svg')
         layout.addWidget(self.morphology_button)
-        self.table = MorphologyTable(len(MORPHOLOGY_TABLE_METRICS), 3, body)
+        columns = ('Parámetro', 'Valor') if free_basin else ('Parámetro', 'Valor', 'Interpretación')
+        self.table = MorphologyTable(len(MORPHOLOGY_TABLE_METRICS), len(columns), body)
         self.table.setAccessibleName('Morfología de la cuenca')
         self.morphology_group = self.table  # Preserve section visibility and existing callers.
-        self.table.setHorizontalHeaderLabels(['Parámetro', 'Valor', 'Interpretación'])
-        self.table.setHorizontalHeader(InterpretationHeader(self.table))
+        self.table.setHorizontalHeaderLabels(columns)
+        if not free_basin:
+            self.table.setHorizontalHeader(InterpretationHeader(self.table))
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setAlternatingRowColors(False)
-        self.table.setWordWrap(True)
+        self.table.setWordWrap(not free_basin)
         self.table.setStyleSheet('''
             QTableWidget { background-color: white; color: #17202A; }
             QTableWidget::item { background-color: white; }
@@ -466,15 +468,21 @@ class BasinDialog(QDialog):
             palette.setColor(QPalette.HighlightedText, QColor('#17202A'))
             self.table.setPalette(palette)
             self.table.setItemDelegate(_RationalMorphologyDelegate(self.table))
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
-        self.table.horizontalHeader().setMinimumSectionSize(20)
-        interpretation_delegate = (_RationalInterpretationDelegate if is_rational_query(query)
-                                   else InterpretationDelegate)
-        self.table.setItemDelegateForColumn(2, interpretation_delegate(self.table))
+        header = self.table.horizontalHeader()
+        header.setMinimumSectionSize(20)
+        if free_basin:
+            header.setSectionResizeMode(QHeaderView.ResizeToContents)
+            header.setStretchLastSection(True)
+            self.table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        else:
+            header.setSectionResizeMode(QHeaderView.Fixed)
+            interpretation_delegate = (_RationalInterpretationDelegate if is_rational_query(query)
+                                       else InterpretationDelegate)
+            self.table.setItemDelegateForColumn(2, interpretation_delegate(self.table))
         self.table.setMinimumHeight(280)
         for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
-            for column, text in enumerate((morphology_table_label(metric),
-                                          'Calculando…', '')):
+            cells = (morphology_table_label(metric), 'Calculando…', '')
+            for column, text in enumerate(cells[:len(columns)]):
                 item = QTableWidgetItem(text)
                 item.setToolTip('' if column == 2 else metric.definition)
                 if is_rational_query(query):
@@ -498,8 +506,14 @@ class BasinDialog(QDialog):
         self.table.horizontalHeader().sectionResized.connect(lambda *args: self._row_timer.start(80))
         self.table.viewport().installEventFilter(self)
         layout.addWidget(self.table)
+        self.runoff_interpretation = None
+        if free_basin:
+            from .basin_runoff_interpretation import BasinRunoffInterpretation
+            self.runoff_interpretation = BasinRunoffInterpretation(body)
+            layout.addWidget(self.runoff_interpretation)
         from .terrain_raster_panel import TerrainRasterPanel
-        self.terrain_raster_panel = TerrainRasterPanel(self)
+        self.terrain_raster_panel = TerrainRasterPanel(
+            self, runoff_interpretation=self.runoff_interpretation)
         layout.addWidget(self.terrain_raster_panel)
         from .hypsometry import HypsometricWidget
         self.hypsometry_widget = HypsometricWidget(self)
@@ -623,8 +637,10 @@ class BasinDialog(QDialog):
         if not is_rational_query(query):
             from .snczi_storm_controller import SNCZIStormController
             self._snczi_storm_controller = SNCZIStormController(self, self._set_snczi_storm_inputs)
-        terrain_sections = (self.morphology_button,self.morphology_group, self.terrain_raster_panel, self.hypsometry_widget,
-                            self.course_terrain_widget)
+        terrain_sections = (self.morphology_button, self.morphology_group)
+        if free_basin:
+            terrain_sections += (self.runoff_interpretation,)
+        terrain_sections += (self.terrain_raster_panel, self.hypsometry_widget, self.course_terrain_widget)
         self._analysis_sections = (*terrain_sections, discharge_widget, self.basin_hydrology_widget, climate)
         self._analysis_sections_by_tab = {
             0: terrain_sections,
@@ -1346,6 +1362,8 @@ class BasinDialog(QDialog):
         self._fit_smoothing_controls()
         self._fit_analysis_header()
         self._fit_drainage_controls()
+        if is_free_basin_query(self.query):
+            return
         width = self.table.viewport().width()
         header = self.table.horizontalHeader()
         blocked = header.blockSignals(True)
@@ -1741,6 +1759,8 @@ class BasinDialog(QDialog):
 
     def _render_interpretations(self):
         """Use the same local, current-value interpretation as the PDF."""
+        if is_free_basin_query(self.query):
+            return
         ready = (not self._disposed and self._interpretations_valid and self.analysis is not None
                  and self._surface_valid and not self._surface_pending
                  and not self._resolution_pending and self._task is None)
@@ -1760,6 +1780,8 @@ class BasinDialog(QDialog):
         """Do not retain comments from an earlier basin while recalculating."""
         self._interpretations_valid = False
         self._refresh_snczi_storm_inputs()
+        if is_free_basin_query(self.query):
+            return
         for row in range(self.table.rowCount()):
             self.table.item(row, 2).setText('')
             self.table.item(row, 2).setToolTip('')

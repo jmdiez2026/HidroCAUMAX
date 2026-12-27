@@ -1,5 +1,11 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- **Interpretación IA**, entre la tabla de **Morfometría** y **Rásteres Morfología y Drenaje**, relaciona los parámetros con la respuesta de la cuenca ante lluvias pequeñas e intensas. Usa los resultados activos y ofrece una lectura local sin conexión.
+
+- **Revisar cierre** se abre bajo la barra de avance y junto al borde derecho de QGIS. La ventana con mapa abre a 615 × 376 píxeles y se redimensiona desde sus cuatro bordes y cuatro esquinas. Los botones tienen la altura de **Aceptar cierre**.
+
+- En **Morfometría** del análisis de delineado, **Parámetro** y **Valor** aparecen en dos columnas, con una línea por parámetro.
+
 - En **Análisis de cuenca** del delineado, **Transparencia** y su barra pasan a la derecha de **Contorno**, en **Suavizado divisoria**. Se retira el recuadro de área, perímetro e índices de la cabecera.
 
 - En el análisis de **Cuenca delineado**, una sola fila reúne **Nuevo cierre**, **Guardar cierre**, **Guardar divisoria**, **Flujo D8** y **Vista 3D**. Las casillas muestran la unidad una vez y la barra de transparencia es un 25 % más estrecha. Se retiran **Borrar delineado** y **Exportar D8** del análisis de cierre libre. **Borrar** sigue disponible en el selector.
