@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.357'
+REVISION = '1.0.358'
 REVIEW_DATE = '27/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -875,7 +875,7 @@ closing_analysis_view.setStyle(TableStyle([
     ('LEFTPADDING', (0, 0), (0, 0), 0),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
-    para('En <b>Edición de la Divisoria</b>, <b>Malla</b> precede a <b>Contorno</b> y <b>Transparencia</b> queda a su derecha. Pulsa <b>Cancelar delineado</b> (STOP) para recuperar el MDT anterior. Cada resolución recalcula la divisoria y el curso principal, incluido el tramo del 10 al 85 %. <b>Morfología de la cuenca Avanzada</b> abre el visor. El número de celdas lleva puntos de millar.'),
+    para('<b>Resolución MDT</b> y <b>Edición de la Divisoria</b> aparecen sin marcos. Al 100 %, <b>Transparencia</b> oculta el relleno, el contorno, la malla y la divisoria suavizada. Junto a <b>Suavizada</b> se lee, por ejemplo, <b>Cierre X831262.50 Y4675487.50 EPSG25830</b>. Cada resolución recalcula la divisoria y el curso principal, incluido el tramo del 10 al 85 %. Pulsa <b>Cancelar delineado</b> (STOP) para recuperar el MDT anterior. <b>Morfología de la cuenca Avanzada</b> abre el visor. El número de celdas lleva puntos de millar.'),
     closing_analysis_view,
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),

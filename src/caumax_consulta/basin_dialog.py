@@ -59,6 +59,8 @@ QPushButton:pressed { background-color: #B1DDF6; }
 QPushButton:disabled { background-color: #EEF6FB; color: #8A9EA8; border-color: #C6DAE5; }
 '''
 
+DEFAULT_BOUNDARY_TRANSPARENCY = 80
+
 
 def _available_screen_geometry(window):
     """Use Qt logical coordinates and the anchor's actual monitor work area."""
@@ -698,9 +700,11 @@ class BasinDialog(QDialog):
         self.transparency_label = QLabel('Transparencia', smoothing)
         self.contour_transparency = QSlider(Qt.Horizontal, smoothing)
         self.contour_transparency.setRange(0, 100)
-        self.contour_transparency.setValue(80)
+        self.contour_transparency.setValue(DEFAULT_BOUNDARY_TRANSPARENCY)
         self.contour_transparency.setFixedWidth(42 if free_basin else 94)
-        self.contour_transparency.setToolTip('Transparencia del relleno de la cuenca: 80 %')
+        transparency_target = 'de la divisoria' if free_basin else 'del relleno de la cuenca'
+        self.contour_transparency.setToolTip(
+            f'Transparencia {transparency_target}: {DEFAULT_BOUNDARY_TRANSPARENCY} %')
         self.contour_transparency.valueChanged.connect(self._contour_transparency_changed)
         self.smooth_check = QCheckBox('Suavizada', smoothing)
         self.smoothing_degree = QSpinBox(smoothing)
@@ -735,10 +739,16 @@ class BasinDialog(QDialog):
             export_control.setEnabled(False)
         self.export_closure_button.clicked.connect(self._export_green_closure)
         self.export_button.clicked.connect(self._export)
-        self._smoothing_controls = (self.original_check, self.transparency_label, self.contour_transparency,
-                                    self.smooth_check, degree_label, self.smoothing_degree)
+        boundary_controls = (self.original_check, self.transparency_label,
+                             self.contour_transparency, self.smooth_check)
+        degree_controls = (degree_label, self.smoothing_degree)
+        self.closure_label = None
         self.cancel_delineation_button = None
         if free_basin:
+            self.closure_label = QLabel(smoothing)
+            self.closure_label.setTextFormat(Qt.PlainText)
+            self.closure_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            self.closure_label.hide()
             cancel = self.cancel_delineation_button = QPushButton('Cancelar delineado', smoothing)
             style_resolution_action(cancel, 'outlet/cancelar-delineado-stop.svg')
             cancel.setStyleSheet(cancel.styleSheet() + 'QPushButton { padding: 1px 3px; }')
@@ -746,9 +756,11 @@ class BasinDialog(QDialog):
             cancel.setToolTip('Detener el cálculo del MDT solicitado y recuperar la última cuenca activa.')
             cancel.setEnabled(False)
             cancel.clicked.connect(self._cancel_mdt_delineation)
-            self._smoothing_controls = (self.cell_grid_check, *self._smoothing_controls, cancel)
+            boundary_controls = (self.cell_grid_check, *boundary_controls, self.closure_label)
+            degree_controls += (cancel,)
+        self._smoothing_controls = (*boundary_controls, *degree_controls)
         self._smoothing_controls_layout = controls
-        controls.setSpacing(4)
+        controls.setSpacing(3 if free_basin else 4)
         for control in self._smoothing_controls:
             controls.addWidget(control)
         controls.addStretch()
@@ -786,6 +798,14 @@ class BasinDialog(QDialog):
         resolution_group = QGroupBox('Resolución MDT', self)
         self.resolution_group = resolution_group
         resolution_layout = QVBoxLayout(resolution_group)
+        if free_basin:
+            for section in (resolution_group, smoothing):
+                section.setFlat(True)
+                section.layout().setContentsMargins(0, 2, 0, 0)
+            smoothing.setStyleSheet('QCheckBox { spacing: 3px; }')
+            resolution_group.setStyleSheet(
+                'QGroupBox[flat="true"] { border: none; margin-top: 1.15em; font-weight: bold; } '
+                'QGroupBox[flat="true"]::title { subcontrol-origin: margin; left: 0; }')
         resolution_help = QLabel('La aplicación CAUMAX original utiliza MDT de tamaño de celda 500mx500m. La malla de 100 m se obtiene por media de bloques de 4 × 4 celdas del MDT25 del CNIG. Todos los cálculos se actualizarán automáticamente', resolution_group)
         self.resolution_help = resolution_help
         resolution_help.setVisible(not free_basin)
@@ -1686,21 +1706,35 @@ class BasinDialog(QDialog):
 
     def _fit_divisoria_controls(self):
         controls = self._smoothing_controls
+        available = self._usable_group_width(self.original_check.parentWidget())
         font = QFont(self.font())
         if font.pointSizeF() > 8.5:
             font.setPointSizeF(8.5)
         for control in controls:
             if control.font() != font:
                 control.setFont(font)
+        if not self.closure_label.isHidden():
+            # Narrow the labels just enough to keep the closure beside Suavizada.
+            labels = (self.cell_grid_check, self.original_check, self.transparency_label,
+                      self.smooth_check, self.closure_label)
+            label_width = sum(label.sizeHint().width() for label in labels)
+            text_width = sum(label.fontMetrics().horizontalAdvance(label.text()) for label in labels)
+            required = (label_width + self.contour_transparency.width()
+                        + len(labels) * self._smoothing_controls_layout.spacing())
+            stretch = 100 + math.floor(100 * (available - required - 2) / text_width)
+            if QFont.Condensed <= stretch < 100:
+                font.setStretch(stretch)
+                for label in labels:
+                    label.setFont(font)
         height = self.smoothing_degree.sizeHint().height()
         button = self.cancel_delineation_button
         button.setFixedHeight(height)
         icon_size = min(19, max(1, height - 4))
         button.setIconSize(QSize(icon_size, icon_size))
-        widths = [min(control.maximumWidth(), max(control.sizeHint().width(), control.minimumSizeHint().width()))
+        widths = [0 if control.isHidden() else
+                  min(control.maximumWidth(), max(control.sizeHint().width(), control.minimumSizeHint().width()))
                   for control in controls]
-        available = self._usable_group_width(self.original_check.parentWidget())
-        self._wrap_smoothing_controls(widths, available, (2, 4, 5, len(controls)))
+        self._wrap_smoothing_controls(widths, available, (2, 4, 6, len(controls)))
 
     def _wrap_smoothing_controls(self, widths, available, breaks):
         spacing = self._smoothing_controls_layout.spacing()
@@ -1743,6 +1777,12 @@ class BasinDialog(QDialog):
         if analysis is not None:
             self.context_mdt.setText('MDT activo: '+_compact_resolution(analysis.cell_width,analysis.cell_height))
         if is_free_basin_query(query):
+            crs = query.crs.authid().replace(':', '') or query.crs.description()
+            self.closure_label.setText(f'Cierre X{query.x:.2f} Y{query.y:.2f} {crs}'.rstrip())
+            self.closure_label.setToolTip(query.crs.description())
+            self.closure_label.setVisible(analysis is not None)
+            if hasattr(self, '_row_timer'):
+                self._row_timer.start(0)
             help_text = ''
             reference = getattr(self._resolution_controller, 'variants', {}).get('25', {}).get('analysis')
             if analysis is not None and (analysis.cell_count < 10 or
@@ -4151,13 +4191,11 @@ class BasinDialog(QDialog):
 
     def _free_status(self):
         if self.analysis is not None:
-            crs_name = self.query.crs.description() or self.query.crs.authid()
-            text = f'Cierre · X {self.query.x:.2f}  Y {self.query.y:.2f} · {crs_name}'
             controller = self._resolution_controller
             product = controller.watersheds.get(self._active_resolution_key) if controller else None
             distance = getattr(product, 'nearby_channel_distance', None)
-            if distance is not None:
-                text += f'\nHay un cauce con mayor aportación a {distance:.0f} m. Revísalo con «Nuevo cierre».'
+            text = ('' if distance is None else
+                    f'Hay un cauce con mayor aportación a {distance:.0f} m. Revísalo con «Nuevo cierre».')
             self._set_resolution_status_text(text)
 
     def _refresh_mdt2_choice(self):
@@ -4239,7 +4277,7 @@ class BasinDialog(QDialog):
                 and text.endswith(' m: todos los cálculos actualizados automáticamente.'))
         )
         self.resolution_status.setText('' if completed else text)
-        self.resolution_status.setVisible(not completed)
+        self.resolution_status.setVisible(bool(text) and not completed)
 
     def _resolution_status(self, text):
         if self._disposed:
@@ -5168,15 +5206,17 @@ class BasinDialog(QDialog):
 
     def _contour_transparency_changed(self, value):
         """Adjust only map overlay opacity; never recalculate the watershed."""
+        free_basin = is_free_basin_query(self.query)
+        target = 'de la divisoria' if free_basin else 'del relleno de la cuenca'
         self.contour_transparency.setToolTip(
-            f'Transparencia del relleno de la cuenca: {value} %')
+            f'Transparencia {target}: {value} %')
         if self._disposed or self._smoothing_loading:
             return
-        overlay = getattr(self, '_rubber', None)
-        if overlay is not None:
+        if free_basin and self._boundary_layers is not None:
+            self._boundary_layers.set_opacity(self._boundary_stroke_opacity())
+        if any(overlay is not None for overlay in (self._rubber, self._grid, self._smooth)):
             try:
-                alpha = 0 if self._analytical_raster_visible() else round(255 * (100 - value) / 100)
-                overlay.setFillColor(QColor(255, 35, 35, alpha))
+                self._style_boundary_overlays(self._analytical_raster_visible())
                 self.iface.mapCanvas().viewport().update()
             except RuntimeError:
                 pass
@@ -5184,6 +5224,25 @@ class BasinDialog(QDialog):
         self._restored = False
         if self.analysis is not None:
             self._cache_variant_state()
+
+    def _boundary_stroke_opacity(self):
+        if not is_free_basin_query(self.query):
+            return 1.
+        # Retain legible outlines at the default setting and fade them to zero.
+        remaining = self.contour_transparency.maximum() - self.contour_transparency.value()
+        return min(1., remaining / (self.contour_transparency.maximum() - DEFAULT_BOUNDARY_TRANSPARENCY))
+
+    def _style_boundary_overlays(self, analytical):
+        opacity = self._boundary_stroke_opacity()
+        if self._rubber is not None:
+            fill_alpha = 0 if analytical else round(255 * (100 - self.contour_transparency.value()) / 100)
+            self._rubber.setStrokeColor(QColor(190, 0, 0, round(220 * opacity)))
+            self._rubber.setFillColor(QColor(255, 35, 35, fill_alpha))
+        if self._grid is not None:
+            self._grid.setColor(QColor(220, 0, 0, round((24 if analytical else 120) * opacity)))
+        if self._smooth is not None:
+            self._smooth.setStrokeColor(QColor(0, 80, 210, round(255 * opacity)))
+            self._smooth.setFillColor(QColor(0, 80, 210, 0))
 
     def _grid_visibility_changed(self, checked):
         if self._smoothing_loading or self._disposed or self.analysis is None:
@@ -5474,6 +5533,7 @@ class BasinDialog(QDialog):
                 visibility={'original': self.original_check.isChecked(), 'suavizada': self.smooth_check.isChecked()})
             if is_free_basin_query(self.query):
                 from .free_basin_cleanup import tag_layer
+                self._boundary_layers.set_opacity(self._boundary_stroke_opacity())
                 for layer in self._boundary_layers.layers.values():
                     tag_layer(layer, self.query)
         except Exception as error:
@@ -5540,29 +5600,22 @@ class BasinDialog(QDialog):
             return
         canvas = self.iface.mapCanvas()
         try:
-            analytical = self._analytical_raster_visible()
             polygon, transform = self._geometry(self._base_geometry_wkb or self.analysis.geometry_wkb)
             if 'original' in self.preview_geometries and self._preview_outline_visible('original'):
                 self._rubber = register_overlay(canvas, QgsRubberBand(canvas, QgsWkbTypes.PolygonGeometry))
-                self._rubber.setColor(QColor(190, 0, 0, 220))
-                self._rubber.setFillColor(QColor(
-                    255, 35, 35, 0 if analytical else
-                    round(255 * (100 - self.contour_transparency.value()) / 100)))
                 self._rubber.setWidth(2)
                 self._rubber.setToGeometry(polygon, None)
             if self.cell_grid_check.isChecked() and self.analysis.grid_wkb:
                 mesh, _ = self._geometry(self.analysis.grid_wkb)
                 self._grid = register_overlay(canvas, QgsRubberBand(canvas, QgsWkbTypes.LineGeometry))
-                self._grid.setColor(QColor(220, 0, 0, 24 if analytical else 120))
                 self._grid.setWidth(1)
                 self._grid.setToGeometry(mesh, None)
             if 'suavizada' in self.preview_geometries and self._preview_outline_visible('suavizada'):
                 smooth, _ = self._geometry(self.preview_geometries['suavizada'].asWkb())
                 self._smooth = register_overlay(canvas, QgsRubberBand(canvas, QgsWkbTypes.PolygonGeometry))
-                self._smooth.setColor(QColor(0, 80, 210, 255))
-                self._smooth.setFillColor(QColor(0, 80, 210, 0))
                 self._smooth.setWidth(3)
                 self._smooth.setToGeometry(smooth, None)
+            self._style_boundary_overlays(self._analytical_raster_visible())
             self._marker = register_overlay(canvas, QgsVertexMarker(canvas))
             self._marker.setCenter(transform.transform(QgsPointXY(self.analysis.outlet_x, self.analysis.outlet_y)))
             self._marker.setIconType(QgsVertexMarker.ICON_CROSS)
@@ -5872,7 +5925,7 @@ class BasinDialog(QDialog):
         self._grid_visibility_by_resolution[key] = visible
         self.cell_grid_check.setChecked(visible)
         self.original_check.setChecked(state['original_checked'])
-        self.contour_transparency.setValue(state.get('contour_transparency', 80))
+        self.contour_transparency.setValue(state.get('contour_transparency', DEFAULT_BOUNDARY_TRANSPARENCY))
         self.smooth_check.setChecked(state['smooth_checked'])
         self.smoothing_degree.setValue(max(1, round(state['degree'])))
         self.hypsometry_widget.set_dimensionless(state.get('hypsometric_dimensionless',False))

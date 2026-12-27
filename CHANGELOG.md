@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado**, **Resolución MDT** y **Edición de la Divisoria** aparecen sin marcos. Las coordenadas del cierre y su código EPSG quedan junto a **Suavizada**. **Transparencia** oculta al 100 % el relleno, el contorno, la malla y la divisoria suavizada.
+
 - El **resaltado vinculado al pasar el ratón** actualiza la cota de la curva hipsométrica, el área amarilla del mapa y el tramo del curso principal. La vista previa se retira al salir de la curva o de la cuenca.
 
 - En **Cuenca delineado**, el botón **Vista 3D** de la curva hipsométrica abre el visor avanzado en **Hipsometría**. El menú del botón derecho muestra las dos tablas copiables, copia la gráfica a 2400 px de ancho y exporta las hojas Absoluta y Adimensional con gráficas vinculadas.

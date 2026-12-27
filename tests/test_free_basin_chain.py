@@ -170,6 +170,43 @@ class FreeBasinChain(unittest.TestCase):
         self.assertAlmostEqual(satellite._area.basin_km2, dialog.analysis.area_m2 / 1e6)
         self.assertIs(plugin._satellite_basin(dialog._boundary_layers.key, satellite._area), dialog)
 
+    def test_full_transparency_hides_both_outlines_and_the_grid_after_reopening(self):
+        plugin, window, held = self._free_analysis_plugin()
+        self.addCleanup(lambda: self.project.removeMapLayers(list(set(self.project.mapLayers()) - held)))
+        self.addCleanup(window.close)
+        self.addCleanup(plugin._close_dialogs)
+        result = free_basin_products.build_layers(self.source, self.directory, persist_vectors=False)
+        dialog = plugin._free_basin_ready(result)
+        dialog.smooth_check.setChecked(True)
+        self._wait(dialog)
+
+        def drawing_alpha(panel):
+            return (panel._rubber.fillColor().alpha(), panel._rubber.strokeColor().alpha(),
+                    panel._grid.strokeColor().alpha(), panel._smooth.strokeColor().alpha())
+
+        original_alpha = drawing_alpha(dialog)
+        self.assertTrue(all(alpha > 0 for alpha in original_alpha))
+        dialog.contour_transparency.setValue(100)
+        self.assertEqual(drawing_alpha(dialog), (0, 0, 0, 0))
+        tree = self.project.layerTreeRoot()
+        for layer in dialog._boundary_layers.layers.values():
+            self.assertEqual(layer.opacity(), 0)
+            self.assertTrue(tree.findLayer(layer.id()).isVisible())
+        self.assertTrue(dialog._marker.isVisible())
+
+        path = dialog.save_project(self.directory / 'transparencia.hidrocuenca')
+        plugin._close_dialogs()
+        self.project.removeMapLayers(list(set(self.project.mapLayers()) - held))
+        project = unpack_project(path)
+        restored = open_native_session(plugin, project.saved, project=project)
+        self._wait(restored)
+        self.assertEqual(restored.contour_transparency.value(), 100)
+        self.assertEqual(drawing_alpha(restored), (0, 0, 0, 0))
+        self.assertEqual({layer.opacity() for layer in restored._boundary_layers.layers.values()}, {0.})
+        restored.contour_transparency.setValue(80)
+        self.assertEqual(drawing_alpha(restored), original_alpha)
+        self.assertEqual({layer.opacity() for layer in restored._boundary_layers.layers.values()}, {1.})
+
     def test_hypsometry_button_opens_advanced_morphology_in_3d(self):
         plugin, window, _ = self._free_analysis_plugin()
         self.addCleanup(window.close)

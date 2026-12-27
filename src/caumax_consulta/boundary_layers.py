@@ -415,6 +415,12 @@ class BoundaryLayers:
             if node is not None and kind in flags:
                 node.setItemVisibilityChecked(bool(flags[kind]))
 
+    def set_opacity(self, opacity):
+        for layer in self.layers.values():
+            if not sip.isdeleted(layer) and layer.opacity() != opacity:
+                layer.setOpacity(opacity)
+                layer.triggerRepaint()
+
     def remove(self):
         """Remove this result's outlines, including earlier outlet/resolution variants.
 

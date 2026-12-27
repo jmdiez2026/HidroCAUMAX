@@ -80,6 +80,8 @@ class CompactLayoutTests(unittest.TestCase):
         self.fixture.dialogs.append(dialog)
         dialog.setAttribute(Qt.WA_DontShowOnScreen)
         dialog._initial_placement_done = True
+        dialog.analysis = self.fixture.analysis
+        dialog._update_context()
         dialog.resize(880, 720)
         dialog.show()
         options = [dict(key=key, resolution=float(key), available=True)
@@ -102,16 +104,20 @@ class CompactLayoutTests(unittest.TestCase):
         self.assertEqual(dialog.contour_transparency.width(), 42)
         layout = dialog.resolution_group.layout()
         smoothing = dialog.original_check.parentWidget()
+        self.assertTrue(dialog.resolution_group.isFlat())
+        self.assertTrue(smoothing.isFlat())
         self.assertEqual(smoothing.title(), 'Edición de la Divisoria')
         self.assertIs(grid.layout().itemAtPosition(0, 0).widget(), boxes[0])
         controls = (dialog.cell_grid_check, dialog.original_check, dialog.transparency_label,
                     dialog.contour_transparency,
-                    dialog.smooth_check)
+                    dialog.smooth_check, dialog.closure_label)
         self.assertEqual(tuple(dialog._smoothing_controls_layout.itemAt(i).widget()
                                for i in range(len(controls))), controls)
         self.assertTrue(all(control.parentWidget() is smoothing for control in controls))
         self.assertEqual(layout.indexOf(smoothing), layout.indexOf(grid) + 1)
         self.assertEqual(layout.indexOf(dialog.resolution_status), layout.indexOf(smoothing) + 1)
+        self.assertTrue(dialog.resolution_status.isHidden())
+        self.assertEqual(dialog.closure_label.text(), 'Cierre X500062.50 Y4699937.50 EPSG25830')
         self.assertTrue(dialog.smoothing_status.isHidden())
         self.assertEqual(layout.indexOf(dialog._resolution_actions_scroll),
                          layout.indexOf(dialog.smoothing_status) + 1)
@@ -125,7 +131,7 @@ class CompactLayoutTests(unittest.TestCase):
         self.assertEqual([table.horizontalHeaderItem(i).text() for i in range(table.columnCount())],
                          ['Parámetro', 'Valor'])
         self.assertFalse(table.wordWrap())
-        for width in (529, 380):
+        for width in (521, 380):
             with self.subTest(width=width):
                 dialog.resize(width, 720)
                 QTest.qWait(100)
@@ -142,7 +148,13 @@ class CompactLayoutTests(unittest.TestCase):
                 for button in buttons:
                     self.assertFalse(button.icon().isNull())
                     self.assertGreaterEqual(button.width(), button.minimumSizeHint().width())
-                if width == 529:
+                closure = dialog.closure_label
+                self.assertGreaterEqual(closure.width(), closure.fontMetrics().horizontalAdvance(closure.text()))
+                self.assertLessEqual(abs(closure.geometry().center().y()
+                                         - dialog.smooth_check.geometry().center().y()), 1)
+                self.assertLess(dialog.smooth_check.geometry().right(), closure.geometry().left())
+                self.assertEqual(dialog.analysis_header_scroll.horizontalScrollBar().maximum(), 0)
+                if width == 521:
                     centers = [control.geometry().center().y() for control in controls]
                     self.assertLessEqual(max(centers) - min(centers), 1)
                     for left, right in zip(controls, controls[1:]):
