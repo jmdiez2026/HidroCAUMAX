@@ -515,9 +515,9 @@ class BasinDialog(QDialog):
             self.runoff_interpretation = BasinRunoffInterpretation(body)
             layout.addWidget(self.runoff_interpretation)
         from .terrain_raster_panel import TerrainRasterPanel
-        self.terrain_raster_panel = TerrainRasterPanel(
-            self, runoff_interpretation=self.runoff_interpretation)
-        layout.addWidget(self.terrain_raster_panel)
+        self.terrain_raster_panel = TerrainRasterPanel(self)
+        if not free_basin:
+            layout.addWidget(self.terrain_raster_panel)
         from .hypsometry import HypsometricWidget
         self.hypsometry_widget = HypsometricWidget(self)
         self.hypsometry_widget.elevation_selection_changed.connect(self._stop_flow_animation)
@@ -529,6 +529,8 @@ class BasinDialog(QDialog):
         self.course_terrain_widget.selection_reset_requested.connect(self.hypsometry_widget.clear_selection)
         self.hypsometry_widget.selection_reset_requested.connect(self.course_terrain_widget.clear_selection)
         layout.addWidget(self.course_terrain_widget)
+        if free_basin:
+            layout.addWidget(self.terrain_raster_panel)
         from .flow_quantiles import FlowQuantileWidget
         self.quantiles_widget = FlowQuantileWidget(self, show_rational_summary=False)
         self.quantiles_widget.changed.connect(self._quantiles_changed)
@@ -642,8 +644,10 @@ class BasinDialog(QDialog):
             self._snczi_storm_controller = SNCZIStormController(self, self._set_snczi_storm_inputs)
         terrain_sections = (self.morphology_button, self.morphology_group)
         if free_basin:
-            terrain_sections += (self.runoff_interpretation,)
-        terrain_sections += (self.terrain_raster_panel, self.hypsometry_widget, self.course_terrain_widget)
+            terrain_sections += (self.runoff_interpretation, self.hypsometry_widget,
+                                 self.course_terrain_widget, self.terrain_raster_panel)
+        else:
+            terrain_sections += (self.terrain_raster_panel, self.hypsometry_widget, self.course_terrain_widget)
         self._analysis_sections = (*terrain_sections, discharge_widget, self.basin_hydrology_widget, climate)
         self._analysis_sections_by_tab = {
             0: terrain_sections,
@@ -2164,6 +2168,8 @@ class BasinDialog(QDialog):
             value = morphology_table_value(metric.key, self.analysis.values.get(metric.key),
                                            group_cell_count=group_cell_count)
             self.table.item(row, 1).setText(value)
+        if self.runoff_interpretation is not None:
+            self.runoff_interpretation.reset(None if self._delineation_cleared else self.analysis)
         self._render_interpretations()
         crs = QgsCoordinateReferenceSystem.fromWkt(self.analysis.crs_wkt)
         summary = (
@@ -2377,13 +2383,18 @@ class BasinDialog(QDialog):
         except Exception as error:
             self._basin_hydrology_failed(str(error))
 
+    def _suspend_morphometry(self, on):
+        self.terrain_raster_panel.suspend(on)
+        if self.runoff_interpretation is not None:
+            self.runoff_interpretation.suspend(on)
+
     def _refresh_basin_hydrology_controls(self):
         self._refresh_cancel_delineation()
         busy = self._basin_hydrology_busy()
         drainage_busy = bool(self._drainage_timer.isActive()
             or (self._drainage_controller and self._drainage_controller.busy))
         available = self.analysis is not None and not self._resolution_pending and self._surface_valid
-        self.terrain_raster_panel.suspend(self._surface_pending or not available)
+        self._suspend_morphometry(self._surface_pending or not available)
         recovering_legacy_areas = self._legacy_area_task is not None
         editing = (self._clip_editor is not None
                    or self._torrentiality_controller._editor is not None
@@ -4544,6 +4555,8 @@ class BasinDialog(QDialog):
         for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
             if metric.key in metrics:
                 self.table.item(row, 1).setText(morphology_table_value(metric.key, metrics[metric.key]))
+        if self.runoff_interpretation is not None:
+            self.runoff_interpretation.reset(analysis)
         self._render_interpretations()
         if is_rational_query(self.query) and {'area_km2', 'tc_h'}.intersection(metrics):
             self.active_resolution_changed.emit(
@@ -4555,6 +4568,8 @@ class BasinDialog(QDialog):
         self._delineation_cleared = True
         self._block_storm_inputs()
         self.terrain_raster_panel.clear()
+        if self.runoff_interpretation is not None:
+            self.runoff_interpretation.reset(None)
         self._soil_basin_controller.clear()
         self._torrentiality_controller.clear()
         self._erosivity_controller.clear()
@@ -4731,7 +4746,7 @@ class BasinDialog(QDialog):
         self._resolution_pending = True
         self._refresh_cancel_delineation()
         self._block_storm_inputs()
-        self.terrain_raster_panel.suspend(True)
+        self._suspend_morphometry(True)
         self._refresh_flow_animation_button()
         self._render_interpretations()
         self.basin_hydrology_widget.setEnabled(False)
@@ -4950,7 +4965,7 @@ class BasinDialog(QDialog):
         self._cancel_surface()
         self._surface_pending = True
         self._block_storm_inputs()
-        self.terrain_raster_panel.suspend(True)
+        self._suspend_morphometry(True)
         self._surface_requested = True
         self._surface_valid = False
         self._clear_interpretations()
@@ -6088,6 +6103,8 @@ class BasinDialog(QDialog):
         self._torrentiality_controller.dispose(preserve_generated_files=preserve_generated_files)
         self._erosivity_controller.dispose(preserve_generated_files=preserve_generated_files)
         self.terrain_raster_panel.dispose()
+        if self.runoff_interpretation is not None:
+            self.runoff_interpretation.stop()
         self._po_auto_preview.dispose()
         self._po_comparison.dispose()
         self._internal_po_highlight.dispose()

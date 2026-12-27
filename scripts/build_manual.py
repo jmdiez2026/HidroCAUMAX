@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.351'
+REVISION = '1.0.352'
 REVIEW_DATE = '27/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -859,20 +859,21 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('En QGIS se muestran la divisoria y el curso principal del MDT activo.'),
 ]))
 closing_analysis_notes = [
-    para('Pulsa <b>Morfología de la cuenca Avanzada</b> para abrir el visor. <b>Interpretación IA</b> relaciona relieve, forma y tiempos de respuesta ante lluvias pequeñas e intensas. Ofrece lectura local durante la consulta a Pollinations. Debajo están los <b>Rásteres Morfología y Drenaje</b>.'),
+    para('<b>Interpretación IA</b> lee los parámetros de la tabla y explica la respuesta ante lluvias pequeñas e intensas. Ofrece una lectura local y consulta a Pollinations.'),
+    para('<b>Rásteres Morfología y Drenaje</b> queda bajo el perfil longitudinal, con el resumen debajo de sus controles. Pasa el ratón o pulsa una celda visible para leer su valor. <b>Esc</b> cierra el recuadro.'),
     para('La fila reúne <b>Nuevo cierre</b>, <b>Guardar cierre</b>, <b>Guardar divisoria</b>, <b>Flujo D8</b> y <b>Vista 3D</b>. <b>Nuevo cierre</b> limpia el delineado y abre el selector. Allí puedes usar <b>Borrar</b>. Se conservan las exportaciones y las capas compartidas.'),
     para('En <b>Módulos HidroCAUMAX</b>, un cierre en la red negra de CAUMAX (10–50 km²) habilita <b>Método racional</b> si la divisoria activa es inferior a 50 km². En la red violeta (>50 km²), pulsa <b>Capas de máximos</b> para consultar el SNCZI y recorrer el perfil del cauce. Fuera de la red, ambos botones quedan desactivados.'),
 ]
 closing_analysis_view = Table([[
-    Image(str(FIGURES / 'caudal-cierre-libre.png'), width=258, height=258 * 1020 / 740),
+    Image(str(FIGURES / 'caudal-cierre-libre.png'), width=245, height=245 * 1080 / 740),
     closing_analysis_notes,
-]], colWidths=(276, 207))
+]], colWidths=(254, 229))
 closing_analysis_view.setStyle(TableStyle([
     ('VALIGN', (0, 0), (-1, -1), 'TOP'),
     ('LEFTPADDING', (0, 0), (0, 0), 0),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
-    para('En <b>Edición de la Divisoria</b>, <b>Malla</b> precede a <b>Contorno</b> y <b>Transparencia</b> queda a su derecha. Pulsa <b>Cancelar delineado</b> (STOP) para detener el cálculo y recuperar el MDT anterior. Cada resolución recalcula la divisoria y el curso principal, incluido el tramo del 10 al 85 %. <b>Morfometría</b> muestra el número de celdas con puntos de millar.'),
+    para('En <b>Edición de la Divisoria</b>, <b>Malla</b> precede a <b>Contorno</b> y <b>Transparencia</b> queda a su derecha. Pulsa <b>Cancelar delineado</b> (STOP) para recuperar el MDT anterior. Cada resolución recalcula la divisoria y el curso principal, incluido el tramo del 10 al 85 %. <b>Morfología de la cuenca Avanzada</b> abre el visor. El número de celdas lleva puntos de millar.'),
     closing_analysis_view,
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),

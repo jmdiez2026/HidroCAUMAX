@@ -166,9 +166,8 @@ class TerrainCheckBox(QCheckBox):
 
 
 class TerrainRasterPanel(QGroupBox):
-    def __init__(self, parent=None, *, runoff_interpretation=None):
+    def __init__(self, parent=None):
         super().__init__('Rásteres Morfología y Drenaje', parent)
-        self._runoff_interpretation = runoff_interpretation
         self._context = None
         self._task = None
         self._export_task = None
@@ -227,17 +226,14 @@ class TerrainRasterPanel(QGroupBox):
         self.status.setWordWrap(True)
         self.status.hide()
         layout.addWidget(self.status)
-        if runoff_interpretation is not None:
-            self.interpretation = runoff_interpretation.answer
-        else:
-            self.interpretation = QLabel(self)
-            self.interpretation.setTextFormat(Qt.PlainText)
-            self.interpretation.setWordWrap(True)
-            self.interpretation.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            self.interpretation.setStyleSheet('QLabel { background: white; color: #17202A; '
-                                              'border: 1px solid #C8CDD2; padding: 5px; }')
-            self.interpretation.hide()
-            layout.addWidget(self.interpretation)
+        self.interpretation = QLabel(self)
+        self.interpretation.setTextFormat(Qt.PlainText)
+        self.interpretation.setWordWrap(True)
+        self.interpretation.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.interpretation.setStyleSheet('QLabel { background: white; color: #17202A; '
+                                          'border: 1px solid #C8CDD2; padding: 5px; }')
+        self.interpretation.hide()
+        layout.addWidget(self.interpretation)
         self.slope_units.currentIndexChanged.connect(self._change_slope_unit)
         self._project.layersRemoved.connect(self._layers_removed)
         self.setEnabled(False)
@@ -302,10 +298,7 @@ class TerrainRasterPanel(QGroupBox):
         if self._interpretation_task is not None:
             self._interpretation_task.cancel()
         self._interpreted_context = None
-        if self._runoff_interpretation is not None:
-            self._runoff_interpretation.reset(analysis)
-        else:
-            self.interpretation.hide()
+        self.interpretation.hide()
         self._remove_layers()
         self._errors.clear()
         self._show_status('')
@@ -317,8 +310,6 @@ class TerrainRasterPanel(QGroupBox):
         if self._suspended == on:
             return
         self._suspended = on
-        if self._runoff_interpretation is not None:
-            self._runoff_interpretation.suspend(on)
         self.setEnabled(self._context is not None and not on)
         self._refresh_export_button()
         if on and self._task is not None:
@@ -338,8 +329,6 @@ class TerrainRasterPanel(QGroupBox):
 
     def dispose(self):
         self._disposed = True
-        if self._runoff_interpretation is not None:
-            self._runoff_interpretation.stop()
         if self._task is not None:
             self._task.cancel()
         if self._export_task is not None:
@@ -365,16 +354,11 @@ class TerrainRasterPanel(QGroupBox):
         except OSError:
             available = False
         if not available:
-            if self._runoff_interpretation is not None:
-                self._interpreted_context = context
-                self._runoff_interpretation.complete('')
-            else:
-                self.interpretation.setText('MDT no disponible. Se conservan los resultados guardados de la cuenca.')
-                self.interpretation.show()
-            return
-        if self._runoff_interpretation is None:
-            self.interpretation.setText('Calculando el resumen de la cuenca…')
+            self.interpretation.setText('MDT no disponible. Se conservan los resultados guardados de la cuenca.')
             self.interpretation.show()
+            return
+        self.interpretation.setText('Calculando el resumen de la cuenca…')
+        self.interpretation.show()
         self._interpretation_task = QgsTask.fromFunction('HidroCAUMAX · Interpretación del relieve y drenaje',
             interpret_terrain_rasters, on_finished=partial(self._interpretation_finished, context),
             analysis=analysis, dem_path=dem_path, direction_path=direction_path)
@@ -387,11 +371,8 @@ class TerrainRasterPanel(QGroupBox):
             return
         if task is not None and self._context is context and not self._suspended:
             self._interpreted_context = context
-            if self._runoff_interpretation is not None:
-                self._runoff_interpretation.complete(result or '')
-            else:
-                self.interpretation.setText(result or str(error or 'Análisis cancelado.'))
-                self.interpretation.show()
+            self.interpretation.setText(result or str(error or 'Análisis cancelado.'))
+            self.interpretation.show()
         self._start_interpretation()
 
     def _remove_layers(self):
@@ -426,6 +407,9 @@ class TerrainRasterPanel(QGroupBox):
 
     def _checked_keys(self):
         return tuple(key for key, check in self.checkboxes.items() if check.isChecked())
+
+    def checked_layer_ids(self):
+        return {self._layers[key] for key in self._checked_keys() if key in self._layers}
 
     def _slope_degrees(self):
         return bool(self.slope_units.currentData())

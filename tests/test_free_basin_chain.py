@@ -177,7 +177,11 @@ class FreeBasinChain(unittest.TestCase):
         layout = dialog.table.parentWidget().layout()
         self.assertEqual(interpretation.title(), 'Interpretación IA')
         self.assertIs(layout.itemAt(layout.indexOf(dialog.table) + 1).widget(), interpretation)
-        self.assertIs(layout.itemAt(layout.indexOf(interpretation) + 1).widget(), dialog.terrain_raster_panel)
+        rasters = dialog.terrain_raster_panel
+        self.assertLess(layout.indexOf(interpretation), layout.indexOf(dialog.course_terrain_widget))
+        self.assertIs(layout.itemAt(layout.indexOf(dialog.course_terrain_widget) + 1).widget(), rasters)
+        self.assertIs(rasters.interpretation.parentWidget(), rasters)
+        self.assertIs(rasters.layout().itemAt(rasters.layout().count() - 1).widget(), rasters.interpretation)
         self.assertIn('Lluvias pequeñas', interpretation.answer.text())
         self.assertIn('Lluvias intensas', interpretation.answer.text())
         self.assertEqual([tabs.tabText(i) for i in range(tabs.count())],

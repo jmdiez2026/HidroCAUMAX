@@ -81,14 +81,16 @@ class MorphologyAITests(unittest.TestCase):
         self.addCleanup(panel.stop)
         first = SimpleNamespace(values=dict(area_km2=60.68, elongation_ratio=.61, tc_h=4.32),
                                 cell_width=100., cell_height=100., dem_path='/private/SECRET.tif')
+        panel.suspend(True)
         panel.reset(first)
-        terrain = 'Pendiente media de 30,1 %.'
-        panel.complete(terrain)
+        QTest.qWait(30)
+        self.assertEqual(self.manager.requests, [])
+        panel.suspend(False)
         self.wait(lambda: len(self.manager.requests) == 1)
         payload = json.loads(self.manager.requests[0][1])
         summary = json.loads(payload['messages'][1]['content'])
         self.assertIn(dict(parameter='Área de la cuenca', value=60.68, unit='km²'), summary['parameters'])
-        self.assertEqual(summary['terrain'], terrain)
+        self.assertEqual(set(summary), {'parameters'})
         self.assertNotIn('SECRET', json.dumps(payload))
         self.assertIn('Lluvias intensas', panel.answer.text())
 
@@ -97,10 +99,9 @@ class MorphologyAITests(unittest.TestCase):
         panel.reset(current)
         self.assertTrue(reply.aborted)
         reply.finished.emit()
-        self.assertNotIn(terrain, panel.answer.text())
+        self.assertNotIn('60,68', panel.answer.text())
         self.manager.reply = FakeReply()
         ai_analysis._NEXT_REQUEST_AT = 0.
-        panel.complete('')
         self.wait(lambda: len(self.manager.requests) == 2)
         self.manager.reply.buffer.extend(response(json.dumps(dict(
             conjunto='Relación entre forma y recorrido.', lluvias_pequenas='Aportes cercanos al cauce.',

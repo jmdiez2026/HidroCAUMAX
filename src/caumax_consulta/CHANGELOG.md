@@ -1,5 +1,9 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- **Interpretación IA** debajo de la tabla analiza sus parámetros morfométricos. El resumen de pendientes, TRI, TPI y drenaje queda con los controles de ráster debajo del perfil longitudinal.
+
+- Los rásteres marcados y visibles de **Cuenca delineado** muestran el valor de la celda al pasar el ratón o hacer clic en QGIS. El clic conserva el encuadre y se dedica a la consulta del ráster.
+
 - **Edición de la Divisoria** sitúa **Malla** a la izquierda de **Contorno**. El botón **Cancelar delineado** lleva la señal STOP y tiene la altura de **Grado**. Detiene el cálculo del MDT solicitado o su recálculo y recupera la última cuenca activa.
 
 - En **Morfometría** del análisis de delineado, el acceso al visor se llama **Morfología de la cuenca Avanzada**. El número de celdas lleva puntos de millar.

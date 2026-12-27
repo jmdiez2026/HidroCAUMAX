@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from osgeo import gdal, osr
 from qgis.PyQt import sip
@@ -14,6 +14,8 @@ from qgis.PyQt.QtWidgets import QDialog
 from qgis.core import (QgsApplication, QgsFeature, QgsGeometry, QgsPointXY, QgsProject,
                        QgsRasterLayer, QgsRectangle, QgsVectorLayer)
 from qgis.gui import QgsMapCanvas, QgsMapToolPan
+from caumax_consulta.delineation_cleanup import TERRAIN_RASTER_OWNER
+from caumax_consulta.hypsometry_map import ChartMapClicks
 from caumax_consulta.layer_hover import LayerHover, SUPPRESS_LAYER_HOVER
 
 
@@ -57,7 +59,9 @@ class LayerHoverTests(unittest.TestCase):
         self.canvas.setMapTool(self.pan)
         self.canvas.show()
         self.app.processEvents()
-        self.hover = LayerHover(SimpleNamespace(mapCanvas=lambda: self.canvas), lambda: [])
+        self.free_basin = None
+        self.hover = LayerHover(SimpleNamespace(mapCanvas=lambda: self.canvas), lambda: [],
+                                free_basin=lambda: self.free_basin)
         self.hover.start()
         self.hover.start()
         self.show = self.enterContext(patch('caumax_consulta.layer_hover.QToolTip.showText'))
@@ -76,6 +80,44 @@ class LayerHoverTests(unittest.TestCase):
         event = QMouseEvent(QEvent.MouseMove, QPointF(pt.x()+offset, pt.y()),
                             Qt.NoButton, Qt.NoButton, Qt.NoModifier)
         QCoreApplication.sendEvent(self.canvas.viewport(), event)
+
+    def select_chart(self, position):
+        self.chart_clicks.append(position)
+
+    def test_checked_terrain_reads_hover_and_click_without_selecting_charts(self):
+        self.raster.setCustomProperty(TERRAIN_RASTER_OWNER, 'slope')
+        hypsometry = Mock()
+        hypsometry.selection_state.return_value = {'selected_index': 2}
+        profile = Mock(selected=3)
+        self.free_basin = SimpleNamespace(
+            terrain_raster_panel=SimpleNamespace(checked_layer_ids=lambda: {self.raster.id()}),
+            hypsometry_widget=hypsometry, course_terrain_widget=profile)
+        self.chart_clicks = []
+        ChartMapClicks.bind(self.canvas, self.canvas, self.select_chart)
+        self.canvas.setCurrentLayer(self.vector)
+        self.hover.timer.setInterval(30)
+        self.move(0)
+        QTest.qWait(80)
+        self.assertIn('Pendiente = 817,25 %', self.show.call_args.args[1])
+        self.assertNotIn('Cierre norte', self.show.call_args.args[1])
+        hypsometry.clear_selection.assert_not_called()
+
+        self.show.reset_mock()
+        viewport = self.canvas.viewport()
+        point = viewport.rect().center()
+        extent = self.canvas.extent()
+        QTest.mouseClick(viewport, Qt.LeftButton, pos=point)
+        self.show.assert_called_once()
+        self.assertIn('Pendiente = 817,25 %', self.show.call_args.args[1])
+        self.assertEqual(self.chart_clicks, [])
+        self.assertEqual(self.canvas.extent(), extent)
+        self.assertIs(self.canvas.mapTool(), self.pan)
+        hypsometry.clear_selection.assert_called_once()
+        profile.clear_selection.assert_called_once()
+
+        self.project.layerTreeRoot().findLayer(self.raster.id()).setItemVisibilityChecked(False)
+        QTest.mouseClick(viewport, Qt.LeftButton, pos=point)
+        self.assertEqual(self.chart_clicks, [point])
 
     def test_one_second_then_layer_priority_fallback_and_hidden_layers(self):
         self.assertEqual(self.hover.timer.interval(), 1000)

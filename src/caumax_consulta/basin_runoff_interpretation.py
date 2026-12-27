@@ -1,12 +1,12 @@
 """Inline interpretation of the delineated basin's response to rainfall."""
 import json
 
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtCore import Qt, QTimer
 from qgis.PyQt.QtWidgets import QGroupBox, QLabel, QVBoxLayout
 
 from .ai_analysis import _number
 from .morphology_ai import MorphologyRequest
-from .parameter_schema import BY_KEY, METRICS, format_value
+from .parameter_schema import BY_KEY, MORPHOLOGY_TABLE_METRICS, format_value
 
 
 SECTIONS = (
@@ -53,7 +53,8 @@ def _local_reading(values):
 
 
 class BasinRunoffRequest(MorphologyRequest):
-    system_prompt = """Interpreta en español técnico la respuesta a lluvia de la cuenca del resumen.
+    system_prompt = """Interpreta en español técnico la respuesta a lluvia a partir de los parámetros
+morfométricos de la tabla.
 Devuelve solo JSON con tres cadenas, conjunto, lluvias_pequenas y lluvias_intensas. Usa dos o tres frases
 por apartado. Relaciona área y forma con longitudes, pendientes y tiempos de recorrido. Distingue
 pendiente D8 de ladera y pendiente del curso. Kc e Ic describen la misma compacidad. Si hay datos de
@@ -84,7 +85,7 @@ class BasinRunoffInterpretation(QGroupBox):
         super().__init__('Interpretación IA', parent)
         self.setObjectName('HidroCAUMAXInterpretacionCuenca')
         self.setStyleSheet('QGroupBox#HidroCAUMAXInterpretacionCuenca { font-weight: bold; }')
-        self.setToolTip('Pollinations recibe el resumen numérico de la cuenca. La lectura local está disponible sin conexión.')
+        self.setToolTip('Pollinations interpreta los parámetros de la tabla. La lectura local está disponible sin conexión.')
         self.answer = QLabel(self)
         self.answer.setTextFormat(Qt.PlainText)
         self.answer.setWordWrap(True)
@@ -95,48 +96,57 @@ class BasinRunoffInterpretation(QGroupBox):
         layout.setContentsMargins(5, 3, 5, 4)
         layout.addWidget(self.answer)
         self._request = None
+        self._pending = False
+        self._submit_timer = QTimer(self)
+        self._submit_timer.setSingleShot(True)
+        self._submit_timer.timeout.connect(self._submit)
         self.reset(None)
 
     def reset(self, analysis):
         self.stop()
-        self._values = ({metric.key: _number(analysis.values.get(metric.key)) for metric in METRICS}
+        self._values = ({metric.key: _number(analysis.values.get(metric.key)) for metric in MORPHOLOGY_TABLE_METRICS}
                         if analysis is not None else None)
         if self._values is not None:
             self._values['cell_resolution'] = [_number(analysis.cell_width), _number(analysis.cell_height)]
-        self._terrain_summary = ''
         self._response = ''
-        self._pending = False
+        self._submitted = False
         self._render()
+        self._schedule()
 
     def suspend(self, pending):
-        self._pending = pending
-        self._render()
-
-    def complete(self, terrain_summary):
-        """Send fixed metric labels, current numeric values and computed raster statistics."""
-        if self._values is None:
+        if self._pending == pending:
             return
-        self.stop()
-        self._terrain_summary = terrain_summary
-        self._response = ''
+        self._pending = pending
+        if pending:
+            if self._request is not None:
+                self._submitted = False
+            self.stop()
         self._render()
+        self._schedule()
+
+    def _schedule(self):
+        if self._values is not None and not self._pending and not self._submitted:
+            self._submit_timer.start(0)
+
+    def _submit(self):
+        """Send the values and units in the current morphometric table."""
+        if self._values is None or self._pending or self._submitted:
+            return
+        self._submitted = True
         parameters = [dict(parameter=metric.label, value=self._values[metric.key],
-                           unit='m' if metric.key == 'cell_resolution' else metric.unit) for metric in METRICS]
-        summary = json.dumps(dict(parameters=parameters, terrain=terrain_summary),
-                             ensure_ascii=False, allow_nan=False)
+                           unit='m' if metric.key == 'cell_resolution' else metric.unit)
+                      for metric in MORPHOLOGY_TABLE_METRICS]
+        summary = json.dumps(dict(parameters=parameters), ensure_ascii=False, allow_nan=False)
         self._request = BasinRunoffRequest(self, dict(purpose='basin_runoff', summary=summary))
         self._request.finished.connect(self._finished)
 
     def _render(self):
-        if self._pending:
-            self.answer.setText('Actualizando la interpretación con la cuenca activa…')
-        elif self._values is None:
+        if self._values is None:
             self.answer.setText('Esperando los parámetros de la cuenca…')
+        elif self._pending:
+            self.answer.setText('Actualizando la interpretación con la cuenca activa…')
         else:
-            reading = self._response or 'Lectura local · ' + _local_reading(self._values)
-            if self._terrain_summary:
-                reading += '\n\nEstadísticos del ráster\n' + self._terrain_summary
-            self.answer.setText(reading)
+            self.answer.setText(self._response or 'Lectura local · ' + _local_reading(self._values))
 
     def _finished(self):
         if self.sender() is not self._request:
@@ -147,6 +157,7 @@ class BasinRunoffInterpretation(QGroupBox):
         self._render()
 
     def stop(self):
+        self._submit_timer.stop()
         request, self._request = self._request, None
         if request is not None:
             request.cancel()

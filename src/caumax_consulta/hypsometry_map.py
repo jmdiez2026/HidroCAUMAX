@@ -1,6 +1,6 @@
 """Observe ordinary map clicks and mark the selected hypsometric point."""
 
-from weakref import WeakKeyDictionary, WeakMethod
+from weakref import WeakKeyDictionary, WeakMethod, ref
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QCoreApplication, QEvent, QObject, Qt
@@ -14,7 +14,7 @@ from .map_canvas import clear_selection_labels
 
 
 class ChartMapClicks(QObject):
-    """Offer one click to both graphs before Pan recentres the QGIS canvas."""
+    """Route stationary clicks before Pan recentres the QGIS canvas."""
 
     @classmethod
     def bind(cls, canvas, owner, callback):
@@ -22,10 +22,17 @@ class ChartMapClicks(QObject):
         clicks.listeners[owner] = WeakMethod(callback)
         return clicks
 
+    @classmethod
+    def bind_terrain_reader(cls, canvas, reader):
+        clicks = canvas.findChild(cls) or cls(canvas)
+        clicks._terrain_reader = ref(reader)
+        return clicks
+
     def __init__(self, canvas):
         super().__init__(canvas)
         self.canvas = canvas
         self.listeners = WeakKeyDictionary()
+        self._terrain_reader = None
         self.forwarding = False
         self.press = None
         canvas.installEventFilter(self)
@@ -35,7 +42,16 @@ class ChartMapClicks(QObject):
         self.listeners.pop(owner, None)
         self.press = None
 
+    def unbind_terrain_reader(self, reader):
+        if self._terrain_reader is not None and self._terrain_reader() is reader:
+            self._terrain_reader = None
+            self.press = None
+
     def _active(self):
+        reader = self._terrain_reader() if self._terrain_reader is not None else None
+        if reader is not None and not sip.isdeleted(reader) and reader.has_visible_terrain():
+            yield reader.read_terrain_cell
+            return
         for owner, callback in list(self.listeners.items()):
             select = callback()
             if select and not sip.isdeleted(owner) and owner.isVisible() and owner.isEnabled():

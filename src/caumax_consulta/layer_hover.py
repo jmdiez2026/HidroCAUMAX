@@ -1,4 +1,4 @@
-"""A single passive, delayed cell/feature tip for the QGIS map canvas."""
+"""A single cell or feature tip for the QGIS map canvas."""
 from html import escape
 import math
 import textwrap
@@ -43,11 +43,13 @@ def _format(name, lines):
 
 
 class LayerHover(QObject):
-    def __init__(self, iface, dialogs, parent=None):
+    def __init__(self, iface, dialogs, parent=None, *, free_basin=None):
         super().__init__(parent)
         self.iface = iface
         self.dialogs = dialogs
+        self.free_basin = free_basin
         self.canvas = self.viewport = self._application = self._position = None
+        self._clicks = None
         self._text = ''
         self.timer = QTimer(self)
         self.timer.setTimerType(Qt.PreciseTimer)
@@ -65,6 +67,9 @@ class LayerHover(QObject):
         # without consuming the keystroke or touching anyone else's tooltip.
         self._application = QApplication.instance()
         self._application.installEventFilter(self)
+        if self.free_basin is not None:
+            from .hypsometry_map import ChartMapClicks
+            self._clicks = ChartMapClicks.bind_terrain_reader(canvas, self)
         for signal in self._signals():
             signal.connect(self._clear)
 
@@ -75,6 +80,9 @@ class LayerHover(QObject):
 
     def stop(self):
         self._clear()
+        if self._clicks is not None and not sip.isdeleted(self._clicks):
+            self._clicks.unbind_terrain_reader(self)
+        self._clicks = None
         if self._application is not None and not sip.isdeleted(self._application):
             self._application.removeEventFilter(self)
         if self.canvas is not None and not sip.isdeleted(self.canvas):
@@ -115,6 +123,44 @@ class LayerHover(QObject):
     def _linked_tool_active(self):
         tool = self.canvas.mapTool()
         return tool is not None and bool(tool.property(SUPPRESS_LAYER_HOVER))
+
+    def _visible_terrain(self, settings):
+        dialog = self.free_basin() if self.free_basin is not None else None
+        if dialog is None:
+            return None, []
+        ids = dialog.terrain_raster_panel.checked_layer_ids()
+        if not ids:
+            return dialog, []
+        root = QgsProject.instance().layerTreeRoot()
+        layers = []
+        for layer in settings.layers(True):
+            if (not isinstance(layer, QgsRasterLayer) or sip.isdeleted(layer)
+                    or layer.id() not in ids or not layer.isValid()):
+                continue
+            node, renderer = root.findLayer(layer.id()), layer.renderer()
+            if (node is not None and node.isVisible() and renderer is not None and renderer.opacity() > 0
+                    and layer.isInScaleRange(settings.scale())):
+                layers.append(layer)
+        return dialog, layers
+
+    def has_visible_terrain(self):
+        if self.canvas is None or self._linked_tool_active():
+            return False
+        return bool(self._visible_terrain(self.canvas.mapSettings())[1])
+
+    def read_terrain_cell(self, pos):
+        dialog, layers = self._visible_terrain(self.canvas.mapSettings())
+        if not layers:
+            return
+        # A map click in a terrain product leaves the charts free to be
+        # picked directly while removing any older selection overlays.
+        if dialog.hypsometry_widget.selection_state()['selected_index'] is not None:
+            dialog.hypsometry_widget.clear_selection()
+        if dialog.course_terrain_widget.selected is not None:
+            dialog.course_terrain_widget.clear_selection()
+        self._clear()
+        self._position = QPoint(pos)
+        self._show()
 
     def _po_state(self, layer):
         if layer.customProperty('HidroCAUMAX/hydrology_clipped') != 'po_internal':
@@ -157,20 +203,28 @@ class LayerHover(QObject):
                 or self._linked_tool_active()):
             return
         settings = self.canvas.mapSettings()
-        layers = settings.layers(True)
-        active = self.canvas.currentLayer()
-        # The selected visible layer wins. Otherwise follow the visible stack.
-        # Read only one hit so a dense project never fills the screen with tips.
-        if active is not None and active in layers:
-            layers.remove(active)
-            layers.insert(0, active)
+        _, terrain = self._visible_terrain(settings)
+        if terrain:
+            text = '<br><br>'.join(self._layer_tips(terrain, settings))
+        else:
+            layers = settings.layers(True)
+            active = self.canvas.currentLayer()
+            # Outside the terrain controls, the current visible layer still
+            # takes priority over the first hit in the remaining stack.
+            if active is not None and active in layers:
+                layers.remove(active)
+                layers.insert(0, active)
+            text = next(self._layer_tips(layers, settings), '')
+        if text:
+            self._text = text
+            QToolTip.showText(self.viewport.mapToGlobal(self._position), text, self.viewport)
+
+    def _layer_tips(self, layers, settings):
         for layer in layers:
             try:
                 lines = self._read(layer, settings)
                 if lines:
-                    self._text = _format(layer.name(), lines)
-                    QToolTip.showText(self.viewport.mapToGlobal(self._position), self._text, self.viewport)
-                    return
+                    yield _format(layer.name(), lines)
             except (AttributeError, ArithmeticError, KeyError, IndexError, OSError, QgsCsException,
                     RuntimeError, TypeError, ValueError):
                 # Sources can be removed between a mouse move and the timer.

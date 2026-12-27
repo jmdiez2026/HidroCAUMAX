@@ -87,7 +87,7 @@ class NativeCaumaxPlugin(QObject):
         self._map_services = ReferenceLayerLoader(iface, self)
         self._native_layers_view = NativeLayersView(iface, self)
         from .layer_hover import LayerHover
-        self._layer_hover = LayerHover(iface, self._dialogs.values, self)
+        self._layer_hover = LayerHover(iface, self._dialogs.values, self, free_basin=self._active_free_basin)
         self._native_dialog_resize = NativeDialogResize(self, iface=iface)
         self._application_icon = NativeApplicationIcon(iface.mainWindow(), self)
         self._plugin_manager_card = PluginManagerCard(self)
