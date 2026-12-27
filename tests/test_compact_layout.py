@@ -102,8 +102,15 @@ class CompactLayoutTests(unittest.TestCase):
         self.assertEqual(dialog.contour_transparency.width(), 42)
         layout = dialog.resolution_group.layout()
         smoothing = dialog.original_check.parentWidget()
+        self.assertIs(grid.layout().itemAtPosition(0, 0).widget(), dialog.cell_grid_check)
+        controls = (dialog.original_check, dialog.transparency_label, dialog.contour_transparency,
+                    dialog.smooth_check)
+        self.assertEqual(tuple(dialog._smoothing_controls_layout.itemAt(i).widget()
+                               for i in range(len(controls))), controls)
+        self.assertTrue(all(control.parentWidget() is smoothing for control in controls))
         self.assertEqual(layout.indexOf(smoothing), layout.indexOf(grid) + 1)
         self.assertEqual(layout.indexOf(dialog.resolution_status), layout.indexOf(smoothing) + 1)
+        self.assertTrue(dialog.smoothing_status.isHidden())
         self.assertEqual(layout.indexOf(dialog._resolution_actions_scroll),
                          layout.indexOf(dialog.smoothing_status) + 1)
         buttons = dialog._resolution_action_buttons
@@ -126,6 +133,10 @@ class CompactLayoutTests(unittest.TestCase):
                     self.assertFalse(button.icon().isNull())
                     self.assertGreaterEqual(button.width(), button.minimumSizeHint().width())
                 if width == 529:
+                    centers = [control.geometry().center().y() for control in controls]
+                    self.assertLessEqual(max(centers) - min(centers), 1)
+                    for left, right in zip(controls, controls[1:]):
+                        self.assertLess(left.geometry().right(), right.geometry().left())
                     self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
                     self.assertLess(buttons[-1].geometry().right(), scroll.viewport().width())
 

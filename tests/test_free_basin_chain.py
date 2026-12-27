@@ -226,7 +226,8 @@ class FreeBasinChain(unittest.TestCase):
         layout = group.layout()
         self.assertEqual(layout.indexOf(dialog.smoothing_status),
                          layout.indexOf(dialog._resolution_checks_widget) + 3)
-        self.assertIs(dialog.contour_transparency.parentWidget(), dialog.cell_grid_check.parentWidget())
+        self.assertIs(dialog.contour_transparency.parentWidget(), dialog.original_check.parentWidget())
+        self.assertTrue(dialog.smoothing_status.isHidden())
         self.assertEqual(dialog.contour_transparency.maximumWidth(), 42)
         self.assertIsNone(dialog.clear_delineation_button)
         self.assertIsNone(dialog.d8_open_button)

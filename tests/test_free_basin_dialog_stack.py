@@ -119,7 +119,7 @@ class FreeBasinDialogTransitionTests(unittest.TestCase):
         checks_row = layout.indexOf(analysis._resolution_checks_widget)
         self.assertIs(layout.itemAt(checks_row + 1).widget(), analysis.original_check.parentWidget())
         self.assertIs(layout.itemAt(checks_row + 2).widget(), analysis.resolution_status)
-        self.assertIs(layout.itemAt(checks_row + 3).widget(), analysis.smoothing_status)
+        self.assertTrue(analysis.smoothing_status.isHidden())
         self.assertIsNone(analysis._terrain_layers)
         main_course = analysis._course_layers.layers['main']
         self.assertEqual(next(main_course.getFeatures())['RES_X_M'], 25.)

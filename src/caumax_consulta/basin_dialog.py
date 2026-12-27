@@ -700,10 +700,8 @@ class BasinDialog(QDialog):
             export_control.setEnabled(False)
         self.export_closure_button.clicked.connect(self._export_green_closure)
         self.export_button.clicked.connect(self._export)
-        self._smoothing_controls = (self.original_check, self.smooth_check, degree_label, self.smoothing_degree)
-        if not free_basin:
-            self._smoothing_controls = (self.original_check, self.transparency_label, self.contour_transparency,
-                                        self.smooth_check, degree_label, self.smoothing_degree)
+        self._smoothing_controls = (self.original_check, self.transparency_label, self.contour_transparency,
+                                    self.smooth_check, degree_label, self.smoothing_degree)
         self._smoothing_controls_layout = controls
         controls.setSpacing(4)
         for control in self._smoothing_controls:
@@ -726,8 +724,8 @@ class BasinDialog(QDialog):
         self.smoothing_status.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Maximum)
         self.smoothing_status.setContentsMargins(5, 3, 5, 3)
         self.smoothing_status.setStyleSheet('QLabel { background-color: #FFFFFF; border: 1px solid #C8CDD2; }')
-        self.smoothing_status.setText('Original: rojo y malla de celdas.')
         if not free_basin:
+            self.smoothing_status.setText('Original: rojo y malla de celdas.')
             smoothing_details.addWidget(self.smoothing_status, 0, Qt.AlignTop)
             export_column = QVBoxLayout()
             export_column.setSpacing(2)
@@ -801,15 +799,10 @@ class BasinDialog(QDialog):
         self.resolution_status = QLabel('El MDT original estará disponible al terminar el cálculo.', resolution_group)
         self.resolution_status.setWordWrap(True)
         if free_basin:
-            self._resolution_grid_control = QWidget(self._resolution_checks_widget)
-            grid_display = QHBoxLayout(self._resolution_grid_control)
-            grid_display.setContentsMargins(0, 0, 0, 0)
-            grid_display.setSpacing(5)
-            for control in (self.cell_grid_check, self.transparency_label, self.contour_transparency):
-                grid_display.addWidget(control)
             resolution_layout.addWidget(smoothing)
             resolution_layout.addWidget(self.resolution_status)
             resolution_layout.addWidget(self.smoothing_status)
+            self.smoothing_status.hide()
         resolution_actions = QGridLayout()
         resolution_actions.setContentsMargins(0, 0, 0, 0)
         resolution_actions.setHorizontalSpacing(3)
@@ -4909,6 +4902,7 @@ class BasinDialog(QDialog):
             if self._boundary_layers is not None:
                 self._boundary_layers.set_visibility({'original': self.original_check.isChecked(), 'suavizada': False})
             self.smoothing_status.setText('No se puede aplicar este grado: ' + str(error))
+            self.smoothing_status.show()
             if self._surface_requested:
                 self._surface_pending = self._surface_requested = False
                 self._surface_valid = False
@@ -5058,6 +5052,10 @@ class BasinDialog(QDialog):
         return stats
 
     def _show_smoothing_summary(self):
+        if is_free_basin_query(self.query):
+            self.smoothing_status.clear()
+            self.smoothing_status.hide()
+            return
         lines = []
         flow_summary = None
         stats = self._geometry_stats()

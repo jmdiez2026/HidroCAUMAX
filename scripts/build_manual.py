@@ -32,8 +32,8 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.348'
-REVIEW_DATE = '26/12/2026'
+REVISION = '1.0.349'
+REVIEW_DATE = '27/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
     (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/arialbd.ttf')),
@@ -859,7 +859,7 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('En QGIS se muestran la divisoria y el curso principal del MDT activo.'),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
-    para('<b>Análisis de cuenca</b> sustituye a <b>Cuenca delineado</b> hasta la barra de tareas. Junto a <b>Malla</b> se ajusta la transparencia. <b>Suavizado divisoria</b> y las coordenadas del cierre quedan entre las casillas MDT y el recuadro de área y perímetro. Cambiar el MDT actualiza la divisoria y el curso principal, incluido su tramo del 10 al 85 %.'),
+    para('<b>Análisis de cuenca</b> sustituye a <b>Cuenca delineado</b> hasta la barra de tareas. En <b>Suavizado divisoria</b>, ajusta la <b>Transparencia</b> a la derecha de <b>Contorno</b>. Consulta el área y el perímetro en <b>Morfometría</b>. Cambiar el MDT actualiza la divisoria y el curso principal, incluido su tramo del 10 al 85 %.'),
     Image(str(FIGURES / 'caudal-cierre-libre.png'), width=310, height=310 * 745 / 740),
     para('La fila reúne <b>Nuevo cierre</b>, <b>Guardar cierre</b>, <b>Guardar divisoria</b>, <b>Flujo D8</b> y <b>Vista 3D</b>. <b>Nuevo cierre</b> limpia el delineado y abre el selector. Allí puedes usar <b>Borrar</b>. Se conservan las exportaciones y las capas compartidas.'),
     para('En <b>Módulos HidroCAUMAX</b>, un cierre en la red negra de CAUMAX (10–50 km²) habilita <b>Método racional</b> si la divisoria activa es inferior a 50 km². En la red violeta (>50 km²), pulsa <b>Capas de máximos</b> para consultar el SNCZI y recorrer el perfil del cauce. Fuera de la red, ambos botones quedan desactivados.'),
