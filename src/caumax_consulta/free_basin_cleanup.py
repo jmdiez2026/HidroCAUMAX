@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 from qgis.PyQt import sip
+from qgis.PyQt.QtCore import QTimer
 from qgis.core import QgsApplication, QgsProject, QgsTask, QgsVectorLayer, QgsWkbTypes
 
 from .boundary_layers import OWNER_PROPERTY as BOUNDARY, boundary_key
@@ -13,7 +14,7 @@ from .dem_display import SOURCE_PROPERTY
 from .delineation_cleanup import refresh_canvas
 from .free_basin_files import (FreeBasinFilePlan, plan_free_basin_files, plan_legacy_view_files,
                                remove_free_basin_files)
-from .free_relief_files import RELIEF_FILE_PROPERTY, remove_relief_files
+from .free_relief_files import RELIEF_FILE_PROPERTY, remove_relief_files, retry_relief_files
 from .layer_order import ungroup_retired_result
 from .storage_layout import results_directory
 from .watershed_layers import OWNER as WATERSHED
@@ -144,6 +145,20 @@ def is_legacy_view(get_property):
                  (get_property(RESULT, False) or get_property(RELIEF_FILE_PROPERTY, False))))
 
 
+def _retry_legacy_view_files(project):
+    """Recheck the current layers before retrying files after providers close."""
+    if sip.isdeleted(project):
+        return ()
+    plans = getattr(project, '_hidrocaumax_pending_legacy_views', ())
+    layers = list(project.mapLayers().values())
+    remaining = []
+    for plan, paths in plans:
+        if pending := retry_relief_files(plan, paths, layers):
+            remaining.append((plan, pending))
+    project._hidrocaumax_pending_legacy_views = remaining
+    return tuple(path for _, paths in remaining for path in paths)
+
+
 def remove_legacy_views(project, canvas=None):
     """Drop the old free-basin D8 and relief displays from a loaded QGIS project."""
     layers = list(project.mapLayers().values())
@@ -163,23 +178,32 @@ def remove_legacy_views(project, canvas=None):
         ungroup_retired_result(group)
     if canvas is not None and (ids or groups):
         refresh_canvas(canvas)
-    return remove_relief_files(files)
+    remaining = _retry_legacy_view_files(project)
+    if pending := remove_relief_files(files):
+        project._hidrocaumax_pending_legacy_views.append((files, pending))
+        QTimer.singleShot(500, lambda: _retry_legacy_view_files(project))
+    return remaining + pending
 
 
 def without_legacy_views(data):
     """Skip obsolete display records in saved studies and retain unrelated children."""
+    def obsolete(info):
+        properties = info['properties']
+        # A free-basin archive can contain obsolete automatic terrain and D8 displays.
+        return is_legacy_view(properties.get) or bool(properties.get(TERRAIN) or properties.get(DRAINAGE))
+
     parents = {None: (None, True)}
     groups = []
     for index, info in enumerate(data['groups']):
         parent, visible = parents[info['group']]
-        if is_legacy_view(info['properties'].get):
+        if obsolete(info):
             parents[index] = parent, visible and info['visible']
         else:
             parents[index] = len(groups), True
             groups.append(dict(info, group=parent, visible=visible and info['visible']))
     layers = []
     for info in data['layers']:
-        if not is_legacy_view(info['properties'].get):
+        if not obsolete(info):
             parent, visible = parents[info['group']]
             layers.append(dict(info, group=parent, visible=visible and info['visible']))
     return dict(data, groups=groups, layers=layers)
@@ -296,4 +320,5 @@ def apply_delineation_removal(project, canvas, plan, *, retained_ids=()):
         project.writeEntry('HidroCAUMAX', PENDING_BOUNDARIES, sorted(plan.boundary_keys))
     else:
         project.removeEntry('HidroCAUMAX', PENDING_BOUNDARIES)
+    _retry_legacy_view_files(project)
     return failed

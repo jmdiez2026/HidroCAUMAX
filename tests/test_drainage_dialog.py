@@ -4,6 +4,7 @@ Only the TauDEM worker is held: widgets, project layers, raster fixtures,
 state serialization and restoration use real Qt/QGIS/GDAL implementations.
 """
 from copy import deepcopy
+from dataclasses import replace
 import os
 from pathlib import Path
 import sys
@@ -280,6 +281,62 @@ class DrainageDialogTests(unittest.TestCase):
         self.assertEqual({key: restored._drainage_layers.visibility()[key]
                           for key in ('network','directions')},
                          {'network': False, 'directions': True})
+
+    def test_free_basin_archive_keeps_old_d8_inputs_private_and_restores_main_course(self):
+        from caumax_consulta import free_basin_cleanup
+        from caumax_consulta.portable_project import save_basin, unpack_project
+        from caumax_consulta.project_map import capture_map
+
+        old = self.dialog
+        state = dict(original_checked=True, smooth_checked=False, degree=3,
+                     drainage_state=old.get_smoothing_state()['drainage_state'])
+        self.query = replace(self.query, flow=None, period=None, source_kind='free_basin')
+        # Older free-basin analyses could publish and save a TauDEM group.
+        owner = old._drainage_layers
+        group = owner._group
+        boundary = old._boundary_layers.layers['original']
+        node = self.project.layerTreeRoot().findLayer(boundary.id())
+        original_group = node.parent()
+        sibling = node.clone()
+        group.addChildNode(sibling)
+        original_group.removeChildNode(node)
+        path = self.folder / 'cierre-libre-antiguo.hidrocuenca'
+        save_basin(old, path, self.analysis, self.query, state)
+        archive = unpack_project(path)
+        groups = archive.map_data['groups']
+        self.assertTrue(any(record['properties'].get(free_basin_cleanup.TERRAIN)
+                            for record in archive.map_data['layers']))
+        drainage_index = next(i for i, record in enumerate(groups)
+                              if record['properties'].get(free_basin_cleanup.DRAINAGE))
+        captured = [layer for layer in archive.map_data['layers'] if layer['group'] == drainage_index]
+        boundary_id = boundary.id()
+        self.assertIn(boundary_id, [layer['id'] for layer in captured])
+        self.assertTrue(any(layer['properties'].get('HidroCAUMAX/drainage_role') == 'hillshade'
+                            for layer in captured))
+        current_free = SimpleNamespace(analysis=self.analysis, query=self.query, iface=self.iface)
+        current_map = capture_map(self.project, self.folder / 'vista-actual', current_free)
+        for owner_property in (free_basin_cleanup.DRAINAGE, free_basin_cleanup.TERRAIN):
+            self.assertFalse(any(record['properties'].get(owner_property) for record in current_map['layers']))
+
+        original_group.addChildNode(sibling.clone())
+        group.removeChildNode(sibling)
+        owner.remove(force=True)
+        old._terrain_layers.remove()
+        old.dispose()
+        restored = self.make_dialog(archive.saved)
+        archive.restore_view(restored)
+        root = self.project.layerTreeRoot()
+        for owner_property in (free_basin_cleanup.DRAINAGE, free_basin_cleanup.TERRAIN):
+            self.assertFalse(any(g.customProperty(owner_property) for g in root.findGroups()))
+            self.assertFalse(any(layer.customProperty(owner_property)
+                                 for layer in self.project.mapLayers().values()))
+        self.assertEqual(restored._drainage_state['features'], state['drainage_state']['features'])
+        self.assertTrue(Path(restored._drainage_state['dem_path']).is_file())
+        self.assertTrue(restored._course_layers.layers)
+        self.assertTrue(all(root.findLayer(layer.id()) is not None
+                            for layer in restored._course_layers.layers.values()))
+        self.assertTrue(any(layer.customProperty('HidroCAUMAX/project_original_id', '') == boundary_id
+                            for layer in self.project.mapLayers().values()))
 
     def test_rebuilt_network_preserves_live_visibility_and_ignores_stale_resolution(self):
         dialog=self.dialog;tree=self.project.layerTreeRoot();layers=dialog._drainage_layers.layers

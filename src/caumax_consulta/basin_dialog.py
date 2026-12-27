@@ -2253,10 +2253,9 @@ class BasinDialog(QDialog):
                         self.status.setText(self.status.text() + '\n' + self._terrain_layers.note)
                 except Exception as error:
                     self.status.setText(self.status.text() + '\nNo se ha podido representar el relieve: ' + str(error))
-            # A generated ESRI-D8 result replaces the previous course group.
-            # Do not recreate "Curso principal" during report, smoothing or
-            # redraw while the matching D8 result remains active.
-            if self._drainage_state is None:
+            # A published ESRI-D8 result replaces the course group in the
+            # native workflows. Free-basin archives can hold private D8 data.
+            if free_basin or self._drainage_state is None:
                 if self._course_layers is None:
                     from .course_layers import CourseLayers
                     self._course_layers = CourseLayers(self.iface)
@@ -3802,7 +3801,7 @@ class BasinDialog(QDialog):
 
     def _display_drainage_layers(self):
         self._normalise_drainage_encoding()
-        if self._delineation_cleared:
+        if self._delineation_cleared or is_free_basin_query(self.query):
             return
         if self._drainage_layers is None:
             from .drainage_layers import DrainageLayers
@@ -6038,7 +6037,7 @@ class BasinDialog(QDialog):
             geometry.fromWkb(bytes(wkb))
             self.preview_geometries[kind] = geometry
         if (self._course_layers is not None and not self._delineation_cleared
-                and self._drainage_state is None):
+                and (self._drainage_state is None or is_free_basin_query(self.query))):
             self._course_layers.update(self.analysis,self.query,visibility=state.get('course_visibility'))
         self._sync_boundary_layers()
         self._preview()

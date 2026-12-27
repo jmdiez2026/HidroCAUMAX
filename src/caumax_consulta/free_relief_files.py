@@ -192,3 +192,17 @@ def remove_relief_files(plan):
             families.append(family)
         plan = _Plan(plan.root, families)
     return remove_layer_files(plan, plan.root)
+
+
+def retry_relief_files(plan, pending, kept_layers):
+    """Retry verified files with their original identities and current dependencies."""
+    try:
+        protected = _protected(kept_layers, ())
+    except (OSError, RuntimeError, TypeError, ValueError, ElementTree.ParseError):
+        return pending
+    requested = set(pending)
+    families = [{path: stamp for path, stamp in family.items() if path in requested}
+                for family in plan.families if not protected.intersection(family)]
+    retry = _Plan(plan.root, [family for family in families if family])
+    retry.relief_contents = getattr(plan, 'relief_contents', {})
+    return remove_relief_files(retry)

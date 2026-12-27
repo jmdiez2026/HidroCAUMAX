@@ -11,6 +11,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import numpy as np
 from osgeo import gdal, osr
 from qgis.PyQt import sip
+from qgis.PyQt.QtTest import QTest
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry,
                        QgsProject, QgsRectangle, QgsVectorLayer, QgsRasterLayer)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'src'))
@@ -177,6 +178,51 @@ class TerrainLayersTests(unittest.TestCase):
                         obj._group.removeChildNode(node)
 
         self.assertEqual({key: source.read_bytes() for key, source in paths.items()}, original_bytes)
+
+    def test_locked_legacy_relief_retries_after_unloading_and_checks_current_ownership(self):
+        from caumax_consulta.free_basin_cleanup import TERRAIN, remove_legacy_views
+        from caumax_consulta.free_relief_files import RELIEF_FILE_PROPERTY, create_relief_file
+
+        results = Path(self.temp.name) / 'results'
+        original_unlink = Path.unlink
+        with (patch('caumax_consulta.free_relief_files.results_root', return_value=results),
+              patch('caumax_consulta.free_basin_files.results_root', return_value=results)):
+            views = [create_relief_file(self.path) for _ in range(3)]
+            retired, shared, changed = views
+            layer_ids = []
+            for path in views:
+                layer = QgsRasterLayer(str(path), 'Relieve heredado', 'gdal')
+                self.assertTrue(layer.isValid())
+                layer.setCustomProperty(TERRAIN, 'heredado')
+                layer.setCustomProperty(RELIEF_FILE_PROPERTY, True)
+                self.project.addMapLayer(layer)
+                layer_ids.append(layer.id())
+
+            def temporarily_locked(path, *args, **kwargs):
+                if path in views:
+                    raise PermissionError('Vista en uso por el proveedor')
+                return original_unlink(path, *args, **kwargs)
+
+            with patch.object(Path, 'unlink', temporarily_locked):
+                self.assertEqual(set(remove_legacy_views(self.project)), set(views))
+            self.assertTrue(all(path.is_file() for path in views))
+            self.assertTrue(all(self.project.mapLayer(layer_id) is None for layer_id in layer_ids))
+
+            reference = QgsRasterLayer(str(shared), 'Referencia del usuario', 'gdal')
+            self.assertTrue(reference.isValid())
+            self.project.addMapLayer(reference)
+            replacement = b'Archivo del usuario'
+            changed.write_bytes(replacement)
+            for _ in range(30):
+                if not retired.exists():
+                    break
+                QTest.qWait(50)
+
+            self.assertFalse(retired.exists())
+            self.assertTrue(shared.is_file())
+            self.assertIs(self.project.mapLayer(reference.id()), reference)
+            self.assertEqual(changed.read_bytes(), replacement)
+            self.assertTrue(self.path.is_file())
 
     def test_a_portable_free_terrain_view_uses_the_native_dem_and_reuses_layers(self):
         from caumax_consulta.project_map import capture_map, restore_map

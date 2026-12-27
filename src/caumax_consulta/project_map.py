@@ -145,12 +145,16 @@ def _scope(dialog):
     if analysis is not None and getattr(analysis, 'geometry_wkb', None):
         from .basin_hydrology import basin_fingerprint
         fingerprint = basin_fingerprint(analysis)
+    free_basin = getattr(getattr(dialog, 'query', None), 'source_kind', '') == 'free_basin'
     for role in ('terrain', 'course', 'drainage'):
+        key = _PREFIX + role + '_owner'
         controller = getattr(dialog, '_' + role + '_layers', None)
-        if getattr(controller, 'owner_key', None):
-            owners[_PREFIX + role + '_owner'] = {controller.owner_key}
+        if free_basin and role in ('terrain', 'drainage'):
+            owners[key] = set()
+        elif getattr(controller, 'owner_key', None):
+            owners[key] = {controller.owner_key}
     owners[_PREFIX + 'free_basin'] = set()
-    if getattr(getattr(dialog, 'query', None), 'source_kind', '') == 'free_basin' and analysis:
+    if free_basin and analysis:
         from .boundary_layers import boundary_key
         owners[_PREFIX + 'free_basin'].add(boundary_key(analysis, dialog.query))
     boundary = getattr(dialog, '_boundary_layers', None)

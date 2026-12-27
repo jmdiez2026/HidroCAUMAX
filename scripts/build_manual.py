@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.360'
+REVISION = '1.0.361'
 REVIEW_DATE = '27/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -858,7 +858,7 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('3. Cambia la resolución en Análisis de cuenca', 'h2'),
     para('Elige <b>500x500m, 100x100m, 25x25m, 5x5m o 2x2m</b>, o <b>200x200m</b> si partes de MDT500. Los 100 m promedian <b>4 × 4</b> celdas del MDT25. El refinado exige al menos ocho celdas. A 25 m, una ventana fina requiere cobertura completa y un solape del 90 % de ambas divisorias.'),
     para('En <b>MDT de base</b>, <b>Cuencas pequeñas, a partir de MDT05</b> calcula el D8 con cotas nativas de 5 m. Pulsa <b>i</b> para comparar métodos en la guía compacta.'),
-    para('En QGIS se muestran la divisoria y el curso principal del MDT activo.'),
+    para('QGIS muestra la divisoria y el curso principal del MDT activo, también al reabrir una cuenca antigua. El complemento retira el relieve heredado y reintenta borrar sus archivos bloqueados.'),
 ]))
 closing_analysis_notes = [
     para('Usa la rueda para recorrer la tabla y <b>Ctrl+C</b> para copiar la selección. En el menú derecho, <b>Copiar tabla</b> incluye encabezados. <b>Interpretación IA</b> termina con los Tc.'),
