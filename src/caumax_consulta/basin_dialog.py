@@ -519,7 +519,7 @@ class BasinDialog(QDialog):
         if not free_basin:
             layout.addWidget(self.terrain_raster_panel)
         from .hypsometry import HypsometricWidget
-        self.hypsometry_widget = HypsometricWidget(self)
+        self.hypsometry_widget = HypsometricWidget(self, free_basin=free_basin)
         self.hypsometry_widget.elevation_selection_changed.connect(self._stop_flow_animation)
         self.hypsometry_widget.dimensionless_check.toggled.connect(self._hypsometry_mode_changed)
         layout.addWidget(self.hypsometry_widget)

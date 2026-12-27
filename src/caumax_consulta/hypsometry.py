@@ -453,6 +453,8 @@ class _CurveCanvas(QWidget):
         for control in (check, button, owner.contours_check, owner.contour_labels_check,
                         owner.interval_label, owner.contour_interval):
             control.setFont(font)
+        if owner._free_basin:
+            owner.contour_interval.setFixedHeight(round(.9 * owner.contour_interval.sizeHint().height()))
         slider = self.owner.opacity_slider
         previous_width = min(94, max(36, self.width() // 6)) if self.compact else 94
         slider.setFixedWidth(round(.8 * previous_width))
@@ -470,8 +472,9 @@ class HypsometricWidget(QWidget):
     elevation_selection_changed = pyqtSignal()
     selection_reset_requested = pyqtSignal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, free_basin=False):
         super().__init__(parent)
+        self._free_basin = free_basin
         self.analysis = None
         self._selected_index = None
         self._iface = None
@@ -494,7 +497,7 @@ class HypsometricWidget(QWidget):
         self.contours_check.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.contours_check.setToolTip('Dibujar las curvas del MDT dentro de la divisoria activa.')
         self.contours_check.setEnabled(False)
-        self.contours_check.toggled.connect(self._schedule_contours)
+        self.contours_check.toggled.connect(self._toggle_contours)
         self.interval_group = QWidget(self.canvas)
         self.interval_group.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
         interval_layout = QHBoxLayout(self.interval_group)
@@ -650,6 +653,11 @@ class HypsometricWidget(QWidget):
         if layer is not None:
             layer.setLabelsEnabled(enabled)
             layer.triggerRepaint()
+
+    def _toggle_contours(self, checked):
+        if checked and self._free_basin:
+            self.contour_labels_check.setChecked(True)
+        self._schedule_contours()
 
     def _schedule_contours(self):
         self.cancel_contours()

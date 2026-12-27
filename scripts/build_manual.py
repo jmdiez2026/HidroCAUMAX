@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.352'
+REVISION = '1.0.353'
 REVIEW_DATE = '27/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -290,7 +290,7 @@ CHAPTERS = [
    ('Curva Hipsométrica', 'La curva relaciona la altitud con el área acumulada por encima de esa cota. El eje vertical muestra las cotas mínima y máxima de la cuenca en sus extremos. <b>Adimensional</b> expresa ambas magnitudes de forma relativa. El índice hipsométrico compara la cota media con el rango altitudinal.'),
    ('Seleccionar una cota', 'Haz clic en la curva o en una celda válida del MDT dentro de la cuenca con la herramienta de desplazamiento de QGIS. Junto al gráfico se indican la cota, el área por encima en km² y su porcentaje. En el mapa se marcan el punto y las celdas situadas a esa cota o por debajo, en amarillo. <b>Flujo D8</b> sigue los aportes de esas celdas hasta el cierre.'),
    ('Transparencia del resaltado', 'La transparencia aumenta de 0 a 100 % hacia la derecha. Si enseñas el mapa junto con el gráfico, ajusta el deslizador para conservar legibles los cauces y el fondo.'),
-   ('Curvas de Nivel, Intervalo y Etiquetas', 'Marca <b>Curvas de Nivel</b> para dibujar las líneas del MDT activo dentro de la divisoria. <b>Intervalo</b> fija la equidistancia vertical, de 10 m al abrir el diálogo. Usa las flechas o escribe otro valor. <b>Etiquetas</b> indica en QGIS la altitud de las curvas principales cada cinco intervalos. Si ninguna de esas cotas cruza la cuenca, se rotula una curva intermedia disponible. Al desmarcar <b>Curvas de Nivel</b> se retiran las líneas. Las curvas y el área resaltada se agrupan en <b>HidroCAUMAX · Hipsometría</b> al principio del árbol de capas de QGIS.'),
+   ('Curvas de Nivel, Intervalo y Etiquetas', 'Marca <b>Curvas de Nivel</b> para dibujar las líneas del MDT activo dentro de la divisoria. En <b>Cuenca delineado</b> también se activa <b>Etiquetas</b>. <b>Intervalo</b> fija la equidistancia vertical, de 10 m al abrir el diálogo. Usa las flechas o escribe otro valor. <b>Etiquetas</b> muestra la altitud cada cinco intervalos. Si ninguna de esas cotas cruza la cuenca, se rotula una curva intermedia. Al desmarcar <b>Curvas de Nivel</b> se retiran las líneas. Las curvas y el área resaltada se agrupan en <b>HidroCAUMAX · Hipsometría</b> al principio del árbol de capas de QGIS.'),
  ]),
  ('Perfil longitudinal y selecciones en el mapa', [
    ('Perfil Longitudinal Curso Principal', 'El eje <b>Abscisado (km)</b> mantiene la escala de la longitud total L, desde el cierre hacia aguas arriba. El gráfico indica la cota del cierre y los extremos del eje vertical muestran los valores mínimo y máximo del curso completo. Marca <b>L10-85</b> para superponer el tramo del 10 al 85 % en verde, con extremos circulares amarillos.'),

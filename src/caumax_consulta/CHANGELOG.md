@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Curva Hipsométrica** de **Cuenca delineado**, el campo **Intervalo** tiene un 10 % menos de altura. Al marcar **Curvas de Nivel** se activa **Etiquetas**.
+
 - **Interpretación IA** debajo de la tabla analiza sus parámetros morfométricos. El resumen de pendientes, TRI, TPI y drenaje queda con los controles de ráster debajo del perfil longitudinal.
 
 - Los rásteres marcados y visibles de **Cuenca delineado** muestran el valor de la celda al pasar el ratón o hacer clic en QGIS. El clic conserva el encuadre y se dedica a la consulta del ráster.

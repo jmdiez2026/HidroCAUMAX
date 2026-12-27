@@ -16,7 +16,7 @@ from qgis.core import (QgsExpression, QgsExpressionContext, QgsGeometry, QgsMapR
                        QgsMapSettings, QgsRasterLayer, QgsRectangle, QgsVectorLayer, QgsWkbTypes)
 from qgis.gui import QgsLayerTreeMapCanvasBridge
 
-from caumax_consulta.hypsometry import curve_plot_point
+from caumax_consulta.hypsometry import HypsometricWidget, curve_plot_point
 from caumax_consulta.terrain import analyze_basin
 
 
@@ -57,6 +57,34 @@ class TerrainContourDialogTests(unittest.TestCase):
                 return value
             QTest.qWait(20)
         self.fail(message)
+
+    def test_free_basin_compacts_interval_and_enables_labels_when_contours_are_checked(self):
+        panel = HypsometricWidget(free_basin=True)
+        self.addCleanup(panel.close)
+        self.addCleanup(panel.dispose)
+        dialog = self.fixture.dialog
+        panel.set_analysis(dialog.analysis)
+        panel.bind_qgis_map(dialog.iface, self.fixture.dem)
+        panel.show()
+        for width in (680, 420, 680):
+            panel.resize(width, 420)
+            panel.fit_width(width)
+            QTest.qWait(20)
+            spin = panel.contour_interval
+            self.assertEqual(spin.height(), round(.9 * spin.sizeHint().height()))
+            self.assertEqual(spin.text(), '10 m')
+
+        self.assertFalse(panel.contour_labels_check.isChecked())
+        panel.contours_check.click()
+        self.assertTrue(panel.contour_labels_check.isChecked())
+        layer = self.wait_for(lambda: self.project.mapLayer(panel._contour_layer_id or ''),
+                              'QGIS no cargó las curvas de nivel')
+        self.assertTrue(layer.labelsEnabled())
+        panel.contour_labels_check.click()
+        self.assertFalse(layer.labelsEnabled())
+        panel.contours_check.click()
+        panel.contours_check.click()
+        self.assertTrue(panel.contour_labels_check.isChecked())
 
     def test_controls_start_off_and_fit_on_the_left_of_transparency(self):
         for kind, dialog in self.dialogs.items():
