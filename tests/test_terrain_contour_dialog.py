@@ -82,7 +82,8 @@ class TerrainContourDialogTests(unittest.TestCase):
             self.assertTrue(all(left.right() < right.left()
                                 for left, right in zip(rectangles, rectangles[1:])))
             self.assertTrue(all(panel.canvas.rect().contains(rect) for rect in rectangles))
-            button = panel.export.button
+            button = panel.view_3d_button
+            self.assertEqual(button.text(), 'Vista 3D')
             self.assertIs(button.parentWidget(), panel.canvas)
             chart = curve_chart_rect(panel.canvas.plot_bounds(), compact=panel.canvas.compact,
                                      data=panel.plot_data(), font_family=panel.canvas.font().family())

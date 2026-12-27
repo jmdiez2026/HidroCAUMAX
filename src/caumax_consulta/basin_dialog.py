@@ -528,6 +528,7 @@ class BasinDialog(QDialog):
         self.hypsometry_widget.dimensionless_check.toggled.connect(self._hypsometry_mode_changed)
         layout.addWidget(self.hypsometry_widget)
         if free_basin:
+            self.hypsometry_widget.view_3d_button.clicked.connect(lambda: self._open_morphology(hypsometry=True))
             from .hypsometry_interpretation import HypsometryInterpretation
             self.hypsometry_interpretation = HypsometryInterpretation(body)
             layout.addWidget(self.hypsometry_interpretation)
@@ -4431,10 +4432,14 @@ class BasinDialog(QDialog):
                 and bool(getattr(self.query, 'directions_path', None))
                 and bool(getattr(self.query, 'dem_path', None)))
 
-    def _open_morphology(self):
+    def _open_morphology(self, *, hypsometry=False):
+        if hypsometry and not self._flow_animation_available():
+            return
         from .morphology_dialog import MorphologyDialog
         if self._morphology_dialog is None:
             self._morphology_dialog = MorphologyDialog(self)
+        if hypsometry:
+            self._morphology_dialog.show_hypsometry()
         self._morphology_dialog.show()
         self._morphology_dialog.raise_()
         self._morphology_dialog.sync()
@@ -4470,6 +4475,8 @@ class BasinDialog(QDialog):
         self._view3d.refresh()
         ready = self._flow_animation_available()
         self.morphology_button.setEnabled(ready)
+        if self.hypsometry_widget.view_3d_button is not None:
+            self.hypsometry_widget.view_3d_button.setEnabled(ready)
         self._refresh_caumax_modules()
         for dialog in (self._morphology_dialog, self._maximum_dialog):
             if dialog is not None and dialog.isVisible():

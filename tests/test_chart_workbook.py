@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from caumax_consulta.chart_workbook import Chart, Series, export_workbook, _column
+from caumax_consulta.chart_workbook import Chart, Series, Worksheet, export_sheets, export_workbook, _column
 
 try:
     from openpyxl import load_workbook
@@ -126,6 +126,46 @@ class ChartWorkbookTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'PNG'):
                 export_workbook(path, self.headers, self.rows, self.charts, image=(b'', 0, 0))
             self.assertEqual(path.read_bytes(), b'Original')
+
+    def hypsometry_sheets(self):
+        absolute = Worksheet('Absoluta', ('Área (km²)', 'Altitud (m)'), [(0., 1802.), (59.97, 502.)], (
+            Chart('Hipsometría absoluta', 'Área (km²)', 'Altitud (m)', (Series('Curva', 0, 1),)),))
+        relative = Worksheet('Adimensional', ('Área relativa', 'Altitud relativa'), [(0., 1.), (1., 0.)], (
+            Chart('Hipsometría adimensional', 'Área relativa', 'Altitud relativa', (Series('Curva', 0, 1),)),))
+        return absolute, relative
+
+    def assert_linked_sheets(self, destination):
+        with ZipFile(destination) as book:
+            workbook = ET.fromstring(book.read('xl/workbook.xml'))
+            self.assertEqual([node.get('name') for node in workbook.findall('.//{*}sheet')],
+                             ['Absoluta', 'Adimensional'])
+            for index, (name, end) in enumerate((('Absoluta', 502.), ('Adimensional', 0.)), 1):
+                chart = ET.fromstring(book.read(f'xl/charts/chart{index}.xml'))
+                series = chart.find('.//{*}scatterChart/{*}ser')
+                self.assertIsNotNone(series)
+                for axis, column in (('xVal', 'A'), ('yVal', 'B')):
+                    formula = series.find(f'{{*}}{axis}//{{*}}f').text.replace("'", '')
+                    self.assertEqual(formula, f'{name}!${column}$2:${column}$3')
+                sheet = ET.fromstring(book.read(f'xl/worksheets/sheet{index}.xml'))
+                self.assertEqual(float(sheet.find(".//{*}c[@r='B3']/{*}v").text), end)
+
+    def test_two_sheets_link_each_scatter_chart_to_its_own_table(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / 'Hipsometría.xlsx'
+            export_sheets(target, self.hypsometry_sheets())
+            self.assert_linked_sheets(target)
+
+    @unittest.skipUnless(shutil.which('soffice'), 'LibreOffice requerido para comprobar la conversión XLS')
+    def test_legacy_xls_keeps_both_hypsometry_sheets_and_their_graphs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            target = root / 'Hipsometría.xls'
+            export_sheets(target, self.hypsometry_sheets())
+            self.assertEqual(target.read_bytes()[:8], bytes.fromhex('D0CF11E0A1B11AE1'))
+            subprocess.run(['soffice', '-env:UserInstallation=' + (root / 'verificar').as_uri(),
+                            '--headless', '--convert-to', 'xlsx', '--outdir', str(root), str(target)],
+                           check=True, capture_output=True, timeout=90)
+            self.assert_linked_sheets(target.with_suffix('.xlsx'))
 
     @unittest.skipUnless(shutil.which('soffice'), 'LibreOffice requerido para comprobar la conversión XLS')
     def test_legacy_xls_keeps_live_series_after_roundtrip(self):

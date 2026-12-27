@@ -46,6 +46,16 @@ class Chart:
     kind: str = 'scatter'
 
 
+@dataclass(frozen=True)
+class Worksheet:
+    name: str
+    headers: tuple
+    rows: list | tuple
+    charts: tuple
+    image: tuple | None = None
+    column_decimals: dict | None = None
+
+
 def _column(index):
     """Return a zero-based Excel column reference, including AA and beyond."""
     if type(index) is not int or not 0 <= index < 16384:
@@ -70,19 +80,22 @@ def _relationships(items):
         for i, (kind, target) in enumerate(items, 1)) + '</Relationships>')
 
 
-def _column_styles(column_decimals, column_count):
-    """Return worksheet style attributes and a minimal, optional Excel style sheet."""
-    styles = [''] * column_count
-    if not column_decimals:
-        return styles, None
+def _column_styles(sheets):
+    """Share number formats across the worksheets in a single style sheet."""
     formats = {}
-    for column, places in column_decimals.items():
-        if type(column) is not int or not 0 <= column < column_count:
-            raise ValueError('La columna de formato está fuera de la tabla.')
-        if type(places) is not int or not 0 <= places <= 15:
-            raise ValueError('Excel admite de 0 a 15 decimales en este formato.')
-        index = formats.setdefault(places, len(formats) + 1)
-        styles[column] = f' s="{index}"'
+    styles = []
+    for sheet in sheets:
+        columns = [''] * len(sheet.headers)
+        for column, places in (sheet.column_decimals or {}).items():
+            if type(column) is not int or not 0 <= column < len(columns):
+                raise ValueError('La columna de formato está fuera de la tabla.')
+            if type(places) is not int or not 0 <= places <= 15:
+                raise ValueError('Excel admite de 0 a 15 decimales en este formato.')
+            index = formats.setdefault(places, len(formats) + 1)
+            columns[column] = f' s="{index}"'
+        styles.append(columns)
+    if not formats:
+        return styles, None
     # Custom number formats start at 164. Inline text uses just the alignment.
     numbers, cells = [], []
     for places, index in formats.items():
@@ -102,7 +115,7 @@ def _column_styles(column_decimals, column_count):
     return styles, xml
 
 
-def _worksheet(headers, rows, styles, *, with_map=False):
+def _worksheet(headers, rows, styles, *, with_drawing, with_map):
     head = ''.join(
         f'<c r="{_column(i)}1"{styles[i]} t="inlineStr"><is><t>{escape(title)}</t></is></c>'
         for i, title in enumerate(headers))
@@ -122,13 +135,14 @@ def _worksheet(headers, rows, styles, *, with_map=False):
                       for i, width in enumerate(widths, 1))
     properties = '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' if with_map else ''
     page = '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/>' if with_map else ''
+    drawing = '<drawing r:id="rId1"/>' if with_drawing else ''
     return (f'<worksheet xmlns="{_SHEET}" xmlns:r="{_REL}">'
             f'{properties}'
             '<sheetViews><sheetView workbookViewId="0">'
             '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
             '</sheetView></sheetViews>'
             f'<cols>{columns}</cols><sheetData><row r="1">{head}</row>{"".join(body)}</sheetData>'
-            f'{page}<drawing r:id="rId1"/></worksheet>')
+            f'{page}{drawing}</worksheet>')
 
 
 def _rich_title(title):
@@ -136,27 +150,27 @@ def _rich_title(title):
             f'<a:t>{escape(title)}</a:t></a:r></a:p></c:rich></c:tx></c:title>')
 
 
-def _numeric_reference(rows, index, size, first_row=0):
+def _numeric_reference(rows, index, size, first_row, sheet_ref):
     col = _column(index)
     points = []
     for i, row in enumerate(rows[first_row:first_row + size]):
         number = _number(row[index])
         if number is not None:
             points.append(f'<c:pt idx="{i}"><c:v>{number}</c:v></c:pt>')
-    return (f'<c:numRef><c:f>Datos!${col}${first_row + 2}:${col}${first_row + size + 1}</c:f>'
+    return (f'<c:numRef><c:f>{sheet_ref}!${col}${first_row + 2}:${col}${first_row + size + 1}</c:f>'
             f'<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="{size}"/>'
             f'{"".join(points)}</c:numCache></c:numRef>')
 
 
-def _category_reference(rows, index, size, first_row):
+def _category_reference(rows, index, size, first_row, sheet_ref):
     col = _column(index)
     points = ''.join(f'<c:pt idx="{i}"><c:v>{escape(str(row[index]))}</c:v></c:pt>'
                      for i, row in enumerate(rows[first_row:first_row + size]) if row[index] is not None)
-    return (f'<c:strRef><c:f>Datos!${col}${first_row + 2}:${col}${first_row + size + 1}</c:f>'
+    return (f'<c:strRef><c:f>{sheet_ref}!${col}${first_row + 2}:${col}${first_row + size + 1}</c:f>'
             f'<c:strCache><c:ptCount val="{size}"/>{points}</c:strCache></c:strRef>')
 
 
-def _series_xml(rows, series, index, bars=False):
+def _series_xml(rows, series, index, sheet_ref, bars):
     first = series.first_row
     if not 0 <= first < len(rows):
         raise ValueError('La fila inicial de la serie queda fuera de los datos.')
@@ -165,10 +179,10 @@ def _series_xml(rows, series, index, bars=False):
                  rows[i - 1][series.x_column] is not None or rows[i - 1][series.y_column] is not None), 1)
     start = (f'<c:ser><c:idx val="{index}"/><c:order val="{index}"/>'
              f'<c:tx><c:v>{escape(series.name)}</c:v></c:tx>')
-    values = _numeric_reference(rows, series.y_column, size, first)
+    values = _numeric_reference(rows, series.y_column, size, first, sheet_ref)
     if bars:
         return (start + f'<c:spPr><a:solidFill><a:srgbClr val="{series.color}"/></a:solidFill></c:spPr>'
-                f'<c:cat>{_category_reference(rows, series.x_column, size, first)}</c:cat>'
+                f'<c:cat>{_category_reference(rows, series.x_column, size, first, sheet_ref)}</c:cat>'
                 f'<c:val>{values}</c:val></c:ser>')
     line = (f'<a:solidFill><a:srgbClr val="{series.color}"/></a:solidFill>'
             if series.width else '<a:noFill/>')
@@ -180,7 +194,7 @@ def _series_xml(rows, series, index, bars=False):
     else:
         marker = '<c:marker><c:symbol val="none"/></c:marker>'
     return (start + f'<c:spPr><a:ln w="{12700 * series.width}">{line}</a:ln></c:spPr>{marker}'
-            f'<c:xVal>{_numeric_reference(rows, series.x_column, size, first)}</c:xVal>'
+            f'<c:xVal>{_numeric_reference(rows, series.x_column, size, first, sheet_ref)}</c:xVal>'
             f'<c:yVal>{values}</c:yVal>'
             '<c:smooth val="0"/></c:ser>')
 
@@ -195,11 +209,13 @@ def _axis(axis_id, other_id, position, title, log, limits):
             f'<c:crossAx val="{other_id}"/><c:crosses val="min"/></c:valAx>')
 
 
-def _chart_xml(rows, chart):
+def _chart_xml(rows, chart, sheet_name):
     if chart.kind not in ('scatter', 'bar'):
         raise ValueError('Tipo de gráfico de Excel no admitido.')
     bars = chart.kind == 'bar'
-    series = ''.join(_series_xml(rows, item, i, bars) for i, item in enumerate(chart.series))
+    sheet_ref = sheet_name if sheet_name.isidentifier() else "'" + sheet_name.replace("'", "''") + "'"
+    series = ''.join(_series_xml(rows, item, i, escape(sheet_ref, quote=False), bars)
+                     for i, item in enumerate(chart.series))
     axes = '<c:axId val="1"/><c:axId val="2"/>'
     if bars:
         plot = ('<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>'
@@ -259,49 +275,80 @@ def write_xlsx(path, headers, rows, charts, *, image=None, column_decimals=None)
 
     column_decimals maps zero-based column indices to displayed decimal places.
     """
-    if not rows or len(rows) > 1048575:
-        raise ValueError('Excel admite de 1 a 1048575 filas de datos por hoja.')
-    png_type = ''
-    if image is not None:
-        png, width, height = image
-        if not png.startswith(b'\x89PNG\r\n\x1a\n') or width <= 0 or height <= 0:
-            raise ValueError('La imagen PNG del mapa no es válida.')
-        png_type = '<Default Extension="png" ContentType="image/png"/>'
-    content_types = {
-        '/xl/workbook.xml': 'spreadsheetml.sheet.main',
-        '/xl/worksheets/sheet1.xml': 'spreadsheetml.worksheet',
-        '/xl/drawings/drawing1.xml': 'drawing',
-        **{f'/xl/charts/chart{i}.xml': 'drawingml.chart' for i in range(1, len(charts) + 1)},
-    }
-    styles, style_sheet = _column_styles(column_decimals, len(headers))
-    workbook_links = [('worksheet', 'worksheets/sheet1.xml')]
+    write_xlsx_sheets(path, (Worksheet('Datos', headers, rows, charts, image, column_decimals),))
+
+
+def _write_sheet(book, sheet, index, styles, chart_ids, content_types):
+    worksheet = f'worksheets/sheet{index}.xml'
+    content_types[f'/xl/{worksheet}'] = 'spreadsheetml.worksheet'
+    with_drawing = bool(sheet.charts or sheet.image is not None)
+    book.writestr(f'xl/{worksheet}', _worksheet(sheet.headers, sheet.rows, styles,
+                                               with_drawing=with_drawing, with_map=sheet.image is not None))
+    if not with_drawing:
+        return
+    name = f'drawing{index}.xml'
+    content_types[f'/xl/drawings/{name}'] = 'drawing'
+    book.writestr(f'xl/worksheets/_rels/sheet{index}.xml.rels', _relationships((('drawing', f'../drawings/{name}'),)))
+    book.writestr(f'xl/drawings/{name}', _drawing(len(sheet.headers) + 1, sheet.charts, sheet.image))
+    links = []
+    for chart_id, chart in zip(chart_ids, sheet.charts):
+        chart_path = f'charts/chart{chart_id}.xml'
+        content_types[f'/xl/{chart_path}'] = 'drawingml.chart'
+        links.append(('chart', f'../{chart_path}'))
+        book.writestr(f'xl/{chart_path}', _chart_xml(sheet.rows, chart, sheet.name))
+    if sheet.image is not None:
+        image_path = f'media/image{index}.png'
+        book.writestr(f'xl/{image_path}', sheet.image[0])
+        links.append(('image', f'../{image_path}'))
+    book.writestr(f'xl/drawings/_rels/{name}.rels', _relationships(links))
+
+
+def write_xlsx_sheets(path, sheets):
+    """Write sheets with editable charts linked to their own numeric cells."""
+    sheets = tuple(sheets)
+    names = set()
+    for sheet in sheets:
+        name = sheet.name
+        if (not 0 < len(name) <= 31 or name.startswith("'") or name.endswith("'")
+                or any(c in '[]:*?/\\' for c in name) or name.casefold() in names):
+            raise ValueError('El nombre de la hoja de Excel no es válido o está duplicado.')
+        names.add(name.casefold())
+        if not 1 <= len(sheet.rows) <= 1048575:
+            raise ValueError('Excel admite de 1 a 1048575 filas de datos por hoja.')
+        if sheet.image is not None:
+            png, width, height = sheet.image
+            if not png.startswith(b'\x89PNG\r\n\x1a\n') or width <= 0 or height <= 0:
+                raise ValueError('La imagen PNG del mapa no es válida.')
+    if not sheets:
+        raise ValueError('El libro debe contener al menos una hoja.')
+    png_type = ('<Default Extension="png" ContentType="image/png"/>'
+                if any(sheet.image is not None for sheet in sheets) else '')
+    content_types = {'/xl/workbook.xml': 'spreadsheetml.sheet.main'}
+    styles, style_sheet = _column_styles(sheets)
+    workbook_links = [('worksheet', f'worksheets/sheet{i}.xml') for i in range(1, len(sheets) + 1)]
     if style_sheet:
         content_types['/xl/styles.xml'] = 'spreadsheetml.styles'
         workbook_links.append(('styles', 'styles.xml'))
-    types = ''.join(f'<Override PartName="{part}" ContentType="application/vnd.openxmlformats-officedocument.{kind}+xml"/>'
-                    for part, kind in content_types.items())
     with ZipFile(path, 'w', compression=ZIP_DEFLATED) as book:
+        book.writestr('_rels/.rels', _relationships((('officeDocument', 'xl/workbook.xml'),)))
+        sheet_markup = ''.join(f'<sheet name="{escape(sheet.name)}" sheetId="{i}" r:id="rId{i}"/>'
+                               for i, sheet in enumerate(sheets, 1))
+        book.writestr('xl/workbook.xml', f'<workbook xmlns="{_SHEET}" xmlns:r="{_REL}">'
+                      f'<bookViews><workbookView/></bookViews><sheets>{sheet_markup}</sheets></workbook>')
+        book.writestr('xl/_rels/workbook.xml.rels', _relationships(workbook_links))
+        if style_sheet:
+            book.writestr('xl/styles.xml', style_sheet)
+        first_chart = 1
+        for i, (sheet, style) in enumerate(zip(sheets, styles), 1):
+            next_chart = first_chart + len(sheet.charts)
+            _write_sheet(book, sheet, i, style, range(first_chart, next_chart), content_types)
+            first_chart = next_chart
+        types = ''.join(f'<Override PartName="{part}" ContentType="application/vnd.openxmlformats-officedocument.{kind}+xml"/>'
+                        for part, kind in content_types.items())
         book.writestr('[Content_Types].xml',
                       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
                       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
                       '<Default Extension="xml" ContentType="application/xml"/>' + png_type + types + '</Types>')
-        book.writestr('_rels/.rels', _relationships((('officeDocument', 'xl/workbook.xml'),)))
-        book.writestr('xl/workbook.xml', f'<workbook xmlns="{_SHEET}" xmlns:r="{_REL}">'
-                      '<bookViews><workbookView/></bookViews><sheets>'
-                      '<sheet name="Datos" sheetId="1" r:id="rId1"/></sheets></workbook>')
-        book.writestr('xl/_rels/workbook.xml.rels', _relationships(workbook_links))
-        if style_sheet:
-            book.writestr('xl/styles.xml', style_sheet)
-        book.writestr('xl/worksheets/sheet1.xml', _worksheet(headers, rows, styles, with_map=image is not None))
-        book.writestr('xl/worksheets/_rels/sheet1.xml.rels', _relationships((('drawing', '../drawings/drawing1.xml'),)))
-        book.writestr('xl/drawings/drawing1.xml', _drawing(len(headers) + 1, charts, image))
-        links = [('chart', f'../charts/chart{i}.xml') for i in range(1, len(charts) + 1)]
-        if image is not None:
-            book.writestr('xl/media/image1.png', png)
-            links.append(('image', '../media/image1.png'))
-        book.writestr('xl/drawings/_rels/drawing1.xml.rels', _relationships(links))
-        for i, chart in enumerate(charts, 1):
-            book.writestr(f'xl/charts/chart{i}.xml', _chart_xml(rows, chart))
 
 
 def _converter():
@@ -371,14 +418,19 @@ def _convert_xls(source, destination):
 
 
 def export_workbook(destination, headers, rows, charts, *, image=None, column_decimals=None):
+    export_sheets(destination, (Worksheet('Datos', headers, rows, charts, image, column_decimals),))
+
+
+def export_sheets(destination, sheets):
     """Atomically publish a complete file and leave an existing export on errors."""
+    sheets = tuple(sheets)
     destination = Path(destination).absolute()
     is_xls = destination.suffix.lower() == '.xls'
-    if is_xls and len(rows) > XLS_ROW_LIMIT:
+    if is_xls and any(len(sheet.rows) > XLS_ROW_LIMIT for sheet in sheets):
         raise ValueError('El gráfico supera el límite de filas de XLS. Guárdalo en formato XLSX.')
     with TemporaryDirectory(prefix='.hidrocaumax-excel-', dir=destination.parent) as folder:
         source = Path(folder) / 'grafico.xlsx'
-        write_xlsx(source, headers, rows, charts, image=image, column_decimals=column_decimals)
+        write_xlsx_sheets(source, sheets)
         completed = source
         if is_xls:
             completed = source.with_suffix('.xls')

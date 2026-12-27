@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.355'
+REVISION = '1.0.356'
 REVIEW_DATE = '27/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -289,9 +289,9 @@ CHAPTERS = [
  ('Hipsometría y curvas de nivel', [
    ('Curva Hipsométrica', 'La curva relaciona la altitud con el área acumulada por encima de esa cota. El eje vertical muestra las cotas mínima y máxima de la cuenca en sus extremos. <b>Adimensional</b> expresa ambas magnitudes de forma relativa. El índice hipsométrico compara la cota media con el rango altitudinal.'),
    ('Interpretación IA', 'Debajo de la gráfica de <b>Cuenca delineado</b> se muestran la media y mediana de altitud, los extremos y los percentiles 90 y 25 del MDT activo. El recuadro explica el desnivel, la integral hipsométrica y el reparto altitudinal. La forma adimensional se interpreta también en la vista con unidades.'),
-   ('Seleccionar una cota', 'Haz clic en la curva o en una celda válida del MDT dentro de la cuenca con la herramienta Desplazar de QGIS. La llamada en la gráfica indica la altitud y el área. En <b>Cuenca delineado</b>, debajo se leen el porcentaje de área por encima, el número de celdas resaltadas y el abscisado del curso principal.'),
-   ('Enlace con el perfil longitudinal', 'Al pulsar la curva en <b>Cuenca delineado</b>, el curso principal se marca en violeta desde el cierre hasta el primer cruce del perfil con la cota. El abscisado se expresa en km. Las celdas a esa cota o por debajo se muestran en amarillo. <b>Flujo D8</b> sigue sus aportes hasta el cierre.'),
-   ('Transparencia y exportación', 'La transparencia aumenta de 0 a 100 % hacia la derecha. En <b>Cuenca delineado</b>, el deslizador y <b>Adimensional</b> siguen a <b>Etiquetas</b>. <b>Exportar XLS</b> está dentro de la esquina superior derecha de la gráfica.'),
+   ('Seleccionar una cota', 'Pulsa la curva o una celda válida de la cuenca con <b>Desplazar</b> en QGIS. Las celdas a esa cota o por debajo se marcan en amarillo. En <b>Cuenca delineado</b>, el resumen indica el porcentaje de área por encima, las celdas resaltadas y el abscisado en km. Al pulsar la curva, el tramo violeta llega al primer cruce del curso con la cota. <b>Flujo D8</b> sigue el aporte de las celdas resaltadas.'),
+   ('Transparencia y Vista 3D', 'La transparencia aumenta de 0 a 100 % hacia la derecha. En <b>Cuenca delineado</b>, el deslizador y <b>Adimensional</b> siguen a <b>Etiquetas</b>. <b>Vista 3D</b>, dentro de la gráfica, abre Morfología de la cuenca en <b>Hipsometría</b>.'),
+   ('Menú de la curva', 'Haz clic con el botón derecho dentro de la gráfica. <b>Tabla de resultados</b> muestra las dos escalas y permite copiar las columnas. <b>Copiar gráfico</b> copia la vista actual a 2400 px de ancho. <b>Exportar XLS</b> guarda las hojas Absoluta y Adimensional, cada una con su tabla y gráfica vinculada. XLS usa Excel o LibreOffice. También puedes guardar en XLSX.'),
    ('Curvas de Nivel, Intervalo y Etiquetas', 'Marca <b>Curvas de Nivel</b> para dibujar las líneas del MDT activo dentro de la divisoria. En <b>Cuenca delineado</b> también se activa <b>Etiquetas</b>. <b>Intervalo</b> fija la equidistancia vertical, de 10 m al abrir el diálogo. Usa las flechas o escribe otro valor. <b>Etiquetas</b> muestra la altitud cada cinco intervalos. Si ninguna de esas cotas cruza la cuenca, se rotula una curva intermedia. Al desmarcar <b>Curvas de Nivel</b> se retiran las líneas. Las curvas y el área resaltada se agrupan en <b>HidroCAUMAX · Hipsometría</b> al principio del árbol de capas de QGIS.'),
  ]),
  ('Perfil longitudinal y selecciones en el mapa', [
@@ -407,7 +407,7 @@ CHAPTERS = [
  ('Exportar GeoTIFF, Excel e informe PDF', [
    ('Guardar el recorte', 'Pulsa <b>Exportar capa Po</b> o <b>Exportar capa Pd-T</b> para guardar el GeoTIFF correspondiente en una ubicación elegida. El archivo exportado conserva la franja del recorte aunque <b>Buffer</b> esté desmarcada en QGIS. Si has guardado ediciones, la exportación toma la copia vigente.'),
    ('Nombres propuestos', 'El nombre de P₀ indica la resolución de la capa base. Por ejemplo, <b>Umbral Escorrentia Po_100x100.tif</b> o <b>Umbral Escorrentia Po_interno_25x25.tif</b>. Para Pd-T, ambos diálogos sugieren <b>Pd-T100.tif</b> para 100 años, <b>Pd-T25.tif</b> para 25 años y el nombre equivalente para los demás períodos del selector. Puedes cambiar el destino.'),
-   ('Gráficos vinculados a sus tablas', 'Pulsa <b>Exportar XLS</b> en la esquina superior derecha de la <b>Curva Hipsométrica</b>, el <b>Perfil Longitudinal Curso Principal</b> o el par de gráficas <b>Pd vs. T</b> y <b>T vs. Pd</b>. El libro contiene los datos en tablas y los gráficos vinculados a las celdas del propio archivo.'),
+   ('Gráficos vinculados a sus tablas', 'En la curva hipsométrica de <b>Cuenca delineado</b>, abre <b>Exportar XLS</b> desde el menú del botón derecho. El <b>Perfil Longitudinal Curso Principal</b> y las gráficas <b>Pd vs. T</b> y <b>T vs. Pd</b> tienen un botón de exportación. Los gráficos se vinculan a las celdas del libro.'),
    ('Elegir el formato Excel', 'El formato predeterminado es <b>XLSX</b>. <b>Excel 97-2003 (.xls)</b> se ofrece cuando hay un conversor compatible y el contenido cabe en los límites del formato. Conserva el libro XLSX si necesitas trabajar con una serie extensa.'),
    ('Informe PDF y sesión de trabajo', 'Cuando hay una cuenca delimitada, el pie <b>Informe</b> permanece visible debajo de las seis pestañas. Usa <b>Informe (PDF)</b> para documentar la cuenca. Usa <b>Guardar APLICACIÓN</b> o <b>Guardar consulta Caudales SNZI</b> para recuperar más adelante el estado del análisis y las copias editadas.'),
  ]),
@@ -672,8 +672,8 @@ GUIDES = {
     'Hipsometría y curvas de nivel': [
         ('Leer la distribución de alturas',
          'Abre <b>Curva Hipsométrica</b>. El eje horizontal indica cuánto terreno queda por encima de cada cota. El extremo izquierdo corresponde a las cotas altas.',
-         [('hipsometria-interpretacion', 'En <b>Cuenca delineado</b>, <b>Interpretación IA</b> resume las cotas y describe la forma adimensional con cualquier escala de la gráfica.'),
-          ('hipsometria-curso-libre', 'Al pulsar una cota, el tramo violeta une el cierre con esa altitud en el perfil y en el mapa. Lee el abscisado bajo la curva.')],
+         [('hipsometria-interpretacion', 'En <b>Cuenca delineado</b>, abre el menú con el botón derecho para consultar y copiar la tabla, copiar la gráfica o exportar las dos curvas a Excel.'),
+          ('hipsometria-vista-3d', 'Pulsa <b>Vista 3D</b> en la esquina superior derecha de la gráfica. El visor de Morfología se abre en el modo <b>Hipsometría</b> y con el relieve en 3D.')],
          'La forma de meseta convexa apunta a una cuenca joven. La forma en S indica madurez. Las formas intermedias y las cóncavas con tendencia aluvial se leen como transición. Esta clasificación es orientativa.'),
     ],
     'Perfil longitudinal y selecciones en el mapa': [

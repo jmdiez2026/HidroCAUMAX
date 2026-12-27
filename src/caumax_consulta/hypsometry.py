@@ -4,14 +4,14 @@ import math
 from pathlib import Path
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import (QBuffer, QIODevice, QLocale, QPointF, QRectF, QSize,
+from qgis.PyQt.QtCore import (QBuffer, QIODevice, QLocale, QMimeData, QPointF, QRectF, QSize,
                             QSignalBlocker, Qt, QTimer, pyqtSignal)
 from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen
-from qgis.PyQt.QtWidgets import (QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QSizePolicy,
-                               QSlider, QStyle, QStyleOptionSpinBox, QVBoxLayout, QWidget)
+from qgis.PyQt.QtWidgets import (QApplication, QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QMenu,
+                               QPushButton, QSizePolicy, QSlider, QStyle, QStyleOptionSpinBox, QVBoxLayout, QWidget)
 
-from .chart_export import ChartExport
-from .chart_workbook import Chart, Series
+from .chart_export import ChartExport, WorkbookExport
+from .chart_workbook import Chart, Series, Worksheet
 from .map_canvas import preserve_view, register_layer
 from .native_decimal import format_decimal
 
@@ -313,21 +313,70 @@ def paint_hypsometric_curve(painter, bounds, data, font_family=None, *, compact=
     painter.restore()
 
 
-def render_hypsometric_png(analysis, dimensionless=False, width=1280, height=600, font_family=None):
-    """Render a self-contained PNG without an interactive widget or new library."""
-    image = QImage(int(width), int(height), QImage.Format_RGB32)
+def _paint_curve_selection(painter, bounds, data, selection, *, compact=False, avoid=None):
+    if not data['available'] or selection is None:
+        return
+    chart = curve_chart_rect(bounds, compact=compact, data=data, font_family=painter.font().family())
+    elevation, fraction = selection
+    altitude = max(data['zmin_m'], min(elevation, data['zmax_m']))
+    if data['dimensionless']:
+        area = fraction
+        y = (altitude - data['zmin_m']) / (data['zmax_m'] - data['zmin_m'])
+    else:
+        area = fraction * data['area_km2']
+        y = altitude
+    point = _curve_xy(data, chart, area, y)
+    painter.save()
+    painter.setRenderHint(QPainter.Antialiasing, True)
+    painter.setPen(QPen(QColor('#DC6F13'), 1.5, Qt.DashLine))
+    painter.drawLine(QPointF(point.x(), chart.top()), QPointF(point.x(), chart.bottom()))
+    painter.setPen(QPen(QColor('#C15E12'), 2))
+    painter.setBrush(QColor('#FDA23A'))
+    painter.drawEllipse(point, 5, 5)
+    unit = ' (a/A)' if data['dimensionless'] else ' km²'
+    label = f'Altitud: {elevation:.2f} m · Área: {area:.3f}'.replace('.', ',') + unit
+    metrics = painter.fontMetrics()
+    width = min(chart.width() - 8, metrics.horizontalAdvance(label) + 18)
+    height = metrics.lineSpacing() + 10
+    x = min(chart.right() - width - 3, max(chart.left() + 3, point.x() + 10))
+    y = max(chart.top() + 3, min(chart.bottom() - height - 3, point.y() - height - 10))
+    if avoid is not None and QRectF(x, y, width, height).intersects(avoid.adjusted(-3, -3, 3, 3)):
+        y = avoid.bottom() + 4
+    painter.setPen(QPen(QColor('#C15E12'), 1))
+    painter.setBrush(QColor('white'))
+    painter.drawRoundedRect(QRectF(x, y, width, height), 4, 4)
+    painter.setPen(QColor('#203449'))
+    painter.drawText(QRectF(x + 7, y + 4, width - 14, height - 8), Qt.AlignLeft | Qt.AlignVCenter, label)
+    painter.restore()
+
+
+def _curve_image(data, width, height, font_family=None, *, scale=1, selection=None):
+    image = QImage(int(width * scale), int(height * scale), QImage.Format_RGB32)
     image.fill(QColor('white'))
     painter = QPainter(image)
     try:
-        paint_hypsometric_curve(painter, QRectF(0, 0, width, height),
-                                curve_plot_data(analysis, dimensionless), font_family)
+        painter.scale(scale, scale)
+        if font_family:
+            painter.setFont(QFont(font_family))
+        bounds = QRectF(0, 0, width, height)
+        paint_hypsometric_curve(painter, bounds, data, font_family)
+        _paint_curve_selection(painter, bounds, data, selection)
     finally:
         painter.end()
+    return image
+
+
+def _png_bytes(image):
     stream = QBuffer()
     stream.open(QIODevice.WriteOnly)
     if not image.save(stream, 'PNG'):
         raise OSError('No se ha podido dibujar la curva hipsométrica.')
     return bytes(stream.data())
+
+
+def render_hypsometric_png(analysis, dimensionless=False, width=1280, height=600, font_family=None):
+    """Render a self-contained PNG without an interactive widget or new library."""
+    return _png_bytes(_curve_image(curve_plot_data(analysis, dimensionless), width, height, font_family))
 
 
 class _ContourInterval(QDoubleSpinBox):
@@ -378,45 +427,17 @@ class _CurveCanvas(QWidget):
             index_rect = QRectF(5, position.y(), max(0, position.x() - 10), first_control.height())
         painter.fillRect(self.rect(), QColor('white'))
         paint_hypsometric_curve(painter, bounds, data, compact=self.compact, index_rect=index_rect)
-        selection = self.owner._selected_elevation_fraction()
-        if data['available'] and selection is not None:
-            family = painter.font().family()
-            chart = curve_chart_rect(bounds, compact=self.compact, data=data, font_family=family)
-            z, fraction = selection
-            altitude = max(data['zmin_m'], min(z, data['zmax_m']))
-            if data['dimensionless']:
-                area = fraction
-                y = (altitude - data['zmin_m']) / (data['zmax_m'] - data['zmin_m'])
-            else:
-                area = fraction * data['area_km2']
-                y = altitude
-            point = _curve_xy(data, chart, area, y)
-            painter.setRenderHint(QPainter.Antialiasing, True)
-            painter.setPen(QPen(QColor('#DC6F13'), 1.5, Qt.DashLine))
-            painter.drawLine(QPointF(point.x(), chart.top()),
-                             QPointF(point.x(), chart.bottom()))
-            painter.setPen(QPen(QColor('#C15E12'), 2))
-            painter.setBrush(QColor('#FDA23A'))
-            painter.drawEllipse(point, 5, 5)
-            label = (f'Altitud: {z:.2f} m · Área: {area:.3f}'.replace('.', ',')
-                     + (' (a/A)' if data['dimensionless'] else ' km²'))
-            metrics = painter.fontMetrics()
-            width = min(chart.width() - 8, metrics.horizontalAdvance(label) + 18)
-            height = metrics.lineSpacing() + 10
-            px = min(chart.right() - width - 3, max(chart.left() + 3, point.x() + 10))
-            py = max(chart.top() + 3, min(chart.bottom() - height - 3,
-                                          point.y() - height - 10))
-            if self.owner._free_basin:
-                button = QRectF(self.owner.export.button.geometry())
-                if QRectF(px, py, width, height).intersects(button.adjusted(-3, -3, 3, 3)):
-                    py = button.bottom() + 4
-            painter.setPen(QPen(QColor('#C15E12'), 1))
-            painter.setBrush(QColor('white'))
-            painter.drawRoundedRect(QRectF(px, py, width, height), 4, 4)
-            painter.setPen(QColor('#203449'))
-            painter.drawText(QRectF(px + 7, py + 4, width - 14, height - 8),
-                             Qt.AlignLeft | Qt.AlignVCenter, label)
+        avoid = QRectF(self.owner._chart_button.geometry()) if self.owner._free_basin else None
+        _paint_curve_selection(painter, bounds, data, self.owner._selected_elevation_fraction(),
+                               compact=self.compact, avoid=avoid)
         painter.end()
+
+    def contextMenuEvent(self, event):
+        if self.owner._free_basin and self.plot_bounds().contains(QPointF(event.pos())):
+            self.owner._chart_menu(event.globalPos())
+            event.accept()
+        else:
+            super().contextMenuEvent(event)
 
     def mousePressEvent(self, event):
         if event.button() != Qt.LeftButton:
@@ -454,10 +475,10 @@ class _CurveCanvas(QWidget):
         self.fit_controls()
 
     def fit_controls(self):
-        if not hasattr(self.owner, 'export'):
+        if not hasattr(self.owner, '_chart_button'):
             return
         check = self.owner.dimensionless_check
-        button = self.owner.export.button
+        button = self.owner._chart_button
         pixels = _curve_pixels(self.width(), self.compact)
         font = QFont(self.font())
         font.setPixelSize(pixels)
@@ -481,7 +502,7 @@ class _CurveCanvas(QWidget):
         slider.setFixedWidth(slider_width)
         slider.setFixedHeight(max(16, min(22, check.sizeHint().height())))
         if owner._free_basin:
-            self.place_export_button()
+            self.place_chart_button()
             return
         index_width = QFontMetrics(font).horizontalAdvance('HI = 0,00')
         required_width = (sum(widget.sizeHint().width() for widget in (
@@ -489,8 +510,8 @@ class _CurveCanvas(QWidget):
                           + slider.width() + index_width + 40)
         owner.wrap_controls(self.width() < required_width)
 
-    def place_export_button(self):
-        button = self.owner.export.button
+    def place_chart_button(self):
+        button = self.owner._chart_button
         chart = curve_chart_rect(self.plot_bounds(), compact=self.compact,
                                  data=self.owner.plot_data(), font_family=self.font().family())
         button.adjustSize()
@@ -614,9 +635,19 @@ class HypsometricWidget(QWidget):
         self.curve_title.setWordWrap(True)
         self.curve_title.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         layout.addWidget(self.curve_title)
-        self.export = ChartExport(self.canvas, self._export_dataset, 'Curva hipsométrica',
-                                  controls, inside_plot=free_basin)
-        layout.addWidget(self.export)
+        self.view_3d_button = None
+        if free_basin:
+            self.view_3d_button = self._chart_button = QPushButton('Vista 3D', self.canvas)
+            self.view_3d_button.setAutoDefault(False)
+            self.view_3d_button.setEnabled(False)
+            self.view_3d_button.setStyleSheet('QPushButton { padding: 0px 5px; min-height: 0px; }')
+            self.view_3d_button.setToolTip('Abrir Morfología de la cuenca en Hipsometría y en 3D.')
+            self._workbook_export = WorkbookExport(self, self._workbook_sheets, 'Curva hipsométrica', prefer_xls=True)
+            layout.addWidget(self.canvas)
+        else:
+            self.export = ChartExport(self.canvas, self._export_dataset, 'Curva hipsométrica', controls)
+            self._chart_button = self.export.button
+            layout.addWidget(self.export)
         layout.addWidget(self.selection_label)
         layout.addWidget(self.contour_status)
         self.dimensionless_check.toggled.connect(self._refresh)
@@ -839,14 +870,65 @@ class HypsometricWidget(QWidget):
     def plot_data(self):
         return curve_plot_data(self.analysis, self.is_dimensionless())
 
-    def _export_dataset(self):
-        data = self.plot_data()
-        if not data['available']:
-            return None
+    @staticmethod
+    def _curve_dataset(data):
         headers = data['x_label'], data['y_label']
         rows = list(zip((value * data['x_scale'] for value in data['x']), data['y']))
         return headers, rows, (Chart('Curva Hipsométrica', *headers, (Series('Curva', 0, 1),),
                                     x_range=data['x_display_limits'], y_range=data['y_display_limits']),)
+
+    def _export_dataset(self):
+        data = self.plot_data()
+        return self._curve_dataset(data) if data['available'] else None
+
+    def _workbook_sheets(self):
+        absolute = curve_plot_data(self.analysis)
+        if not absolute['available']:
+            return None
+        relative = curve_plot_data(self.analysis, dimensionless=True)
+        if not relative['available']:
+            # Zero relief leaves normalized elevations undefined, while the
+            # cumulative fractions of area are still valid for this sheet.
+            relative.update(x=[area / absolute['area_km2'] for area in absolute['x']],
+                            y=[None] * len(absolute['x']), y_label='Altitud relativa (desnivel nulo)',
+                            x_scale=1., x_display_limits=(0., 1.), y_display_limits=(0., 1.))
+        return (Worksheet('Absoluta', *self._curve_dataset(absolute)),
+                Worksheet('Adimensional', *self._curve_dataset(relative)))
+
+    def _chart_menu(self, position):
+        menu = QMenu(self.canvas)
+        available = self.plot_data()['available']
+        has_curve = available or curve_plot_data(self.analysis)['available']
+        menu.addAction('Tabla de resultados', self._show_chart_results).setEnabled(has_curve)
+        menu.addAction('Copiar gráfico', self._copy_graph).setEnabled(available)
+        menu.addAction('Exportar XLS', self._workbook_export.save).setEnabled(has_curve and not self._workbook_export.busy)
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(position)
+
+    def _show_chart_results(self):
+        from .hypsometry_results import HypsometryResultsDialog
+
+        sheets = self._workbook_sheets()
+        if sheets:
+            dialog = HypsometryResultsDialog(self, sheets, dimensionless=self.is_dimensionless())
+            dialog.setAttribute(Qt.WA_DeleteOnClose)
+            dialog.setWindowModality(Qt.WindowModal)
+            dialog.show()
+
+    def _copy_graph(self):
+        data = self.plot_data()
+        if not data['available']:
+            return
+        bounds = self.canvas.plot_bounds()
+        height = max(360, min(720, round(800 * bounds.height() / max(1, bounds.width()))))
+        image = _curve_image(data, 800, height, self.canvas.font().family(), scale=3,
+                             selection=self._selected_elevation_fraction())
+        image.setDotsPerMeterX(11811)
+        image.setDotsPerMeterY(11811)
+        mime = QMimeData()
+        mime.setImageData(image)
+        mime.setData('image/png', _png_bytes(image))
+        QApplication.clipboard().setMimeData(mime)
 
     def selection_state(self):
         """Portable display state; the DEM selection raster is regenerated on restore."""
@@ -1114,9 +1196,10 @@ class HypsometricWidget(QWidget):
 
     def _refresh(self, *unused):
         data = self.plot_data()
-        self.export.set_available(data['available'])
         if self._free_basin:
-            self.canvas.place_export_button()
+            self.canvas.place_chart_button()
+        else:
+            self.export.set_available(data['available'])
         self.hi_label.setText(_title(data['hi']))
         self.status_label.setText('' if data['available'] else data['reason'])
         if self._selected_index is not None:

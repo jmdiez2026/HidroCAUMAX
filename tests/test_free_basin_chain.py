@@ -170,6 +170,33 @@ class FreeBasinChain(unittest.TestCase):
         self.assertAlmostEqual(satellite._area.basin_km2, dialog.analysis.area_m2 / 1e6)
         self.assertIs(plugin._satellite_basin(dialog._boundary_layers.key, satellite._area), dialog)
 
+    def test_hypsometry_button_opens_advanced_morphology_in_3d(self):
+        plugin, window, _ = self._free_analysis_plugin()
+        self.addCleanup(window.close)
+        self.addCleanup(plugin._close_dialogs)
+        dialog = plugin._free_basin_ready(free_basin_products.build_layers(self.source, self.directory))
+        self._wait(dialog)
+        button = dialog.hypsometry_widget.view_3d_button
+        self.assertTrue(button.isEnabled())
+        button.click()
+        advanced = dialog._morphology_dialog
+        self.assertTrue(advanced.isVisible())
+        for _ in range(150):
+            if advanced.data is not None:
+                break
+            QTest.qWait(20)
+        self.assertIsNotNone(advanced.data, advanced.status.text())
+        self.assertEqual(advanced.mode.currentText(), 'Hipsometría')
+        self.assertEqual(advanced.view.currentData(), '3d')
+
+        advanced.mode.setCurrentText('Altitud')
+        advanced.view.setCurrentIndex(0)
+        advanced.hide()
+        button.click()
+        self.assertIs(dialog._morphology_dialog, advanced)
+        self.assertEqual(advanced.mode.currentText(), 'Hipsometría')
+        self.assertEqual(advanced.view.currentData(), '3d')
+
     def _check_free_tabs(self, dialog):
         tabs = dialog.analysis_tabs
         self.assertEqual(dialog.morphology_button.text(), 'Morfología de la cuenca Avanzada')

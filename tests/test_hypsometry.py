@@ -28,6 +28,81 @@ class HypsometryTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QgsApplication.instance() or QgsApplication([], False)
 
+    def test_free_curve_menu_copies_tables_and_the_current_graph(self):
+        from qgis.PyQt.QtCore import QPoint, Qt
+        from qgis.PyQt.QtGui import QContextMenuEvent
+        from qgis.PyQt.QtTest import QTest
+        from qgis.PyQt.QtWidgets import QDialogButtonBox, QMenu
+        from caumax_consulta.hypsometry_results import HypsometryResultsDialog
+
+        widget = HypsometricWidget(free_basin=True)
+        self.addCleanup(widget.close)
+        widget.resize(600, 400)
+        widget.set_analysis(analysis())
+        widget.show()
+        self.app.processEvents()
+
+        def menu_at(point):
+            self.app.sendEvent(widget.canvas, QContextMenuEvent(QContextMenuEvent.Mouse, point,
+                                                               widget.canvas.mapToGlobal(point)))
+            menu = next(menu for menu in widget.canvas.findChildren(QMenu) if menu.isVisible())
+            self.assertEqual([action.text() for action in menu.actions()],
+                             ['Tabla de resultados', 'Copiar gráfico', 'Exportar XLS'])
+            return menu
+
+        menu = menu_at(QPoint(410, 110))  # Away from the curve.
+        menu.actions()[0].trigger()
+        menu.close()
+        self.app.processEvents()
+        results = widget.findChild(HypsometryResultsDialog)
+        self.assertTrue(results.isVisible())
+        self.assertEqual([results.tabs.tabText(i) for i in range(results.tabs.count())], ['Absoluta', 'Adimensional'])
+        copy = next(button for button in results.findChild(QDialogButtonBox).buttons()
+                    if button.text() == 'Copiar tabla')
+        for index, last_area, first_elevation in ((0, '8', '8'), (1, '1', '1')):
+            results.tabs.setCurrentIndex(index)
+            table = results.tabs.currentWidget()
+            self.assertEqual((table.rowCount(), table.columnCount()), (201, 2))
+            self.assertEqual(table.item(0, 1).text(), first_elevation)
+            self.assertEqual(table.item(200, 0).text(), last_area)
+            copy.click()
+            lines = self.app.clipboard().text().splitlines()
+            self.assertEqual(len(lines), 202)
+            self.assertEqual(lines[0].count('\t'), 1)
+            self.assertEqual(lines[1], f'0\t{first_elevation}')
+        table.setCurrentCell(0, 1)
+        table.setFocus()
+        QTest.keyClick(table, Qt.Key_C, Qt.ControlModifier)
+        self.assertEqual(self.app.clipboard().text(), '1')
+        results.close()
+        self.app.processEvents()
+
+        widget.select_quantile(5)
+        images = []
+        for dimensionless in (False, True):
+            widget.set_dimensionless(dimensionless)
+            menu = menu_at(QPoint(410, 110))
+            menu.actions()[1].trigger()
+            menu.close()
+            mime = self.app.clipboard().mimeData()
+            self.assertTrue(mime.hasImage())
+            png = bytes(mime.data('image/png'))
+            image = QImage.fromData(png, 'PNG')
+            self.assertEqual(image.width(), 2400)
+            self.assertEqual(image.dotsPerMeterX(), 11811)
+            images.append(png)
+        self.assertNotEqual(images[0], images[1])
+
+    def test_flat_curve_exports_a_defined_area_with_empty_relative_altitudes(self):
+        widget = HypsometricWidget(free_basin=True)
+        self.addCleanup(widget.close)
+        widget.set_analysis(analysis(heights=(5, 5), hi=None))
+        absolute, relative = widget._workbook_sheets()
+        self.assertEqual(absolute.rows[-1], (8., 5.))
+        self.assertEqual(relative.rows[0], (0., None))
+        self.assertEqual(relative.rows[-1], (1., None))
+        self.assertIn('desnivel nulo', relative.headers[1])
+
     def test_double_click_margin_cancels_pending_and_removes_only_selected_layer(self):
         from unittest.mock import Mock
         from qgis.PyQt.QtCore import QPoint, Qt

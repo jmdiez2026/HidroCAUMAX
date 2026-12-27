@@ -218,6 +218,7 @@ class MorphologyDialog(QDialog):
         else:
             heading = controls
         self.mode = QComboBox(self)
+        self._initial_mode = 'Altitud'
         self.mode.setMinimumWidth(146)
         self.mode.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.mode.currentIndexChanged.connect(self.render_data)
@@ -980,6 +981,11 @@ class MorphologyDialog(QDialog):
         self.threshold.setValue(min(a.area_m2,recommended_threshold(a.area_m2,cell)))
         self.compute()
 
+    def show_hypsometry(self):
+        self._initial_mode = 'Hipsometría'
+        self.mode.setCurrentText(self._initial_mode)
+        self.view.setCurrentIndex(self.view.findData('3d'))
+
     def _busy(self,message):
         self.preview_row(None)
         self.data = self.field = self.contours = None
@@ -1085,7 +1091,7 @@ class MorphologyDialog(QDialog):
         self.mode.clear()
         self.mode.addItems(['Dimensiones',*[f.name for f in self.data.distributions],
                             'Hipsometría',MODE,GEOMORPHONS])
-        self.mode.setCurrentText(previous or "Altitud")
+        self.mode.setCurrentText(previous or self._initial_mode)
         self.mode.blockSignals(False)
         self.render_data()
         self.update_contours()
