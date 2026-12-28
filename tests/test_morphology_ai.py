@@ -130,7 +130,7 @@ class MorphologyAITests(unittest.TestCase):
                 area_km2=59.97, valid_count=95947), source='SECRET'), dem_path='SECRET.tif')
         panel.reset(analysis)
         local_text = panel.answer.text()
-        self.assertEqual(len(local_text.splitlines()), 4)
+        self.assertEqual(len(local_text.splitlines()), 3)
         self.assertNotIn('\n\n', local_text)
         self.assertTrue(local_text.startswith(
             'Altitud media 980,4 m · Altitud mediana 960 m · Mínimo 502 m · Máximo 1802 m'
@@ -138,11 +138,17 @@ class MorphologyAITests(unittest.TestCase):
         self.assertIn('El rango de elevaciones es de 1300 m, de 502 m a 1802 m.', local_text)
         self.assertIn('La integral hipsométrica es 0,368.', local_text)
         self.assertIn('Cuenca de transición con tendencia aluvial', local_text)
+        self.assertNotIn('separa las dos mitades', local_text)
+        self.assertNotIn('tercio central del desnivel', local_text)
         self.wait(lambda: len(self.manager.requests) == 1)
         payload = json.loads(self.manager.requests[0][1])
         summary = json.loads(payload['messages'][1]['content'])
         self.assertEqual(summary['altitudes_m']['p25'], 737.)
+        self.assertNotIn('porcentaje_area_tercio_central', summary)
         self.assertNotIn('SECRET', json.dumps(payload))
+        for text in ('La mediana divide la distribución.', 'La superficie del tercio central predomina.'):
+            with self.assertRaises(ValueError):
+                panel._request._interpret(json.dumps({'interpretacion': text}), False)
         self.manager.reply.buffer.extend(response(json.dumps(dict(
             interpretacion='Comprobación recomendada: verificar la consistencia del percentil.'))))
         self.manager.reply.finished.emit()
