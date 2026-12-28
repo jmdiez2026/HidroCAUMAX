@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.361'
+REVISION = '1.0.362'
 REVIEW_DATE = '27/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -289,7 +289,7 @@ CHAPTERS = [
  ('Hipsometría y curvas de nivel', [
    ('Curva Hipsométrica', 'La curva relaciona la altitud con el área acumulada por encima de esa cota. El eje vertical muestra las cotas mínima y máxima de la cuenca en sus extremos. <b>Adimensional</b> expresa ambas magnitudes de forma relativa. El índice hipsométrico compara la cota media con el rango altitudinal.'),
    ('Interpretación IA', 'Debajo de la gráfica de <b>Cuenca delineado</b> se muestran la media y mediana de altitud, los extremos y los percentiles 90 y 25 del MDT activo. El recuadro explica el desnivel, la integral hipsométrica y el reparto altitudinal. La forma adimensional se interpreta también en la vista con unidades.'),
-   ('Resaltado vinculado al pasar el ratón', 'En <b>Cuenca delineado</b>, pasa el puntero por la curva o por la cuenca en QGIS con <b>Desplazar</b>. Se actualizan la cota, el área amarilla y el tramo violeta. La vista previa se retira al salir. Un clic fija la cota. Se marcan las celdas a esa altitud o por debajo. <b>Flujo D8</b> sigue su aporte hasta el cierre.'),
+   ('Resaltado vinculado al pasar el ratón', 'En <b>Cuenca delineado</b>, pulsa una cota en la curva para activar el vínculo. Pasa el puntero por la curva o la cuenca con <b>Desplazar</b>. Se actualizan la cota, el área amarilla y el tramo violeta. La vista previa se retira al salir. Pulsa de nuevo el punto marcado para desactivar y limpiar el resaltado. Se marcan las celdas a esa cota o por debajo. <b>Flujo D8</b> sigue su aporte hasta el cierre.'),
    ('Transparencia y Vista 3D', 'La transparencia aumenta de 0 a 100 % hacia la derecha. En <b>Cuenca delineado</b>, el deslizador y <b>Adimensional</b> siguen a <b>Etiquetas</b>. <b>Vista 3D</b>, dentro de la gráfica, abre Morfología de la cuenca en <b>Hipsometría</b>.'),
    ('Menú de la curva', 'Haz clic con el botón derecho dentro de la gráfica. <b>Tabla de resultados</b> muestra las dos escalas y permite copiar las columnas. <b>Copiar gráfico</b> copia la vista actual a 2400 px de ancho. <b>Exportar XLS</b> guarda las hojas Absoluta y Adimensional, cada una con su tabla y gráfica vinculada. XLS usa Excel o LibreOffice. También puedes guardar en XLSX.'),
    ('Curvas de Nivel, Intervalo y Etiquetas', 'Marca <b>Curvas de Nivel</b> para dibujar las líneas del MDT activo dentro de la divisoria. En <b>Cuenca delineado</b> también se activa <b>Etiquetas</b>. <b>Intervalo</b> fija la equidistancia vertical, de 10 m al abrir el diálogo. Usa las flechas o escribe otro valor. <b>Etiquetas</b> muestra la altitud cada cinco intervalos. Si ninguna de esas cotas cruza la cuenca, se rotula una curva intermedia. Al desmarcar <b>Curvas de Nivel</b> se retiran las líneas. Las curvas y el área resaltada se agrupan en <b>HidroCAUMAX · Hipsometría</b> al principio del árbol de capas de QGIS.'),

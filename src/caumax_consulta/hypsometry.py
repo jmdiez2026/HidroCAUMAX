@@ -313,7 +313,7 @@ def paint_hypsometric_curve(painter, bounds, data, font_family=None, *, compact=
     painter.restore()
 
 
-def _paint_curve_selection(painter, bounds, data, selection, *, compact=False, avoid=None):
+def _paint_curve_selection(painter, bounds, data, selection, *, compact=False, avoid=None, anchor=None):
     if not data['available'] or selection is None:
         return
     chart = curve_chart_rect(bounds, compact=compact, data=data, font_family=painter.font().family())
@@ -328,6 +328,10 @@ def _paint_curve_selection(painter, bounds, data, selection, *, compact=False, a
     point = _curve_xy(data, chart, area, y)
     painter.save()
     painter.setRenderHint(QPainter.Antialiasing, True)
+    if anchor is not None and anchor < len(data['x']):
+        painter.setPen(QPen(QColor('#C15E12'), 2))
+        painter.setBrush(QColor('white'))
+        painter.drawEllipse(_curve_position(data, chart, anchor), 4, 4)
     painter.setPen(QPen(QColor('#DC6F13'), 1.5, Qt.DashLine))
     painter.drawLine(QPointF(point.x(), chart.top()), QPointF(point.x(), chart.bottom()))
     painter.setPen(QPen(QColor('#C15E12'), 2))
@@ -432,12 +436,14 @@ class _CurveCanvas(QWidget):
         selection = hover.selection if hover is not None and hover.selection is not None else (
             self.owner._selected_elevation_fraction())
         avoid = QRectF(self.owner._chart_button.geometry()) if self.owner._free_basin else None
-        _paint_curve_selection(painter, bounds, data, selection, compact=self.compact, avoid=avoid)
+        anchor = hover.activation_index if hover is not None else None
+        _paint_curve_selection(painter, bounds, data, selection, compact=self.compact,
+                               avoid=avoid, anchor=anchor)
         painter.end()
 
     def mouseMoveEvent(self, event):
         hover = self.owner._hover
-        if hover is not None and not event.buttons():
+        if hover is not None and hover.active and not event.buttons():
             data = self.owner.plot_data()
             chart = curve_chart_rect(self.plot_bounds(), compact=self.compact, data=data,
                                      font_family=self.font().family())
@@ -477,11 +483,19 @@ class _CurveCanvas(QWidget):
         if not chart.adjusted(-8, -8, 8, 8).contains(event.pos()):
             return super().mousePressEvent(event)
         points = [_curve_position(data, chart, index) for index in range(len(data['x']))]
-        i = min(range(len(points)), key=lambda index:
-                (points[index].x() - event.x())**2 + (points[index].y() - event.y())**2)
-        point = points[i]
-        if (point.x() - event.x())**2 + (point.y() - event.y())**2 <= 23**2:
-            self.owner.select_quantile(i)
+
+        def distance_squared(index):
+            point = points[index]
+            return (point.x() - event.x())**2 + (point.y() - event.y())**2
+
+        hover = self.owner._hover
+        anchor = hover.activation_index if hover is not None else None
+        if anchor is not None and anchor < len(points) and distance_squared(anchor) <= 5**2:
+            index = anchor
+        else:
+            index = min(range(len(points)), key=distance_squared)
+        if distance_squared(index) <= 23**2:
+            self.owner._select_from_curve(index)
             event.accept()
         else:
             super().mousePressEvent(event)
@@ -724,8 +738,6 @@ class HypsometricWidget(QWidget):
     def bind_qgis_map(self, iface, dem_path):
         new_path = str(dem_path or '')
         if self._iface is not iface or self._dem_path != new_path:
-            if self._hover is not None:
-                self._hover.reset()
             self.clear_selection()
             self._iface, self._dem_path = iface, new_path
             self._update_contour_context()
@@ -1016,6 +1028,8 @@ class HypsometricWidget(QWidget):
         self.select_quantile(selected_index)
 
     def clear_selection(self):
+        if self._hover is not None:
+            self._hover.reset()
         self._cancel_selection()
         canvas = self._map_selection.canvas
         if canvas is not None and not sip.isdeleted(canvas):
@@ -1078,6 +1092,15 @@ class HypsometricWidget(QWidget):
             self.selection_label.setToolTip(detail)
         else:
             self.selection_label.setText(f'{self._selection_summary()} {detail}')
+
+    def _select_from_curve(self, index):
+        if self._hover is not None:
+            if index == self._hover.activation_index:
+                self.clear_selection()
+                self.selection_reset_requested.emit()
+                return
+            self._hover.activation_index = index
+        self.select_quantile(index)
 
     def _select_from_map(self, pos):
         sample = self._map_sample(pos)
@@ -1270,6 +1293,11 @@ class HypsometricWidget(QWidget):
         if self._selected_index is not None:
             self.selection_label.setText(self._selection_summary())
         self.canvas.update()
+
+    def reset_linked_hover(self):
+        if self._hover is not None:
+            self._hover.reset()
+            self.canvas.update()
 
     def hideEvent(self, event):
         if self._hover is not None:

@@ -1330,6 +1330,7 @@ class BasinDialog(QDialog):
                 if dialog is not None:
                     dialog.close()
             self._view3d.stop()
+            self.hypsometry_widget.reset_linked_hover()
             self.hide()
             return
         super().done(result)
