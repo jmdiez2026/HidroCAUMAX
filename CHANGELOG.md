@@ -1,5 +1,9 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado**, el cálculo inicial de **JL** y **J10-85** usa las distancias acumuladas de los pasos ortogonales y diagonales del curso principal D8, igual que el perfil longitudinal.
+
+- La tabla de **Morfología** y el informe de **Cuenca delineado** usan la cota del cierre como **Hmín** de cálculo. El desnivel **H** es la cota máxima menos la del cierre, según el criterio de HEC-HMS. La curva y la integral hipsométricas usan las cotas observadas del MDT.
+
 - En **Morfología** de **Cuenca delineado**, **Densidad de Drenaje** muestra el área de inicio de cauce aplicada entre corchetes. El cálculo automático usa la cabecera oficial Pfafstetter cuando hay coincidencia fiable y distingue el umbral con un asterisco. Si falta esa coincidencia se aplica el umbral recomendado. Para fijar el área en m², marca **Umbral de inicio de cauce** bajo la tabla. El proyecto guarda la elección con el MDT activo.
 
 - En **Cuenca delineado**, la **Curva Hipsométrica** ajusta el límite horizontal al área real, usa hasta dos decimales y aproxima el título vertical al eje. El punto usa el amarillo del resaltado en QGIS. La selección se resume con **%Área por encima**, **Celdas** y **Abscisado**.

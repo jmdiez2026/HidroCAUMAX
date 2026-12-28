@@ -183,9 +183,9 @@ class FreeBasinChain(unittest.TestCase):
         self.addCleanup(lambda: self.project.removeMapLayers(list(set(self.project.mapLayers()) - held)))
         self.addCleanup(window.close)
         self.addCleanup(plugin._close_dialogs)
-        # A high side cell makes basin relief differ from the course endpoint drop.
+        # Side cells separate basin extrema from the course endpoint elevations.
         dem = gdal.Open(self.source.dem_path, gdal.GA_Update)
-        dem.GetRasterBand(1).WriteArray(np.array([[300.]], dtype=np.float32), 1, 24)
+        dem.GetRasterBand(1).WriteArray(np.array([[300., 150.]], dtype=np.float32), 1, 24)
         dem = None
         analysis = self.source.analysis = analyze_basin(
             self.source.directions_path, self.source.dem_path, *self.click)
@@ -205,7 +205,13 @@ class FreeBasinChain(unittest.TestCase):
         numeric = analysis.values
         diagnostic = analysis.diagnostics
         length = numeric['main_length_km'] * 1000
-        j = numeric['relief_m'] / length
+        closure = diagnostic['main_outlet_z_m']
+        self.assertLess(numeric['zmin_m'], closure)
+        relief = numeric['zmax_m'] - closure
+        j = relief / length
+        self.assertEqual(dialog.table.item(3, 1).text(), morphology_table_value('relief_m', relief))
+        self.assertEqual(dialog.table.item(5, 0).text(), 'Altitud del cierre · Hmín (m)')
+        self.assertEqual(dialog.table.item(5, 1).text(), morphology_table_value('zmin_m', closure))
         endpoint_slope = (diagnostic['main_start_z_m'] - diagnostic['main_outlet_z_m']) / length
         self.assertAlmostEqual(numeric['tc_path_slope'], endpoint_slope)
         self.assertNotAlmostEqual(j, endpoint_slope)

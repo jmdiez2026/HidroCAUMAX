@@ -198,6 +198,7 @@ def delineate(x, y, directory, cancelled, publish, *, d8_path=None, suggest_outl
         lambda percent: publish('Descargando elevaciones de la cuenca y su halo…', 30+.31*percent))
     publish('Calculando la morfometría y el perfil…', 62)
     analysis = analyze_basin(d8, dem, x, y, cancelled=cancelled,
+                             follow_d8_course=True,
                              progress=lambda count: publish('Calculando el perfil D8…',
                                                             min(79., 62+17*count/basin.cell_count)))
     if (analysis.cell_count != basin.cell_count or analysis.touches_boundary

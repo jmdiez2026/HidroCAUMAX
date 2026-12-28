@@ -1,6 +1,8 @@
 """One parameter catalogue for the screen and the PDF."""
+from base64 import b64decode
 from dataclasses import dataclass, replace
 import math
+import struct
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,11 @@ BY_KEY.update({
         'Longitud de la red D8 conectada al cierre (km) dividida por el área activa (km²). La red se genera con el umbral de área de inicio de cauce aplicado.'),
 })
 _FREE_DEFINITIONS = {
+    'zmin_m': 'Cota del centro de la celda de cierre adoptada como Hmín de cálculo.',
+    'relief_m': 'Diferencia entre la cota máxima de la cuenca y la cota del cierre, según el criterio de Basin Relief de HEC-HMS.',
+    'melton': 'Melton = H/√A, con el desnivel respecto al cierre en m y el área en m².',
+    'hypsometric': 'HI = (z media − z mínima observada)/(z máxima − z mínima observada). '
+                   'Usa las cotas del MDT dentro de la divisoria.',
     'main_course_mean_slope': 'Media aritmética de las pendientes válidas de las celdas del curso. '
                              'En cada celda interior se divide el desnivel entre sus vecinas aguas arriba y abajo '
                              'por la distancia recorrida entre sus centroides siguiendo el cauce D8. '
@@ -74,7 +81,7 @@ FREE_MORPHOLOGY_TABLE_METRICS = tuple(replace(BY_KEY[key], label=label,
     ('area_km2', 'Área de la cuenca · A (km²)'),
     ('relief_m', 'Desnivel máximo · H (m)'),
     ('zmax_m', 'Altitud máxima · Hmáx (m)'),
-    ('zmin_m', 'Altitud mínima · Hmín (m)'),
+    ('zmin_m', 'Altitud del cierre · Hmín (m)'),
     ('zmedian_m', 'Altitud mediana · Hmed (m)'),
     ('main_length_km', 'Longitud del curso principal total · L (km)'),
     ('main_course_relief_slope', 'Pendiente media curso principal · J (m/m)'),
@@ -95,16 +102,41 @@ FREE_MORPHOLOGY_TABLE_METRICS = tuple(replace(BY_KEY[key], label=label,
 ))
 
 
+def _outlet_elevation(diagnostics):
+    value = diagnostics.get('main_outlet_z_m')
+    if isinstance(value, (int, float)) and math.isfinite(value):
+        return value
+    packed = diagnostics.get('main_course_heights_b64')
+    if isinstance(packed, str):
+        try:
+            # Saved profiles start at the closing cell. Read just that sample.
+            value, = struct.unpack('<d', b64decode(packed[:12], validate=True)[:8])
+        except (ValueError, struct.error):
+            return None
+        if math.isfinite(value):
+            return value
+    return None
+
+
 def free_morphometry_values(analysis):
     values = dict(analysis.values)
-    relief = values.get('relief_m')
+    diagnostics = getattr(analysis, 'diagnostics', {}) or {}
+    outlet = _outlet_elevation(diagnostics)
+    maximum = values.get('zmax_m')
+    relief = (maximum - outlet if outlet is not None and maximum is not None
+              and math.isfinite(maximum) and maximum >= outlet else None)
+    values.update(zmin_m=outlet, relief_m=relief)
+    area = values.get('area_km2')
+    values['melton'] = (relief / (1000 * math.sqrt(area))
+                        if relief is not None and area is not None and math.isfinite(area) and area > 0
+                        else None)
     length_km = values.get('main_length_km')
     values['main_course_relief_slope'] = (
         relief / (1000 * length_km)
         if (relief is not None and math.isfinite(relief) and relief >= 0
             and length_km is not None and math.isfinite(length_km) and length_km > 0)
         else None)
-    values['drainage_density'] = getattr(analysis, 'diagnostics', {}).get('drainage_density')
+    values['drainage_density'] = diagnostics.get('drainage_density')
     return values
 
 
@@ -162,7 +194,7 @@ def _short(value, precision=1):
     return f'{value:.{precision}f}'.rstrip('0').rstrip('.').replace('.', ',')
 
 
-def interpret_value(key, value, values=None):
+def interpret_value(key, value, values=None, *, free_basin=False):
     """Deterministic readings; classroom categories never change measured values."""
     values = values or {}
     if format_value(key, value) == 'n.d.':
@@ -251,7 +283,8 @@ def interpret_value(key, value, values=None):
             category = 'Distribución intermedia: clase docente «madura» (0,35<HI<0,60)'
         else:
             category = 'Distribución alta: clase docente «joven» (HI>0,60)'
-        return category + f'. Cota media al {_short(number * 100)} % del intervalo entre Hmín y Hmáx.'
+        bounds = 'las cotas mínima y máxima observadas' if free_basin else 'Hmín y Hmáx'
+        return category + f'. Cota media al {_short(number * 100)} % del intervalo entre {bounds}.'
     if key == 'tri_m':
         base = f'Contraste local medio (RMS): {_short(number / math.sqrt(8), 2)} m.'
         resolution = values.get('cell_resolution')
@@ -264,10 +297,14 @@ def interpret_value(key, value, values=None):
             return base + f' Ventana de {_short(3*width, 2)}×{_short(3*height, 2)} m: comparar terrenos a esta misma resolución.'
         return base + ' Comparar terrenos con igual resolución y algoritmo.'
     if key == 'relief_m':
+        if free_basin:
+            return 'Desnivel entre la cota máxima de la cuenca y la cota del cierre.'
         return 'Rango vertical entre las cotas extremas de la cuenca.'
     if key == 'zmax_m':
         return 'Extremo superior del relieve, según las cotas válidas del MDT.'
     if key == 'zmin_m':
+        if free_basin:
+            return 'Cota del punto de cierre usada como mínimo de cálculo.'
         return 'Extremo inferior del relieve; puede diferir de la cota del cierre.'
     if key == 'zmedian_m':
         return 'El 50 % de la superficie válida tiene una altitud igual o inferior.'

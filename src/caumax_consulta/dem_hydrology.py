@@ -1028,7 +1028,7 @@ def analyze_dem(dem_path, outlet_x, outlet_y, cache_dir,
                 reference_area_m2=None, reference_cell_width=None, reference_cell_height=None,
                 snap_enabled=False, snap_radius_m=None, snap_minimum_fraction=0.9,
                 refinement_reference=None, coverage_check=None, require_direction_halo=False,
-                review_session=None, prefer_taudem=False):
+                review_session=None, prefer_taudem=False, follow_d8_course=False):
     """Return DemResult from a real, native-resolution local DEM.
 
     DEM: north-up, unrotated, metric projected grid with metre elevations.
@@ -1240,6 +1240,7 @@ def analyze_dem(dem_path, outlet_x, outlet_y, cache_dir,
     # Delineate explicitly from this cell centre and disable any second snap.
     analysis = analyze_basin(str(directions), str(source), effective.x, effective.y,
                              cancelled=cancelled, upstream_only=False,
+                             follow_d8_course=follow_d8_course,
                              progress=lambda n: progress(75 + min(24, int(24 * n / max(count, 1)))))
     diagnostic = dict(analysis.diagnostics)
     if review_session is not None:

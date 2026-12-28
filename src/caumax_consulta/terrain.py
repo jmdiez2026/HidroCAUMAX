@@ -133,7 +133,8 @@ def _profile_value(distances, heights, target):
 
 
 def _paths(directions, mask, elevations, outlet_row, outlet_col,
-           transform, cancelled, weights=None, *, basin_area_m2=None, manual_density_threshold=None):
+           transform, cancelled, weights=None, *, basin_area_m2=None, manual_density_threshold=None,
+           follow_d8_course=False):
     """Longest D8 course and its Tc; retain old maximum Tc only as diagnostic."""
     rows, cols = mask.shape
     distances = np.full(mask.shape, -1.0, dtype=np.float64)
@@ -252,10 +253,12 @@ def _paths(directions, mask, elevations, outlet_row, outlet_col,
         complete_interval = bool(np.isfinite(profile_heights[lower:upper]).all())
         if z10 is not None and z85 is not None and complete_interval and z85 > z10:
             segment_slope = (z85 - z10) / (0.75 * length)
+    local_slopes = cell_slopes(profile_centres, profile_heights,
+                               stations_m=profile_distances if follow_d8_course else None)
     diagnostics = {
         "main_profile_cells": len(path_indices),
         PROFILE_HEIGHTS: base64.b64encode(profile_heights.astype('<f8', copy=False).tobytes()).decode('ascii'),
-        **mean_slopes(profile_distances, cell_slopes(profile_centres, profile_heights)),
+        **mean_slopes(profile_distances, local_slopes),
         "main_course_areas_b64": base64.b64encode(profile_areas.tobytes()).decode('ascii'),
         "main_course_area_at_closure_km2": float(profile_areas[0]),
         "main_profile_missing_cells": int(np.count_nonzero(~np.isfinite(profile_heights))),
@@ -337,12 +340,15 @@ def _grid_lines(mask, transform, cancelled):
 
 def analyze_basin(directions_path, dem_path, outlet_x, outlet_y,
                   cancelled=lambda: False, progress=lambda n: None, surface_wkb=None,
-                  *, upstream_only=False, allow_different_extents=False, manual_density_threshold=None):
+                  *, upstream_only=False, allow_different_extents=False, manual_density_threshold=None,
+                  follow_d8_course=False):
     """Return one delineation with its original-grid terrain characteristics.
 
     Riley TRI and local maximum-descent D8 slope use complete valid 3x3 DEM
     neighbourhoods, including actual cells immediately outside the basin.
     Invalid neighbourhoods are excluded and counted, never interpolated.
+    In Cuenca delineado, follow_d8_course measures local course slopes using
+    the cumulative lengths of the orthogonal and diagonal D8 steps.
     Tc uses the longest D8 course and its endpoint slope. Tc_10_85 applies
     the same formula to 0.75 L and the slope of that exact profile interval.
     Missing elevations are never bridged. Candidates <= 0.25 h are retained
@@ -430,7 +436,8 @@ def analyze_basin(directions_path, dem_path, outlet_x, outlet_y,
         main_wkb, main_length, main_slope, tc, tc_length, tc_slope, diagnostics = _paths(
             local_directions, mask, elevations,
             selected.row - window[1], selected.col - window[0], local_transform, cancelled,
-            weights=weights, basin_area_m2=area, manual_density_threshold=manual_density_threshold
+            weights=weights, basin_area_m2=area, manual_density_threshold=manual_density_threshold,
+            follow_d8_course=follow_d8_course,
         )
         grid_wkb, grid_segments = _grid_lines(mask, local_transform, cancelled)
         tc_candidate = tc

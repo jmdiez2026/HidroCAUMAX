@@ -173,6 +173,19 @@ class ReportTests(unittest.TestCase):
         self.assertLess(header.index('Unidad'), header.index('Interpretación'))
         self.assertEqual(content.count('<tr bgcolor="#ffffff"><td width="29%">'), len(schema.METRICS))
 
+    def test_free_basin_report_uses_closing_elevation_for_relief(self):
+        self.query.source_kind = 'free_basin'
+        self.analysis.diagnostics['main_outlet_z_m'] = 500.
+        content = reports.build_report_html(self.analysis, self.query)
+        outlet_row = content.split('Altitud del cierre (Hmín)', 1)[1].split('</tr>', 1)[0]
+        relief_row = content.split('Desnivel máximo (Hmáx - Hmín)', 1)[1].split('</tr>', 1)[0]
+        self.assertIn(schema.format_value('zmin_m', 500.), outlet_row)
+        self.assertIn(schema.format_value('relief_m', 936.), relief_row)
+        self.assertIn('cota del cierre', relief_row)
+        self.assertIn('Pendiente promedio del curso principal D8 (JL)', content)
+        self.assertIn('Pendiente media del curso principal J = H/L', content)
+        self.assertEqual(self.analysis.values['zmin_m'], 450.)
+
     def test_smoothing_pdf_contains_current_selection_decimal_degree_and_comparison(self):
         state = {
             'original_checked': False, 'smooth_checked': True, 'degree': 4.5,

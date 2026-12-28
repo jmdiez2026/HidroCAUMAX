@@ -788,9 +788,23 @@ def _longitudinal_coverage_report_html(state, analysis=None):
 
 def build_report_html(analysis, query, smoothing_state=None):
     """Build the same metrics/units used by the on-screen parameter schema."""
-    from .parameter_schema import METRICS, format_value, interpret_value, interpretation_reference
+    from .parameter_schema import (
+        FREE_MORPHOLOGY_TABLE_METRICS, METRICS, format_value, free_morphometry_values,
+        interpret_value, interpretation_reference,
+    )
 
+    free = getattr(query, 'source_kind', '') == 'free_basin'
     values = dict(analysis.values, cell_resolution=(analysis.cell_width, analysis.cell_height))
+    free_metrics = {}
+    labels = {}
+    if free:
+        values.update(free_morphometry_values(analysis))
+        free_metrics = {metric.key: metric for metric in FREE_MORPHOLOGY_TABLE_METRICS}
+        labels = {
+            'zmin_m': 'Altitud del cierre (Hmín)',
+            'main_course_mean_slope': 'Pendiente promedio del curso principal D8 (JL)',
+            'main_course_mean_slope_10_85': 'Pendiente promedio del curso principal D8 (J10-85)',
+        }
     basin_crs = QgsCoordinateReferenceSystem.fromWkt(analysis.crs_wkt)
     query_crs = getattr(query, 'crs', basin_crs)
     x = getattr(query, 'x', getattr(analysis, 'selected_x', None))
@@ -819,7 +833,6 @@ def build_report_html(analysis, query, smoothing_state=None):
         ('Direcciones de drenaje', Path(getattr(query, 'directions_path', '')).name or 'CAUMAX'),
         ('Modelo del terreno', Path(getattr(query, 'dem_path', '')).name or 'CAUMAX'),
     ]
-    free = getattr(query, 'source_kind', '') == 'free_basin'
     if free:
         result = ((smoothing_state or {}).get('free_flow') or {}).get('result') or {}
         info = [('Origen de la cuenca', 'Cierre libre sobre el MDT · D8')]
@@ -856,14 +869,16 @@ def build_report_html(analysis, query, smoothing_state=None):
     result_rows, definitions = [], []
     for metric in METRICS:
         rendered = format_value(metric.key, values.get(metric.key))
-        interpretation = interpret_value(metric.key, values.get(metric.key), values)
+        scoped_metric = free_metrics.get(metric.key, metric)
+        label = labels.get(metric.key, metric.label)
+        interpretation = interpret_value(metric.key, values.get(metric.key), values, free_basin=free)
         result_rows.append(
-            '<tr bgcolor="#ffffff"><td width="29%">' + _text(metric.label)
+            '<tr bgcolor="#ffffff"><td width="29%">' + _text(label)
             + '</td><td width="11%" align="right"><b>' + _text(rendered)
             + '</b></td><td width="8%">' + _text(metric.unit or '-')
             + '</td><td width="52%">' + _text(interpretation) + '</td></tr>'
         )
-        definitions.append('<p><b>' + _text(metric.label) + '.</b> ' + _text(metric.definition)
+        definitions.append('<p><b>' + _text(label) + '.</b> ' + _text(scoped_metric.definition)
                            + ' ' + _text(interpretation_reference(metric.key)) + '</p>')
     notes = list(getattr(analysis, 'notes', ()) or ())
     diagnostics = getattr(analysis, 'diagnostics', {}) or {}
@@ -886,14 +901,17 @@ def build_report_html(analysis, query, smoothing_state=None):
         + ''.join('<li>' + _text(note) + '</li>' for note in unique_notes) + '</ul>'
     ) if unique_notes else ''
     course_rows = []
-    for key, label, unit in (
+    course_metrics = (
         ('basin_length_km', 'Longitud recta máxima cierre-divisoria utilizada en Re', 'km'),
         ('zmean_m', 'Media aritmética de cotas utilizada en el índice hipsométrico', 'm'),
         ('main_length_km', 'Longitud total L del curso principal utilizada en Tc(L)', 'km'),
         ('tc_path_slope', 'Pendiente del curso principal utilizada en Tc(L)', 'm/m'),
         ('main_length_10_85_km', 'Longitud L10-85 utilizada en Tc(L10-85)', 'km'),
         ('main_slope_10_85', 'Pendiente del mismo tramo utilizada en Tc(L10-85)', 'm/m'),
-    ):
+    )
+    if free:
+        course_metrics += (('main_course_relief_slope', 'Pendiente media del curso principal J = H/L', 'm/m'),)
+    for key, label, unit in course_metrics:
         course_rows.append(
             '<tr><td width="70%">' + _text(label) + '</td><td align="right">'
             + _number(values.get(key), 6) + '</td><td>' + unit + '</td></tr>'

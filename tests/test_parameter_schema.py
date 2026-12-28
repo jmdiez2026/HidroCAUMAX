@@ -1,11 +1,15 @@
 """Numerical readings shared by the GUI and PDF, including mixed units."""
+from base64 import b64encode
 from pathlib import Path
+import struct
 import sys
+from types import SimpleNamespace
 import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from caumax_consulta.parameter_schema import (
-    METRICS, format_value, interpret_value, morphology_table_label, morphology_table_value,
+    METRICS, format_value, free_morphometry_values, interpret_value, morphology_table_label,
+    morphology_table_value,
 )
 
 
@@ -20,6 +24,30 @@ class ParameterSchemaTests(unittest.TestCase):
     def test_concentration_time_minutes_keep_integer_trailing_zeroes(self):
         self.assertIn('180 min',interpret_value('tc_h',3))
         self.assertIn('120 min',interpret_value('tc_10_85_h',2))
+
+    def test_free_morphometry_uses_closing_elevation_and_preserves_observed_minimum(self):
+        analysis = SimpleNamespace(
+            values=dict(zmin_m=95., zmax_m=210., relief_m=115., area_km2=1., main_length_km=2.,
+                        hypsometric=.37),
+            diagnostics=dict(main_outlet_z_m=100.))
+
+        measured = free_morphometry_values(analysis)
+        self.assertEqual(measured['zmin_m'], 100.)
+        self.assertEqual(measured['relief_m'], 110.)
+        self.assertAlmostEqual(measured['main_course_relief_slope'], .055)
+        self.assertAlmostEqual(measured['melton'], .11)
+        self.assertEqual(measured['hypsometric'], .37)
+        self.assertEqual(analysis.values['zmin_m'], 95.)
+        self.assertEqual(analysis.values['relief_m'], 115.)
+
+        analysis.diagnostics = {'main_course_heights_b64': b64encode(struct.pack('<2d', 100., 110.)).decode()}
+        self.assertEqual(free_morphometry_values(analysis), measured)
+        analysis.diagnostics.clear()
+        unknown = free_morphometry_values(analysis)
+        self.assertIsNone(unknown['zmin_m'])
+        self.assertIsNone(unknown['relief_m'])
+        self.assertIsNone(unknown['main_course_relief_slope'])
+        self.assertIsNone(unknown['melton'])
 
     def test_shape_readings_respect_circle_normalisation(self):
         self.assertIn('0 % más largo',interpret_value('kc',1))

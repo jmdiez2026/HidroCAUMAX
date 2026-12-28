@@ -88,6 +88,22 @@ class TerrainTests(unittest.TestCase):
         x, y = gdal.ApplyGeoTransform(gt, col + 0.5, row + 0.5)
         return terrain.analyze_basin(*paths, x, y, **kwargs)
 
+    def test_free_basin_uses_d8_station_distances_before_display(self):
+        directions = np.zeros((7, 7), dtype=np.uint8)
+        dem = np.full(directions.shape, 100.)
+        directions[4, 2], directions[3, 3], directions[2, 3] = 4, 8, 4
+        dem[4, 2], dem[3, 3], dem[2, 3] = 102., 106., 114.
+        grid = (100., 5., 0., 200., 0., -5.)
+        free = self.analyze(directions, dem, row=5, col=2, transform=grid, follow_d8_course=True)
+        native = self.analyze(directions, dem, row=5, col=2, transform=grid)
+        steps = 5. + math.hypot(5., 5.)
+        expected = (2. / 5., 6. / steps, 12. / steps, 8. / 5.)
+        self.assertAlmostEqual(free.values["main_length_km"], (steps + 5.) / 1000)
+        self.assertAlmostEqual(free.values["main_course_mean_slope"], np.mean(expected))
+        self.assertAlmostEqual(free.values["main_course_mean_slope_10_85"], np.mean(expected[1:3]))
+        self.assertAlmostEqual(free.values["slope_d8_pct"], native.values["slope_d8_pct"])
+        self.assertNotAlmostEqual(free.values["main_course_mean_slope"], native.values["main_course_mean_slope"])
+
     def test_planar_dem_has_analytical_riley_tri_and_d8_slope(self):
         directions = np.zeros((5, 5), dtype=np.uint8)
         yy, xx = np.indices((5, 5))

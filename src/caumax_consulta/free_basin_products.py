@@ -210,6 +210,7 @@ def redelineate(result, x, y, directory, cancelled, publish, *, click_epsg=None,
     if boundary:
         return extend('Esta cuenca llega al borde del MDT activo.')
     analysis = analyze_basin(old.directions_path, old.dem_path, x, y, cancelled=cancelled,
+                             follow_d8_course=True,
                              progress=lambda n: publish('Calculando la nueva divisoria…',
                                                         min(50, 50*n/max(count,1))))
     if geo[1] in (5., INITIAL_RESOLUTION) and any(_near_edges(_footprint(analysis), bounds, geo[1])):

@@ -65,6 +65,7 @@ class SurfaceTask(QgsTask):
                 cancelled=self.isCanceled,
                 allow_different_extents=source_kind == 'rational',
                 manual_density_threshold=manual_density,
+                follow_d8_course=source_kind == 'free_basin',
                 progress=self._publish_terrain_progress)
             diagnostics = dict(self.base.diagnostics)
             for key in ('analysis_surface', 'terrain_valid_area_m2', 'terrain_weighting',

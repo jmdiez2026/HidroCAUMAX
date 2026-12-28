@@ -166,7 +166,8 @@ def _accept_preliminary(terrain, original, session, cancelled, publish):
         selected = cell_at_point(*chosen, *bounds, cols, rows)
         count, window_cells, edge, feasibility = _preflight_analysis(
             terrain.directions_path, selected, cancelled, require_direction_halo=True)
-        analysis = analyze_basin(terrain.directions_path, terrain.dem_path, *chosen, cancelled=cancelled)
+        analysis = analyze_basin(terrain.directions_path, terrain.dem_path, *chosen,
+                                 cancelled=cancelled, follow_d8_course=True)
         if (edge or any(_near_edges(_footprint(analysis), bounds, baseline.cell_width))
                 or analysis.diagnostics.get('tri_excluded_cells', 0)):
             raise ValueError('El cierre desplazado requiere ampliar la cobertura. Marca ese punto en el mapa para volver a explorarlo.')
@@ -369,7 +370,8 @@ def build_free_basin(x, y, directory, cancelled=lambda: False, publish=lambda te
             result = analyze_dem(dem, x, y, local / 'hidrologia', cancelled=cancelled,
                 progress=lambda p: publish(tag + ' · calculando D8 y divisoria', 45 + .54 * p),
                 snap_enabled=False, coverage_check=verify_coverage, require_direction_halo=standalone,
-                review_session=preview_outlet or review_session, prefer_taudem=session is not None)
+                review_session=preview_outlet or review_session, prefer_taudem=session is not None,
+                follow_d8_course=True)
         except _ExtendCoverage as retry:
             edges, previous_signature = retry.edges, retry.signature
             if any(edges):
