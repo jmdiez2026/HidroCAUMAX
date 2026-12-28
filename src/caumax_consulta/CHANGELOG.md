@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado**, **Grado** queda bajo **Suavizado** y el botón STOP **Cancelar delineado** se sitúa a la izquierda. Las filas de **Morfometría** son más bajas y mantienen los nombres en una sola línea. El área se muestra con tres decimales. La columna **Parámetro** gana hasta un 10 % de ancho según el espacio disponible.
+
 - En **Cuenca delineado**, el resaltado hipsométrico al pasar el ratón se activa al pulsar una cota de la curva. Un segundo clic en el punto marcado desactiva el vínculo y retira el resaltado.
 
 - Al reabrir una cuenca antigua de **Cuenca delineado**, QGIS muestra su divisoria y curso principal. HidroCAUMAX retira las vistas heredadas de relieve y D8, y reintenta borrar los archivos de trabajo bloqueados.

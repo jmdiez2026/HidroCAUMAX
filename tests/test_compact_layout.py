@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from qgis.PyQt.QtCore import QPoint, QPointF, Qt
 from qgis.PyQt.QtGui import QFontMetrics, QWheelEvent
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QAbstractItemView, QGroupBox, QTableWidgetSelectionRange
+from qgis.PyQt.QtWidgets import QAbstractItemView, QGroupBox, QTableWidget, QTableWidgetSelectionRange
 
 import test_drainage_dialog as fixture
 from caumax_consulta.basin_dialog import BasinDialog
@@ -82,6 +82,7 @@ class CompactLayoutTests(unittest.TestCase):
         dialog._initial_placement_done = True
         dialog.analysis = self.fixture.analysis
         dialog._update_context()
+        dialog._update_morphometry_values()
         dialog.resize(880, 720)
         dialog.show()
         options = [dict(key=key, resolution=float(key), available=True)
@@ -114,6 +115,14 @@ class CompactLayoutTests(unittest.TestCase):
         self.assertEqual(tuple(dialog._smoothing_controls_layout.itemAt(i).widget()
                                for i in range(len(controls))), controls)
         self.assertTrue(all(control.parentWidget() is smoothing for control in controls))
+        self.assertEqual(dialog.smooth_check.text(), 'Suavizado')
+        cancel, degree_label, degree = dialog._smoothing_degree_controls
+        self.assertIs(cancel, dialog.cancel_delineation_button)
+        self.assertIs(degree, dialog.smoothing_degree)
+        self.assertEqual(degree_label.text(), 'Grado:')
+        self.assertEqual(cancel.text(), 'Cancelar delineado')
+        self.assertFalse(cancel.icon().isNull())
+        self.assertFalse(cancel.isEnabled())
         self.assertEqual(layout.indexOf(smoothing), layout.indexOf(grid) + 1)
         self.assertEqual(layout.indexOf(dialog.resolution_status), layout.indexOf(smoothing) + 1)
         self.assertTrue(dialog.resolution_status.isHidden())
@@ -131,6 +140,8 @@ class CompactLayoutTests(unittest.TestCase):
         self.assertEqual([table.horizontalHeaderItem(i).text() for i in range(table.columnCount())],
                          ['Parámetro', 'Valor'])
         self.assertFalse(table.wordWrap())
+        natural_width = QTableWidget.sizeHintForColumn(table, 0)
+        self.assertEqual(table.columnWidth(0), round(natural_width * 1.10))
         for width in (521, 380):
             with self.subTest(width=width):
                 dialog.resize(width, 720)
@@ -140,7 +151,14 @@ class CompactLayoutTests(unittest.TestCase):
                 names = [table.item(row, 0).text() for row in range(table.rowCount())]
                 self.assertGreater(table.columnWidth(0),
                                    max(table.fontMetrics().horizontalAdvance(name) for name in names))
-                self.assertEqual(len({table.rowHeight(row) for row in range(table.rowCount())}), 1)
+                reserved = max(QTableWidget.sizeHintForColumn(table, 1),
+                               table.horizontalHeader().sectionSizeHint(1))
+                self.assertEqual(table.columnWidth(0), max(
+                    natural_width, min(round(natural_width * 1.10), table.viewport().width() - reserved)))
+                metrics = table.fontMetrics()
+                line_height = max(metrics.height(), metrics.lineSpacing())
+                self.assertEqual({table.rowHeight(row) for row in range(table.rowCount())},
+                                 {line_height + 3})
                 self.assertEqual(len({button.y() for button in buttons}), 1)
                 self.assertEqual(len({button.height() for button in buttons}), 1)
                 for left, right in zip(buttons, buttons[1:]):
@@ -154,19 +172,18 @@ class CompactLayoutTests(unittest.TestCase):
                                          - dialog.smooth_check.geometry().center().y()), 1)
                 self.assertLess(dialog.smooth_check.geometry().right(), closure.geometry().left())
                 self.assertEqual(dialog.analysis_header_scroll.horizontalScrollBar().maximum(), 0)
+                self.assertEqual(cancel.x(), dialog.cell_grid_check.x())
+                self.assertEqual(cancel.height(), degree.height())
+                self.assertEqual(cancel.y(), degree.y())
+                self.assertLess(cancel.geometry().right(), degree_label.x())
+                self.assertLess(degree_label.geometry().right(), degree.x())
+                self.assertGreater(degree.y(), dialog.smooth_check.geometry().bottom())
                 if width == 521:
                     centers = [control.geometry().center().y() for control in controls]
                     self.assertLessEqual(max(centers) - min(centers), 1)
                     for left, right in zip(controls, controls[1:]):
                         self.assertLess(left.geometry().right(), right.geometry().left())
-                    degree = dialog.smoothing_degree
-                    cancel = dialog.cancel_delineation_button
-                    self.assertEqual(cancel.text(), 'Cancelar delineado')
-                    self.assertFalse(cancel.icon().isNull())
-                    self.assertFalse(cancel.isEnabled())
-                    self.assertEqual(cancel.height(), degree.height())
-                    self.assertEqual(cancel.y(), degree.y())
-                    self.assertLess(degree.geometry().right(), cancel.geometry().left())
+                    self.assertLessEqual(abs(degree_label.x() - dialog.smooth_check.x()), 1)
                     self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
                     self.assertLess(buttons[-1].geometry().right(), scroll.viewport().width())
 
@@ -197,6 +214,18 @@ class CompactLayoutTests(unittest.TestCase):
         lines = clipboard.text().splitlines()
         self.assertEqual(lines[0], 'Parámetro\tValor')
         self.assertEqual(len(lines), table.rowCount() + 1)
+        area = f"{dialog.analysis.values['area_km2']:.3f}".replace('.', ',')
+        self.assertEqual(table.item(2, 1).text(), area)
+        self.assertEqual(lines[3].split('\t')[1], area)
+
+        row_height = table.rowHeight(0)
+        font = table.font()
+        font.setPixelSize(table.fontMetrics().height() + 8)
+        table.setFont(font)
+        metrics = table.fontMetrics()
+        self.assertGreater(table.rowHeight(0), row_height)
+        self.assertEqual({table.rowHeight(row) for row in range(table.rowCount())},
+                         {max(metrics.height(), metrics.lineSpacing()) + 3})
 
         dialog._active_resolution_key = '0.5'  # Older projects can still use their active terrain.
         dialog._resolution_options(options)

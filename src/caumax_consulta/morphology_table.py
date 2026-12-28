@@ -28,9 +28,15 @@ class MorphologyTable(QTableWidget):
     """Report deliberate row selections, excluding Qt's initial focus selection."""
     row_chosen = pyqtSignal(int)
 
-    def __init__(self, rows, columns, parent=None, *, copyable=False):
+    def __init__(self, rows, columns, parent=None, *, copyable=False, compact_rows=False):
         super().__init__(rows, columns, parent)
         self._copyable = copyable
+        self._compact_rows = compact_rows
+        if compact_rows:
+            header = self.verticalHeader()
+            header.setSectionResizeMode(QHeaderView.Fixed)
+            header.setMinimumSectionSize(0)
+            self._fit_compact_rows()
         self.cellClicked.connect(self._choose_row)
         if copyable:
             copy = QAction('Copiar', self)
@@ -39,6 +45,25 @@ class MorphologyTable(QTableWidget):
             whole_table.triggered.connect(lambda: copy_table(self, include_headers=True))
             self.addActions([copy, whole_table])
             self.setContextMenuPolicy(Qt.ActionsContextMenu)
+
+    def _fit_compact_rows(self):
+        metrics = self.fontMetrics()
+        self.verticalHeader().setDefaultSectionSize(max(metrics.height(), metrics.lineSpacing()) + 3)
+
+    def sizeHintForColumn(self, column):
+        width = super().sizeHintForColumn(column)
+        if column == 0 and width > 0 and getattr(self, '_compact_rows', False):
+            # Use only the space left after reserving the value column.
+            value_width = max(super().sizeHintForColumn(1),
+                              self.horizontalHeader().sectionSizeHint(1))
+            available = self.viewport().width() - value_width
+            return max(width, min(round(width * 1.10), available))
+        return width
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.FontChange and getattr(self, '_compact_rows', False):
+            self._fit_compact_rows()
 
     def _choose_row(self, row, _column=0):
         item = self.item(row, 0)

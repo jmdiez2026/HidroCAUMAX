@@ -99,9 +99,9 @@ def morphology_table_label(metric):
     return f'{metric.label} [{unit}]' if unit else metric.label
 
 
-def morphology_table_value(key, value, *, group_cell_count=False):
+def morphology_table_value(key, value, *, group_cell_count=False, precision=None):
     """Apply the formats used by the onscreen morphology table."""
-    formatted = format_value(key, value)
+    formatted = format_value(key, value, precision=precision)
     if key == 'cell_resolution' and formatted != 'n.d.':
         return formatted.removesuffix('m').replace('mx', ' × ')
     if key == 'cell_count' and group_cell_count and formatted != 'n.d.':
@@ -109,7 +109,7 @@ def morphology_table_value(key, value, *, group_cell_count=False):
     return formatted
 
 
-def format_value(key, value):
+def format_value(key, value, *, precision=None):
     """Spanish numeric text, without unit; undefined values are never zero."""
     if key == 'cell_resolution':
         try:
@@ -127,12 +127,13 @@ def format_value(key, value):
         return 'n.d.'
     if not math.isfinite(number):
         return 'n.d.'
-    metric = BY_KEY[key]
-    if metric.precision > 0 and 0 < number < 10 ** -metric.precision:
+    decimals = BY_KEY[key].precision if precision is None else precision
+    step = 10 ** -decimals
+    if decimals > 0 and 0 < number < step:
         # A positive value below the display precision must not look like zero.
         # This is presentation only; the underlying measurements are unchanged.
-        return ('<' + f'{10 ** -metric.precision:.{metric.precision}f}').replace('.', ',')
-    return f'{number:.{metric.precision}f}'.replace('.', ',')
+        return f'<{step:.{decimals}f}'.replace('.', ',')
+    return f'{number:.{decimals}f}'.replace('.', ',')
 
 
 def _short(value, precision=1):

@@ -32,8 +32,8 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.362'
-REVIEW_DATE = '27/12/2026'
+REVISION = '1.0.363'
+REVIEW_DATE = '28/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
     (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/arialbd.ttf')),
@@ -875,8 +875,8 @@ closing_analysis_view.setStyle(TableStyle([
     ('LEFTPADDING', (0, 0), (0, 0), 0),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
-    para('Cada <b>Resolución MDT</b> recalcula la divisoria y el curso principal, incluido el tramo del 10 al 85 %. En <b>Edición de la Divisoria</b>, <b>Transparencia</b> al 100 % oculta relleno, contornos y malla. Junto a <b>Suavizada</b> se indican el cierre y su EPSG. <b>Cancelar delineado</b> (STOP) recupera el MDT anterior. <b>Morfología de la cuenca Avanzada</b> abre el visor.'),
-    para('<b>Morfometría</b> reúne 23 parámetros. <b>J</b> divide el desnivel total del curso por su longitud. <b>JL</b> y <b>J10-85</b> promedian pendientes locales del curso completo y central. <b>S</b> promedia los máximos descensos D8 de la cuenca en %. <b>DD</b> divide la longitud de la red por el área con el umbral inicial recomendado.'),
+    para('Cada <b>Resolución MDT</b> recalcula la divisoria y el curso principal, incluido el tramo del 10 al 85 %. En <b>Edición de la Divisoria</b>, <b>Transparencia</b> al 100 % oculta relleno, contornos y malla. El cierre y su EPSG están junto a <b>Suavizado</b> y <b>Grado</b> queda debajo. A la izquierda, <b>Cancelar delineado</b> (STOP) recupera el MDT anterior. <b>Morfología de la cuenca Avanzada</b> abre el visor.'),
+    para('<b>Morfometría</b> reúne 23 parámetros en filas compactas y muestra el área con tres decimales. <b>J</b> divide el desnivel total del curso por su longitud. <b>JL</b> y <b>J10-85</b> promedian pendientes locales del curso completo y central. <b>S</b> promedia los máximos descensos D8 de la cuenca en %. <b>DD</b> divide la longitud de la red por el área con el umbral inicial recomendado.'),
     closing_analysis_view,
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),

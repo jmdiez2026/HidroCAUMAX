@@ -446,7 +446,8 @@ class BasinDialog(QDialog):
         layout.addWidget(self.morphology_button)
         columns = ('Parámetro', 'Valor') if free_basin else ('Parámetro', 'Valor', 'Interpretación')
         self._table_metrics = FREE_MORPHOLOGY_TABLE_METRICS if free_basin else MORPHOLOGY_TABLE_METRICS
-        self.table = MorphologyTable(len(self._table_metrics), len(columns), body, copyable=free_basin)
+        self.table = MorphologyTable(len(self._table_metrics), len(columns), body,
+                                     copyable=free_basin, compact_rows=free_basin)
         self.table.setAccessibleName('Morfología de la cuenca')
         self.morphology_group = self.table  # Preserve section visibility and existing callers.
         self.table.setHorizontalHeaderLabels(columns)
@@ -482,7 +483,6 @@ class BasinDialog(QDialog):
             self.table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
             header.setSectionResizeMode(1, QHeaderView.Stretch)
-            self.table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         else:
             header.setSectionResizeMode(QHeaderView.Fixed)
             interpretation_delegate = (_RationalInterpretationDelegate if is_rational_query(query)
@@ -711,7 +711,7 @@ class BasinDialog(QDialog):
         self.contour_transparency.setToolTip(
             f'Transparencia {transparency_target}: {DEFAULT_BOUNDARY_TRANSPARENCY} %')
         self.contour_transparency.valueChanged.connect(self._contour_transparency_changed)
-        self.smooth_check = QCheckBox('Suavizada', smoothing)
+        self.smooth_check = QCheckBox('Suavizado' if free_basin else 'Suavizada', smoothing)
         self.smoothing_degree = QSpinBox(smoothing)
         self.smoothing_degree.setRange(1, 45)
         self.smoothing_degree.setSingleStep(1)
@@ -762,8 +762,7 @@ class BasinDialog(QDialog):
             cancel.setEnabled(False)
             cancel.clicked.connect(self._cancel_mdt_delineation)
             boundary_controls = (self.cell_grid_check, *boundary_controls, self.closure_label)
-            degree_controls += (cancel,)
-        self._smoothing_controls = (*boundary_controls, *degree_controls)
+        self._smoothing_controls = boundary_controls if free_basin else (*boundary_controls, *degree_controls)
         self._smoothing_controls_layout = controls
         controls.setSpacing(3 if free_basin else 4)
         for control in self._smoothing_controls:
@@ -778,6 +777,14 @@ class BasinDialog(QDialog):
             smoothing_details.addLayout(overflow)
             self._smoothing_rows.append(overflow)
         self._smoothing_row_sizes = (len(self._smoothing_controls),)
+        if free_basin:
+            self._smoothing_degree_controls = (cancel, *degree_controls)
+            self._smoothing_degree_row = QGridLayout()
+            self._smoothing_degree_row.setHorizontalSpacing(controls.spacing())
+            for column, control in enumerate(self._smoothing_degree_controls):
+                self._smoothing_degree_row.addWidget(control, 0, column, Qt.AlignLeft | Qt.AlignVCenter)
+            self._smoothing_degree_row.setColumnStretch(len(self._smoothing_degree_controls), 1)
+            smoothing_details.addLayout(self._smoothing_degree_row)
         self.smoothing_status = QLabel(smoothing)
         self.smoothing_status.setTextFormat(Qt.RichText if self._responsive_rational else Qt.PlainText)
         self.smoothing_status.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
@@ -1713,20 +1720,20 @@ class BasinDialog(QDialog):
     def _fit_divisoria_controls(self):
         controls = self._smoothing_controls
         available = self._usable_group_width(self.original_check.parentWidget())
+        spacing = self._smoothing_controls_layout.spacing()
         font = QFont(self.font())
         if font.pointSizeF() > 8.5:
             font.setPointSizeF(8.5)
-        for control in controls:
+        for control in (*controls, *self._smoothing_degree_controls):
             if control.font() != font:
                 control.setFont(font)
         if not self.closure_label.isHidden():
-            # Narrow the labels just enough to keep the closure beside Suavizada.
+            # Narrow the labels just enough to keep the closure beside Suavizado.
             labels = (self.cell_grid_check, self.original_check, self.transparency_label,
                       self.smooth_check, self.closure_label)
             label_width = sum(label.sizeHint().width() for label in labels)
             text_width = sum(label.fontMetrics().horizontalAdvance(label.text()) for label in labels)
-            required = (label_width + self.contour_transparency.width()
-                        + len(labels) * self._smoothing_controls_layout.spacing())
+            required = label_width + self.contour_transparency.width() + len(labels) * spacing
             stretch = 100 + math.floor(100 * (available - required - 2) / text_width)
             if QFont.Condensed <= stretch < 100:
                 font.setStretch(stretch)
@@ -1740,7 +1747,19 @@ class BasinDialog(QDialog):
         widths = [0 if control.isHidden() else
                   min(control.maximumWidth(), max(control.sizeHint().width(), control.minimumSizeHint().width()))
                   for control in controls]
-        self._wrap_smoothing_controls(widths, available, (2, 4, 6, len(controls)))
+        self._wrap_smoothing_controls(widths, available, (2, 4, len(controls)))
+
+        # Start Grado beneath Suavizado. On narrow dialogs the left-aligned
+        # STOP button and spin box still need to fit without overlapping.
+        index = controls.index(self.smooth_check)
+        row_start = 0
+        for count in self._smoothing_row_sizes:
+            if row_start + count > index:
+                break
+            row_start += count
+        left = sum(widths[row_start:index]) + (index - row_start) * spacing
+        degree_width = sum(control.sizeHint().width() for control in self._smoothing_degree_controls[1:]) + spacing
+        self._smoothing_degree_row.setColumnMinimumWidth(0, max(0, min(left, available - degree_width) - spacing))
 
     def _wrap_smoothing_controls(self, widths, available, breaks):
         spacing = self._smoothing_controls_layout.spacing()
@@ -4606,7 +4625,9 @@ class BasinDialog(QDialog):
         free_basin = is_free_basin_query(self.query)
         values = free_morphometry_values(self.analysis) if free_basin else self.analysis.values
         for row, metric in enumerate(self._table_metrics):
-            value = morphology_table_value(metric.key, values.get(metric.key), group_cell_count=free_basin)
+            precision = 3 if free_basin and metric.key == 'area_km2' else None
+            value = morphology_table_value(metric.key, values.get(metric.key),
+                                           group_cell_count=free_basin, precision=precision)
             self.table.item(row, 1).setText(value)
             if metric.key == 'drainage_density':
                 threshold = self.analysis.diagnostics.get('drainage_density_threshold_m2')
