@@ -4,10 +4,11 @@ import math
 
 import numpy as np
 
+from .outlet_hypsometry import PROFILE_HEIGHTS
+
 
 MEAN_SLOPE = 'main_course_mean_slope'
 CENTRAL_SLOPE = 'main_course_mean_slope_10_85'
-PROFILE_HEIGHTS = 'main_course_heights_b64'
 
 
 def cell_slopes(centres, heights, *, stations_m=None):
