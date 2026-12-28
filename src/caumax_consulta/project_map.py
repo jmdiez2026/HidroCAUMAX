@@ -23,7 +23,7 @@ from qgis.core import (
 )
 
 from .basin_archive import OWNERS, _primitive
-from .delineation_cleanup import OWNER_PROPERTIES
+from .delineation_cleanup import HYPSOMETRIC_SELECTION_OWNER, OWNER_PROPERTIES
 from .map_canvas import register_layer
 
 _PREFIX = 'HidroCAUMAX/'
@@ -188,6 +188,8 @@ def _scope(dialog):
             points.append(xy)
 
     def matches(layer, props):
+        if free_basin and props.get(HYPSOMETRIC_SELECTION_OWNER) == 'true':
+            return False
         if not manual and analysis is not None and not _active_grid(props, analysis):
             return False
         if manual and not props.keys() & ids.keys():

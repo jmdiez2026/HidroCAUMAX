@@ -22,7 +22,12 @@ KIND_PROPERTY = 'HidroCAUMAX/boundary_kind'
 QUERY_PROPERTY = 'HidroCAUMAX/boundary_query'
 UPDATED_PROPERTY = 'HidroCAUMAX/boundary_updated_ns'
 DEFAULT_COLLAPSED_PROPERTY = 'HidroCAUMAX/boundary_default_collapsed'
+DEFAULT_BOUNDARY_TRANSPARENCY = 80
 _NAMES = {'original': 'Divisoria original', 'suavizada': 'Divisoria suavizada'}
+
+
+def boundary_fill_alpha(transparency):
+    return round(255 * (100 - transparency) / 100)
 
 
 def boundary_display_name(analysis):

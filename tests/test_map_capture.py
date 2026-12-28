@@ -224,6 +224,55 @@ class MapCaptureTests(unittest.TestCase):
         self.assertIn('celda menor de 3 px',fine['map_caption'])
         self.assertNotIn('Malla omitida',coarse['map_caption'])
 
+    def test_free_basin_capture_applies_fill_outline_and_grid_independently(self):
+        from caumax_consulta.boundary_layers import OWNER_PROPERTY
+
+        self.query.source_kind = 'free_basin'
+        self.analysis.geometry_wkb = self.state['geometry_wkb']['suavizada']
+        mesh = QgsGeometry.fromWkt('MULTILINESTRING ((100 220,180 220),(100 230,180 230))')
+        self.analysis.grid_wkb = bytes(mesh.asWkb())
+        self.analysis.cell_width = self.analysis.cell_height = .05
+        state = {**self.state, 'base_geometry_wkb': bytes(self.geometry.asWkb())}
+        duplicate = QgsVectorLayer('MultiPolygon?crs=EPSG:25830', 'Divisoria ya representada', 'memory')
+        duplicate.setCustomProperty(OWNER_PROPERTY, 'otra-variante')
+        context = QgsVectorLayer('MultiPolygon?crs=EPSG:25830', 'Contexto del usuario', 'memory')
+        for layer in (duplicate, context):
+            feature = QgsFeature()
+            feature.setGeometry(self.geometry)
+            layer.dataProvider().addFeatures([feature])
+            layer.updateExtents()
+        self.extra.extend((duplicate, context))
+        self.canvas.setLayers([duplicate, context])
+        captured = []
+        original_render = map_capture._render
+
+        def inspect(settings, keep_alive):
+            layers = {layer.name(): layer for layer in settings.layers()}
+            self.assertNotIn(duplicate.name(), layers)
+            self.assertIn(context.name(), layers)
+            original = layers.get('Cuenca original')
+            style = None
+            if original is not None:
+                self.assertTrue(next(original.getFeatures()).geometry().isGeosEqual(self.geometry))
+                symbol = original.renderer().symbol().symbolLayer(0)
+                style = (symbol.color().alpha(), symbol.strokeColor().alpha())
+            captured.append((style, 'Celdas de la cuenca' in layers, 'Divisoria suavizada' in layers))
+            return original_render(settings, keep_alive)
+
+        with patch.object(map_capture, '_render', side_effect=inspect):
+            map_capture.capture_basin_map(self.iface, self.analysis, self.query,
+                                          {**state, 'contour_transparency': 100})
+            map_capture.capture_basin_map(self.iface, self.analysis, self.query,
+                                          {**state, 'contour_transparency': 60,
+                                           'original_checked': False, 'cell_grid_visible': False})
+            result = map_capture.capture_basin_map(self.iface, self.analysis, self.query,
+                                                  {**state, 'contour_transparency': 100,
+                                                   'original_checked': False, 'smooth_checked': False})
+        self.assertEqual(captured, [((0, 255), True, True), ((102, 0), False, True), (None, True, False)])
+        self.assertNotIn('referencia de localización', result['map_caption'])
+        self.assertEqual(self.canvas.layers(), [duplicate, context])
+        self.assertEqual(set(QgsProject.instance().mapLayers()), self.ids)
+
     def terrain(self):
         path=self.folder/'terrain.tif'
         y,x=np.mgrid[:200,:200]

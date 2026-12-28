@@ -9,9 +9,9 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QTimer
 from qgis.core import QgsApplication, QgsProject, QgsTask, QgsVectorLayer, QgsWkbTypes
 
-from .boundary_layers import OWNER_PROPERTY as BOUNDARY, boundary_key
+from .boundary_layers import KIND_PROPERTY as BOUNDARY_KIND, OWNER_PROPERTY as BOUNDARY, boundary_key
 from .dem_display import SOURCE_PROPERTY
-from .delineation_cleanup import refresh_canvas
+from .delineation_cleanup import HYPSOMETRIC_SELECTION_OWNER, refresh_canvas
 from .free_basin_files import (FreeBasinFilePlan, plan_free_basin_files, plan_legacy_view_files,
                                remove_free_basin_files)
 from .free_relief_files import RELIEF_FILE_PROPERTY, remove_relief_files, retry_relief_files
@@ -186,7 +186,7 @@ def remove_legacy_views(project, canvas=None):
 
 
 def without_legacy_views(data):
-    """Skip obsolete display records in saved studies and retain unrelated children."""
+    """Keep the saved free-basin view without obsolete or temporary overlays."""
     def obsolete(info):
         properties = info['properties']
         # A free-basin archive can contain obsolete automatic terrain and D8 displays.
@@ -203,9 +203,15 @@ def without_legacy_views(data):
             groups.append(dict(info, group=parent, visible=visible and info['visible']))
     layers = []
     for info in data['layers']:
-        if not obsolete(info):
-            parent, visible = parents[info['group']]
-            layers.append(dict(info, group=parent, visible=visible and info['visible']))
+        properties = info['properties']
+        if obsolete(info) or properties.get(HYPSOMETRIC_SELECTION_OWNER) == 'true':
+            continue
+        parent, visible = parents[info['group']]
+        if (info['kind'] == 'vector' and properties.get(BOUNDARY)
+                and properties.get(BOUNDARY_KIND) in ('original', 'suavizada')):
+            # Older free-basin archives applied the fill slider to these outlines.
+            info = dict(info, opacity=1.)
+        layers.append(dict(info, group=parent, visible=visible and info['visible']))
     return dict(data, groups=groups, layers=layers)
 
 

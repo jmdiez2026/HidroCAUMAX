@@ -77,7 +77,11 @@ class HypsometryTests(unittest.TestCase):
         results.close()
         self.app.processEvents()
 
-        widget.select_quantile(5)
+        plot = widget.canvas
+        point = curve_plot_point(widget.plot_data(), plot.plot_bounds(), 5,
+                                 compact=plot.compact, font_family=plot.font().family())
+        QTest.mouseClick(plot, Qt.LeftButton, pos=point.toPoint())
+        self.assertIsNotNone(widget.selected_elevation_m())
         images = []
         for dimensionless in (False, True):
             widget.set_dimensionless(dimensionless)

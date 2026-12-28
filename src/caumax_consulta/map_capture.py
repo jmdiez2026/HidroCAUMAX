@@ -10,6 +10,8 @@ from qgis.core import (
     QgsWkbTypes,
 )
 
+from .boundary_layers import (DEFAULT_BOUNDARY_TRANSPARENCY, OWNER_PROPERTY as BOUNDARY_OWNER_PROPERTY,
+                              boundary_fill_alpha)
 from .course_layers import _course_geometries, course_symbol
 from .drainage_layers import OWNER_PROPERTY as DRAINAGE_OWNER_PROPERTY, build_network_layer
 
@@ -165,18 +167,20 @@ def capture_basin_map(iface, analysis, query, smoothing_state):
         destination_crs = QgsCoordinateReferenceSystem(source_crs)
         settings.setDestinationCrs(destination_crs)
     state = smoothing_state or {}
+    free_basin = getattr(query, 'source_kind', '') == 'free_basin'
     original = _geometry(state.get('base_geometry_wkb', analysis.geometry_wkb), polygon=True)
     cached = state.get('geometry_wkb') or {}
     original_checked = bool(state.get('original_checked', True))
     smooth_checked = bool(state.get('smooth_checked', False))
     contours = {}
     if original_checked:
-        contours['original'] = _geometry(cached.get('original', analysis.geometry_wkb), polygon=True)
+        contours['original'] = (original if free_basin else
+                                _geometry(cached.get('original', analysis.geometry_wkb), polygon=True))
     if smooth_checked:
         if not cached.get('suavizada'):
             raise ValueError('Espera a que se actualice la divisoria suavizada antes de generar el mapa.')
         contours['suavizada'] = _geometry(cached['suavizada'], polygon=True)
-    reference_only = not contours
+    reference_only = not contours and not free_basin
     if reference_only:
         contours['original'] = original
 
@@ -210,13 +214,19 @@ def capture_basin_map(iface, analysis, query, smoothing_state):
     settings.setExtent(extent)
     mesh_available = bool(getattr(analysis, 'grid_wkb', b''))
     show_grid = (mesh_available and bool(state['cell_grid_visible']) if 'cell_grid_visible' in state
-                 else bool(mesh_available and original_checked
-                           and _cell_pixels(analysis, original, transform, settings) >= MIN_GRID_CELL_PIXELS))
+                 else bool(mesh_available and (free_basin or (
+                     original_checked
+                     and _cell_pixels(analysis, original, transform, settings) >= MIN_GRID_CELL_PIXELS))))
 
     own_layers = []
-    if 'original' in contours:
-        own_layers.append(_layer(contours['original'], source_crs, 'Cuenca original',
-            QgsFillSymbol.createSimple({'color':'220,30,30,51','outline_color':'195,20,20,255','outline_width':'0.5'})))
+    fill_alpha = (boundary_fill_alpha(state.get('contour_transparency', DEFAULT_BOUNDARY_TRANSPARENCY))
+                  if free_basin else 51)
+    if 'original' in contours or (free_basin and fill_alpha):
+        outline_alpha = 255 if 'original' in contours else 0
+        own_layers.append(_layer(contours.get('original', original), source_crs, 'Cuenca original',
+            QgsFillSymbol.createSimple({'color': f'220,30,30,{fill_alpha}',
+                                        'outline_color': f'195,20,20,{outline_alpha}',
+                                        'outline_width': '0.5'})))
     if show_grid:
         mesh = _geometry(analysis.grid_wkb)
         own_layers.insert(0, _layer(mesh, source_crs, 'Celdas de la cuenca',
@@ -261,6 +271,7 @@ def capture_basin_map(iface, analysis, query, smoothing_state):
     base_layers = [layer for layer in settings.layers()
                    if layer.customProperty('HidroCAUMAX/course_owner', None) is None
                    and layer.customProperty(DRAINAGE_OWNER_PROPERTY, None) is None
+                   and not (free_basin and layer.customProperty(BOUNDARY_OWNER_PROPERTY, ''))
                    and not _managed_terrain_layer(layer)]
     terrain_layers, terrain_note = _terrain_background(analysis, query)
     if terrain_layers:
@@ -285,11 +296,15 @@ def capture_basin_map(iface, analysis, query, smoothing_state):
     crs_label = destination_crs.authid() or destination_crs.description()
     legend = []
     if 'original' in contours:
-        legend.append('original en rojo')
+        legend.append('la divisoria original en rojo')
+    elif free_basin and fill_alpha:
+        legend.append('el relleno original en rojo')
     if 'suavizada' in contours:
-        legend.append('suavizada en azul')
-    caption = ('Localización de la cuenca completa; ' + ', '.join(legend)
-               + '; cruz en la sección de cierre. CRS: ' + crs_label + '.')
+        legend.append('la divisoria suavizada en azul')
+    caption = 'Localización de la cuenca completa.'
+    if legend:
+        caption += ' El mapa muestra ' + ' y '.join(legend) + '.'
+    caption += ' La cruz marca la sección de cierre. CRS ' + crs_label + '.'
     if snapped is not None:
         distance = f"{snapped['distance_m']:.2f}".replace('.', ',')
         caption += (' Punto original: círculo naranja; cierre ajustado: cruz azul. '

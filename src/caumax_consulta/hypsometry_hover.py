@@ -40,7 +40,7 @@ class HypsometryHover(QObject):
     def __init__(self, owner):
         super().__init__(owner)
         self.owner = owner
-        self.activation_index = None
+        self.active = False
         self.selection = self.station = self.count = None
         self._source = self._cursor = None
         self._dem = self._task = self._path = self._elevations = None
@@ -50,10 +50,6 @@ class HypsometryHover(QObject):
         self._timer.setSingleShot(True)
         self._timer.setInterval(32)
         self._timer.timeout.connect(self._apply)
-
-    @property
-    def active(self):
-        return self.activation_index is not None
 
     def schedule(self, source, cursor):
         if not self.active:
@@ -233,7 +229,7 @@ class HypsometryHover(QObject):
         self.owner._refresh_hover_display()
 
     def reset(self):
-        self.activation_index = None
+        self.active = False
         self.clear()
         task, self._task = self._task, None
         if task is not None:

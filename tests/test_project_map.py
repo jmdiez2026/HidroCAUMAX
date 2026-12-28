@@ -174,6 +174,48 @@ class ProjectMapTests(unittest.TestCase):
         self.assertEqual(recreated.customProperty('HidroCAUMAX/course_owner'), 'recreated')
         self.assertEqual(len(self.copy.mapLayers()), 1)
 
+    def test_free_basin_archive_skips_yellow_selection_and_preserves_contours(self):
+        from caumax_consulta.delineation_cleanup import (
+            HYPSOMETRIC_CONTOURS_OWNER, HYPSOMETRIC_GROUP_OWNER, HYPSOMETRIC_SELECTION_OWNER)
+        from caumax_consulta.free_basin_cleanup import without_legacy_views
+
+        context = self.raster()
+        group = self.project.layerTreeRoot().addGroup('HidroCAUMAX · Hipsometría')
+        group.setCustomProperty(HYPSOMETRIC_GROUP_OWNER, 'true')
+        contours = QgsVectorLayer('MultiLineString?crs=EPSG:25830', 'Curvas de nivel', 'memory')
+        feature = QgsFeature()
+        feature.setGeometry(QgsGeometry.fromWkt('MULTILINESTRING ((100 200,102 201))'))
+        self.assertTrue(contours.dataProvider().addFeatures([feature])[0])
+        contours.setCustomProperty(HYPSOMETRIC_CONTOURS_OWNER, 'true')
+        self.project.addMapLayer(contours, False)
+        group.addLayer(contours)
+
+        selections = []
+        for name in ('HidroCAUMAX · Celdas de la cota elegida', 'HidroCAUMAX · Vista previa hipsométrica'):
+            layer = QgsRasterLayer(str(self.folder / 'source.tif'), name, 'gdal')
+            self.assertTrue(layer.isValid())
+            layer.setCustomProperty(HYPSOMETRIC_SELECTION_OWNER, 'true')
+            self.project.addMapLayer(layer, False)
+            group.addLayer(layer)
+            selections.append(layer)
+
+        saved = pm.capture_map(self.project, self.folder)
+        self.assertEqual({row['id'] for row in saved['layers']},
+                         {layer.id() for layer in (context, contours, *selections)})
+        dialog = SimpleNamespace(query=SimpleNamespace(source_kind='free_basin'))
+        captured = pm.capture_map(self.project, self.folder, dialog)
+        self.assertEqual({row['id'] for row in captured['layers']}, {context.id(), contours.id()})
+        self.assertTrue(all(self.project.mapLayer(layer.id()) is layer for layer in selections))
+
+        # A user layer with the same label as the selection has no ownership flag.
+        user = self.copy.addMapLayer(QgsRasterLayer(str(self.folder / 'source.tif'),
+                                                    selections[0].name(), 'gdal'))
+        restored = pm.restore_map(self.copy, without_legacy_views(saved), folder=self.folder)
+        self.assertEqual({layer.name() for layer in restored}, {context.name(), contours.name()})
+        self.assertTrue(any(g.customProperty(HYPSOMETRIC_GROUP_OWNER) == 'true'
+                            for g in self.copy.layerTreeRoot().findGroups()))
+        self.assertIs(self.copy.mapLayer(user.id()), user)
+
     def test_corrupt_paths_styles_and_files_fail_before_project_change(self):
         self.course(self.project)
         self.raster()

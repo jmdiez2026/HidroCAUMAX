@@ -461,7 +461,15 @@ class TerrainContourDialogTests(unittest.TestCase):
                 curves_id = curves.id()
                 displaced_by = root.insertGroup(0, 'Grupo ajeno colocado arriba')
                 self.assertIs(root.children()[1], group)
-                panel.select_quantile(len(panel.plot_data()['x']) // 2)
+                data = panel.plot_data()
+                index = len(data['x']) // 2
+                if kind == 'free_basin':
+                    plot = panel.canvas
+                    point = curve_plot_point(data, plot.plot_bounds(), index, compact=plot.compact,
+                                             font_family=plot.font().family())
+                    QTest.mouseClick(plot, Qt.LeftButton, pos=point.toPoint())
+                else:
+                    panel.select_quantile(index)
                 shade = self.wait_for(lambda: panel._selection_layer,
                                       'QGIS no generó el sombreado hipsométrico')
                 self.assertEqual(shade.rasterUnitsPerPixelX(), dialog.analysis.cell_width)

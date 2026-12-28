@@ -69,6 +69,11 @@ class ChartMapClicks(QObject):
             return
         for owner, callback in list(self.listeners.items()):
             select = callback()
+            hover_ref = self.hovers.get(owner)
+            if hover_ref is not None:
+                hover = hover_ref()
+                if hover is None or sip.isdeleted(hover) or not hover.active:
+                    continue
             if select and not sip.isdeleted(owner) and owner.isVisible() and owner.isEnabled():
                 yield select
 

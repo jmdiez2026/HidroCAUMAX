@@ -209,7 +209,9 @@ class FreeBasinChain(unittest.TestCase):
             self.assertEqual(dialog.table.item(index, 0).text(), name)
             self.assertEqual(dialog.table.item(index, 1).text(), morphology_table_value(key, value))
 
-    def test_full_transparency_hides_both_outlines_and_the_grid_after_reopening(self):
+    def test_fill_transparency_and_boundary_controls_are_independent_after_reopening(self):
+        from caumax_consulta.boundary_layers import OWNER_PROPERTY
+
         plugin, window, held = self._free_analysis_plugin()
         self.addCleanup(lambda: self.project.removeMapLayers(list(set(self.project.mapLayers()) - held)))
         self.addCleanup(window.close)
@@ -221,30 +223,70 @@ class FreeBasinChain(unittest.TestCase):
 
         def drawing_alpha(panel):
             return (panel._rubber.fillColor().alpha(), panel._rubber.strokeColor().alpha(),
-                    panel._grid.strokeColor().alpha(), panel._smooth.strokeColor().alpha())
+                    panel._grid.strokeColor().alpha() if panel._grid is not None else None,
+                    panel._smooth.strokeColor().alpha() if panel._smooth is not None else None)
 
-        original_alpha = drawing_alpha(dialog)
-        self.assertTrue(all(alpha > 0 for alpha in original_alpha))
+        fill, outline, grid, smooth = drawing_alpha(dialog)
+        self.assertTrue(all(alpha > 0 for alpha in (fill, outline, grid, smooth)))
+        dialog.contour_transparency.setValue(90)
+        self.assertEqual(drawing_alpha(dialog), (round(255 * .1), outline, grid, smooth))
         dialog.contour_transparency.setValue(100)
-        self.assertEqual(drawing_alpha(dialog), (0, 0, 0, 0))
+        self.assertEqual(drawing_alpha(dialog), (0, outline, grid, smooth))
         tree = self.project.layerTreeRoot()
         for layer in dialog._boundary_layers.layers.values():
-            self.assertEqual(layer.opacity(), 0)
+            self.assertEqual(layer.opacity(), 1)
             self.assertTrue(tree.findLayer(layer.id()).isVisible())
         self.assertTrue(dialog._marker.isVisible())
+
+        dialog.contour_transparency.setValue(80)
+        with patch.object(dialog, '_start_surface_recalculation') as recalculate:
+            dialog.original_check.setChecked(False)
+            self._wait(dialog)
+            recalculate.assert_not_called()
+        self.assertEqual(drawing_alpha(dialog), (fill, 0, grid, smooth))
+        original = dialog._boundary_layers.layers['original']
+        self.assertFalse(tree.findLayer(original.id()).isVisible())
+
+        dialog.smooth_check.setChecked(False)
+        self._wait(dialog)
+        self.assertEqual(drawing_alpha(dialog), (fill, 0, grid, None))
+        smoothed = dialog._boundary_layers.layers.get('suavizada')
+        if smoothed is not None:
+            self.assertFalse(tree.findLayer(smoothed.id()).isVisible())
+        dialog.original_check.setChecked(True)
+        self._wait(dialog)
+        self.assertEqual(drawing_alpha(dialog), (fill, outline, grid, None))
+        dialog.smooth_check.setChecked(True)
+        self._wait(dialog)
+        dialog.cell_grid_check.setChecked(False)
+        self.assertEqual(drawing_alpha(dialog), (fill, outline, None, smooth))
+        dialog.contour_transparency.setValue(100)
 
         path = dialog.save_project(self.directory / 'transparencia.hidrocuenca')
         plugin._close_dialogs()
         self.project.removeMapLayers(list(set(self.project.mapLayers()) - held))
         project = unpack_project(path)
+        # Older versions also saved the outline layers faded by this slider.
+        outlines = [layer for layer in project.map_data['layers']
+                    if layer['properties'].get(OWNER_PROPERTY)]
+        self.assertEqual(len(outlines), 2)
+        for layer in outlines:
+            layer['opacity'] = 0.
         restored = open_native_session(plugin, project.saved, project=project)
         self._wait(restored)
         self.assertEqual(restored.contour_transparency.value(), 100)
-        self.assertEqual(drawing_alpha(restored), (0, 0, 0, 0))
-        self.assertEqual({layer.opacity() for layer in restored._boundary_layers.layers.values()}, {0.})
+        self.assertTrue(restored.original_check.isChecked())
+        self.assertTrue(restored.smooth_check.isChecked())
+        self.assertFalse(restored.cell_grid_check.isChecked())
+        self.assertEqual(drawing_alpha(restored), (0, outline, None, smooth))
+        tree = self.project.layerTreeRoot()
+        for layer in restored._boundary_layers.layers.values():
+            self.assertEqual(layer.opacity(), 1)
+            self.assertTrue(tree.findLayer(layer.id()).isVisible())
         restored.contour_transparency.setValue(80)
-        self.assertEqual(drawing_alpha(restored), original_alpha)
-        self.assertEqual({layer.opacity() for layer in restored._boundary_layers.layers.values()}, {1.})
+        self.assertEqual(drawing_alpha(restored), (fill, outline, None, smooth))
+        restored.cell_grid_check.setChecked(True)
+        self.assertEqual(drawing_alpha(restored), (fill, outline, grid, smooth))
 
     def test_hypsometry_button_opens_advanced_morphology_in_3d(self):
         plugin, window, _ = self._free_analysis_plugin()
@@ -614,6 +656,7 @@ class FreeBasinChain(unittest.TestCase):
                         build.assert_not_called()
                         self.assertEqual(dialog._active_resolution_key, key)
                         self.assertEqual(dialog.analysis.cell_width, step)
+                        self.assertTrue(dialog.cell_grid_check.isChecked())
                         self.assertEqual(tuple(dialog.resolution_checkboxes), ('500', '100', '25', '5', '2'))
                         self.assertIsNone(dialog._resolution_buttons.checkedButton())
                         dialog.resolution_checkboxes[str(target)].click()
@@ -623,6 +666,7 @@ class FreeBasinChain(unittest.TestCase):
                         self.assertEqual(build.call_args.args[:2], self.click)
                         self.assertEqual(dialog.analysis.cell_width, target)
                         self.assertTrue(dialog.resolution_checkboxes[str(target)].isChecked())
+                        self.assertTrue(dialog.cell_grid_check.isChecked())
                 finally:
                     plugin._close_dialogs()
                     self.project.removeMapLayers(list(set(self.project.mapLayers()) - held))
@@ -761,6 +805,8 @@ class FreeBasinChain(unittest.TestCase):
             self.assertTrue(any(q.peak == 3.14 and 'Cierre libre' in q.label for q in sources(plugin)))
             self.assertIsNone(d.d8_open_button)
             self._check_consumers(plugin, d)
+            self.assertTrue(d.cell_grid_check.isChecked())
+            d.cell_grid_check.setChecked(False)
             fine = self.grid(5)
             with patch.object(free_basin, 'build_free_basin', return_value=fine) as build:
                 d.resolution_checkboxes['5'].click()
@@ -768,6 +814,8 @@ class FreeBasinChain(unittest.TestCase):
                 self.assertEqual(build.call_args.args[:2], self.click)
                 self.assertTrue(build.call_args.kwargs['standalone'])
                 self.assertEqual(d.analysis.cell_width, 5.)
+                self.assertTrue(d.cell_grid_check.isChecked())
+                self.assertIsNotNone(d._grid)
                 wait_for_morphology()
                 self.assertEqual(morph.mode.currentText(),'TRI de Riley')
                 morph.close()
@@ -777,6 +825,8 @@ class FreeBasinChain(unittest.TestCase):
                 d.resolution_checkboxes['25'].click()
                 self._wait(d)
                 build.assert_called_once()
+                self.assertFalse(d.cell_grid_check.isChecked())
+                self.assertIsNone(d._grid)
             self._check_consumers(plugin, d)
             self.assertEqual(d._free_flow['result']['flow'], 3.14)
             d._free_climate.select(climate)
@@ -802,6 +852,7 @@ class FreeBasinChain(unittest.TestCase):
             self.assertEqual(project.tab, 3)
             d = open_native_session(plugin, project.saved, project=project)
             self._wait(d)
+            self.assertFalse(d.cell_grid_check.isChecked())
             self.assertEqual(d.analysis_tabs.currentIndex(), 2)
             self.assertTrue(d.basin_hydrology_widget.p0_group.isVisible())
             self._check_free_tabs(d)

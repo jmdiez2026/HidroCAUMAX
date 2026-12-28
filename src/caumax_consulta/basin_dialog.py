@@ -23,6 +23,7 @@ from qgis.core import (
 from qgis.gui import QgsRubberBand, QgsVertexMarker
 
 from .analysis_pin import AnalysisPinButton
+from .boundary_layers import DEFAULT_BOUNDARY_TRANSPARENCY, boundary_fill_alpha
 from .parameter_schema import (
     FREE_MORPHOLOGY_TABLE_METRICS, MORPHOLOGY_TABLE_METRICS, format_value, free_morphometry_values,
     interpret_value, interpretation_reference, morphology_table_label, morphology_table_value,
@@ -58,8 +59,6 @@ QPushButton:hover { background-color: #C7E8FF; }
 QPushButton:pressed { background-color: #B1DDF6; }
 QPushButton:disabled { background-color: #EEF6FB; color: #8A9EA8; border-color: #C6DAE5; }
 '''
-
-DEFAULT_BOUNDARY_TRANSPARENCY = 80
 
 
 def _available_screen_geometry(window):
@@ -701,15 +700,15 @@ class BasinDialog(QDialog):
         self._resolution_grid_control = None if free_basin else self.cell_grid_check
         self.original_check = QCheckBox('Contorno', smoothing)
         self.original_check.setChecked(True)
-        self.original_check.setToolTip('Mostrar la divisoria original y su relleno de celdas.')
+        self.original_check.setToolTip('Mostrar u ocultar el contorno rojo de la divisoria original.'
+                                      if free_basin else 'Mostrar la divisoria original y su relleno de celdas.')
         self.transparency_label = QLabel('Transparencia', smoothing)
         self.contour_transparency = QSlider(Qt.Horizontal, smoothing)
         self.contour_transparency.setRange(0, 100)
         self.contour_transparency.setValue(DEFAULT_BOUNDARY_TRANSPARENCY)
         self.contour_transparency.setFixedWidth(42 if free_basin else 94)
-        transparency_target = 'de la divisoria' if free_basin else 'del relleno de la cuenca'
         self.contour_transparency.setToolTip(
-            f'Transparencia {transparency_target}: {DEFAULT_BOUNDARY_TRANSPARENCY} %')
+            f'Transparencia del relleno de la cuenca: {DEFAULT_BOUNDARY_TRANSPARENCY} %')
         self.contour_transparency.valueChanged.connect(self._contour_transparency_changed)
         self.smooth_check = QCheckBox('Suavizado' if free_basin else 'Suavizada', smoothing)
         self.smoothing_degree = QSpinBox(smoothing)
@@ -804,7 +803,8 @@ class BasinDialog(QDialog):
             smoothing_layout.setAlignment(export_column, Qt.AlignTop)
         for control in (self.original_check, self.smooth_check, self.smoothing_degree):
             control.setEnabled(False)
-        self.original_check.toggled.connect(self._queue_smoothing)
+        self.original_check.toggled.connect(
+            self._original_contour_toggled if free_basin else self._queue_smoothing)
         self.smooth_check.toggled.connect(self._queue_smoothing)
         self.smoothing_degree.valueChanged.connect(self._queue_smoothing)
         resolution_group = QGroupBox('Resolución MDT', self)
@@ -1337,7 +1337,7 @@ class BasinDialog(QDialog):
                 if dialog is not None:
                     dialog.close()
             self._view3d.stop()
-            self.hypsometry_widget.reset_linked_hover()
+            self.hypsometry_widget.clear_selection()
             self.hide()
             return
         super().done(result)
@@ -1665,11 +1665,11 @@ class BasinDialog(QDialog):
 
     def _fit_smoothing_controls(self):
         """Keep the smoothing controls and export labels legible as the dialog resizes."""
-        self.original_check.setText('Contorno')
-        self.original_check.setToolTip('Divisoria original · contorno de celdas')
         if is_free_basin_query(self.query):
             self._fit_divisoria_controls()
             return
+        self.original_check.setText('Contorno')
+        self.original_check.setToolTip('Divisoria original · contorno de celdas')
         group = self.export_button.parentWidget()
         controls = self._smoothing_controls
         buttons = (self.export_closure_button, self.export_button)
@@ -2197,7 +2197,7 @@ class BasinDialog(QDialog):
         self._invalidate_pd_clip()
         self._interpretations_valid = True
         key = f'{min(self.analysis.cell_width, self.analysis.cell_height):g}'
-        visible = self._grid_visibility_by_resolution.get(key, key in ('500', '100', '25'))
+        visible = self._grid_visibility_by_resolution.get(key, self._default_grid_visible(key))
         self.cell_grid_check.blockSignals(True)
         self.cell_grid_check.setChecked(visible)
         self.cell_grid_check.blockSignals(False)
@@ -5277,18 +5277,14 @@ class BasinDialog(QDialog):
         restore_cached_panels(self)
 
     def _contour_transparency_changed(self, value):
-        """Adjust only map overlay opacity; never recalculate the watershed."""
-        free_basin = is_free_basin_query(self.query)
-        target = 'de la divisoria' if free_basin else 'del relleno de la cuenca'
+        """Adjust the fill without changing the boundary or the cell grid."""
         self.contour_transparency.setToolTip(
-            f'Transparencia {target}: {value} %')
+            f'Transparencia del relleno de la cuenca: {value} %')
         if self._disposed or self._smoothing_loading:
             return
-        if free_basin and self._boundary_layers is not None:
-            self._boundary_layers.set_opacity(self._boundary_stroke_opacity())
-        if any(overlay is not None for overlay in (self._rubber, self._grid, self._smooth)):
+        if self._rubber is not None:
             try:
-                self._style_boundary_overlays(self._analytical_raster_visible())
+                self._style_basin_fill(self._analytical_raster_visible())
                 self.iface.mapCanvas().viewport().update()
             except RuntimeError:
                 pass
@@ -5297,24 +5293,40 @@ class BasinDialog(QDialog):
         if self.analysis is not None:
             self._cache_variant_state()
 
-    def _boundary_stroke_opacity(self):
-        if not is_free_basin_query(self.query):
-            return 1.
-        # Retain legible outlines at the default setting and fade them to zero.
-        remaining = self.contour_transparency.maximum() - self.contour_transparency.value()
-        return min(1., remaining / (self.contour_transparency.maximum() - DEFAULT_BOUNDARY_TRANSPARENCY))
+    def _original_contour_toggled(self, checked):
+        if (self._smoothing_loading or self._disposed or self._saving_project
+                or self._delineation_cleared or self.analysis is None):
+            return
+        if checked:
+            original = QgsGeometry()
+            original.fromWkb(bytes(self._base_geometry_wkb or self.analysis.geometry_wkb))
+            self.preview_geometries['original'] = original
+        else:
+            self.preview_geometries.pop('original', None)
+        if self._boundary_layers is not None:
+            self._boundary_layers.set_visibility({'original': checked})
+        self._map_data = {}
+        self._restored = False
+        self._preview()
+        self._cache_variant_state()
+
+    def _style_basin_fill(self, analytical):
+        alpha = 0 if analytical else boundary_fill_alpha(self.contour_transparency.value())
+        self._rubber.setFillColor(QColor(255, 35, 35, alpha))
 
     def _style_boundary_overlays(self, analytical):
-        opacity = self._boundary_stroke_opacity()
         if self._rubber is not None:
-            fill_alpha = 0 if analytical else round(255 * (100 - self.contour_transparency.value()) / 100)
-            self._rubber.setStrokeColor(QColor(190, 0, 0, round(220 * opacity)))
-            self._rubber.setFillColor(QColor(255, 35, 35, fill_alpha))
+            outline = 'original' in self.preview_geometries and self._preview_outline_visible('original')
+            self._rubber.setStrokeColor(QColor(190, 0, 0, 220 if outline else 0))
+            self._style_basin_fill(analytical)
         if self._grid is not None:
-            self._grid.setColor(QColor(220, 0, 0, round((24 if analytical else 120) * opacity)))
+            self._grid.setColor(QColor(220, 0, 0, 24 if analytical else 120))
         if self._smooth is not None:
-            self._smooth.setStrokeColor(QColor(0, 80, 210, round(255 * opacity)))
+            self._smooth.setStrokeColor(QColor(0, 80, 210, 255))
             self._smooth.setFillColor(QColor(0, 80, 210, 0))
+
+    def _default_grid_visible(self, key):
+        return is_free_basin_query(self.query) or key in ('500', '100', '25')
 
     def _grid_visibility_changed(self, checked):
         if self._smoothing_loading or self._disposed or self.analysis is None:
@@ -5521,7 +5533,8 @@ class BasinDialog(QDialog):
                     resolution_metadata=self._resolution_metadata(), **self._map_data)
         state['hypsometric_dimensionless'] = self.hypsometry_widget.is_dimensionless()
         hypso_selection = self.hypsometry_widget.selection_state()
-        state['hypsometric_selected_index'] = hypso_selection['selected_index']
+        state['hypsometric_selected_index'] = (
+            None if is_free_basin_query(self.query) else hypso_selection['selected_index'])
         state['hypsometric_opacity'] = hypso_selection['opacity']
         state['pd_clip_period'] = self.basin_hydrology_widget.selected_pd_period()
         if self._free_flow is not None and is_free_basin_query(self.query):
@@ -5605,7 +5618,7 @@ class BasinDialog(QDialog):
                 visibility={'original': self.original_check.isChecked(), 'suavizada': self.smooth_check.isChecked()})
             if is_free_basin_query(self.query):
                 from .free_basin_cleanup import tag_layer
-                self._boundary_layers.set_opacity(self._boundary_stroke_opacity())
+                self._boundary_layers.set_opacity(1.)
                 for layer in self._boundary_layers.layers.values():
                     tag_layer(layer, self.query)
         except Exception as error:
@@ -5673,7 +5686,8 @@ class BasinDialog(QDialog):
         canvas = self.iface.mapCanvas()
         try:
             polygon, transform = self._geometry(self._base_geometry_wkb or self.analysis.geometry_wkb)
-            if 'original' in self.preview_geometries and self._preview_outline_visible('original'):
+            if (is_free_basin_query(self.query)
+                    or ('original' in self.preview_geometries and self._preview_outline_visible('original'))):
                 self._rubber = register_overlay(canvas, QgsRubberBand(canvas, QgsWkbTypes.PolygonGeometry))
                 self._rubber.setWidth(2)
                 self._rubber.setToGeometry(polygon, None)
@@ -5993,7 +6007,7 @@ class BasinDialog(QDialog):
         self._smoothing_loading = True
         self._base_geometry_wkb = bytes(state.get('base_geometry_wkb', self.analysis.geometry_wkb))
         key = f'{min(self.analysis.cell_width, self.analysis.cell_height):g}'
-        visible = bool(state.get('cell_grid_visible', key in ('500', '100', '25')))
+        visible = bool(state.get('cell_grid_visible', self._default_grid_visible(key)))
         self._grid_visibility_by_resolution[key] = visible
         self.cell_grid_check.setChecked(visible)
         self.original_check.setChecked(state['original_checked'])

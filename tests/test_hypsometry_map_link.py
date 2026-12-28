@@ -117,6 +117,17 @@ class HypsometryMapLinkTests(unittest.TestCase):
         labels = [item.text() for item in self.canvas.scene().items() if isinstance(item, QGraphicsSimpleTextItem)]
         self.assertFalse(any('Área sobre la cota' in text or 'Abscisado' in text for text in labels))
 
+    def assert_hypsometry_idle(self, widget):
+        self.assertFalse(widget._hover.active)
+        self.assertIsNone(widget._hover.selection)
+        self.assertIsNone(widget._hover._layer_id)
+        self.assertIsNone(widget.selection_state()['selected_index'])
+        self.assertIsNone(widget._selection_task)
+        self.assertIsNone(widget._selection_layer)
+        self.assertIsNone(widget._map_selection.marker)
+        self.assertFalse(widget.selection_label.isVisible())
+        self.assert_clean_map()
+
     def assert_chart_details(self, widget, elevation, fraction):
         self.assert_clean_map()
         label = widget.selection_label
@@ -239,7 +250,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
     def test_snzi_map_and_chart(self):
         self.check_chart_and_map('caumax_raster', 'SNCZI')
 
-    def test_free_basin_map_selection_respects_the_active_tool(self):
+    def test_free_basin_map_selection_requires_activation_and_respects_the_tool(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')
         profile = self.fixture.dialogs[-1].course_terrain_widget
         tool = QgsMapToolEmitPoint(self.canvas)
@@ -249,31 +260,37 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertIsNone(widget.selected_elevation_m())
         self.canvas.setMapTool(self.pan)
         self.map_click(500037.5, 4699912.5)
-        self.wait_for(widget, lambda: widget._selection_layer is not None)
         self.assertEqual(profile.heights[profile.selected], 116.0)
+        self.assert_hypsometry_idle(widget)
+
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
+        selected = widget.selection_state()['selected_index']
+        self.canvas.setMapTool(tool)
+        self.map_click(500087.5, 4699937.5)
+        self.assertEqual(widget.selection_state()['selected_index'], selected)
+        self.canvas.setMapTool(self.pan)
+        self.map_click(500037.5, 4699912.5)
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
         self.assertEqual(widget.selected_elevation_m(), 116.0)
-        self.assertFalse(widget._hover.active)
+        self.assertEqual(profile.heights[profile.selected], 116.0)
+        self.assertTrue(widget._hover.active)
         self.assert_clean_map()
 
-    def test_hover_starts_inactive_and_toggles_at_the_last_clicked_curve_point(self):
+    def test_hover_starts_inactive_and_toggles_on_the_next_valid_curve_click(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')
         profile = self.fixture.dialogs[-1].course_terrain_widget
         preview = widget._hover
         project = self.fixture.project
 
         def verify_idle():
-            self.assertFalse(preview.active)
             for move in (lambda: self.mouse_move(widget.canvas, self.chart_position(widget, 92)),
                          lambda: self.map_move(500087.5, 4699937.5)):
                 move()
                 QTest.qWait(80)
-                self.assertIsNone(preview.selection)
-                self.assertIsNone(preview._layer_id)
-                self.assertIsNone(widget._selection_layer)
-                self.assertIsNone(widget._map_selection.marker)
+                self.assert_hypsometry_idle(widget)
                 self.assertIsNone(profile._highlight)
                 self.assertIsNone(profile._marker)
-                self.assertFalse(widget.selection_label.isVisible())
 
         verify_idle()
 
@@ -281,30 +298,33 @@ class HypsometryMapLinkTests(unittest.TestCase):
         first = widget.selection_state()['selected_index']
         self.assertTrue(preview.active)
         self.assertIsNotNone(first)
-
-        # Another point changes the anchor and keeps the tracking enabled.
-        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 63))
-        anchor = widget.selection_state()['selected_index']
-        self.assertNotEqual(anchor, first)
-        self.assertTrue(preview.active)
         self.wait_for(widget, lambda: widget._selection_layer is not None)
 
-        # Deliberately selecting in the map leaves the curve's toggle point intact.
+        # A click outside the curve does not count towards the toggle.
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=QPoint(2, 2))
+        self.assertTrue(preview.active)
+        self.assertEqual(widget.selection_state()['selected_index'], first)
+
         self.map_click(500087.5, 4699937.5)
         self.wait_for(widget, lambda: widget._selection_layer is not None)
         self.assertEqual(widget.selected_elevation_m(), 113.)
-        self.assertNotEqual(widget.selection_state()['selected_index'], anchor)
         fixed_id = widget._selection_layer.id()
         self.map_move(500037.5, 4699912.5)
         self.wait_for(widget, lambda: preview._layer_id is not None)
         preview_id = preview._layer_id
 
-        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, anchor))
-        self.assertIsNone(widget.selection_state()['selected_index'])
-        self.assertIsNone(widget._selection_task)
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 63))
+        self.assert_hypsometry_idle(widget)
         self.assertIsNone(project.mapLayer(fixed_id))
         self.assertIsNone(project.mapLayer(preview_id))
         verify_idle()
+
+        # The next pair of clicks can also use the same point.
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
+        self.assertTrue(preview.active)
+        QTest.mouseClick(widget.canvas, Qt.LeftButton,
+                         pos=self.chart_position(widget, widget.selection_state()['selected_index']))
+        self.assert_hypsometry_idle(widget)
 
     def test_hover_links_the_curve_and_map_and_clears_on_leaving(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')
@@ -367,32 +387,17 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertEqual(self.canvas.extent(), bounds)
         self.assertIs(self.canvas.mapTool(), self.pan)
 
-    def test_hover_temporarily_replaces_a_fixed_selection(self):
+    def test_saved_and_hidden_free_analysis_reopen_without_a_hypsometry_selection(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')
         preview = widget._hover
-        widget.restore_selection_state(81)
-        self.wait_for(widget, lambda: widget._selection_layer is not None)
-        restored = widget._selection_layer
-        self.mouse_move(widget.canvas, self.chart_position(widget, 65))
-        QTest.qWait(80)
-        self.assertFalse(preview.active)
-        self.assertIsNone(preview.selection)
-        self.assertIs(widget._selection_layer, restored)
+        widget.restore_selection_state(81, opacity=45)
+        self.assertEqual(widget.opacity_slider.value(), 55)
+        self.assert_hypsometry_idle(widget)
 
         QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
         self.assertTrue(preview.active)
         self.wait_for(widget, lambda: widget._selection_layer is not None)
-        selected = widget.selection_state()['selected_index']
-        node = self.fixture.project.layerTreeRoot().findLayer(widget._selection_layer.id())
-        fixed = widget.selection_label.text()
-        self.mouse_move(widget.canvas, self.chart_position(widget, 65))
-        self.wait_for(widget, lambda: preview._layer_id is not None)
-        self.assertFalse(node.itemVisibilityChecked())
-        self.assertNotEqual(widget.selection_label.text(), fixed)
-        QCoreApplication.sendEvent(widget.canvas, QEvent(QEvent.Leave))
-        self.assertTrue(node.itemVisibilityChecked())
-        self.assertEqual(widget.selection_label.text(), fixed)
-        self.assertEqual(widget.selection_state()['selected_index'], selected)
+        fixed_id = widget._selection_layer.id()
 
         # Closing the dialogue may hide this same instance for later reopening.
         dialog = self.fixture.dialogs[-1]
@@ -401,22 +406,20 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.wait_for(widget, lambda: preview._layer_id is not None)
         dialog.reject()
         self.assertFalse(dialog.isVisible())
-        self.assertFalse(preview.active)
-        self.assertIsNone(preview._layer_id)
-        self.assertTrue(node.itemVisibilityChecked())
+        self.assert_hypsometry_idle(widget)
+        self.assertIsNone(self.fixture.project.mapLayer(fixed_id))
         dialog.show()
         self.fixture.app.processEvents()
+        self.assertTrue(dialog.isVisible())
         self.map_move(500087.5, 4699937.5)
+        self.map_click(500087.5, 4699937.5)
         QTest.qWait(80)
-        self.assertIsNone(preview.selection)
-        self.assertEqual(widget.selection_label.text(), fixed)
-        self.assertEqual(widget.selection_state()['selected_index'], selected)
+        self.assert_hypsometry_idle(widget)
 
-        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, selected))
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
         self.assertTrue(preview.active)
         widget.clear_selection()
-        self.assertFalse(preview.active)
-        self.assertIsNone(widget._selection_layer)
+        self.assert_hypsometry_idle(widget)
 
     def test_free_basin_curve_updates_the_interpolated_course_on_map_and_profile(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')
@@ -454,6 +457,8 @@ class HypsometryMapLinkTests(unittest.TestCase):
             widget.set_dimensionless(True)
             self.assertEqual(widget.selection_label.text(), expected.replace('.', ','))
             self.assertEqual(dialog.hypsometry_interpretation.answer.text(), reading)
+            QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, index))
+            self.assert_hypsometry_idle(widget)
         self.assertLess(lengths[0], lengths[1])
         self.assertEqual(self.canvas.extent(), bounds)
         self.assertIs(self.canvas.mapTool(), self.pan)
@@ -463,6 +468,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertIsNone(profile.selected)
         self.assertIsNone(profile._highlight)
         self.assertTrue(widget.selection_label.text().endswith('Abscisado curso principal —'))
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 0))
         QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
         self.assertIsNotNone(profile._highlight)
         QTest.mouseDClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
@@ -476,7 +482,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.analysis.diagnostics.pop(PROFILE_HEIGHTS)
         profile.set_analysis(self.analysis, self.dem, self.canvas)
         self.assertIsNotNone(profile._task)
-        widget.select_quantile(70)
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 70))
         self.wait_for(widget, lambda: profile._highlight is not None and widget._selection_layer is not None)
         self.assertIsNone(widget._map_selection.marker)
         self.assertTrue(widget.selection_label.text().endswith('0,023 km'))
@@ -503,6 +509,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         before = view()
         changes = []
         canvas.extentsChanged.connect(lambda: changes.append(view()))
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
         self.map_click(500087.5, 4699937.5)
         self.wait_for(widget, lambda: widget._selection_layer is not None)
         self.assertEqual(widget.selected_elevation_m(), 113.)
@@ -531,6 +538,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
 
     def test_escape_removes_only_plugin_callouts_including_old_marker_children(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
         self.map_click(500037.5, 4699912.5)
         self.wait_for(widget, lambda: widget._selection_layer is not None)
         marker = self.fixture.dialogs[-1].course_terrain_widget._marker
