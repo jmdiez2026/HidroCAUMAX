@@ -214,7 +214,7 @@ class CompactLayoutTests(unittest.TestCase):
         lines = clipboard.text().splitlines()
         self.assertEqual(lines[0], 'Parámetro\tValor')
         self.assertEqual(len(lines), table.rowCount() + 1)
-        area = f"{dialog.analysis.values['area_km2']:.3f}".replace('.', ',')
+        area = f"{dialog.analysis.values['area_km2']:.4f}".replace('.', ',')
         self.assertEqual(table.item(2, 1).text(), area)
         self.assertEqual(lines[3].split('\t')[1], area)
 

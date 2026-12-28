@@ -44,17 +44,30 @@ MORPHOLOGY_TABLE_METRICS = (
 )
 
 BY_KEY.update({
-    'tc_path_slope': Metric('tc_path_slope', 'Pendiente media curso principal · J (m/m)', 'm/m', 4,
-        'Desnivel entre cabecera y cierre dividido por la longitud horizontal del curso principal. Pendiente de extremos utilizada en Tc.'),
+    'main_course_relief_slope': Metric('main_course_relief_slope', 'Pendiente media curso principal · J (m/m)', 'm/m', 4,
+        'J = H/L. Desnivel máximo de la cuenca (Hmáx − Hmín) dividido por la longitud total del curso principal, ambos en metros.'),
     'drainage_density': Metric('drainage_density', 'Densidad de Drenaje · DD (km/km²)', 'km/km²', 2,
         'Longitud de la red D8 conectada al cierre (km) dividida por el área activa (km²). Usa el umbral inicial recomendado según el área y la resolución.'),
 })
 _FREE_DEFINITIONS = {
+    'main_course_mean_slope': 'Media aritmética de las pendientes válidas de las celdas del curso. '
+                             'En cada celda interior se divide el desnivel entre sus vecinas aguas arriba y abajo '
+                             'por la distancia recorrida entre sus centroides siguiendo el cauce D8. '
+                             'En los extremos se usa el único vecino y se omiten las pendientes sin cotas válidas.',
+    'main_course_mean_slope_10_85': 'Media de las mismas pendientes para las celdas con centro entre el 10 % '
+                                  'y el 85 % de la longitud del curso, medida desde el cierre.',
     'tc_10_85_h': 'Tiempo estimado sobre el 75 % central del curso. La pendiente empleada se obtiene '
                   'dividiendo el desnivel entre las cotas interpoladas al 10 % y al 85 % por la longitud '
                   'del tramo. El valor requiere cálculo por tramos si el tiempo estimado es de 0,25 h o menos.',
 }
+_FREE_TABLE_PRECISION = {
+    'area_km2': 4,
+    'perimeter_km': 4,
+    'main_length_km': 4,
+    'main_length_10_85_km': 4,
+}
 FREE_MORPHOLOGY_TABLE_METRICS = tuple(replace(BY_KEY[key], label=label,
+    precision=_FREE_TABLE_PRECISION.get(key, BY_KEY[key].precision),
     definition=_FREE_DEFINITIONS.get(key, BY_KEY[key].definition)) for key, label in (
     ('cell_resolution', 'Resolución celda (m)'),
     ('cell_count', 'Número de celdas · n'),
@@ -64,7 +77,7 @@ FREE_MORPHOLOGY_TABLE_METRICS = tuple(replace(BY_KEY[key], label=label,
     ('zmin_m', 'Altitud mínima · Hmín (m)'),
     ('zmedian_m', 'Altitud mediana · Hmed (m)'),
     ('main_length_km', 'Longitud del curso principal total · L (km)'),
-    ('tc_path_slope', 'Pendiente media curso principal · J (m/m)'),
+    ('main_course_relief_slope', 'Pendiente media curso principal · J (m/m)'),
     ('main_course_mean_slope', 'Pendiente promedio del curso principal D8 · JL (m/m)'),
     ('main_length_10_85_km', 'Longitud del curso principal · L10-85 (km)'),
     ('main_course_mean_slope_10_85', 'Pendiente promedio curso principal D8 · J10-85 (m/m)'),
@@ -84,6 +97,13 @@ FREE_MORPHOLOGY_TABLE_METRICS = tuple(replace(BY_KEY[key], label=label,
 
 def free_morphometry_values(analysis):
     values = dict(analysis.values)
+    relief = values.get('relief_m')
+    length_km = values.get('main_length_km')
+    values['main_course_relief_slope'] = (
+        relief / (1000 * length_km)
+        if (relief is not None and math.isfinite(relief) and relief >= 0
+            and length_km is not None and math.isfinite(length_km) and length_km > 0)
+        else None)
     values['drainage_density'] = getattr(analysis, 'diagnostics', {}).get('drainage_density')
     return values
 

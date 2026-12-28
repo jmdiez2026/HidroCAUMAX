@@ -415,9 +415,11 @@ class CourseTerrainWidget(QWidget):
 
     def _set_heights(self, heights):
         self.heights = heights
-        self.slopes = cell_slopes(self.rows[:, 1:], heights)
+        stations = self.rows[:, 0]
+        self.slopes = cell_slopes(self.rows[:, 1:], heights,
+                                  stations_m=1000 * stations if self._free_basin else None)
         self.y_bounds = {False: _vertical_bounds(self.heights), True: _vertical_bounds(self.slopes)}
-        self.slope_means = mean_slopes(self.rows[:, 0], self.slopes)
+        self.slope_means = mean_slopes(stations, self.slopes)
         self.refresh()
 
     def _read_finished(self, task, success):

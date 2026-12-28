@@ -24,6 +24,7 @@ from qgis.gui import QgsRubberBand, QgsVertexMarker
 
 from .analysis_pin import AnalysisPinButton
 from .boundary_layers import DEFAULT_BOUNDARY_TRANSPARENCY, boundary_fill_alpha
+from .course_terrain import CENTRAL_SLOPE, MEAN_SLOPE, PROFILE_HEIGHTS
 from .parameter_schema import (
     FREE_MORPHOLOGY_TABLE_METRICS, MORPHOLOGY_TABLE_METRICS, format_value, free_morphometry_values,
     interpret_value, interpretation_reference, morphology_table_label, morphology_table_value,
@@ -2215,6 +2216,11 @@ class BasinDialog(QDialog):
         except (AttributeError, RuntimeError):
             canvas = None
         self.course_terrain_widget.set_analysis(self.analysis, self.query.dem_path, canvas)
+        if is_free_basin_query(self.query):
+            means = self.course_terrain_widget.slope_means
+            metrics = {key: means.get(key) for key in (MEAN_SLOPE, CENTRAL_SLOPE)}
+            self.analysis.values.update(metrics)
+            self.analysis.diagnostics.update(metrics)
         self.hypsometry_widget.sync_course_selection()
         self._basin_hydrology_loading = True
         self.basin_hydrology_widget.set_analysis(self.analysis)
@@ -4625,9 +4631,8 @@ class BasinDialog(QDialog):
         free_basin = is_free_basin_query(self.query)
         values = free_morphometry_values(self.analysis) if free_basin else self.analysis.values
         for row, metric in enumerate(self._table_metrics):
-            precision = 3 if free_basin and metric.key == 'area_km2' else None
             value = morphology_table_value(metric.key, values.get(metric.key),
-                                           group_cell_count=free_basin, precision=precision)
+                                           group_cell_count=free_basin, precision=metric.precision)
             self.table.item(row, 1).setText(value)
             if metric.key == 'drainage_density':
                 threshold = self.analysis.diagnostics.get('drainage_density_threshold_m2')
@@ -4673,12 +4678,11 @@ class BasinDialog(QDialog):
     def _course_terrain_recovered(self, analysis, metrics, heights):
         if self._disposed or self.analysis is not analysis:
             return
-        from .course_terrain import PROFILE_HEIGHTS
         analysis.values.update(metrics)
+        if is_free_basin_query(self.query):
+            analysis.diagnostics.update(metrics)
         analysis.diagnostics[PROFILE_HEIGHTS] = heights
-        for row, metric in enumerate(self._table_metrics):
-            if metric.key in metrics:
-                self.table.item(row, 1).setText(morphology_table_value(metric.key, metrics[metric.key]))
+        self._update_morphometry_values()
         if self.runoff_interpretation is not None:
             self.runoff_interpretation.reset(analysis)
         self._render_interpretations()

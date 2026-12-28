@@ -39,6 +39,21 @@ class TerrainTests(unittest.TestCase):
         np.testing.assert_allclose(missing, (np.nan, np.nan, np.nan, 2.))
         self.assertIsNone(terrain.mean_slopes(stations, missing)['main_course_mean_slope_10_85'])
 
+    def test_free_course_cell_slopes_follow_orthogonal_and_diagonal_steps(self):
+        centres = np.array(((0., 0.), (3., 0.), (6., 3.), (6., 6.)))
+        heights = np.array((10., 12., 16., 24.))
+        combined = 3 + math.hypot(3, 3)
+        stations = np.array((0., 3., combined, combined + 3))
+        slopes = terrain.cell_slopes(centres, heights, stations_m=stations)
+        expected = np.array((2 / 3, 6 / combined, 12 / combined, 8 / 3))
+        np.testing.assert_allclose(slopes, expected)
+        result = terrain.mean_slopes(stations, slopes)
+        self.assertAlmostEqual(result['main_course_mean_slope'], expected.mean())
+        self.assertAlmostEqual(result['main_course_mean_slope_10_85'], expected[1:3].mean())
+        heights[1] = np.nan
+        missing = terrain.cell_slopes(centres, heights, stations_m=stations)
+        np.testing.assert_allclose(missing, (np.nan, np.nan, np.nan, 8 / 3))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.directory = Path(self.temp.name)

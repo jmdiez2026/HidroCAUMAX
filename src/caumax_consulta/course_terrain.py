@@ -10,16 +10,19 @@ CENTRAL_SLOPE = 'main_course_mean_slope_10_85'
 PROFILE_HEIGHTS = 'main_course_heights_b64'
 
 
-def cell_slopes(centres, heights):
-    """Signed rise upstream over the horizontal distance between centroids."""
+def cell_slopes(centres, heights, *, stations_m=None):
+    """Signed rise upstream over the selected horizontal centroid distance."""
     slopes = np.full(len(heights), np.nan)
     if len(heights) < 2:
         return slopes
     indices = np.arange(len(heights))
     downstream = np.maximum(0, indices - 1)
     upstream = np.minimum(len(heights) - 1, indices + 1)
-    delta = centres[upstream] - centres[downstream]
-    distance = np.hypot(delta[:, 0], delta[:, 1])
+    if stations_m is None:
+        delta = centres[upstream] - centres[downstream]
+        distance = np.hypot(delta[:, 0], delta[:, 1])
+    else:
+        distance = stations_m[upstream] - stations_m[downstream]
     valid = (distance > 0) & np.isfinite(heights)
     np.divide(heights[upstream] - heights[downstream], distance, out=slopes, where=valid)
     return slopes

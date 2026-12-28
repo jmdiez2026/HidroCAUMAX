@@ -52,7 +52,8 @@ class BasinRunoffRequest(MorphologyRequest):
     system_prompt = """Interpreta en español técnico la morfometría de la cuenca. Devuelve únicamente
 un objeto JSON con una cadena llamada interpretacion. Escribe un solo párrafo de tres o cuatro frases,
 sin títulos, listas ni Markdown. Relaciona área y forma con las longitudes y pendientes de drenaje.
-Distingue la pendiente D8 de la cuenca del desnivel longitudinal J y del promedio local del cauce JL.
+Distingue la pendiente D8 de la cuenca de J (desnivel máximo H dividido por la longitud total L)
+y de JL (media aritmética de las pendientes por celda medidas a lo largo del cauce D8).
 Kc e Ic describen la misma compacidad. Si hay datos de
 relieve, explica cómo ayudan a entender la conexión de laderas y cauces. Omite escenarios de lluvia y
 tiempos de concentración. Cita cifras solo del resumen y usa coma decimal. Evita inventar caudales,

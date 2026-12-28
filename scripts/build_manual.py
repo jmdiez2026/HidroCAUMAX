@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.364'
+REVISION = '1.0.365'
 REVIEW_DATE = '28/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -297,7 +297,7 @@ CHAPTERS = [
  ('Perfil longitudinal y selecciones en el mapa', [
    ('Perfil Longitudinal Curso Principal', 'El eje <b>Abscisado (km)</b> mantiene la escala de la longitud total L, desde el cierre hacia aguas arriba. El gráfico indica la cota del cierre y los extremos del eje vertical muestran los valores mínimo y máximo del curso completo. Marca <b>L10-85</b> para superponer el tramo del 10 al 85 % en verde, con extremos circulares amarillos.'),
    ('Capas del curso en QGIS', 'En el mapa, el curso total <b>L</b> se muestra en cian y el tramo <b>10–85 %</b> en verde oscuro, con círculos amarillos en los extremos. Ambas líneas tienen el mismo grosor. Activa cada capa en el árbol de QGIS para mostrarla.'),
-   ('Pendiente por celda y medias', 'Marca <b>Pendiente</b> para mostrar valores en m/m. La pendiente local divide el desnivel hacia aguas arriba por la distancia horizontal entre los centroides contiguos. En los extremos se usa el vecino disponible. J y J10-85 promedian las pendientes válidas de todo L o de las celdas que caen dentro del tramo. El tiempo de concentración utiliza el desnivel entre los extremos del recorrido correspondiente.'),
+   ('Pendiente por celda y medias', 'Marca <b>Pendiente</b> para mostrar valores en m/m. En <b>Cuenca delineado</b>, cada pendiente interior divide el desnivel entre vecinas aguas arriba y abajo por la distancia entre sus centroides siguiendo el curso D8. En los extremos se usa el vecino disponible. <b>JL</b> y <b>J10-85</b> promedian las pendientes válidas de todo L o las de los centros dentro del tramo, respectivamente. El tiempo de concentración utiliza el desnivel entre los extremos del recorrido correspondiente.'),
    ('Tramo seleccionado y doble clic', 'Haz clic en el perfil o sobre el curso principal del mapa. El tramo entre el cierre y el punto seleccionado aparece en violeta en ambas vistas. Haz doble clic dentro de cualquiera de las dos gráficas para quitar el tramo, los marcadores y el sombreado amarillo que seleccionaste por altitud. Las curvas de nivel y las opciones de los gráficos se conservan.'),
    ('Lectura y Excel', 'Consulta el abscisado, la altitud y la pendiente junto al perfil. El mapa señala el tramo. <b>Exportar XLS</b> guarda las tablas y los gráficos vinculados en formato XLSX.'),
  ]),
@@ -876,7 +876,7 @@ closing_analysis_view.setStyle(TableStyle([
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('<b>Resolución MDT</b> recalcula la divisoria y el curso principal, incluido el tramo del 10 al 85 %. <b>Contorno</b> y <b>Malla</b> empiezan marcados. <b>Transparencia</b> al 100 % oculta solo el relleno. El cierre y su EPSG están junto a <b>Suavizado</b> y <b>Grado</b> queda debajo. A la izquierda, <b>Cancelar delineado</b> (STOP) recupera el MDT anterior. <b>Morfología de la cuenca Avanzada</b> abre el visor.'),
-    para('<b>Morfometría</b> reúne 23 parámetros en filas compactas y muestra el área con tres decimales. <b>J</b> divide el desnivel total del curso por su longitud. <b>JL</b> y <b>J10-85</b> promedian pendientes locales del curso completo y central. <b>S</b> promedia los máximos descensos D8 de la cuenca en %. <b>DD</b> divide la longitud de la red por el área con el umbral inicial recomendado.'),
+    para('<b>Morfometría</b> reúne 23 parámetros. El área (km²), el perímetro (km) y las longitudes L y L10-85 (km) se muestran con cuatro decimales. <b>J</b> divide el desnivel máximo H por la longitud total L, ambos en metros. <b>JL</b> y <b>J10-85</b> promedian pendientes locales del curso completo y central. <b>S</b> promedia los máximos descensos D8 de la cuenca en %. <b>DD</b> divide la longitud de la red por el área con el umbral inicial recomendado.'),
     closing_analysis_view,
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),

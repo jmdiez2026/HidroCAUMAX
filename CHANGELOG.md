@@ -1,14 +1,16 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado**, la tabla de **Morfometría** muestra con cuatro decimales el área en km² y el perímetro y las longitudes L y L10-85 en km.
+
 - En **Cuenca delineado**, **Transparencia** regula solo el relleno. La casilla **Contorno** controla la línea original y las casillas **Contorno** y **Malla** empiezan marcadas en cada nueva cuenca. **Malla** también empieza marcada al activar una resolución nueva.
 
-- En **Cuenca delineado**, **Grado** queda bajo **Suavizado** y el botón STOP **Cancelar delineado** se sitúa a la izquierda. Las filas de **Morfometría** son más bajas y mantienen los nombres en una sola línea. El área se muestra con tres decimales. La columna **Parámetro** gana hasta un 10 % de ancho según el espacio disponible.
+- En **Cuenca delineado**, **Grado** queda bajo **Suavizado** y el botón STOP **Cancelar delineado** se sitúa a la izquierda. Las filas de **Morfometría** son más bajas y mantienen los nombres en una sola línea. La columna **Parámetro** gana hasta un 10 % de ancho según el espacio disponible.
 
 - Al abrir o reabrir el análisis de **Cuenca delineado**, el recuadro y el resaltado hipsométrico están apagados. Un clic en una cota de la curva activa el vínculo. El siguiente clic en una cota retira el recuadro y el resaltado.
 
 - Al reabrir una cuenca antigua de **Cuenca delineado**, QGIS muestra su divisoria y curso principal. HidroCAUMAX retira las vistas heredadas de relieve y D8, y reintenta borrar los archivos de trabajo bloqueados.
 
-- En **Cuenca delineado**, **Morfometría** reúne 23 parámetros con los nombres y el orden del Excel de referencia. Distingue la pendiente de extremos J, los promedios JL y J10-85 y la pendiente media D8 de la cuenca. La densidad de drenaje se calcula con el umbral inicial recomendado.
+- En **Cuenca delineado**, **Morfometría** reúne 23 parámetros con los nombres y el orden del Excel de referencia. Distingue la pendiente J (desnivel máximo H dividido por L), los promedios JL y J10-85 calculados con distancias a lo largo del cauce y la pendiente media D8 de la cuenca. La densidad de drenaje se calcula con el umbral inicial recomendado.
 
 - En **Cuenca delineado**, la tabla de **Morfometría** se recorre con la rueda y permite copiar la selección o la tabla completa. **Interpretación IA** queda en un recuadro blanco sin marco exterior y en un párrafo con coma decimal y los tiempos de concentración al final.
 

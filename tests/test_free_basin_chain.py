@@ -180,7 +180,13 @@ class FreeBasinChain(unittest.TestCase):
         self.addCleanup(lambda: self.project.removeMapLayers(list(set(self.project.mapLayers()) - held)))
         self.addCleanup(window.close)
         self.addCleanup(plugin._close_dialogs)
-        analysis = self.source.analysis
+        # A high side cell makes basin relief differ from the course endpoint drop.
+        dem = gdal.Open(self.source.dem_path, gdal.GA_Update)
+        dem.GetRasterBand(1).WriteArray(np.array([[300.]], dtype=np.float32), 1, 24)
+        dem = None
+        analysis = self.source.analysis = analyze_basin(
+            self.source.directions_path, self.source.dem_path, *self.click)
+        old_jl = analysis.values['main_course_mean_slope']
         density = analysis.diagnostics.pop('drainage_density')
         threshold = analysis.diagnostics.pop('drainage_density_threshold_m2')
         result = free_basin_products.build_layers(self.source, self.directory, persist_vectors=False)
@@ -195,15 +201,34 @@ class FreeBasinChain(unittest.TestCase):
         self.assertEqual(dialog.table.rowCount(), 23)
         numeric = analysis.values
         diagnostic = analysis.diagnostics
-        j = (diagnostic['main_start_z_m'] - diagnostic['main_outlet_z_m']) / (numeric['main_length_km'] * 1000)
-        self.assertAlmostEqual(numeric['tc_path_slope'], j)
-        self.assertNotAlmostEqual(numeric['main_course_mean_slope'], j)
+        length = numeric['main_length_km'] * 1000
+        j = numeric['relief_m'] / length
+        endpoint_slope = (diagnostic['main_start_z_m'] - diagnostic['main_outlet_z_m']) / length
+        self.assertAlmostEqual(numeric['tc_path_slope'], endpoint_slope)
+        self.assertNotAlmostEqual(j, endpoint_slope)
+
+        profile = dialog.course_terrain_widget
+        stations = profile.rows[:, 0] * 1000
+        cell_slopes = []
+        for index in range(len(stations)):
+            previous = max(0, index - 1)
+            following = min(len(stations) - 1, index + 1)
+            cell_slopes.append((profile.heights[following] - profile.heights[previous])
+                               / (stations[following] - stations[previous]))
+        np.testing.assert_allclose(profile.slopes, cell_slopes)
+        jl = np.mean(cell_slopes)
+        central_jl = np.mean([slope for station, slope in zip(stations, cell_slopes)
+                              if .10 * length <= station <= .85 * length])
+        self.assertNotAlmostEqual(old_jl, jl)
+        self.assertAlmostEqual(numeric['main_course_mean_slope'], jl)
+        self.assertAlmostEqual(numeric['main_course_mean_slope_10_85'], central_jl)
+        for index, key in ((2, 'area_km2'), (7, 'main_length_km'),
+                           (10, 'main_length_10_85_km'), (15, 'perimeter_km')):
+            self.assertEqual(dialog.table.item(index, 1).text(), f'{numeric[key]:.4f}'.replace('.', ','))
         for index, name, key, value in (
-                (8, 'Pendiente media curso principal · J (m/m)', 'tc_path_slope', j),
-                (9, 'Pendiente promedio del curso principal D8 · JL (m/m)',
-                 'main_course_mean_slope', numeric['main_course_mean_slope']),
-                (11, 'Pendiente promedio curso principal D8 · J10-85 (m/m)',
-                 'main_course_mean_slope_10_85', numeric['main_course_mean_slope_10_85']),
+                (8, 'Pendiente media curso principal · J (m/m)', 'main_course_relief_slope', j),
+                (9, 'Pendiente promedio del curso principal D8 · JL (m/m)', 'main_course_mean_slope', jl),
+                (11, 'Pendiente promedio curso principal D8 · J10-85 (m/m)', 'main_course_mean_slope_10_85', central_jl),
                 (19, 'Densidad de Drenaje · DD (km/km²)', 'drainage_density', density),
                 (20, 'Pendiente media de la cuenca [D8] · S (%)', 'slope_d8_pct', numeric['slope_d8_pct'])):
             self.assertEqual(dialog.table.item(index, 0).text(), name)
