@@ -380,7 +380,7 @@ class BasinDialog(QDialog):
         self._analysis_scroll_restore.timeout.connect(self._restore_analysis_scroll)
         discharge_tab = ('Caudales Máximos (Qp-T)' if self._responsive_rational else
                          'Caudales Máximos (Qci-n)')
-        analysis_titles = ['Morfometría', 'Lluvias Máximas (Pd-T)', discharge_tab,
+        analysis_titles = ['Morfología' if free_basin else 'Morfometría', 'Lluvias Máximas (Pd-T)', discharge_tab,
                            'Umbral Po', 'Aguacero Bloques', 'Agroclimático']
         # The six section IDs are also stored in .hidrocuenca. The free
         # outlet keeps the flow and storm models, but has no tabs for them.
@@ -432,7 +432,7 @@ class BasinDialog(QDialog):
         self.context.setTextFormat(Qt.PlainText)
         self.context.setWordWrap(True)
         self.context.hide()
-        # The Morfometría tab already names the section: present the live
+        # The analysis tab already names the section: present the live
         # table directly, without a redundant group frame or title row.
         self._morphology_dialog = self._maximum_dialog = None
         morphology_label = ('Morfología de la cuenca Avanzada' if free_basin
@@ -766,7 +766,7 @@ class BasinDialog(QDialog):
         self._smoothing_controls_layout = controls
         controls.setSpacing(3 if free_basin else 4)
         for control in self._smoothing_controls:
-            controls.addWidget(control)
+            controls.addWidget(control, int(control is self.closure_label))
         controls.addStretch()
         smoothing_details.addLayout(controls)
         self._smoothing_rows = [controls]
@@ -1722,32 +1722,24 @@ class BasinDialog(QDialog):
         controls = self._smoothing_controls
         available = self._usable_group_width(self.original_check.parentWidget())
         spacing = self._smoothing_controls_layout.spacing()
-        font = QFont(self.font())
-        if font.pointSizeF() > 8.5:
-            font.setPointSizeF(8.5)
+        font = self._resolution_checks_widget.font()
         for control in (*controls, *self._smoothing_degree_controls):
             if control.font() != font:
                 control.setFont(font)
-        if not self.closure_label.isHidden():
-            # Narrow the labels just enough to keep the closure beside Suavizado.
-            labels = (self.cell_grid_check, self.original_check, self.transparency_label,
-                      self.smooth_check, self.closure_label)
-            label_width = sum(label.sizeHint().width() for label in labels)
-            text_width = sum(label.fontMetrics().horizontalAdvance(label.text()) for label in labels)
-            required = label_width + self.contour_transparency.width() + len(labels) * spacing
-            stretch = 100 + math.floor(100 * (available - required - 2) / text_width)
-            if QFont.Condensed <= stretch < 100:
-                font.setStretch(stretch)
-                for label in labels:
-                    label.setFont(font)
         height = self.smoothing_degree.sizeHint().height()
         button = self.cancel_delineation_button
+        self.smoothing_degree.setFixedHeight(height)
         button.setFixedHeight(height)
         icon_size = min(19, max(1, height - 4))
         button.setIconSize(QSize(icon_size, icon_size))
         widths = [0 if control.isHidden() else
                   min(control.maximumWidth(), max(control.sizeHint().width(), control.minimumSizeHint().width()))
                   for control in controls]
+        if not self.closure_label.isHidden():
+            closure_width = self.closure_label.fontMetrics().horizontalAdvance(self.closure_label.text())
+            self.closure_label.setWordWrap(closure_width > available)
+            widths[-1] = min(available, closure_width)
+            self.closure_label.setMinimumHeight(self.closure_label.heightForWidth(widths[-1]))
         self._wrap_smoothing_controls(widths, available, (2, 4, len(controls)))
 
         # Start Grado beneath Suavizado. On narrow dialogs the left-aligned
@@ -1785,7 +1777,7 @@ class BasinDialog(QDialog):
         offset = 0
         for row, count in zip(self._smoothing_rows, sizes):
             for control in controls[offset:offset + count]:
-                row.insertWidget(row.count() - 1, control)
+                row.insertWidget(row.count() - 1, control, int(control is self.closure_label))
             offset += count
 
     def _fit_drainage_controls(self):
@@ -6004,7 +5996,7 @@ class BasinDialog(QDialog):
         # Restoring a resolution binds its analysis again and cancels prior
         # workers. Recover legacy areas only after that final active binding.
         self._start_legacy_area_recovery()
-        self.analysis_tabs.setCurrentIndex(0)  # Morfometría on opening a consultation
+        self.analysis_tabs.setCurrentIndex(0)
 
     def _apply_smoothing_snapshot(self, state):
         self._boundary_adopt_existing = False

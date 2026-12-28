@@ -111,7 +111,7 @@ class HypsometryInterpretation(BasinInterpretationPanel):
             span = stats['p90'] - stats['p25']
             fraction = f', el {fmt(100 * span / relief, 1)} % del desnivel' if relief else ''
             overview.append(f'El intervalo entre los percentiles 25 y 90 abarca {_altitude(span)}{fraction}.')
-        before = '\n\n'.join(filter(None, (header, ' '.join(overview))))
+        before = '\n'.join(filter(None, (header, ' '.join(overview))))
 
         normalized = curve_plot_data(analysis, dimensionless=True)
         if not normalized['available']:

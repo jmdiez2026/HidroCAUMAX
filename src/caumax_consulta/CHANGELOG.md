@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado**, **Edición de la Divisoria** usa la misma tipografía que **Resolución MDT** y ajusta las filas al ancho disponible. La primera pestaña se llama **Morfología**. El título **Curva Hipsométrica** se alinea a la izquierda y los dos títulos de **Interpretación IA** se centran. El texto hipsométrico usa un salto entre párrafos.
+
 - En **Cuenca delineado**, la tabla de **Morfometría** muestra con cuatro decimales el área en km² y el perímetro y las longitudes L y L10-85 en km.
 
 - En **Cuenca delineado**, **Transparencia** regula solo el relleno. La casilla **Contorno** controla la línea original y las casillas **Contorno** y **Malla** empiezan marcadas en cada nueva cuenca. **Malla** también empieza marcada al activar una resolución nueva.

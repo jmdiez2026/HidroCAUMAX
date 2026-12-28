@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.365'
+REVISION = '1.0.366'
 REVIEW_DATE = '28/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -75,7 +75,7 @@ CHAPTERS = [
    ('Dos procesos hidrológicos', 'La <b>consulta de capas de caudales máximos</b> utiliza la cartografía oficial de caudales y sus periodos de retorno. El <b>Método Racional</b> determina el caudal de cálculo a partir de las variables del emplazamiento. Cada proyecto identifica el método y conserva sus resultados.'),
    ('Archivos', 'Los datos originales se conservan. Se generan aparte el MDT, las direcciones D8, la red y la divisoria. Consulta <b>Carpetas y organización de resultados</b> para localizar los proyectos y las exportaciones.'),
    ('Escoge el modo de trabajo', 'En el <b>modo normal</b> puedes marcar un cierre en la red o activar <b>Cuenca pequeña · MDT25</b> para delimitar la cuenca de un arroyo fuera de la red negra. Para introducir tus propios datos, pulsa <b>Modo Manual</b> bajo el logotipo GEA. Puedes calcular sin punto o consultar los datos de su entorno. Prueba el <b>Ejemplo con seis bloques de cinco minutos</b>.'),
-   ('Pestañas de análisis', 'El cierre libre abre Morfometría, Lluvias Máximas, Caudales Máximos, Umbral Po, Aguacero Bloques y Agroclimático. Para completar Caudales Máximos pulsa <b>Método racional</b> cuando proceda.'),
+   ('Pestañas de análisis', 'El cierre libre abre <b>Morfología</b>, Lluvias Máximas, Umbral Po y Agroclimático. Para consultar caudales, pulsa <b>Método racional</b> o <b>Capas de máximos</b> cuando proceda.'),
  ]),
  ('Primeros pasos en QGIS', [
    ('Coordenadas y encuadre', 'QGIS conserva el encuadre y el SRC al pulsar una tabla, un gráfico o un resultado. Los cierres se transforman al SRC de cálculo, normalmente <b>EPSG:25830</b>. Para mover el mapa, usa la mano, el zoom, <b>Vista inicial</b> o <b>Buscar localidad</b>.'),
@@ -116,7 +116,7 @@ CHAPTERS = [
    ('SuelosRecortes / ExportacionesSuelos','Copias de trabajo HYSOGs y carpeta propuesta para exportar sus GeoTIFF.'),
    ('Agroclimatologia_Recortes','Recortes agroclimáticos en GeoTIFF y estilos QML.'),
    ('Hidrogeologia_Recortes','Recortes vectoriales de hidrogeología del IGME en GeoPackage.'),
-   ('Morfologia_Drenaje','Rásteres de la pestaña Morfometría guardados como GeoTIFF.'),
+   ('Morfologia_Drenaje','Rásteres de morfología guardados como GeoTIFF.'),
    ('ResolucionMejorada','Productos MDT, direcciones D8 y redes de drenaje generados.'),
    ('Capas_Generadas / Informes','Cierres, divisorias y documentos exportados.'),
  ]),
@@ -672,7 +672,7 @@ GUIDES = {
     'Hipsometría y curvas de nivel': [
         ('Leer la distribución de alturas',
          'Abre <b>Curva Hipsométrica</b>. El eje horizontal indica cuánto terreno queda por encima de cada cota. El extremo izquierdo corresponde a las cotas altas.',
-         [('hipsometria-resaltado-vinculado', 'En <b>Cuenca delineado</b>, mueve el puntero sobre la curva o la cuenca. El área resaltada y el tramo del curso principal siguen la cota provisional. Al salir se retira la vista previa.'),
+         [('hipsometria-resaltado-vinculado', 'En <b>Cuenca delineado</b>, activa el vínculo con un clic en la curva. El área y el tramo del curso principal siguen al puntero. Al salir se retira la vista previa.'),
           ('hipsometria-vista-3d', 'Pulsa <b>Vista 3D</b> en la esquina superior derecha de la gráfica. El visor de Morfología se abre en el modo <b>Hipsometría</b> y con el relieve en 3D.')],
          'La forma convexa de meseta apunta a una cuenca joven. La forma en S indica madurez. Una forma cóncava puede indicar transición con tendencia aluvial. En mallas muy grandes, el mapa usa una resolución reducida para la vista previa.'),
     ],
@@ -875,8 +875,8 @@ closing_analysis_view.setStyle(TableStyle([
     ('LEFTPADDING', (0, 0), (0, 0), 0),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
-    para('<b>Resolución MDT</b> recalcula la divisoria y el curso principal, incluido el tramo del 10 al 85 %. <b>Contorno</b> y <b>Malla</b> empiezan marcados. <b>Transparencia</b> al 100 % oculta solo el relleno. El cierre y su EPSG están junto a <b>Suavizado</b> y <b>Grado</b> queda debajo. A la izquierda, <b>Cancelar delineado</b> (STOP) recupera el MDT anterior. <b>Morfología de la cuenca Avanzada</b> abre el visor.'),
-    para('<b>Morfometría</b> reúne 23 parámetros. El área (km²), el perímetro (km) y las longitudes L y L10-85 (km) se muestran con cuatro decimales. <b>J</b> divide el desnivel máximo H por la longitud total L, ambos en metros. <b>JL</b> y <b>J10-85</b> promedian pendientes locales del curso completo y central. <b>S</b> promedia los máximos descensos D8 de la cuenca en %. <b>DD</b> divide la longitud de la red por el área con el umbral inicial recomendado.'),
+    para('<b>Resolución MDT</b> recalcula la divisoria y el curso principal. <b>Edición de la Divisoria</b> usa la misma tipografía y adapta sus filas al ancho. <b>Contorno</b> y <b>Malla</b> empiezan marcados. Al 100 %, <b>Transparencia</b> oculta el relleno. El cierre y su EPSG siguen a <b>Suavizado</b>, con <b>Grado</b> debajo. <b>Cancelar delineado</b> recupera el MDT anterior. <b>Morfología de la cuenca Avanzada</b> abre el visor.'),
+    para('La tabla morfométrica de <b>Morfología</b> reúne 23 parámetros. El área (km²), el perímetro (km) y las longitudes L y L10-85 (km) se muestran con cuatro decimales. <b>J</b> divide el desnivel máximo H por la longitud total L, ambos en metros. <b>JL</b> y <b>J10-85</b> promedian pendientes locales del curso completo y central. <b>S</b> promedia los máximos descensos D8 de la cuenca en %. <b>DD</b> divide la longitud de la red por el área con el umbral inicial recomendado.'),
     closing_analysis_view,
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),

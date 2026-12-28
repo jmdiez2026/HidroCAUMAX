@@ -130,6 +130,8 @@ class MorphologyAITests(unittest.TestCase):
                 area_km2=59.97, valid_count=95947), source='SECRET'), dem_path='SECRET.tif')
         panel.reset(analysis)
         local_text = panel.answer.text()
+        self.assertEqual(len(local_text.splitlines()), 4)
+        self.assertNotIn('\n\n', local_text)
         self.assertTrue(local_text.startswith(
             'Altitud media 980,4 m · Altitud mediana 960 m · Mínimo 502 m · Máximo 1802 m'
             ' · Percentil 90 1356 m · Percentil 25 737 m'))
@@ -154,6 +156,8 @@ class MorphologyAITests(unittest.TestCase):
             interpretacion='Las cotas medias y bajas reúnen una parte importante de la superficie.'))))
         self.manager.reply.finished.emit()
         self.assertIn('Las cotas medias y bajas', panel.answer.text())
+        self.assertEqual(len(panel.answer.text().splitlines()), 4)
+        self.assertNotIn('\n\n', panel.answer.text())
         self.assertTrue(panel.answer.text().startswith('Altitud media 980,4 m · Altitud mediana 960 m'))
         self.assertIn('Cuenca de transición con tendencia aluvial', panel.answer.text())
 

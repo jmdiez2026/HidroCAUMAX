@@ -60,6 +60,7 @@ class TerrainContourDialogTests(unittest.TestCase):
 
     def test_free_basin_compacts_interval_and_enables_labels_when_contours_are_checked(self):
         panel = HypsometricWidget(free_basin=True)
+        self.assertEqual(panel.curve_title.alignment() & Qt.AlignHorizontal_Mask, Qt.AlignLeft)
         self.addCleanup(panel.close)
         self.addCleanup(panel.dispose)
         dialog = self.fixture.dialog

@@ -661,7 +661,7 @@ class HypsometricWidget(QWidget):
         title_font = QFont(self.curve_title.font())
         title_font.setBold(True)
         self.curve_title.setFont(title_font)
-        self.curve_title.setAlignment(Qt.AlignCenter)
+        self.curve_title.setAlignment(Qt.AlignLeft | Qt.AlignVCenter if free_basin else Qt.AlignCenter)
         self.curve_title.setWordWrap(True)
         self.curve_title.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         layout.addWidget(self.curve_title)

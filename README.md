@@ -4,7 +4,7 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 [Manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.365**. -->
+<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.366**. -->
 
 ## Novedades de la versión 1.0.5
 
@@ -54,26 +54,26 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 - En el modo oficial MITECO, el mapa distingue el clic exacto con una cruz roja y el cauce D8 cercano con un círculo azul. Puedes conservar el clic o aceptar la propuesta. En **Análisis de cuenca → Resolución MDT**, elige una malla más fina según la cobertura.
 - **Oficial MITECO** consulta por bloques el [D8 oficial de MITECO y CEDEX](https://www.miteco.gob.es/es/cartografia-y-sig/ide/descargas/agua/mdd-25x25.html) a 25 m y obtiene después las cotas de la cuenca y un halo de una celda. La cobertura pública D8 se limita a territorio español. Si el clic tiene poca aportación, puedes conservarlo o probar un cauce cercano.
 - **Cuencas pequeñas, a partir de MDT05** calcula la red a 5 m con cotas nativas del IGN/CNIG. Amplía el terreno si la divisoria alcanza un borde. Pulsa la **i** de **MDT de base** para comparar los tres procedimientos.
-- Al aceptar una divisoria, se abre **Análisis de cuenca** con Morfometría, Lluvias Máximas, Umbral Po y Agroclimático. **Satélite** e **Hidrograma** utilizan esa misma cuenca. Los análisis clásicos mantienen sus seis pestañas.
+- Al aceptar una divisoria, se abre **Análisis de cuenca** con Morfología, Lluvias Máximas, Umbral Po y Agroclimático. **Satélite** e **Hidrograma** utilizan esa misma cuenca. Los análisis clásicos mantienen sus seis pestañas.
 - En **Cuenca delineado → Análisis de cuenca**, el selector ofrece **500, 100, 25, 5 y 2 m**, además de **200 m** cuando el delineado parte de MDT500. El MDT500 es nativo del IGN y el de 100 m promedia bloques de **4 × 4 celdas del MDT25**. Los proyectos anteriores recuperan su resolución guardada, incluidas las mallas de 1 y 0,5 m.
 - **Módulos HidroCAUMAX**, encima de **Manejo Proyecto**, reúne **Satélite**, **Hidrograma**, **Método racional** y **Capas de máximos**. En la red CAUMAX, el tramo negro de 10 a 50 km² habilita **Método racional** si el área delineada es inferior a 50 km². El tramo violeta de más de 50 km² habilita **Capas de máximos**. Fuera de la red, ambos botones quedan desactivados.
 - El archivo `.hidrocuenca` conserva el MDT activo y el último cálculo IC-5.2 de esa divisoria. Si cambias el P₀, la lluvia o el período, vuelve a abrir **Método racional** para actualizar el caudal.
 - **Usar cuenca delineada** en los dos menús de la barra identifica el área y el MDT. En el Método racional, **Guardar** y **Análisis Cuenca** conservan el proyecto de origen. El ajuste de HidroMET y la consulta puntual de las capas del SNCZI se guardan por separado. **Guardar Divisoria** identifica la celda del MDT cuando se puede verificar.
 - **Satélite** permite aplicar el P₀ supervisado al análisis coincidente. **Hidrograma** recupera el episodio vinculado a la cuenca abierta y guarda los cambios del análisis junto con la simulación.
-- En **Morfometría → Morfología avanzada de la cuenca**, mide el eje y las anchuras, selecciona intervalos de altitud, pendiente y TRI en el mapa y compara la hipsometría y la clasificación Pfafstetter modificada del MITECO. Puedes exportar PDF y CSV desde los tres accesos al análisis.
+- En **Morfología → Morfología de la cuenca Avanzada**, mide el eje y las anchuras, selecciona intervalos de altitud, pendiente y TRI en el mapa y compara la hipsometría y la clasificación Pfafstetter modificada del MITECO. Puedes exportar PDF y CSV desde los tres accesos al análisis.
 - En **Lluvias Máximas**, elige el período y el escenario del CEDEX. **Aplicar Ccc al Método Racional** guarda la elección para el próximo cálculo de cierre libre. **Capas de máximos** consulta el SNCZI en las coordenadas del cierre y muestra el perfil de la cuenca. Si el punto carece de dato, el cierre y el caudal IC-5.2 se conservan.
 - **MDT de 2×2 m** busca hojas del CNIG en Descargas y en la carpeta de resultados MDT02. Comprueba los servicios autonómicos según la zona. Usa cotas de 2 m en Castilla y León, Navarra y Cataluña, y la media de cuatro cotas de 1 m en Andalucía, Euskadi y la Comunitat Valenciana. Si falta cobertura, consulta el aviso de hojas MTN25 y pulsa **Abrir MDT02 del CNIG…**. Tras descargarlas, vuelve a marcar 2 m o selecciona los archivos manualmente.
 - **Nuevo cierre** retira del mapa y del disco el delineado y los archivos de trabajo. Abre **Cuenca delineado** para elegir otro punto. En el selector, **Borrar** limpia el delineado conservando el encuadre. Se conservan los proyectos guardados, las exportaciones y las capas de referencia o compartidas.
 - En **Cuenca delineado**, QGIS muestra la divisoria y el curso principal del MDT activo, también al abrir una cuenca guardada. El relieve se consulta en **Vista 3D**. El MDT y el D8 quedan disponibles para el cálculo.
 - Cada delineado finalizado sustituye al anterior. Se retiran sus capas de QGIS y se borran sus archivos de trabajo. Las exportaciones y las fuentes compartidas se conservan. Si un archivo de relieve antiguo está bloqueado al retirar su capa, HidroCAUMAX reintenta borrarlo.
-- Los botones **Nuevo cierre**, **Guardar cierre**, **Guardar divisoria**, **Flujo D8** y **Vista 3D** aparecen en una sola fila. **Resolución MDT** y **Edición de la Divisoria** aparecen sin marcos. **Transparencia** regula solo el relleno, que desaparece al 100 %. **Contorno** y **Malla** gobiernan sus líneas y empiezan marcados. **Malla** recuerda su estado por resolución. Las coordenadas se leen junto a **Suavizado** en formato **Cierre X831262.50 Y4675487.50 EPSG25830**. **Grado** está debajo de la casilla. A la izquierda, el botón STOP **Cancelar delineado** detiene el cálculo y recupera la última cuenca activa. El área y el perímetro se consultan en **Morfometría**. Las casillas muestran la unidad una vez, como en **500x500m**.
-- En el análisis de **Cuenca delineado**, la tabla de **Morfometría** presenta 23 parámetros, desde la resolución de celda hasta el TRI. **J** divide el desnivel máximo de la cuenca H por la longitud total del curso principal L, ambos en metros. **JL** y **J10-85** promedian las pendientes por celda del curso completo y de los centros entre el 10 % y el 85 % de L. Cada pendiente interior divide el desnivel entre las celdas vecinas aguas arriba y abajo por la distancia recorrida entre sus centroides siguiendo el cauce D8. **S** promedia las pendientes D8 de la cuenca. **DD** divide la longitud de la red D8 por el área con el umbral inicial recomendado. Las filas compactas muestran cada nombre en una línea. La columna **Parámetro** gana hasta un 10 % de ancho según el espacio disponible. El área (km²), el perímetro (km) y las longitudes L y L10-85 (km) se muestran con cuatro decimales. El número de celdas usa puntos de millar, como 14.957.130. Recorre la tabla con la rueda sin barra vertical. Selecciona celdas y pulsa **Ctrl+C**. El menú del botón derecho permite **Copiar tabla** con encabezados. Debajo, **Interpretación IA** resume la morfometría en un párrafo y termina con los tiempos de concentración disponibles. Emplea coma decimal y se actualiza al cambiar el MDT.
+- Los botones **Nuevo cierre**, **Guardar cierre**, **Guardar divisoria**, **Flujo D8** y **Vista 3D** aparecen en una sola fila. **Resolución MDT** y **Edición de la Divisoria** aparecen sin marcos y sus controles usan la misma tipografía. **Transparencia** regula solo el relleno, que desaparece al 100 %. **Contorno** y **Malla** gobiernan sus líneas y empiezan marcados. **Malla** recuerda su estado por resolución. Las coordenadas se leen después de **Suavizado** en formato **Cierre X831262.50 Y4675487.50 EPSG25830**. **Grado** está debajo de la casilla. A la izquierda, el botón STOP **Cancelar delineado** detiene el cálculo y recupera la última cuenca activa. El área y el perímetro se consultan en **Morfología**. Las casillas muestran la unidad una vez, como en **500x500m**.
+- En **Morfología** de **Cuenca delineado**, la tabla morfométrica presenta 23 parámetros, desde la resolución de celda hasta el TRI. **J** divide el desnivel máximo de la cuenca H por la longitud total del curso principal L, ambos en metros. **JL** y **J10-85** promedian las pendientes por celda del curso completo y de los centros entre el 10 % y el 85 % de L. Cada pendiente interior divide el desnivel entre las celdas vecinas aguas arriba y abajo por la distancia recorrida entre sus centroides siguiendo el cauce D8. **S** promedia las pendientes D8 de la cuenca. **DD** divide la longitud de la red D8 por el área con el umbral inicial recomendado. Las filas compactas muestran cada nombre en una línea. La columna **Parámetro** gana hasta un 10 % de ancho según el espacio disponible. El área (km²), el perímetro (km) y las longitudes L y L10-85 (km) se muestran con cuatro decimales. El número de celdas usa puntos de millar, como 14.957.130. Recorre la tabla con la rueda sin barra vertical. Selecciona celdas y pulsa **Ctrl+C**. El menú del botón derecho permite **Copiar tabla** con encabezados. Debajo, **Interpretación IA** resume la morfometría en un párrafo y termina con los tiempos de concentración disponibles. Emplea coma decimal y se actualiza al cambiar el MDT.
 - En **Curva Hipsométrica** de **Cuenca delineado**, el campo **Intervalo** tiene un 10 % menos de altura. Al marcar **Curvas de Nivel** se activa **Etiquetas**.
-- En **Curva Hipsométrica** de **Cuenca delineado**, los controles se alinean en una fila. **Vista 3D** abre Morfología de la cuenca en Hipsometría. Al pulsar una cota, se resaltan en violeta el perfil y el curso principal desde el cierre hasta el primer cruce. Bajo la curva se leen el porcentaje de área por encima, las celdas resaltadas y el abscisado.
+- En **Curva Hipsométrica** de **Cuenca delineado**, el título se alinea a la izquierda y los controles quedan en una fila. **Vista 3D** abre Morfología de la cuenca en Hipsometría. Al pulsar una cota, se resaltan en violeta el perfil y el curso principal desde el cierre hasta el primer cruce. Bajo la curva se leen el porcentaje de área por encima, las celdas resaltadas y el abscisado.
 - El menú del botón derecho de **Curva Hipsométrica** permite copiar las tablas absoluta y adimensional, copiar la gráfica actual a 2400 px de ancho y exportar un libro con dos hojas y gráficos vinculados.
 - En **Cuenca delineado**, el **resaltado vinculado al pasar el ratón** empieza apagado al abrir o reabrir el análisis. Pulsa una cota de la **Curva Hipsométrica** para activarlo. Al mover el puntero se actualizan la curva, el área amarilla y el tramo del curso principal. La vista previa se retira al salir de la curva o de la cuenca. El siguiente clic en una cota retira el recuadro y apaga el resaltado.
 - Debajo de **Curva Hipsométrica** de **Cuenca delineado**, **Interpretación IA** abre con la media y mediana de altitud, mínimo, máximo y percentiles 90 y 25. Describe el relieve y la forma adimensional del MDT activo en ambas vistas.
-- **Rásteres Morfología y Drenaje** queda al final de **Morfometría**, bajo el perfil longitudinal. Su resumen aparece bajo los controles. Pasa el ratón o pulsa una celda visible en QGIS para consultar su valor.
+- **Rásteres Morfología y Drenaje** queda al final de **Morfología**, bajo el perfil longitudinal. Su resumen aparece bajo los controles. Pasa el ratón o pulsa una celda visible en QGIS para consultar su valor.
 - **Revisar cierre** abre bajo la barra de avance, a la derecha. Arrastra un borde o una esquina para redimensionar el diálogo.
 - En **Método racional**, marca **Cuenca pequeña · MDT25** y pulsa **Seleccionar en mapa** para calcular el caudal de un arroyo fuera de la red negra. HidroCAUMAX delimita la cuenca desde la celda de 25 m del clic y conserva la configuración de CAUMAX.
 - En **Funciones de distribución** de [HidroMET](https://hidromet-esp.streamlit.app), pulsa **Exportar para HidroCAUMAX**. En **Método racional**, junto al enlace a la serie histórica, pulsa el botón **HidroMET** con el icono azul oficial y abre el archivo `.hidromet`. Compara Gumbel, SQRT-ET máx y Log-Pearson III para tu periodo de retorno. Elige un ajuste, el máximo, la media o el mínimo.
@@ -182,7 +182,7 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La lectura local de los resultados está disponible sin conexión. Los recuadros de **Interpretación IA** consultan Pollinations con un resumen numérico.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-<!-- La versión v1.0.365 se distribuye -->
+<!-- La versión v1.0.366 se distribuye -->
 El complemento se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
@@ -190,12 +190,12 @@ El complemento se distribuye en el canal **estable** (`experimental=False`). El 
 Si ya usas HidroCAUMAX, pulsa **Actualizar** en su barra de herramientas de QGIS. El complemento oficial CAUMAX se instala y administra por separado.
 
 <!--
-Descargas de la versión **v1.0.365**:
+Descargas de la versión **v1.0.366**:
 -->
 **Descargas para la versión 1.0.5**
 
 - [Instalador de Windows con desinstalador (1.0.292)](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.292/HidroCAUMAX_v1_0_292_Setup.exe).
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.365/HidroCAUMAX_v1_0_365.zip).
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.366/HidroCAUMAX_v1_0_366.zip).
 
 **Instalación y desinstalación en Windows**
 
@@ -281,7 +281,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.365
+python scripts/build_release.py --output dist --tag v1.0.366
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -289,8 +289,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_365.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.365 --reuse-zip dist/HidroCAUMAX_v1_0_365.zip --installer dist/HidroCAUMAX_v1_0_365_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_366.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.366 --reuse-zip dist/HidroCAUMAX_v1_0_366.zip --installer dist/HidroCAUMAX_v1_0_366_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

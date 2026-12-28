@@ -8,7 +8,9 @@ from unittest.mock import Mock, patch
 from qgis.PyQt.QtCore import QPoint, QPointF, Qt
 from qgis.PyQt.QtGui import QFontMetrics, QWheelEvent
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QAbstractItemView, QGroupBox, QTableWidget, QTableWidgetSelectionRange
+from qgis.PyQt.QtWidgets import (
+    QAbstractItemView, QGroupBox, QStyle, QStyleOptionGroupBox, QTableWidget, QTableWidgetSelectionRange,
+)
 
 import test_drainage_dialog as fixture
 from caumax_consulta.basin_dialog import BasinDialog
@@ -85,6 +87,12 @@ class CompactLayoutTests(unittest.TestCase):
         dialog._update_morphometry_values()
         dialog.resize(880, 720)
         dialog.show()
+        for panel in (dialog.runoff_interpretation, dialog.hypsometry_interpretation):
+            self.assertEqual(panel.alignment() & Qt.AlignHorizontal_Mask, Qt.AlignHCenter)
+            option = QStyleOptionGroupBox()
+            panel.initStyleOption(option)
+            title = panel.style().subControlRect(QStyle.CC_GroupBox, option, QStyle.SC_GroupBoxLabel, panel)
+            self.assertLessEqual(abs(title.center().x() - panel.rect().center().x()), 1)
         options = [dict(key=key, resolution=float(key), available=True)
                    for key in ('500', '200', '100', '25', '5', '2', '1', '0.5')]
         dialog._active_resolution_key = '200'
@@ -147,7 +155,7 @@ class CompactLayoutTests(unittest.TestCase):
                 dialog.resize(width, 720)
                 QTest.qWait(100)
                 dialog._fit_rows()
-                self.fixture.app.processEvents()
+                QTest.qWait(40)
                 names = [table.item(row, 0).text() for row in range(table.rowCount())]
                 self.assertGreater(table.columnWidth(0),
                                    max(table.fontMetrics().horizontalAdvance(name) for name in names))
@@ -167,23 +175,25 @@ class CompactLayoutTests(unittest.TestCase):
                     self.assertFalse(button.icon().isNull())
                     self.assertGreaterEqual(button.width(), button.minimumSizeHint().width())
                 closure = dialog.closure_label
-                self.assertGreaterEqual(closure.width(), closure.fontMetrics().horizontalAdvance(closure.text()))
-                self.assertLessEqual(abs(closure.geometry().center().y()
-                                         - dialog.smooth_check.geometry().center().y()), 1)
-                self.assertLess(dialog.smooth_check.geometry().right(), closure.geometry().left())
+                for control in (*controls, *dialog._smoothing_degree_controls):
+                    self.assertEqual(control.font(), boxes[0].font(), control.objectName())
+                    self.assertLessEqual(control.geometry().right(), smoothing.contentsRect().right())
+                self.assertGreaterEqual(closure.height(), closure.heightForWidth(closure.width()))
+                for left, right in zip(controls, controls[1:]):
+                    if left.geometry().bottom() >= right.geometry().top():
+                        self.assertLess(left.geometry().right(), right.geometry().left())
+                    else:
+                        self.assertEqual(right.x(), controls[0].x())
                 self.assertEqual(dialog.analysis_header_scroll.horizontalScrollBar().maximum(), 0)
                 self.assertEqual(cancel.x(), dialog.cell_grid_check.x())
                 self.assertEqual(cancel.height(), degree.height())
                 self.assertEqual(cancel.y(), degree.y())
                 self.assertLess(cancel.geometry().right(), degree_label.x())
                 self.assertLess(degree_label.geometry().right(), degree.x())
-                self.assertGreater(degree.y(), dialog.smooth_check.geometry().bottom())
+                self.assertGreater(degree.y(), max(control.geometry().bottom() for control in controls))
                 if width == 521:
-                    centers = [control.geometry().center().y() for control in controls]
-                    self.assertLessEqual(max(centers) - min(centers), 1)
-                    for left, right in zip(controls, controls[1:]):
-                        self.assertLess(left.geometry().right(), right.geometry().left())
-                    self.assertLessEqual(abs(degree_label.x() - dialog.smooth_check.x()), 1)
+                    if dialog.smooth_check.x() > cancel.geometry().right():
+                        self.assertLessEqual(abs(degree_label.x() - dialog.smooth_check.x()), 1)
                     self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
                     self.assertLess(buttons[-1].geometry().right(), scroll.viewport().width())
 

@@ -85,7 +85,7 @@ class BasinRunoffInterpretation(BasinInterpretationPanel):
         self.setFlat(True)
         self.setStyleSheet(self.styleSheet() +
             'QGroupBox { border: none; margin-top: 1.15em; } '
-            'QGroupBox::title { subcontrol-origin: margin; left: 0; }')
+            'QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top center; }')
         self.layout().setContentsMargins(0, 2, 0, 0)
 
     def reset(self, analysis):

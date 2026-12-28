@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.365",
+  "revision": "1.0.366",
   "titles": [
     "Portada",
     "Índice",
@@ -951,126 +951,126 @@
       {
         "rect": [
           0.09407407673232684,
-          0.6604189633365576,
+          0.6402262960830454,
           0.4349273223250909,
-          0.6752427697581517
+          0.6550501025046395
         ],
         "page": 88
       },
       {
         "rect": [
           0.09407407673232684,
-          0.6794238266339808,
+          0.6592311593804686,
           0.45138303669795793,
-          0.6942476330555749
+          0.6740549658020627
         ],
         "page": 89
       },
       {
         "rect": [
           0.09407407673232684,
-          0.6984286899314041,
+          0.6782360226778918,
           0.5844877906735315,
-          0.7132524782285482
+          0.6930598290994859
         ],
         "page": 90
       },
       {
         "rect": [
           0.09407407673232684,
-          0.7174335532288273,
+          0.6972408859753151,
           0.5164723759214477,
-          0.7322573415259714
+          0.7120646742724592
         ],
         "page": 92
       },
       {
         "rect": [
           0.09407407673232684,
-          0.7364384165262505,
+          0.7162457492727383,
           0.5884288364753596,
-          0.7512622048233947
+          0.7310695375698825
         ],
         "page": 8
       },
       {
         "rect": [
           0.09407407673232684,
-          0.7554432798236738,
+          0.7352506125701616,
           0.4650321772952821,
-          0.7702670681208179
+          0.7500744008673057
         ],
         "page": 26
       },
       {
         "rect": [
           0.09407407673232684,
-          0.774448143121097,
+          0.7542554758675848,
           0.47955135832633977,
-          0.7892719314182411
+          0.7690792641647289
         ],
         "page": 70
       },
       {
         "rect": [
           0.09407407673232684,
-          0.7934530064185202,
+          0.773260339165008,
           0.5165406113711737,
-          0.8082767947156644
+          0.7880841274621522
         ],
         "page": 63
       },
       {
         "rect": [
           0.09407407673232684,
-          0.8124578697159435,
+          0.7922652024624313,
           0.5427555330439522,
-          0.8272816580130876
+          0.8070889907595754
         ],
         "page": 68
       },
       {
         "rect": [
           0.09407407673232684,
-          0.8314627330133667,
+          0.8112700657598545,
           0.493132263473938,
-          0.8462865213105109
+          0.8260938540569986
         ],
         "page": 69
       },
       {
         "rect": [
           0.09407407673232684,
-          0.8504675963107899,
+          0.8302749290572777,
           0.4990355783018447,
-          0.8652913936701591
+          0.8450987173544219
         ],
         "page": 73
       },
       {
         "rect": [
           0.09407407673232684,
-          0.8694724596082132,
+          0.849279792354701,
           0.590339685399203,
-          0.8842963022787074
+          0.8641035897140701
         ],
         "page": 74
       },
       {
         "rect": [
           0.09407407673232684,
-          0.8884773682167615,
+          0.8682846556521242,
           0.6330274956564624,
-          0.9033011655761306
+          0.8831084983226184
         ],
         "page": 78
       },
       {
         "rect": [
           0.09407407673232684,
-          0.9074822315141847,
+          0.8872895642606725,
           0.6136030521906348,
-          0.9223060288735538
+          0.9021133616200416
         ],
         "page": 80
       }
@@ -2203,15 +2203,15 @@
       }
     ]
   ],
-  "pdf_sha256": "65248e9f01dc51d3bd1ce7f1f5df5132bf5c9ac6404f58713a473bef65eeb652",
+  "pdf_sha256": "3eb090126e633b4ded2567a74138a1d7c6f9a91775bd7d17bd09bf53478c2d36",
   "sources_sha256": {
-    "scripts/build_manual.py": "aee62952395f15297ea1121b01014ff06e3255850542c5beba8a7d110fd23e2f",
+    "scripts/build_manual.py": "acd46ac9954147417b9030979709eae9b6087519e8a929226e858bd9fd7256d5",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",
     "scripts/manual_assets/barra-manual.png": "8d3fcaf04b53911755c035288c2709d63539a64b2c2f4dce33edeaa3fc70e1ea",
     "scripts/manual_assets/barra-principal.png": "f6ca488bb8e32489534af99164118c67345c29a4bd704974d0d75ce06b4d2713",
-    "scripts/manual_assets/caudal-cierre-libre.png": "092663042f118f5674ba4481a03b758cc6c3af1ce539b65961e27cc9208cbd35",
+    "scripts/manual_assets/caudal-cierre-libre.png": "912e91cd6e758d98304bb1bfc3939bfa4d02b185b5db6db379aac7abe37780c0",
     "scripts/manual_assets/cierre-libre-qgis.png": "62d7ffe0e084cc42fe11aeecad9572bf21f29972770dd735b27eb0b24ee66689",
     "scripts/manual_assets/cierre-libre.png": "74c8f84e52f04e809abe89c5922c53c7cadd584155cd9a4fa2d44eacbf0723b8",
     "scripts/manual_assets/clark_animacion.png": "70d8ea960ddc6e73481530554c806592c8d291d33d95e5e87bd2392102e3d528",
@@ -2223,7 +2223,7 @@
     "scripts/manual_assets/geomorphons-fotografias.png": "339df1c4fec34d37ba3bb63e1f0614954d5186920d3ab1e921eba16841bb010d",
     "scripts/manual_assets/hipsometria-curso-libre.png": "4a57b1ef3cd1637700d4e9f3f1cf7a5b6df7d788a45875a62d4146731ebc6ee2",
     "scripts/manual_assets/hipsometria-interpretacion.png": "ca959afbe492a6ab8df24f49577688904cea73061521695628a9556adb2bbba1",
-    "scripts/manual_assets/hipsometria-resaltado-vinculado.png": "38940e5f29f675dd7d578c98ad3f86d8475e517c544f8381b3e0eee824151cdb",
+    "scripts/manual_assets/hipsometria-resaltado-vinculado.png": "40bb8e262e73aec178ddede1a2dda092776bcdee42187a1454fbc94102b42aee",
     "scripts/manual_assets/hipsometria-vista-3d.png": "6dea6598165c44a2b0ff6e8c5810bee6a237f5f1a9ba93329c2a3252e5f48b97",
     "scripts/manual_assets/ic-01-circulo.png": "196aaad9201b5baafc5a93f596250f4f8088e4fd5da12937d15a7607a23ec2a7",
     "scripts/manual_assets/ic-02-racional.png": "1bd709e5c81203d9f9664aa077df6348a5491be2cfa453bcbeff9bb04cc7c064",

@@ -7,6 +7,7 @@ from qgis.PyQt.QtWidgets import QGroupBox, QLabel, QVBoxLayout
 class BasinInterpretationPanel(QGroupBox):
     def __init__(self, parent, *, name, tooltip, request_type, waiting_text):
         super().__init__('Interpretación IA', parent)
+        self.setAlignment(Qt.AlignHCenter)
         self.setObjectName(name)
         self.setStyleSheet(f'QGroupBox#{name} {{ font-weight: bold; }}')
         self.setToolTip(tooltip)
@@ -60,7 +61,7 @@ class BasinInterpretationPanel(QGroupBox):
         self._request.finished.connect(self._finished)
 
     def _render(self):
-        reading = '\n\n'.join(filter(None, (self._before, self._response or self._local, self._after)))
+        reading = '\n'.join(filter(None, (self._before, self._response or self._local, self._after)))
         if not reading:
             self.answer.setText(self._waiting_text)
         elif self._pending:

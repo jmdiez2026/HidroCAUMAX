@@ -362,7 +362,7 @@ class FreeBasinChain(unittest.TestCase):
         self.assertIn('Con un tiempo de concentración L de ', interpretation.answer.text())
         self.assertTrue(interpretation.answer.text().endswith('la saturación previa de las laderas.'))
         self.assertEqual([tabs.tabText(i) for i in range(tabs.count())],
-                         ['Morfometría', 'Lluvias Máximas (Pd-T)', 'Umbral Po', 'Agroclimático'])
+                         ['Morfología', 'Lluvias Máximas (Pd-T)', 'Umbral Po', 'Agroclimático'])
         self.assertTrue(all(tabs.isTabVisible(i) for i in range(tabs.count())))
         hydrology = dialog.basin_hydrology_widget
         with patch.object(dialog._po_auto_preview, 'enter') as preview, \
