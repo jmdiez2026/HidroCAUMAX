@@ -14,6 +14,7 @@ from .chart_export import ChartExport, WorkbookExport
 from .chart_workbook import Chart, Series, Worksheet
 from .map_canvas import preserve_view, register_layer
 from .native_decimal import format_decimal
+from .outlet_hypsometry import outlet_hypsometry
 
 
 HYPSOMETRY_HIGHLIGHT_COLOR = '#FAFE02'
@@ -127,18 +128,27 @@ def _altitude_axis(minimum, maximum, *, detailed=False):
     return (minimum, maximum), (minimum, *range(first, last, step), maximum)
 
 
-def curve_plot_data(analysis, dimensionless=False, *, free_basin=False):
-    """Map the saved quantiles to axes; HI always comes from the full analysis."""
+def curve_plot_data(analysis, dimensionless=False, *, free_basin=False, outlet_data=None):
+    """Map the active altitude distribution to the curve's axes."""
     values = getattr(analysis, 'values', {}) or {}
-    hi = _finite(values.get('hypsometric'))
+    adjusted = outlet_data
+    if adjusted is None and free_basin and analysis is not None:
+        adjusted = outlet_hypsometry(analysis)
+    curve = (getattr(analysis, 'diagnostics', {}) or {}).get('hypsometric_curve') or {}
+    if adjusted is not None:
+        curve = adjusted['curve']
+    hi = _finite(curve.get('hi_exact') if adjusted is not None else values.get('hypsometric'))
     result = {
         'available': False, 'hi': hi, 'x': [], 'y': [],
         'dimensionless': bool(dimensionless), 'free_basin': free_basin,
+        'outlet_reference': adjusted is not None,
+        'approximate': adjusted is not None and adjusted['approximate'],
+        'mean_m': _finite(adjusted['zmean_m'] if adjusted is not None else values.get('zmean_m')),
+        'median_m': _finite(adjusted['zmedian_m'] if adjusted is not None else values.get('zmedian_m')),
         'x_label': 'Área relativa (a/A)' if dimensionless else 'Área acumulada por encima de la cota (km²)',
         'y_label': 'Altitud relativa (h−Hmín)/ΔH' if dimensionless else 'Altitud (m)',
         'reason': 'Curva no disponible: esta consulta no contiene la distribución de cotas. Recalcula la cuenca para obtenerla.',
     }
-    curve = (getattr(analysis, 'diagnostics', {}) or {}).get('hypsometric_curve') or {}
     try:
         fraction = [_finite(v) for v in curve['fraction']]
         heights = [_finite(v) for v in curve['elevation_m']]
@@ -159,7 +169,7 @@ def curve_plot_data(analysis, dimensionless=False, *, free_basin=False):
     minimum, maximum = heights[-1], heights[0]
     relief = maximum - minimum
     result.update(valid_count=valid_count, sample_count=len(fraction), area_km2=area,
-                  zmin_m=minimum, zmax_m=maximum)
+                  zmin_m=minimum, zmax_m=maximum, fractions=fraction, elevations=heights)
     if dimensionless and relief == 0:
         result.update(hi=None, reason='Curva adimensional no definida: la cuenca no tiene desnivel (Hmáx = Hmín).')
         return result
@@ -191,9 +201,10 @@ def _tick(value):
     return ('0' if text == '-0' else text).replace('.', ',')
 
 
-def _title(hi):
+def _title(hi, approximate=False):
     value = 'No disponible' if hi is None else f'{hi:.2f}'.replace('.', ',')
-    return 'Índice hipsométrico (HI) = ' + value
+    sign = '≈' if approximate and hi is not None else '='
+    return f'Índice hipsométrico (HI) {sign} {value}'
 
 
 
@@ -266,13 +277,14 @@ def paint_hypsometric_curve(painter, bounds, data, font_family=None, *, compact=
     font.setPixelSize(pixels)
     painter.setFont(font)
     painter.setPen(QColor('#203449'))
-    index_label = _title(data['hi'])
+    index_label = _title(data['hi'], data['approximate'])
     if index_rect is None:
         index_rect = QRectF(bounds.left() + 12, bounds.top() + 8,
                             bounds.width() - 24, pixels * 2)
     elif painter.fontMetrics().horizontalAdvance(index_label) > index_rect.width():
         value = _tick(data['hi'])
-        index_label = f'HI = {value}' if data['hi'] is not None else 'HI s/d'
+        sign = '≈' if data['approximate'] else '='
+        index_label = f'HI {sign} {value}' if data['hi'] is not None else 'HI s/d'
     painter.drawText(index_rect, Qt.AlignCenter, index_label)
     if not data['available']:
         painter.drawText(bounds.adjusted(30, pixels * 3, -30, -20),
@@ -409,9 +421,11 @@ def _png_bytes(image):
     return bytes(stream.data())
 
 
-def render_hypsometric_png(analysis, dimensionless=False, width=1280, height=600, font_family=None):
+def render_hypsometric_png(analysis, dimensionless=False, width=1280, height=600, font_family=None,
+                           *, free_basin=False):
     """Render a self-contained PNG without an interactive widget or new library."""
-    return _png_bytes(_curve_image(curve_plot_data(analysis, dimensionless), width, height, font_family))
+    data = curve_plot_data(analysis, dimensionless, free_basin=free_basin)
+    return _png_bytes(_curve_image(data, width, height, font_family))
 
 
 class _ContourInterval(QDoubleSpinBox):
@@ -772,12 +786,11 @@ class HypsometricWidget(QWidget):
         self._map_selection.bind(canvas)
 
     def _contour_range(self):
+        data = curve_plot_data(self.analysis, free_basin=self._free_basin)
+        if data['available']:
+            return data['zmin_m'], data['zmax_m']
         values = getattr(self.analysis, 'values', {}) or {}
-        minimum, maximum = _finite(values.get('zmin_m')), _finite(values.get('zmax_m'))
-        if minimum is None or maximum is None:
-            data = curve_plot_data(self.analysis)
-            minimum, maximum = data.get('zmin_m'), data.get('zmax_m')
-        return minimum, maximum
+        return _finite(values.get('zmin_m')), _finite(values.get('zmax_m'))
 
     def _update_contour_context(self):
         available = bool(self._iface is not None and self._dem_path
@@ -946,6 +959,11 @@ class HypsometricWidget(QWidget):
     def plot_data(self):
         return curve_plot_data(self.analysis, self.is_dimensionless(), free_basin=self._free_basin)
 
+    def refresh_distribution(self):
+        if self._selected_index is not None:
+            self.select_quantile(self._selected_index)
+        self._refresh()
+
     @staticmethod
     def _curve_dataset(data):
         headers = data['x_label'], data['y_label']
@@ -958,10 +976,10 @@ class HypsometricWidget(QWidget):
         return self._curve_dataset(data) if data['available'] else None
 
     def _workbook_sheets(self):
-        absolute = curve_plot_data(self.analysis)
+        absolute = curve_plot_data(self.analysis, free_basin=self._free_basin)
         if not absolute['available']:
             return None
-        relative = curve_plot_data(self.analysis, dimensionless=True)
+        relative = curve_plot_data(self.analysis, dimensionless=True, free_basin=self._free_basin)
         if not relative['available']:
             # Zero relief leaves normalized elevations undefined, while the
             # cumulative fractions of area are still valid for this sheet.
@@ -974,7 +992,7 @@ class HypsometricWidget(QWidget):
     def _chart_menu(self, position):
         menu = QMenu(self.canvas)
         available = self.plot_data()['available']
-        has_curve = available or curve_plot_data(self.analysis)['available']
+        has_curve = available or curve_plot_data(self.analysis, free_basin=self._free_basin)['available']
         menu.addAction('Tabla de resultados', self._show_chart_results).setEnabled(has_curve)
         menu.addAction('Copiar gráfico', self._copy_graph).setEnabled(available)
         menu.addAction('Exportar XLS', self._workbook_export.save).setEnabled(has_curve and not self._workbook_export.busy)
@@ -1022,9 +1040,9 @@ class HypsometricWidget(QWidget):
             return None
         if self._selected_elevation_and_fraction is not None:
             return self._selected_elevation_and_fraction
-        curve = self.analysis.diagnostics.get('hypsometric_curve') or {}
-        elevations = curve.get('elevation_m', ())
-        fractions = curve.get('fraction', ())
+        data = self.plot_data()
+        elevations = data.get('elevations', ())
+        fractions = data.get('fractions', ())
         if 0 <= self._selected_index < min(len(elevations), len(fractions)):
             elevation, fraction = (_finite(values[self._selected_index]) for values in (elevations, fractions))
             if elevation is not None and fraction is not None:
@@ -1132,7 +1150,8 @@ class HypsometricWidget(QWidget):
             self.select_quantile(index, map_point=point, elevation_and_fraction=selection)
 
     def _map_sample(self, pos, *, dataset=None):
-        if not self._dem_path or self._map_selection.canvas is None or not self.plot_data()['available']:
+        data = self.plot_data()
+        if not self._dem_path or self._map_selection.canvas is None or not data['available']:
             return None
         from qgis.core import QgsCsException, QgsGeometry
         from .hypsometric_selection import sample_dem_elevation
@@ -1150,9 +1169,10 @@ class HypsometricWidget(QWidget):
         if elevation is None:
             return None
 
-        curve = self.analysis.diagnostics['hypsometric_curve']
-        heights = [-float(value) for value in curve['elevation_m']]
-        fractions = curve['fraction']
+        if data['outlet_reference']:
+            elevation = max(elevation, data['zmin_m'])
+        heights = [-value for value in data['elevations']]
+        fractions = data['fractions']
         left = bisect_left(heights, -elevation)
         if left < len(heights) and heights[left] == -elevation:
             # At the start of a plateau the area excludes cells at the same elevation.
@@ -1313,7 +1333,7 @@ class HypsometricWidget(QWidget):
             self.canvas.place_chart_button()
         else:
             self.export.set_available(data['available'])
-        self.hi_label.setText(_title(data['hi']))
+        self.hi_label.setText(_title(data['hi'], data['approximate']))
         self.status_label.setText('' if data['available'] else data['reason'])
         if self._selected_index is not None:
             self.selection_label.setText(self._selection_summary())

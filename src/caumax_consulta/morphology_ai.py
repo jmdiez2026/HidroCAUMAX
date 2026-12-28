@@ -9,6 +9,7 @@ from qgis.PyQt.QtWidgets import QGroupBox, QLabel, QPlainTextEdit, QVBoxLayout
 
 from . import ai_analysis
 from .ai_analysis import InterpretationRequest, MODEL, _number
+from .basin_morphology import hypsometric_curve
 from .morphology_charts import fmt
 from .morphology_geomorphons import GEOMORPHONS, LANDFORMS, scale_description
 from .pfafstetter import METRICS, MODE
@@ -115,9 +116,13 @@ def summary(d, *, include_selection=True):
                             f' · cauce interior {fmt(r.length_m)} m')
             row(description, i == j)
     elif mode == 'Hipsometría':
-        curve = a.diagnostics.get('hypsometric_curve', {})
+        curve = hypsometric_curve(data, a)
         pairs = list(zip(curve.get('fraction', []), curve.get('elevation_m', [])))
-        lines.append('Integral hipsométrica ' + fmt(_number(a.values.get('hypsometric')), 5))
+        hi = a.values.get('hypsometric')
+        if getattr(data, 'outlet_hypsometry', None) is not None:
+            hi = curve['hi_exact']
+            lines.append(f'La cota del cierre ({fmt(curve["zmin_m"])} m) fija el mínimo de la distribución.')
+        lines.append('Integral hipsométrica ' + fmt(_number(hi), 5))
         if not pairs:
             lines.append('Curva no disponible.')
         else:

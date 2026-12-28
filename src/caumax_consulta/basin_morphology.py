@@ -16,6 +16,7 @@ from .drainage_threshold import drainage_density_threshold, recommended_threshol
 from .flow_animation_data import _band_data, _flow_tree
 from .grid import cell_at_point
 from .morphology_threshold import ThresholdSamples, threshold_result
+from .outlet_hypsometry import OUTLET_HYPSOMETRY, build_outlet_hypsometry
 from .terrain import _dem_halo, _terrain_fields
 from .terrain_surface import surface_window
 
@@ -74,6 +75,25 @@ class Morphology:
     official: object = None
     geomorphons: object = None
     section_statistics: ContinuousStatistics = None
+    outlet_hypsometry: dict = None
+
+
+def hypsometric_curve(data, analysis):
+    adjusted = getattr(data, 'outlet_hypsometry', None)
+    if adjusted is not None:
+        return adjusted['curve']
+    return analysis.diagnostics.get('hypsometric_curve') or {}
+
+
+def hypsometric_statistics(data):
+    field = data.distributions[0]
+    adjusted = getattr(data, 'outlet_hypsometry', None)
+    if adjusted is None:
+        return field.statistics
+    curve = adjusted['curve']
+    p90, p25 = np.interp((.10, .75), curve['fraction'], curve['elevation_m'])
+    return ContinuousStatistics(adjusted['zmean_m'], adjusted['zmedian_m'],
+                                curve['zmin_m'], curve['zmax_m'], float(p25), float(p90))
 
 
 def _rings(geometry):
@@ -180,7 +200,7 @@ def _statistics(values, mass, mean, low, high, *, ordered=False):
 
 
 def _distribution(name, unit, field, valid, weights, cell_area, stride, width=0., *, previous=None,
-                  with_thresholds=False, cancelled=lambda:False):
+                  with_thresholds=False, cancelled=lambda:False, altitude_floor=None):
     if with_thresholds:
         valid = valid & np.isfinite(field)
         if weights is not None:
@@ -188,8 +208,15 @@ def _distribution(name, unit, field, valid, weights, cell_area, stride, width=0.
     values = field[valid]
     if not values.size:
         return None
-    low, high = float(values.min()), float(values.max())
+    if altitude_floor is not None:
+        np.maximum(values, altitude_floor, out=values)
+    low = float(values.min()) if altitude_floor is None else altitude_floor
+    high = float(values.max())
     edges = distribution_edges(low,high,width)
+    if altitude_floor is not None:
+        edges = edges[edges >= altitude_floor]
+        if edges[0] != altitude_floor:
+            edges = np.insert(edges,0,altitude_floor)
     mass = weights[valid] if weights is not None else None
     area = np.histogram(values, bins=edges, weights=mass)[0].astype(float)
     if mass is None:
@@ -199,6 +226,8 @@ def _distribution(name, unit, field, valid, weights, cell_area, stride, width=0.
         valid_area = float(values.size*cell_area if mass is None else mass.sum(dtype=float))
         signature = ThresholdSamples.key(valid,values,mass,cell_area,stride)
     small = field[::stride,::stride]
+    if altitude_floor is not None:
+        small = np.maximum(small, altitude_floor)
     show = valid[::stride,::stride]
     statistics = samples = None
     if (previous is not None and previous.name == name
@@ -341,19 +370,20 @@ def _terrain_window(dem, inside, window, cancelled):
 
 
 def _distributions(halo, inside, valid, grid, weights, stride, widths, cancelled, only=None,
-                   previous=None, with_thresholds=False):
+                   previous=None, with_thresholds=False, altitude_floor=None):
     dx,dy = grid[2:]
     fields = []
-    def include(name,unit,data,selection):
+    def include(name,unit,data,selection,floor=None):
         if only is not None and only != name:
             return
         b._check_cancel(cancelled)
         width = widths.get(name,0.) if widths else 0.
         field = _distribution(name,unit,data,selection,weights,dx*dy,stride,width,
-                              previous=previous,with_thresholds=with_thresholds,cancelled=cancelled)
+                              previous=previous,with_thresholds=with_thresholds,cancelled=cancelled,
+                              altitude_floor=floor)
         if field is not None:
             fields.append(field)
-    include('Altitud','m',halo[1:-1,1:-1],valid)
+    include('Altitud','m',halo[1:-1,1:-1],valid,altitude_floor)
     if only != 'Altitud':
         sums,slopes,_,tri_ok,slope_ok = _terrain_fields(halo,inside,dx,dy,cancelled)
         np.sqrt(sums,out=sums)
@@ -364,23 +394,29 @@ def _distributions(halo, inside, valid, grid, weights, stride, widths, cancelled
 
 
 def reclassify(analysis, dem_path, d8_path, name, width, cancelled=lambda:False, *, previous=None,
-               with_thresholds=False):
+               with_thresholds=False, outlet_adjusted=False):
     """Rebuild classes and reuse optional statistics from the same grid and field."""
     b._check_cancel(cancelled)
     d8 = b._open_raster(d8_path,'direcciones D8')
     dem = b._open_raster(dem_path,'elevaciones')
-    inside,window,weights,_,grid = _grid(d8,dem,analysis,cancelled)
+    inside,window,weights,outlet,grid = _grid(d8,dem,analysis,cancelled)
     halo,valid,stride = _terrain_window(dem,inside,window,cancelled)
+    altitude_floor = _closing_height(halo[1:-1,1:-1],outlet) if outlet_adjusted and name=='Altitud' else None
     fields = _distributions(halo,inside,valid,grid,weights,stride,{name:width},cancelled,only=name,
-                            previous=previous,with_thresholds=with_thresholds)
+                            previous=previous,with_thresholds=with_thresholds,altitude_floor=altitude_floor)
     if not fields:
         raise ValueError(f'No hay datos válidos para {name}.')
     b._check_cancel(cancelled)
     return fields[0]
 
 
+def _closing_height(elevations, outlet):
+    height = float(elevations.flat[outlet])
+    return height if math.isfinite(height) else None
+
+
 def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:False,
-              progress=lambda p:None, widths=None, *, with_thresholds=False):
+              progress=lambda p:None, widths=None, *, with_thresholds=False, outlet_adjusted=False):
     b._check_cancel(cancelled)
     progress(2)
     d8 = b._open_raster(d8_path,'direcciones D8')
@@ -395,6 +431,7 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
         raise ValueError('El umbral de drenaje debe ser positivo.')
     halo,valid,stride = _terrain_window(dem,inside,window,cancelled)
     z = halo[1:-1,1:-1]
+    closing_height = _closing_height(z,outlet) if outlet_adjusted else None
     progress(12)
     def extreme(value):
         # Prefer the nearest valid minimum to the closure on a plateau.
@@ -412,10 +449,21 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
                                      float(section_widths.min()), float(section_widths.max()))
     progress(28)
     fields = _distributions(halo,inside,valid,grid,weights,stride,widths,cancelled,
-                            with_thresholds=with_thresholds)
+                            with_thresholds=with_thresholds,altitude_floor=closing_height)
     heights = fields[0]
-    # Hit testing the hypsometric curve needs the unclassified sampled heights.
-    elevations = heights.samples.grid if heights.samples is not None else z[::stride,::stride].copy()
+    adjusted = None
+    if closing_height is not None:
+        stored = analysis.diagnostics.get(OUTLET_HYPSOMETRY) or {}
+        curve = stored.get('curve', {})
+        if (stored.get('approximate') is False and curve.get('zmin_m') == closing_height
+                and curve.get('area_km2') == area / 1e6):
+            adjusted = stored
+        else:
+            adjusted = build_outlet_hypsometry(z[valid], area / 1e6, closing_height,
+                                               weights[valid] if weights is not None else None)
+        b._check_cancel(cancelled)
+    # Retain physical terrain separately from the reported altitude distributions.
+    elevations = np.where(valid[::stride,::stride],z[::stride,::stride],np.nan)
     del halo,z,valid
     progress(51)
     directions, valid = _band_data(d8.GetRasterBand(1),window)
@@ -426,7 +474,13 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
                                        threshold,stride,cancelled)
     progress(91)
     widest_m = sections[widest][1]
-    relief = float(zmax-zmin)
+    if adjusted is not None:
+        curve = adjusted['curve']
+        relief = curve['zmax_m'] - curve['zmin_m']
+        relief_definition = 'Cota máxima menos cota del cierre'
+    else:
+        relief = float(zmax - zmin)
+        relief_definition = 'Cota máxima menos mínima del terreno'
     length_net = sum(item[2] for item in orders)
     total = sum(item[1] for item in orders)
     ratio = length/widest_m if widest_m else None
@@ -439,10 +493,14 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
             course = tuple((x,y) for x,y,*_ in line.GetPoints())
     chord = math.dist(course[0],course[-1]) if len(course) > 1 else 0
     values = analysis.values
+    melton = relief / math.sqrt(area) if adjusted is not None else values.get('melton')
+    hi = adjusted['curve']['hi_exact'] if adjusted is not None else values.get('hypsometric')
+    hi_definition = ('(Cota media ajustada − cota del cierre) / desnivel desde el cierre'
+                     if adjusted is not None else '(Cota media − mínima) / relieve')
     dims = [
         ('Superficie','km²',area/1e6,'Área de la divisoria activa'),
         ('Perímetro','km',analysis.perimeter_m/1000,'Anillos exteriores e interiores'),
-        ('Longitud desde la cota mínima','m',length,'L · Criterio de HIDRO42173'),
+        ('Longitud desde la cota mínima','m',length,'L · Eje desde la cota mínima del terreno'),
         ('Longitud desde el cierre','m',1000*values['basin_length_km'],'Distancia máxima a la divisoria desde la celda de salida'),
         ('Anchura máxima estimada','m',widest_m,'W · Mayor sección continua muestreada perpendicular a L'),
         ('Anchura media equivalente','m',area/length,'A / L'),
@@ -451,10 +509,10 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
         ('Relación de elongación','',elongation,'Diámetro del círculo de igual área dividido por L'),
         ('Compacidad de Gravelius','',values.get('kc'),'P / (2√(πA))'),
         ('Circularidad','',values.get('ic'),'4πA / P²'),
-        ('Relieve total','m',relief,'Cota máxima menos mínima'),
+        ('Relieve total','m',relief,relief_definition),
         ('Relación de relieve','m/km',1000*relief/length,'Desnivel total / L'),
-        ('Integral hipsométrica','',values.get('hypsometric'),'(Cota media − mínima) / relieve'),
-        ('Rugosidad de Melton','',values.get('melton'),'Desnivel / √A en unidades coherentes'),
+        ('Integral hipsométrica','',hi,hi_definition),
+        ('Rugosidad de Melton','',melton,'Desnivel / √A en unidades coherentes'),
         ('Curso principal','km',main,'Trayectoria D8 más larga hasta el cierre'),
         ('Sinuosidad del curso','',1000*main/chord if chord and main else None,'Recorrido / distancia recta entre sus extremos'),
         ('Longitud de la red D8 local','km',length_net/1000,'Tramos entre centros D8 con aporte superior o igual al umbral'),
@@ -477,4 +535,4 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
     return Morphology((x0,y0-height*dy,x0+width*dx,y0),rings,course,origin,far,high,
                       (analysis.outlet_x,analysis.outlet_y),sections,widest,dims,fields,orders,
                       threshold,connected,area,network,note,terrain,elevations,
-                      section_statistics=section_statistics)
+                      section_statistics=section_statistics, outlet_hypsometry=adjusted)

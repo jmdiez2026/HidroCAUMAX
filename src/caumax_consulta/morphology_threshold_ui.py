@@ -6,7 +6,7 @@ from qgis.core import QgsApplication, QgsTask
 from qgis.PyQt.QtCore import QSignalBlocker, QTimer, Qt
 from qgis.PyQt.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QWidget
 
-from .basin_morphology import threshold_result
+from .basin_morphology import hypsometric_statistics, threshold_result
 from .morphology_charts import fmt
 from .morphology_threshold_views import select_view_threshold, view_threshold_unit
 
@@ -133,7 +133,8 @@ class MorphologyThreshold(QWidget):
             self._value_key = value_key
             minimum = -1e9 if mode in ('Altitud', 'Hipsometría') else 0.
             maximum = 100. if is_view_threshold and unit == '%' else 1e9
-            median = None if is_view_threshold else field.statistics.median
+            statistics = hypsometric_statistics(data) if mode == 'Hipsometría' else getattr(field, 'statistics', None)
+            median = statistics.median if statistics is not None else None
             default = median if median is not None and isfinite(median) else 0.
             with QSignalBlocker(self.spin):
                 self.spin.setRange(minimum, maximum)

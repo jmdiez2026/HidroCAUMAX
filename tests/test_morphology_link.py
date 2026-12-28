@@ -359,7 +359,8 @@ class MorphologyLinkTests(unittest.TestCase):
                 self.wait(d)
                 d.plot_metric.setCurrentText('Área (m²)')
                 self.assertEqual(d.statistics, elevations)
-                self.wait_for_interpretation(d, 'Altitud · Área (m²)', '6 intervalos', 'amplitud 2 m')
+                intervals = '3 intervalos' if d._free_basin else '6 intervalos'
+                self.wait_for_interpretation(d, 'Altitud · Área (m²)', intervals, 'amplitud 2 m')
                 calls = self.ai_request.call_count
                 d.table.selectRow(1)
                 QTest.qWait(650)
@@ -557,8 +558,8 @@ class MorphologyLinkTests(unittest.TestCase):
 
         self.show_map(d, '2d', 'plain')
         d.chart.grab()
-        self.assertEqual(d.field.image[2, 1], 6)
-        QTest.mouseClick(d.chart, Qt.LeftButton, pos=d.chart.hit.points[5].toPoint())
+        self.assertEqual(d.field.image[2, 1], 3)
+        QTest.mouseClick(d.chart, Qt.LeftButton, pos=d.chart.hit.points[2].toPoint())
         assert_linked(2, 1)
         self.assertEqual(map_color(2, 1), yellow)
         self.assertEqual(colors_at(0, 0), other_colors)
@@ -574,8 +575,8 @@ class MorphologyLinkTests(unittest.TestCase):
 
         slider.setValue(100)
         self.wait(d)
-        self.assertEqual(d.selected, 5)
-        self.assertTrue(d.table.item(5, 0).isSelected())
+        self.assertEqual(d.selected, 2)
+        self.assertTrue(d.table.item(2, 0).isSelected())
         self.assertEqual(colors_at(2, 1), original_colors)
         self.assertEqual(colors_at(0, 0), other_colors)
         self.assertEqual(qgis_view(), view)
@@ -661,9 +662,10 @@ class MorphologyLinkTests(unittest.TestCase):
                 self.assertFalse(d.pick.isChecked())
                 self.assertEqual(qgis_view(), original_view)
                 d.chart.grab()
-                QTest.mouseClick(d.chart, Qt.LeftButton, pos=d.chart.hit.points[5].toPoint())
+                last = d.table.rowCount()-1
+                QTest.mouseClick(d.chart, Qt.LeftButton, pos=d.chart.hit.points[last].toPoint())
                 self.wait(d)
-                self.assertEqual(d.selected, 5)
+                self.assertEqual(d.selected, last)
                 self.assertFalse(node.isVisible())
 
                 d.qgis.click()
@@ -672,7 +674,7 @@ class MorphologyLinkTests(unittest.TestCase):
                 self.assertEqual(d.pick.isChecked(), was_picking)
                 self.assertEqual(d.link.layer_id, layer_id)
                 self.assertIs(f.project.mapLayer(layer_id), layer)
-                self.assertIn(d.table.item(5, 0).text(), layer.name())
+                self.assertIn(d.table.item(last, 0).text(), layer.name())
                 self.assertEqual(qgis_view(), original_view)
                 d.close()
                 basin.close()
@@ -721,7 +723,8 @@ class MorphologyLinkTests(unittest.TestCase):
                 self.wait(d)
                 self.click_cell(d, 0, 2)
                 self.wait(d)
-                self.assertEqual(d.selected, 1)
+                low_row, high_row = (0, 2) if d._free_basin else (1, 5)
+                self.assertEqual(d.selected, low_row)
                 d.map.grab()
                 original_terrain = d.data.terrain
                 original_field = d.field
@@ -756,8 +759,8 @@ class MorphologyLinkTests(unittest.TestCase):
                 self.assertEqual(d.statistics, original_statistics)
                 self.assertEqual(d.contours.extent, fine.extent)
                 self.wait_for_interpretation(d, 'MDT visual 5 m', 'Percentil 90')
-                self.assertEqual(d.selected, 1)
-                self.assertEqual(d.table.currentRow(), 1)
+                self.assertEqual(d.selected, low_row)
+                self.assertEqual(d.table.currentRow(), low_row)
                 self.assertEqual(d.link.layer_id, layer.id())
                 self.assertIs(canvas.mapTool(), picker)
                 self.assertEqual(qgis_view(), original_view)
@@ -769,8 +772,8 @@ class MorphologyLinkTests(unittest.TestCase):
                 west, _, _, north = d.data.extent
                 pixel = picker.toCanvasCoordinates(QgsPointXY(west+37.5,north-62.5))
                 QTest.mouseClick(canvas.viewport(), Qt.LeftButton, pos=pixel)
-                self.assertEqual(d.selected, 5)
-                self.assertEqual(d.table.currentRow(), 5)
+                self.assertEqual(d.selected, high_row)
+                self.assertEqual(d.table.currentRow(), high_row)
 
                 checks[25].click()
                 self.wait(d)

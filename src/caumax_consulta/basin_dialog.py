@@ -33,6 +33,7 @@ from .drainage_threshold import manual_step, recommended_threshold
 from .metrics import shape_metrics
 from .morphology_table import (InterpretationDelegate, InterpretationHeader, MorphologyTable,
                                compact_parameter_width, fit_morphology_rows)
+from .outlet_hypsometry import OUTLET_HYPSOMETRY, outlet_elevation, outlet_hypsometry
 from .drainage_panel import DrainageControls, DrainageStatusLabel, suggested_drainage_export_filename
 from .flow_quantiles import is_rational_query, is_free_basin_query
 from .native_decimal import format_decimal
@@ -300,6 +301,7 @@ class BasinDialog(QDialog):
         self._basin_hydrology_loading = False
         self._legacy_area_generation = 0
         self._legacy_area_task = None
+        self._outlet_hypsometry_task = None
         self._density_recovery_task = None
         self._density_edit_pending = False
         self._density_timer = QTimer(self)
@@ -2224,6 +2226,7 @@ class BasinDialog(QDialog):
         self._stop_flow_animation()
         self._cancel_legacy_area_recovery()
         self._cancel_density_recovery()
+        self._cancel_outlet_hypsometry_recovery()
         self._invalidate_po_clip(surface_po)
         self._invalidate_pd_clip()
         self._interpretations_valid = True
@@ -2278,6 +2281,7 @@ class BasinDialog(QDialog):
         self._sync_density_controls()
         for panel in self._morphometry_interpretations:
             panel.reset(None if self._delineation_cleared else self.analysis)
+        self._recover_outlet_hypsometry()
         self._recover_free_drainage_density()
         self._render_interpretations()
         crs = QgsCoordinateReferenceSystem.fromWkt(self.analysis.crs_wkt)
@@ -4804,6 +4808,53 @@ class BasinDialog(QDialog):
             row = next(row for row, metric in enumerate(self._table_metrics) if metric.key == 'drainage_density')
             self.table.item(row, 1).setText('Calculando…')
 
+    def _cancel_outlet_hypsometry_recovery(self):
+        task, self._outlet_hypsometry_task = self._outlet_hypsometry_task, None
+        if task is not None:
+            task.cancel()
+
+    def _recover_outlet_hypsometry(self):
+        if (self._disposed or self.analysis is None or self._delineation_cleared
+                or self._outlet_hypsometry_task is not None or not is_free_basin_query(self.query)):
+            return
+        analysis = self.analysis
+        current = outlet_hypsometry(analysis)
+        if current is not None and not current['approximate']:
+            return
+        dem_path, d8_path = self.query.dem_path, self.query.directions_path
+        if not all(path and (str(path).startswith('/vsi') or Path(path).is_file())
+                   for path in (dem_path, d8_path)):
+            return
+        from .outlet_hypsometry import recover_outlet_hypsometry
+
+        def complete(error, result=None):
+            if self._outlet_hypsometry_task is not task:
+                return
+            self._outlet_hypsometry_task = None
+            if (error is not None or result is None or self._disposed
+                    or self._delineation_cleared or self.analysis is not analysis):
+                return
+            diagnostics = analysis.diagnostics
+            closure = result['curve']['zmin_m']
+            existing = outlet_elevation(diagnostics)
+            if existing is not None and not math.isclose(closure, existing, rel_tol=0, abs_tol=1e-6):
+                return
+            if existing is None:
+                diagnostics['main_outlet_z_m'] = closure
+            diagnostics[OUTLET_HYPSOMETRY] = result
+            self.hypsometry_widget.refresh_distribution()
+            self.hypsometry_interpretation.reset(analysis)
+            self.runoff_interpretation.reset(analysis)
+            self._update_morphometry_values()
+            self._cache_variant_state()
+
+        task = QgsTask.fromFunction('HidroCAUMAX · Hipsometría con referencia al cierre',
+            recover_outlet_hypsometry, on_finished=complete, analysis=analysis,
+            dem_path=dem_path, d8_path=d8_path)
+        self._outlet_hypsometry_task = task
+        if QgsApplication.taskManager().addTask(task) == 0:
+            self._outlet_hypsometry_task = None
+
     def _course_terrain_recovered(self, analysis, metrics, heights):
         if self._disposed or self.analysis is not analysis:
             return
@@ -4811,6 +4862,10 @@ class BasinDialog(QDialog):
         if is_free_basin_query(self.query):
             analysis.diagnostics.update(metrics)
         analysis.diagnostics[PROFILE_HEIGHTS] = heights
+        if is_free_basin_query(self.query):
+            self.hypsometry_widget.refresh_distribution()
+            self.hypsometry_interpretation.reset(analysis)
+            self._recover_outlet_hypsometry()
         self._update_morphometry_values()
         if self.runoff_interpretation is not None:
             self.runoff_interpretation.reset(analysis)
@@ -4823,6 +4878,7 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         self._cancel_density_recovery()
+        self._cancel_outlet_hypsometry_recovery()
         self._delineation_cleared = True
         self._block_storm_inputs()
         self.terrain_raster_panel.clear()
@@ -5210,6 +5266,7 @@ class BasinDialog(QDialog):
         self._stop_flow_animation()
         self._cancel_legacy_area_recovery()
         self._cancel_density_recovery()
+        self._cancel_outlet_hypsometry_recovery()
         self._sync_density_controls()
         self._cancel_clip_edit()
         self._clear_interpretations()
@@ -6427,6 +6484,7 @@ class BasinDialog(QDialog):
             pass
         self._cancel_legacy_area_recovery()
         self._cancel_density_recovery()
+        self._cancel_outlet_hypsometry_recovery()
         self._invalidate_po_clip()
         self._invalidate_pd_clip()
         self.hypsometry_widget.dispose(preserve_generated_files=preserve_generated_files)

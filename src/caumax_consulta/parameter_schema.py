@@ -1,8 +1,8 @@
 """One parameter catalogue for the screen and the PDF."""
-from base64 import b64decode
 from dataclasses import dataclass, replace
 import math
-import struct
+
+from .outlet_hypsometry import outlet_elevation, outlet_hypsometry
 
 
 @dataclass(frozen=True)
@@ -55,8 +55,8 @@ _FREE_DEFINITIONS = {
     'zmin_m': 'Cota del centro de la celda de cierre adoptada como Hmín de cálculo.',
     'relief_m': 'Diferencia entre la cota máxima de la cuenca y la cota del cierre, según el criterio de Basin Relief de HEC-HMS.',
     'melton': 'Melton = H/√A, con el desnivel respecto al cierre en m y el área en m².',
-    'hypsometric': 'HI = (z media − z mínima observada)/(z máxima − z mínima observada). '
-                   'Usa las cotas del MDT dentro de la divisoria.',
+    'hypsometric': 'HI = (z media − Hmín)/(Hmáx − Hmín), con Hmín en el cierre. '
+                   'Las cotas inferiores al cierre se contabilizan en Hmín.',
     'main_course_mean_slope': 'Media aritmética de las pendientes válidas de las celdas del curso. '
                              'En cada celda interior se divide el desnivel entre sus vecinas aguas arriba y abajo '
                              'por la distancia recorrida entre sus centroides siguiendo el cauce D8. '
@@ -102,30 +102,18 @@ FREE_MORPHOLOGY_TABLE_METRICS = tuple(replace(BY_KEY[key], label=label,
 ))
 
 
-def _outlet_elevation(diagnostics):
-    value = diagnostics.get('main_outlet_z_m')
-    if isinstance(value, (int, float)) and math.isfinite(value):
-        return value
-    packed = diagnostics.get('main_course_heights_b64')
-    if isinstance(packed, str):
-        try:
-            # Saved profiles start at the closing cell. Read just that sample.
-            value, = struct.unpack('<d', b64decode(packed[:12], validate=True)[:8])
-        except (ValueError, struct.error):
-            return None
-        if math.isfinite(value):
-            return value
-    return None
-
-
 def free_morphometry_values(analysis):
     values = dict(analysis.values)
     diagnostics = getattr(analysis, 'diagnostics', {}) or {}
-    outlet = _outlet_elevation(diagnostics)
+    outlet = outlet_elevation(diagnostics)
     maximum = values.get('zmax_m')
     relief = (maximum - outlet if outlet is not None and maximum is not None
               and math.isfinite(maximum) and maximum >= outlet else None)
     values.update(zmin_m=outlet, relief_m=relief)
+    adjusted = outlet_hypsometry(analysis)
+    if adjusted is not None:
+        values.update(zmean_m=adjusted['zmean_m'], zmedian_m=adjusted['zmedian_m'],
+                      hypsometric=adjusted['curve']['hi_exact'])
     area = values.get('area_km2')
     values['melton'] = (relief / (1000 * math.sqrt(area))
                         if relief is not None and area is not None and math.isfinite(area) and area > 0
@@ -283,7 +271,7 @@ def interpret_value(key, value, values=None, *, free_basin=False):
             category = 'Distribución intermedia: clase docente «madura» (0,35<HI<0,60)'
         else:
             category = 'Distribución alta: clase docente «joven» (HI>0,60)'
-        bounds = 'las cotas mínima y máxima observadas' if free_basin else 'Hmín y Hmáx'
+        bounds = 'la cota del cierre y Hmáx' if free_basin and values.get('zmin_m') is not None else 'Hmín y Hmáx'
         return category + f'. Cota media al {_short(number * 100)} % del intervalo entre {bounds}.'
     if key == 'tri_m':
         base = f'Contraste local medio (RMS): {_short(number / math.sqrt(8), 2)} m.'

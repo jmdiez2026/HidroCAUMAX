@@ -8,6 +8,7 @@ from qgis.PyQt.QtCore import QBuffer, QIODevice, QSaveFile, QSignalBlocker, QSta
 from qgis.PyQt.QtWidgets import (QButtonGroup, QDialog, QDialogButtonBox, QFileDialog, QLabel,
                                QMessageBox, QProgressDialog, QRadioButton, QVBoxLayout)
 
+from .basin_morphology import hypsometric_curve
 from .chart_workbook import export_workbook
 from .morphology_contours import build_contours
 from .morphology_export_data import workbook_dataset
@@ -53,8 +54,8 @@ def _matching_selection(source, target):
         code = source.data.official.rows[index].code
         return next((row for row, item in enumerate(target.data.official.rows) if item.code == code), -1)
     if mode == 'Hipsometría':
-        old = source.analysis.diagnostics['hypsometric_curve']['elevation_m']
-        new = target.analysis.diagnostics.get('hypsometric_curve', {}).get('elevation_m', ())
+        old = hypsometric_curve(source.data, source.analysis)['elevation_m']
+        new = hypsometric_curve(target.data, target.analysis).get('elevation_m', ())
         return min(range(len(new)), key=lambda row: abs(new[row] - old[index]), default=-1)
     if mode == GEOMORPHONS:
         return index

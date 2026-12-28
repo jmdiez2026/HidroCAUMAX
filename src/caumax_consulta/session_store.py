@@ -23,6 +23,7 @@ from .basin import BasinResult
 from .caumax_bridge import NativeQuery
 from .grid import Cell
 from .metrics import shape_metrics
+from .outlet_hypsometry import OUTLET_HYPSOMETRY, outlet_elevation
 from .parameter_schema import METRICS
 from .terrain import Analysis
 
@@ -1548,6 +1549,8 @@ def _decode_single(document):
     notes = tuple(_text(note, 'observación') for note in data['notes'])
     if 'hypsometric_curve' in diagnostics:
         _hypsometric_curve(diagnostics['hypsometric_curve'], basin, values)
+    if OUTLET_HYPSOMETRY in diagnostics:
+        _outlet_hypsometric_data(diagnostics[OUTLET_HYPSOMETRY], basin, diagnostics)
     main_raw = _binary(data['main_course_wkb'], 'curso principal', MAX_WKB_BYTES)
     grid_raw = _binary(data['grid_wkb'], 'malla', MAX_WKB_BYTES)
     main = _wkb(main_raw, 'curso principal', {2}, budget, allow_empty=True)
@@ -2253,6 +2256,30 @@ def _hypsometric_curve(value, basin, values):
         if not 0 <= hi <= 1 or not 0 <= auc <= 1:
             _fail('curva hipsométrica', 'índices fuera de cero a uno')
         _close(hi, values['hypsometric'], 'HI exacto de curva')
+
+
+def _outlet_hypsometric_data(value, basin, diagnostics):
+    label = 'hipsometría referida al cierre'
+    _keys(value, {'curve', 'zmean_m', 'zmedian_m', 'approximate'}, label)
+    _bool(value['approximate'], 'aproximación hipsométrica')
+    curve = value['curve']
+    if not isinstance(curve, dict) or basin.z_max is None:
+        _fail(label, 'faltan la curva o las cotas del MDT')
+    closure = _float(curve.get('zmin_m'), 'cota hipsométrica del cierre')
+    recorded_closure = outlet_elevation(diagnostics)
+    if recorded_closure is not None:
+        _close(closure, recorded_closure, 'cota hipsométrica del cierre')
+    maximum = max(closure, basin.z_max)
+    mean = _float(value['zmean_m'], 'media hipsométrica del cierre')
+    median = _float(value['zmedian_m'], 'mediana hipsométrica del cierre')
+    if not (closure <= mean <= maximum and closure <= median <= maximum):
+        _fail(label, 'media o mediana fuera del desnivel')
+    original = diagnostics.get('hypsometric_curve') or {}
+    if original and curve.get('valid_count') != original.get('valid_count'):
+        _fail(label, 'el número de cotas válidas difiere del MDT')
+    projected_basin = replace(basin, z_min=closure, z_max=maximum, z_mean=mean)
+    hi = (mean - closure) / (maximum - closure) if maximum > closure else None
+    _hypsometric_curve(curve, projected_basin, {'hypsometric': hi})
 
 
 def _flow_quantiles(value, query, *, free_lookup=False):

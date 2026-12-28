@@ -9,6 +9,7 @@ from qgis.PyQt.QtTest import QTest
 from qgis.core import QgsRectangle
 
 import test_morphology_link as fixture
+from caumax_consulta.morphology_export_data import workbook_dataset
 from caumax_consulta.morphology_geomorphons import GEOMORPHONS, Geomorphons
 
 
@@ -51,6 +52,41 @@ class MorphologyThresholdDialogTests(unittest.TestCase):
         rendered = dialog.map.grab().toImage()
         return rendered.pixelColor(point * rendered.devicePixelRatio())
 
+    def test_hypsometry_uses_closure_in_linked_view_and_workbook(self):
+        dialog = self.free_viewer()
+        basin = self.viewer.fixture.analysis
+        self.assertEqual(dialog.data.elevations.min(), 106.)
+        self.assertEqual({label: value for label, value, _ in dialog.statistics}['Mínimo'], 112.)
+        self.assertTrue(self.threshold_at(dialog, 112.).mask.all())
+        dialog.interval.setValue(5.)
+        self.wait_for(lambda: dialog.field.width == 5., dialog.status.text)
+        self.assertEqual(dialog.field.edges[0], 112.)
+        self.assertTrue(self.threshold_at(dialog, 112.).mask.all())
+        dialog.threshold_filter.check.click()
+
+        dialog.mode.setCurrentText('Hipsometría')
+        stats = {label: value for label, value, _ in dialog.statistics}
+        self.assertEqual(stats['Mínimo'], 112.)
+        self.assertEqual(stats['Mediana'], 112.)
+        self.assertAlmostEqual(stats['Media'], 1024 / 9)
+        last = dialog.table.rowCount() - 1
+        self.assertEqual(dialog.table.item(last, 1).text(), '112')
+        self.assertEqual(dialog.map.row_at_xy(basin.outlet_x - 25, basin.outlet_y + 25, 0), last)
+        dialog.select_row(last)
+        dialog.highlight_transparency.setValue(0)
+        self.assertEqual(self.map_color(dialog, 0, 0), QColor(dialog.highlight_color))
+        overlay = self.threshold_at(dialog, 112.)
+        self.assertTrue(overlay.mask.all())
+        self.assertIn('100 %', dialog.threshold_filter.summary.text())
+
+        dialog.relative.setChecked(True)
+        _, rows, (chart,) = workbook_dataset(dialog)
+        self.assertEqual(rows[-1], (100., 112., 0.))
+        self.assertEqual(chart.y_title, 'Cota relativa (%)')
+        dialog.relative.setChecked(False)
+        _, rows, _ = workbook_dataset(dialog)
+        self.assertEqual(rows[-1], (100., 112., basin.area_m2))
+
     def test_altitude_threshold_for_both_maps_and_qgis_survives_new_intervals(self):
         dialog = self.free_viewer()
         controls = dialog.threshold_filter
@@ -59,21 +95,21 @@ class MorphologyThresholdDialogTests(unittest.TestCase):
         self.assertFalse(controls.spin.isEnabled())
         dialog.table.selectRow(0)
         self.assertEqual(dialog.selected, 0)
-        expected = np.array([[False, False, False], [True, True, True], [True, True, True]])
-        overlay = self.threshold_at(dialog, 111.)
+        expected = np.array([[False, False, False], [False, False, True], [True, True, True]])
+        overlay = self.threshold_at(dialog, 113.)
         self.assertEqual(dialog.selected, -1)
         self.assertEqual(dialog.table.currentRow(), -1)
         self.assertFalse(dialog.table.selectedItems())
         dialog.preview_row(0)
         self.assertIsNone(dialog.hovered)
         np.testing.assert_array_equal(overlay.mask, expected)
-        self.assertIn('0,375 ha', controls.summary.text())
-        self.assertIn('66,67 %', controls.summary.text())
+        self.assertIn('0,25 ha', controls.summary.text())
+        self.assertIn('44,44 %', controls.summary.text())
 
         dialog.interval.setValue(2.)
         self.wait_for(lambda: dialog.field.width == 2. and controls.overlay is not None,
                       lambda: dialog.status.text() + '\n' + controls.summary.text())
-        self.assertEqual(controls.spin.value(), 111.)
+        self.assertEqual(controls.spin.value(), 113.)
         np.testing.assert_array_equal(controls.overlay.mask, expected)
 
         dialog.highlight_transparency.setValue(0)
@@ -89,7 +125,7 @@ class MorphologyThresholdDialogTests(unittest.TestCase):
         self.viewer.wait(dialog)
         self.assertTrue(dialog.link.visible)
         layer = f.project.mapLayer(dialog.link.layer_id)
-        self.assertIn('≥ 111 m', layer.name())
+        self.assertIn('≥ 113 m', layer.name())
         raster = gdal.Open(layer.source())
         west, _, _, north = dialog.data.extent
         x, dx, _, y, _, dy = raster.GetGeoTransform()

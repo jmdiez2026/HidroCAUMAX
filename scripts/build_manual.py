@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.369'
+REVISION = '1.0.370'
 REVIEW_DATE = '28/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -287,7 +287,7 @@ CHAPTERS = [
    ('Sombreado multi-d','Sombreado del MDT con cuatro direcciones de iluminación.'),
  ]),
  ('Hipsometría y curvas de nivel', [
-   ('Curva Hipsométrica', 'La curva relaciona la altitud con el área acumulada por encima de esa cota. En <b>Cuenca delineado</b>, el eje horizontal termina en una división cercana al área total y utiliza hasta dos decimales. El eje vertical conserva las cotas mínima y máxima y aproxima su título a las marcas. <b>Adimensional</b> expresa ambas magnitudes de forma relativa. El índice hipsométrico compara la cota media con el rango altitudinal.'),
+   ('Curva Hipsométrica', 'La curva relaciona cada cota con el área acumulada por encima. En <b>Cuenca delineado</b>, la curva absoluta y la <b>Adimensional</b> toman la cota del cierre como <b>Hmín</b>. Las celdas que quedan por debajo aportan toda su superficie a esa cota. El índice hipsométrico sitúa la cota media entre Hmín y Hmáx. El eje horizontal absoluto usa hasta dos decimales.'),
    ('Interpretación IA', 'Debajo de la gráfica de <b>Cuenca delineado</b> se muestran la media y mediana de altitud, los extremos y los percentiles 90 y 25 del MDT activo. El recuadro explica el desnivel, la integral hipsométrica y el reparto altitudinal. La forma adimensional se interpreta también en la vista con unidades.'),
    ('Resaltado vinculado al pasar el ratón', 'Al abrir <b>Cuenca delineado</b>, el resaltado está apagado. Pulsa una cota de la curva para activarlo. Pasa el puntero por la curva o la cuenca con <b>Desplazar</b> para actualizar el punto y el área amarillos y el tramo violeta. Bajo la curva se leen <b>%Área por encima</b>, <b>Celdas</b> y <b>Abscisado</b>. La vista previa se retira al salir. Otro clic en la curva apaga el resaltado. Se marcan las celdas a esa cota o por debajo. <b>Flujo D8</b> sigue su aporte hasta el cierre.'),
    ('Transparencia y Vista 3D', 'La transparencia aumenta de 0 a 100 % hacia la derecha. En <b>Cuenca delineado</b>, el deslizador y <b>Adimensional</b> siguen a <b>Etiquetas</b>. <b>Vista 3D</b>, dentro de la gráfica, abre Morfología de la cuenca en <b>Hipsometría</b>. Pulsa <b>Ver en QGIS</b> en el visor si quieres mostrar esa capa en el mapa.'),
@@ -896,7 +896,7 @@ ADDITIONS.append(('Morfología avanzada de la cuenca', [
     para('<b>Cuenca delineado</b> enlaza QGIS al abrir. En SNCZI e IC-5.2 pulsa <b>Ver en QGIS</b> y <b>Seleccionar en QGIS</b>. El clic conserva la vista. <b>Esc</b> quita los recuadros y recupera la herramienta anterior.'),
     para('En <b>Geomorphons</b>, compara las diez formas del relieve en ha, m² o porcentaje. El cálculo usa ocho direcciones, un radio de cinco celdas y 1° de planitud.'),
     para('En <b>Pfafstetter · MITECO</b>, <b>Entorno WMS</b> muestra los ríos cercanos. Las geometrías WFS se recortan a la divisoria para medir el tramo interior.'),
-    para('<b>Estadísticos</b> resume media, mediana, mínimo, máximo, P90 y P25. Altitud, pendiente, TRI e hipsometría usan la malla de análisis. Dimensiones resume las anchuras de las secciones.'),
+    para('<b>Estadísticos</b> resume media, mediana, extremos, P90 y P25. En Cuenca delineado, Altitud e Hipsometría usan la cota del cierre como mínimo. Dimensiones resume anchuras.'),
     para('<b>Interpretación IA</b> usa los resultados de la vista. Se actualiza al cambiar los intervalos o el MDT. Pollinations recibe automáticamente un resumen numérico, sin mapas, coordenadas ni archivos.'),
 ]))
 ADDITIONS.append(('Umbrales y exportaciones de morfología', [

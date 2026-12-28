@@ -6,6 +6,7 @@ from qgis.PyQt.QtCore import QPointF, QRectF, Qt, QTimer
 from qgis.PyQt.QtGui import QColor, QImage, QPainter, QTransform
 from qgis.PyQt.QtWidgets import QWidget
 
+from .basin_morphology import hypsometric_curve
 from .map_services import GOOGLE_SERVICE, build_xyz_uri
 from .morphology_background import BACKGROUND_OPTIONS, BackgroundLoader
 from .morphology_buffer import buffer_bounds, visible_extent
@@ -32,7 +33,10 @@ def options(d, preview=False):
     section = selected if mode=='Dimensiones' and selected>=0 else None
     above = None
     if mode=='Hipsometría' and selected>=0:
-        above = d.analysis.diagnostics['hypsometric_curve']['elevation_m'][selected]
+        curve = hypsometric_curve(d.data,d.analysis)
+        above = curve['elevation_m'][selected]
+        if getattr(d.data,'outlet_hypsometry',None) is not None and above == curve['zmin_m']:
+            above = -float('inf')
     return d.field,mode=='Dimensiones',mode==MODE,selected,section,above
 
 
@@ -227,9 +231,12 @@ class BasinMap(QWidget):
             station = ((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy)**.5
             return d.section_row(station)
         elif mode=='Hipsometría':
-            heights = d.analysis.diagnostics.get('hypsometric_curve',{}).get('elevation_m',[])
+            curve = hypsometric_curve(d.data,d.analysis)
+            heights = curve.get('elevation_m',[])
             if len(heights):
                 z = d.data.elevations[int(v*grid.shape[0]),int(u*grid.shape[1])]
+                if getattr(d.data,'outlet_hypsometry',None) is not None and z <= curve['zmin_m']:
+                    return len(heights)-1
                 return min(range(len(heights)),key=lambda i:abs(heights[i]-z))
         else:
             return index

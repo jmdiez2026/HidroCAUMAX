@@ -26,6 +26,8 @@ def _altitudes(analysis, curve):
     values = analysis.values
     result = {key: _number(values.get(metric)) for key, metric in (
         ('media', 'zmean_m'), ('mediana', 'zmedian_m'), ('minimo', 'zmin_m'), ('maximo', 'zmax_m'))}
+    if curve['outlet_reference']:
+        result.update(media=curve['mean_m'], mediana=curve['median_m'])
     result.update(p90=None, p25=None)
     if curve['available']:
         result.update(minimo=curve['zmin_m'], maximo=curve['zmax_m'])
@@ -94,7 +96,7 @@ class HypsometryInterpretation(BasinInterpretationPanel):
         if analysis is None:
             self._set_reading()
             return
-        curve = curve_plot_data(analysis)
+        curve = curve_plot_data(analysis, free_basin=True)
         stats = _altitudes(analysis, curve)
         header = ' · '.join(f'{label} {_altitude(stats[key])}' for key, label in STATISTICS)
         minimum, maximum = stats['minimo'], stats['maximo']
@@ -105,14 +107,17 @@ class HypsometryInterpretation(BasinInterpretationPanel):
             overview.append(f'El rango de elevaciones es de {_altitude(relief)}, '
                             f'de {_altitude(minimum)} a {_altitude(maximum)}.')
         if relief and hi is not None:
-            overview.append(f'La integral hipsométrica es {format_decimal(hi, ".3f")}.')
+            qualifier = ' estimada' if curve['approximate'] else ''
+            overview.append(f'La integral hipsométrica{qualifier} es {format_decimal(hi, ".3f")}.')
+        if curve['outlet_reference']:
+            overview.append('Las cotas inferiores al cierre se contabilizan en la cota del cierre.')
         if stats['p90'] is not None:
             span = stats['p90'] - stats['p25']
             fraction = f', el {fmt(100 * span / relief, 1)} % del desnivel' if relief else ''
             overview.append(f'El intervalo entre los percentiles 25 y 90 abarca {_altitude(span)}{fraction}.')
         before = '\n'.join(filter(None, (header, ' '.join(overview))))
 
-        normalized = curve_plot_data(analysis, dimensionless=True)
+        normalized = curve_plot_data(analysis, dimensionless=True, free_basin=True)
         if not normalized['available']:
             shape = ('El desnivel es cero y la forma adimensional queda indefinida.' if relief == 0 else
                      'La distribución adimensional está pendiente de cálculo.')

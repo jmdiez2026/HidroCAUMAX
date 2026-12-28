@@ -2,7 +2,7 @@
 
 - En **Cuenca delineado**, el cálculo inicial de **JL** y **J10-85** usa las distancias acumuladas de los pasos ortogonales y diagonales del curso principal D8, igual que el perfil longitudinal.
 
-- La tabla de **Morfología** y el informe de **Cuenca delineado** usan la cota del cierre como **Hmín** de cálculo. El desnivel **H** es la cota máxima menos la del cierre, según el criterio de HEC-HMS. La curva y la integral hipsométricas usan las cotas observadas del MDT.
+- La tabla de **Morfología** y el informe de **Cuenca delineado** usan la cota del cierre como **Hmín** de cálculo. El desnivel **H** es la cota máxima menos la del cierre, según el criterio de HEC-HMS. La curva absoluta y adimensional, el índice hipsométrico y los estadísticos de altitud usan también la cota del cierre como Hmín. Las celdas que quedan por debajo aportan toda su superficie a esa cota.
 
 - En **Morfología** de **Cuenca delineado**, **Densidad de Drenaje** muestra el área de inicio de cauce aplicada entre corchetes. El cálculo automático usa la cabecera oficial Pfafstetter cuando hay coincidencia fiable y distingue el umbral con un asterisco. Si falta esa coincidencia se aplica el umbral recomendado. Para fijar el área en m², marca **Umbral de inicio de cauce** bajo la tabla. El proyecto guarda la elección con el MDT activo.
 

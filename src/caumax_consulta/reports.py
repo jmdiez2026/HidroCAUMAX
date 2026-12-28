@@ -273,26 +273,36 @@ def _outlet_snap_report_html(analysis):
     )
 
 
-def _hypsometric_report_html(analysis, state):
+def _hypsometric_report_html(analysis, state, *, free_basin=False):
     from .hypsometry import curve_plot_data, render_hypsometric_png
 
     dimensionless = bool((state or {}).get('hypsometric_dimensionless', False))
-    data = curve_plot_data(analysis, dimensionless)
+    data = curve_plot_data(analysis, dimensionless, free_basin=free_basin)
     mode = 'adimensional' if dimensionless else 'dimensional'
+    index_label = 'HI estimado' if data['approximate'] else 'HI exacto'
     hi = _text('No disponible' if data['hi'] is None else
                f"{data['hi']:.2f}".rstrip('0').rstrip('.').replace('.', ','))
     if not data['available']:
         return ('<h2>Curva hipsométrica</h2><p class="small">Modo ' + mode
-                + '. HI exacto: ' + hi + '. ' + _text(data['reason']) + '</p>')
-    png = render_hypsometric_png(analysis, dimensionless, font_family=_pdf_font_family())
+                + '. ' + index_label + ': ' + hi + '. ' + _text(data['reason']) + '</p>')
+    png = render_hypsometric_png(analysis, dimensionless, font_family=_pdf_font_family(),
+                                free_basin=free_basin)
     source = 'data:image/png;base64,' + base64.b64encode(png).decode('ascii')
     axes = ('Área relativa a/A; altitud relativa (h−Hmín)/(Hmáx−Hmín).'
             if dimensionless else data['x_label'] + '; altitud (m).')
+    reference = (' La cota del cierre fija Hmín. Las cotas inferiores se contabilizan en Hmín.'
+                 if data['outlet_reference'] else '')
+    if data['approximate']:
+        index_basis = 'estimado a partir de los cuantiles guardados'
+    elif data['outlet_reference']:
+        index_basis = 'calculado con la media de todas las cotas válidas'
+    else:
+        index_basis = 'calculado con la media aritmética de todas las cotas válidas'
     return (
         '<h2 style="page-break-before: always;">Curva hipsométrica</h2>'
         '<p align="center"><img src="' + source + '" width="820" height="384"></p>'
-        '<p class="small">Modo ' + mode + '. ' + _text(axes)
-        + ' <b>HI exacto: ' + hi + '</b>, calculado con la media aritmética de todas las cotas válidas. '
+        '<p class="small">Modo ' + mode + '. ' + _text(axes) + reference
+        + ' <b>' + index_label + ': ' + hi + '</b>, ' + index_basis + '. '
         + 'La curva representa ' + str(data['sample_count']) + ' cuantiles de '
         + str(data['valid_count']) + ' cotas válidas; su integral aproximada no sustituye el HI exacto.</p>'
     )
@@ -920,7 +930,7 @@ def build_report_html(analysis, query, smoothing_state=None):
     map_html = _map_report_html(smoothing_state)
     resolution_html = _resolution_report_html(analysis, query, smoothing_state)
     outlet_snap_html = _outlet_snap_report_html(analysis)
-    hypsometric_html = _hypsometric_report_html(analysis, smoothing_state)
+    hypsometric_html = _hypsometric_report_html(analysis, smoothing_state, free_basin=free)
     quantiles_html = '' if rational or free else _flow_quantiles_report_html(smoothing_state)
     basin_hydrology_html = _basin_hydrology_report_html(analysis, smoothing_state)
     longitudinal_html = _longitudinal_coverage_report_html(smoothing_state, analysis)

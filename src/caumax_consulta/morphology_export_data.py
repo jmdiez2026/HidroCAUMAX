@@ -1,4 +1,5 @@
 """Snapshot the active morphology table and link its values to an Excel chart."""
+from .basin_morphology import hypsometric_curve
 from .chart_workbook import Chart, Series
 from .hypsometry import curve_plot_data
 from .morphology_geomorphons import GEOMORPHONS
@@ -30,11 +31,11 @@ def _dimensions(headers, rows, data, metric):
                   (Series('Anchura transversal', column_x, column_y, first_row=first),)),)
 
 
-def _hypsometry(headers, rows, analysis, relative):
-    samples = analysis.diagnostics.get('hypsometric_curve', {})
+def _hypsometry(headers, rows, data, analysis, relative):
+    samples = hypsometric_curve(data, analysis)
     for row, fraction, height in zip(rows, samples.get('fraction', []), samples.get('elevation_m', []), strict=True):
         row[0], row[1] = 100 * float(fraction), float(height)
-    curve = curve_plot_data(analysis, relative)
+    curve = curve_plot_data(analysis, relative, outlet_data=getattr(data, 'outlet_hypsometry', None))
     if not curve['available']:
         return ()
     if relative:
@@ -99,7 +100,7 @@ def workbook_dataset(dialog):
     if mode == 'Dimensiones':
         charts = _dimensions(headers, rows, data, metric)
     elif mode == 'Hipsometría':
-        charts = _hypsometry(headers, rows, dialog.analysis, dialog.relative.isChecked())
+        charts = _hypsometry(headers, rows, data, dialog.analysis, dialog.relative.isChecked())
     elif mode == MODE:
         charts = _official(headers, rows, data, metric)
     else:

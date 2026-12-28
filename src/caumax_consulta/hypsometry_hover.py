@@ -83,9 +83,12 @@ class HypsometryHover(QObject):
                 return
             _, selection, _ = sample
         else:
-            curve = owner.analysis.diagnostics['hypsometric_curve']
+            data = owner.plot_data()
+            if not data['available']:
+                self.clear()
+                return
             fraction = self._cursor
-            selection = float(np.interp(fraction, curve['fraction'], curve['elevation_m'])), fraction
+            selection = float(np.interp(fraction, data['fractions'], data['elevations'])), fraction
         if selection == self.selection:
             return
         self.selection = selection

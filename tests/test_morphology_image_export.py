@@ -27,7 +27,7 @@ class MorphologyImageExportTests(unittest.TestCase):
 
     def test_lossless_view_at_triple_resolution_and_same_image_in_excel(self):
         d = self.dialog
-        self.ui.threshold_at(d, 111.)
+        self.ui.threshold_at(d, 113.)
         d.highlight_transparency.setValue(0)
         expected = QColor(d.highlight_color)
         exporter = MorphologyExport(d)

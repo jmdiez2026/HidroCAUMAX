@@ -8,6 +8,7 @@ import numpy as np
 from qgis.PyQt.QtCore import QPointF, QRectF, Qt
 from qgis.PyQt.QtGui import (QColor, QFont, QImage, QPainter, QPdfWriter, QPen, QPolygonF, QTransform)
 
+from .basin_morphology import hypsometric_curve
 from .hypsometry import curve_plot_data
 from .morphology_geomorphons import GEOMORPHONS, LANDFORMS, LANDFORM_COLORS, scale_description
 from .pfafstetter import MODE, METRICS
@@ -308,7 +309,7 @@ def axis_ticks(low,high,target):
     return ticks,suffix,step
 
 
-def _axes(p,box,x_range,y_range,x_title,y_title,categorical,count):
+def _axes(p,box,x_range,y_range,x_title,y_title,categorical,count,*,label_y_minimum=False):
     left,right = x_range
     bottom,top = y_range
     _font(p,12,True)
@@ -318,7 +319,13 @@ def _axes(p,box,x_range,y_range,x_title,y_title,categorical,count):
     tick_height = metrics.height()
     top_margin = tick_height/2+2
     bottom_margin = tick_height+title_height+8
-    yticks,yunit,ystep = axis_ticks(bottom,top,(box.height()-top_margin-bottom_margin)/(tick_height+4))
+    available_height = box.height()-top_margin-bottom_margin
+    yticks,yunit,ystep = axis_ticks(bottom,top,available_height/(tick_height+4))
+    displayed_y_step = abs(int(yticks[1][1]) - int(yticks[0][1])) if len(yticks) > 1 else 1
+    if label_y_minimum:
+        gap = (top-bottom)*(tick_height+2)/max(1.,available_height)
+        yticks = [(bottom,fmt(bottom))] + [(value,fmt(value)) for value,_ in yticks if value-bottom >= gap]
+        yunit = ''
     y_width = max((metrics.horizontalAdvance(label) for _,label in yticks),default=0)
     rect = box.adjusted(title_height+y_width+12,top_margin,-8,-bottom_margin)
 
@@ -362,7 +369,9 @@ def _axes(p,box,x_range,y_range,x_title,y_title,categorical,count):
             for value,_ in ticks:
                 p.drawLine(QPointF(x(value),rect.bottom()),QPointF(x(value),rect.bottom()+5))
             continue
-        displayed_step = abs(int(ticks[1][1])-int(ticks[0][1])) if len(ticks)>1 else 1
+        displayed_step = displayed_y_step
+        if horizontal:
+            displayed_step = abs(int(ticks[1][1])-int(ticks[0][1])) if len(ticks)>1 else 1
         divisions = 5 if displayed_step%5==0 else 2 if displayed_step%2==0 else 1
         for i in range(math.ceil(low/step*divisions-1e-8),math.floor(high/step*divisions+1e-8)+1):
             value = i*step/divisions
@@ -399,8 +408,10 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
         bars = network or field is not None
         error = 'No hay subcuencas disponibles.' if data.official else 'Abre Pfafstetter para consultar el MITECO.'
         lower = 0.
+        outlet_reference = False
         if mode=='Hipsometría':
-            curve = curve_plot_data(analysis,relative)
+            curve = curve_plot_data(analysis,relative,outlet_data=getattr(data,'outlet_hypsometry',None))
+            outlet_reference = curve['outlet_reference']
             error = curve['reason']
             values = np.asarray(curve['y'])
             xs = np.asarray(curve['x'])
@@ -455,15 +466,16 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
             left,right = left-.5,left+.5
         top = max(values)
         if top <= lower:
-            lower,top = top-.5,top+.5
+            lower,top = (lower if outlet_reference else top-.5),top+.5
         if not bars:
             margin = .04*(top-lower)
             top += margin
-            if mode=='Hipsometría':
+            if mode=='Hipsometría' and not outlet_reference:
                 lower -= margin
         else:
             top += (top-lower)*.04
-        rect,x,y = _axes(p,box,(left,right),(lower,top),x_title,y_title,network or forms,len(values))
+        rect,x,y = _axes(p,box,(left,right),(lower,top),x_title,y_title,network or forms,len(values),
+                        label_y_minimum=outlet_reference)
         marked = set(threshold.indices) if threshold else set()
         if 0 <= selected < len(values):
             marked.add(selected)
@@ -540,7 +552,7 @@ def export_csv(path, data, analysis):
             for i,(name,area) in enumerate(zip(LANDFORMS,forms.area),1):
                 line(i,name,area,100*area/forms.valid_m2 if forms.valid_m2 else None)
         line('Área relativa acumulada por encima','Cota (m)')
-        curve = analysis.diagnostics.get('hypsometric_curve',{})
+        curve = hypsometric_curve(data,analysis)
         for pair in zip(curve.get('fraction',[]),curve.get('elevation_m',[])):
             line(*pair)
         line('Pfafstetter modificado · MITECO','Cuenca principal en el cierre',

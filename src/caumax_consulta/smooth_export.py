@@ -19,7 +19,9 @@ from qgis.core import (
 )
 from qgis.gui import QgsMapCanvas, QgsMapToolPan
 
+from .flow_quantiles import is_free_basin_query
 from .metrics import shape_metrics
+from .parameter_schema import free_morphometry_values
 from .watershed_export import basin_origin, make_layer, write_layer, _check_new_destination, suggested_filename
 
 
@@ -159,7 +161,8 @@ def export_layer(analysis, query, geometry, kind, iterations=0):
     original_perimeter = surface.get('original_perimeter_m', analysis.perimeter_m)
     original_shape = shape_metrics(original_area, original_perimeter)
     output_shape = shape_metrics(geometry.area(), geometry.length())
-    values = getattr(analysis, 'values', {}) or {}
+    values = (free_morphometry_values(analysis) if is_free_basin_query(query)
+              else getattr(analysis, 'values', {}) or {})
     updates = {name: values.get(key) for key, name in _EXTRA_METRICS}
     updates.update({
         'AREA_KM2': geometry.area() / 1e6,

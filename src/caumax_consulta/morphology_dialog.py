@@ -9,7 +9,9 @@ from qgis.PyQt.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QCo
     QPushButton, QSizePolicy, QSlider, QSplitter, QTableWidgetItem, QToolTip,
     QVBoxLayout, QWidget)
 
-from .basin_morphology import calculate, distribution_edges, reclassify
+from .basin_morphology import (
+    calculate, distribution_edges, hypsometric_curve, hypsometric_statistics, reclassify,
+)
 from .contour_levels import suggest_contour_interval
 from .dialog_edge_resize import install_dialog_edge_resize
 from .morphology_ai import MorphologyAI
@@ -38,7 +40,7 @@ _BACKGROUNDS = (('Relieve de la cuenca', 'basin'), ('Relieve de la zona', 'area'
 
 class _Compute(QgsTask):
     def __init__(self, analysis, dem, directions, threshold, callback, widths, variable=None, *,
-                 previous=None, with_thresholds=False):
+                 previous=None, with_thresholds=False, outlet_adjusted=False):
         super().__init__('Morfología de la cuenca',QgsTask.CanCancel)
         self.args = (analysis,dem,directions,threshold)
         self.callback = callback
@@ -46,6 +48,7 @@ class _Compute(QgsTask):
         self.variable = variable
         self.previous = previous
         self.with_thresholds = with_thresholds
+        self.outlet_adjusted = outlet_adjusted
         self.error = ''
         self.result = None
 
@@ -56,10 +59,11 @@ class _Compute(QgsTask):
             elif self.variable:
                 self.result = reclassify(*self.args[:3],self.variable,self.widths[self.variable],
                                          cancelled=self.isCanceled,previous=self.previous,
-                                         with_thresholds=self.with_thresholds)
+                                         with_thresholds=self.with_thresholds,outlet_adjusted=self.outlet_adjusted)
             else:
                 self.result = calculate(*self.args,cancelled=self.isCanceled,progress=self.setProgress,
-                                        widths=self.widths,with_thresholds=self.with_thresholds)
+                                        widths=self.widths,with_thresholds=self.with_thresholds,
+                                        outlet_adjusted=self.outlet_adjusted)
             return not self.isCanceled()
         except Exception as error:
             self.error = str(error)
@@ -1040,7 +1044,7 @@ class MorphologyDialog(QDialog):
         query = self.basin.query
         task = self.task = _Compute(self.analysis,query.dem_path,query.directions_path,
                                     self.threshold.value(),self._completed,self.widths.copy(),
-                                    with_thresholds=self._free_basin)
+                                    with_thresholds=self._free_basin, outlet_adjusted=self._free_basin)
         if not QgsApplication.taskManager().addTask(task):
             self.task = None
             self.status.setText('No se pudo iniciar el cálculo de morfología.')
@@ -1143,7 +1147,8 @@ class MorphologyDialog(QDialog):
         self.status.setText('Recalculando los intervalos sobre la malla original…')
         task = self.task = _Compute(self.analysis,query.dem_path,query.directions_path,
                                     self.data.threshold,self._completed,{field.name:width},field.name,
-                                    previous=field,with_thresholds=self._free_basin)
+                                    previous=field,with_thresholds=self._free_basin,
+                                    outlet_adjusted=self._free_basin)
         if not QgsApplication.taskManager().addTask(task):
             self._completed(task,False)
 
@@ -1190,7 +1195,7 @@ class MorphologyDialog(QDialog):
             unit, factor = ('km', .001) if km else ('m', 1.)
         elif data is not None and mode == 'Hipsometría':
             field = data.distributions[0]
-            values, unit, factor = field.statistics, field.unit, 1.
+            values, unit, factor = hypsometric_statistics(data), field.unit, 1.
             title = 'Estadísticos de altitud'
         elif self.field is not None and mode != GEOMORPHONS:
             values, unit, factor = self.field.statistics, self.field.unit, 1.
@@ -1299,13 +1304,15 @@ class MorphologyDialog(QDialog):
                 self.legend.setText(self.forms_error or 'Calculando formas del relieve sobre el MDT…')
                 self.status.setText(scale_description(self.analysis))
         elif mode=='Hipsometría':
-            curve=self.analysis.diagnostics.get('hypsometric_curve',{})
+            curve=hypsometric_curve(data,self.analysis)
             self._rows(['Superficie superior (%)','Cota (m)'],
                 [(self._table_number(100*x,2),fmt(h,2))
                  for x,h in zip(curve.get('fraction',[]),curve.get('elevation_m',[]))])
             self.legend.setText('Pulsa el mapa, una fila o la curva para marcar el terreno desde esa cota hacia arriba.')
-            self.status.setText('La curva indica qué parte de la superficie válida supera cada cota. '
-                'La opción adimensional normaliza tanto la superficie como el desnivel.')
+            reference = (' La cota del cierre fija el mínimo de la distribución.'
+                         if getattr(data, 'outlet_hypsometry', None) is not None else '')
+            self.status.setText('La curva indica qué parte de la superficie válida se encuentra a partir de cada cota. '
+                'La opción adimensional normaliza tanto la superficie como el desnivel.' + reference)
         else:
             f=self.field
             self._rows(['Intervalo ('+f.unit+')','Área (ha)','% válido'],[
@@ -1320,6 +1327,8 @@ class MorphologyDialog(QDialog):
             definition={'TRI de Riley':'Raíz de la suma de las diferencias cuadráticas con las ocho celdas vecinas.',
                         'Pendiente D8':'Máximo descenso local entre ocho vecinos. Se excluyen depresiones sin descenso.',
                         'Altitud':'Distribución de cotas ponderada por la superficie de cada celda.'}[mode]
+            if mode=='Altitud' and getattr(data,'outlet_hypsometry',None) is not None:
+                definition += ' La cota del cierre fija el mínimo de la distribución.'
             self.status.setText(f'{definition} Media {fmt(f.mean)} {f.unit} · desviación típica {fmt(f.deviation)} {f.unit}'
                                 f' · cobertura válida {fmt(100*f.valid_m2/data.area,2)} %.')
         self._update_statistics()

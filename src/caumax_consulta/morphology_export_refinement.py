@@ -75,7 +75,7 @@ def refine_export(analysis, query, resolution, mode, widths, drainage_threshold,
         _check_cancel(cancelled)
         data = calculate(target, dem, directions, drainage_threshold, cancelled,
                          lambda p: publish(f'Calculando la morfología a {step} m…', 60 + .20 * p),
-                         widths=widths, with_thresholds=True)
+                         widths=widths, with_thresholds=True, outlet_adjusted=True)
         _check_cancel(cancelled)
         if mode == GEOMORPHONS:
             publish('Calculando las formas del relieve…', 81)

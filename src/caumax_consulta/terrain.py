@@ -544,8 +544,18 @@ def analyze_basin(directions_path, dem_path, outlet_x, outlet_y,
             elif candidate <= 0.25:
                 notes.append(f"{label} candidato ≤ 0,25 h: no se presenta como Tc normativo válido; requiere cálculo por tramos de flujo según 5.2-IC, apartado 2.2.2.5.")
         _b._check_cancel(cancelled)
-        return Analysis(result, values, tuple(notes), diagnostics, main_wkb, grid_wkb,
-                        float(outlet_x), float(outlet_y))
+        analysis = Analysis(result, values, tuple(notes), diagnostics, main_wkb, grid_wkb,
+                            float(outlet_x), float(outlet_y))
+        if follow_d8_course:
+            from .outlet_hypsometry import OUTLET_HYPSOMETRY, build_outlet_hypsometry, outlet_hypsometry
+            projection = outlet_hypsometry(analysis)
+            if projection and projection['approximate']:
+                projection = build_outlet_hypsometry(valid_elevations, area / 1e6,
+                                                    diagnostics.get('main_outlet_z_m'), valid_weights)
+            if projection is not None:
+                diagnostics[OUTLET_HYPSOMETRY] = projection
+        _b._check_cancel(cancelled)
+        return analysis
     except RuntimeError as error:
         raise ValueError(f"No se ha podido analizar la cuenca: {error}") from error
     finally:
