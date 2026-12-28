@@ -47,7 +47,7 @@ BY_KEY.update({
     'main_course_relief_slope': Metric('main_course_relief_slope', 'Pendiente media curso principal · J (m/m)', 'm/m', 4,
         'J = H/L. Desnivel máximo de la cuenca (Hmáx − Hmín) dividido por la longitud total del curso principal, ambos en metros.'),
     'drainage_density': Metric('drainage_density', 'Densidad de Drenaje · DD (km/km²)', 'km/km²', 2,
-        'Longitud de la red D8 conectada al cierre (km) dividida por el área activa (km²). Usa el umbral inicial recomendado según el área y la resolución.'),
+        'Longitud de la red D8 conectada al cierre (km) dividida por el área activa (km²). La red se genera con el umbral de área de inicio de cauce aplicado.'),
 })
 _FREE_DEFINITIONS = {
     'main_course_mean_slope': 'Media aritmética de las pendientes válidas de las celdas del curso. '

@@ -8,7 +8,7 @@ from dataclasses import replace
 from copy import deepcopy
 from types import SimpleNamespace
 
-from qgis.PyQt.QtCore import Qt, QTimer, QSettings, QEvent, QPoint, QRect, QSize, pyqtSignal
+from qgis.PyQt.QtCore import Qt, QTimer, QSettings, QEvent, QLocale, QPoint, QRect, QSize, QSignalBlocker, pyqtSignal
 from qgis.PyQt.QtGui import QBrush, QColor, QFont, QFontMetrics, QIcon, QPalette
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox,
@@ -300,6 +300,12 @@ class BasinDialog(QDialog):
         self._legacy_area_generation = 0
         self._legacy_area_task = None
         self._density_recovery_task = None
+        self._density_edit_pending = False
+        self._density_timer = QTimer(self)
+        self._density_timer.setSingleShot(True)
+        self._density_timer.setInterval(300)
+        self._density_timer.timeout.connect(self._apply_density_threshold)
+        self._density_manual = None
         self._clip_edit_task = None
         self._clip_editor = None
         self._retirable_crops = {}
@@ -519,6 +525,30 @@ class BasinDialog(QDialog):
         self.runoff_interpretation = self.hypsometry_interpretation = None
         self._morphometry_interpretations = ()
         if free_basin:
+            density_controls = QHBoxLayout()
+            self._density_manual = QCheckBox('Umbral de inicio de cauce', body)
+            self._density_manual.setToolTip(
+                'Marca la casilla para fijar el área de inicio de cauce en este MDT. '
+                'Al desmarcarla se busca una cabecera Pfafstetter fiable. '
+                'Si no hay coincidencia, se usa el umbral recomendado para la cuenca.')
+            self._density_threshold = QDoubleSpinBox(body)
+            self._density_threshold.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
+            self._density_threshold.setDecimals(4)
+            self._density_threshold.setGroupSeparatorShown(True)
+            self._density_threshold.setKeyboardTracking(False)
+            self._density_threshold.setSuffix(' m²')
+            self._density_threshold.setAccessibleName('Umbral de inicio de cauce en m²')
+            self._density_manual.setEnabled(False)
+            self._density_threshold.setEnabled(False)
+            self._density_manual.toggled.connect(self._density_threshold.setEnabled)
+            self._density_manual.toggled.connect(lambda _: self._density_timer.start())
+            self._density_threshold.valueChanged.connect(lambda _: self._density_timer.start())
+            density_controls.addWidget(self._density_manual)
+            density_controls.addWidget(self._density_threshold)
+            density_source = QLabel('El asterisco indica cabecera Pfafstetter (MITECO).', body)
+            density_source.setWordWrap(True)
+            density_controls.addWidget(density_source, 1)
+            layout.addLayout(density_controls)
             from .basin_runoff_interpretation import BasinRunoffInterpretation
             self.runoff_interpretation = BasinRunoffInterpretation(body)
             layout.addWidget(self.runoff_interpretation)
@@ -2244,6 +2274,7 @@ class BasinDialog(QDialog):
         self._update_context()
         self.progress.hide()
         self._update_morphometry_values()
+        self._sync_density_controls()
         for panel in self._morphometry_interpretations:
             panel.reset(None if self._delineation_cleared else self.analysis)
         self._recover_free_drainage_density()
@@ -2461,6 +2492,10 @@ class BasinDialog(QDialog):
 
     def _suspend_morphometry(self, on):
         self.terrain_raster_panel.suspend(on)
+        if self._density_manual is not None:
+            density_ready = not on and not self._saving_project and not self._delineation_cleared
+            self._density_manual.setEnabled(density_ready)
+            self._density_threshold.setEnabled(density_ready and self._density_manual.isChecked())
         for panel in self._morphometry_interpretations:
             panel.suspend(on)
 
@@ -4650,26 +4685,78 @@ class BasinDialog(QDialog):
             value = morphology_table_value(metric.key, values.get(metric.key),
                                            group_cell_count=free_basin, precision=metric.precision)
             self.table.item(row, 1).setText(value)
-            if metric.key == 'drainage_density':
+            if free_basin and metric.key == 'drainage_density':
                 threshold = self.analysis.diagnostics.get('drainage_density_threshold_m2')
-                detail = (f' Umbral aplicado {format_decimal(threshold / 1e6, ".6g")} km².'
-                          if threshold is not None else '')
+                label, detail = metric.label, ''
+                if (value != 'n.d.' and isinstance(threshold, (int, float))
+                        and math.isfinite(threshold) and threshold > 0):
+                    area = QLocale(QLocale.Spanish, QLocale.Spain).toString(
+                        float(threshold), 'f', QLocale.FloatingPointShortest)
+                    calibrated = self.analysis.diagnostics.get('drainage_density_source') == 'pfafstetter'
+                    mark = '*' if calibrated else ''
+                    label = label.replace(' · ', f' [{area} m²{mark}] · ', 1)
+                    detail = f' Umbral de área de inicio de corrientes aplicado {area} m².'
+                    if calibrated:
+                        detail += ' Calibrado con la cabecera Pfafstetter del MITECO.'
+                detail += ' Puedes cambiarlo en Umbral de inicio de cauce bajo la tabla.'
+                self.table.item(row, 0).setText(label)
                 for column in (0, 1):
                     self.table.item(row, column).setToolTip(metric.definition + detail)
 
     def _cancel_density_recovery(self):
+        self._density_timer.stop()
         task, self._density_recovery_task = self._density_recovery_task, None
+        self._density_edit_pending = False
         if task is not None:
             task.cancel()
 
     def _recover_free_drainage_density(self):
-        analysis = self.analysis
-        if (self._delineation_cleared or not is_free_basin_query(self.query)
-                or 'drainage_density' in analysis.diagnostics):
+        if self._delineation_cleared or not is_free_basin_query(self.query):
             return
+        diagnostics = self.analysis.diagnostics
+        manual_m2 = diagnostics.get('drainage_density_manual_m2')
+        source = diagnostics.get('drainage_density_source')
+        if 'drainage_density' not in diagnostics or (manual_m2 is None and source is None):
+            self._start_drainage_density(manual_m2)
+
+    def _sync_density_controls(self):
+        if self._density_manual is None:
+            return
+        analysis = self.analysis
+        manual_m2 = analysis.diagnostics.get('drainage_density_manual_m2')
+        cell_area = analysis.cell_width * analysis.cell_height
+        applied = analysis.diagnostics.get('drainage_density_threshold_m2')
+        value = applied if applied is not None else recommended_threshold(analysis.area_m2, cell_area)
+        with QSignalBlocker(self._density_manual), QSignalBlocker(self._density_threshold):
+            self._density_manual.setChecked(manual_m2 is not None)
+            self._density_threshold.setRange(min(cell_area, analysis.area_m2), max(analysis.area_m2, value))
+            self._density_threshold.setSingleStep(manual_step(analysis.area_m2, cell_area))
+            self._density_threshold.setValue(value)
+        self._density_threshold.setEnabled(self._density_manual.isEnabled() and manual_m2 is not None)
+
+    def _apply_density_threshold(self):
+        if (self._disposed or self.analysis is None or self._delineation_cleared
+                or self._resolution_pending or self._surface_pending or not self._surface_valid
+                or self._saving_project):
+            return
+        self._cancel_density_recovery()
+        selected = self._density_threshold.value() if self._density_manual.isChecked() else None
+        if selected != self.analysis.diagnostics.get('drainage_density_manual_m2'):
+            self._start_drainage_density(selected, edited=True)
+        else:
+            self._update_morphometry_values()
+            self._sync_density_controls()
+            self._recover_free_drainage_density()
+
+    def _start_drainage_density(self, manual_m2=None, *, edited=False):
+        analysis = self.analysis
         dem_path, d8_path = self.query.dem_path, self.query.directions_path
         if not all(path and (str(path).startswith('/vsi') or Path(path).is_file())
                    for path in (dem_path, d8_path)):
+            if edited:
+                self._sync_density_controls()
+                QMessageBox.warning(self, 'Densidad de drenaje',
+                                    'Esta consulta no tiene un MDT y direcciones D8 disponibles.')
             return
         from .basin_morphology import recover_drainage_density
 
@@ -4678,18 +4765,43 @@ class BasinDialog(QDialog):
                     or self._density_recovery_task is not task):
                 return
             self._density_recovery_task = None
-            if result is None or error is not None:
+            self._density_edit_pending = False
+            if self._density_timer.isActive():
                 return
-            density, threshold = result
-            analysis.diagnostics.update(drainage_density=density, drainage_density_threshold_m2=threshold)
+            if result is None or error is not None:
+                if edited:
+                    self._update_morphometry_values()
+                    self._sync_density_controls()
+                    if error is not None and not isinstance(error, InterruptedError):
+                        QMessageBox.warning(self, 'Densidad de drenaje', str(error))
+                return
+            density, threshold, source = result
+            analysis.diagnostics.update(drainage_density=density, drainage_density_threshold_m2=threshold,
+                                        drainage_density_source=source)
+            if manual_m2 is None:
+                analysis.diagnostics.pop('drainage_density_manual_m2', None)
+            else:
+                analysis.diagnostics['drainage_density_manual_m2'] = threshold
             self._update_morphometry_values()
+            self._sync_density_controls()
             self.runoff_interpretation.reset(analysis)
+            self._cache_variant_state()
 
-        task = QgsTask.fromFunction('HidroCAUMAX · Densidad de drenaje de la cuenca guardada',
-            recover_drainage_density, on_finished=complete, analysis=analysis, dem_path=dem_path, d8_path=d8_path)
+        task = QgsTask.fromFunction('HidroCAUMAX · Calcular densidad de drenaje',
+            recover_drainage_density, on_finished=complete, analysis=analysis,
+            dem_path=dem_path, d8_path=d8_path, manual_m2=manual_m2)
         self._density_recovery_task = task
+        self._density_edit_pending = edited
         if QgsApplication.taskManager().addTask(task) == 0:
             self._density_recovery_task = None
+            self._density_edit_pending = False
+            if edited:
+                self._update_morphometry_values()
+                self._sync_density_controls()
+                QMessageBox.warning(self, 'Densidad de drenaje', 'No se pudo iniciar el cálculo.')
+        elif edited:
+            row = next(row for row, metric in enumerate(self._table_metrics) if metric.key == 'drainage_density')
+            self.table.item(row, 1).setText('Calculando…')
 
     def _course_terrain_recovered(self, analysis, metrics, heights):
         if self._disposed or self.analysis is not analysis:
@@ -5096,6 +5208,8 @@ class BasinDialog(QDialog):
             self._delineation_origin.applied = True
         self._stop_flow_animation()
         self._cancel_legacy_area_recovery()
+        self._cancel_density_recovery()
+        self._sync_density_controls()
         self._cancel_clip_edit()
         self._clear_interpretations()
         if self._base_geometry_wkb is None:
@@ -5831,6 +5945,8 @@ class BasinDialog(QDialog):
 
     def _state_for_output(self):
         self._close_outlet_selection()
+        if self._density_edit_pending or self._density_timer.isActive():
+            raise ValueError('Espera a que termine el cálculo de densidad de drenaje.')
         if self._legacy_area_task is not None:
             raise ValueError(
                 'Espera a que termine la recuperación de las áreas D8 de la consulta '

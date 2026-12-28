@@ -4,7 +4,7 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 [Manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) · [Últimas cinco versiones](CHANGELOG.md) · [Descargas](https://github.com/jmdiez2026/HidroCAUMAX/releases/latest)
 
-<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.367**. -->
+<!-- En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.368**. -->
 
 ## Novedades de la versión 1.0.5
 
@@ -67,7 +67,7 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 - En **Cuenca delineado**, QGIS muestra la divisoria y el curso principal del MDT activo, también al abrir una cuenca guardada. El relieve se consulta en **Vista 3D**. El MDT y el D8 quedan disponibles para el cálculo.
 - Cada delineado finalizado sustituye al anterior. Se retiran sus capas de QGIS y se borran sus archivos de trabajo. Las exportaciones y las fuentes compartidas se conservan. Si un archivo de relieve antiguo está bloqueado al retirar su capa, HidroCAUMAX reintenta borrarlo.
 - Los botones **Nuevo cierre**, **Guardar cierre**, **Guardar divisoria**, **Flujo D8** y **Vista 3D** aparecen en una sola fila. **Resolución MDT** y **Edición de la Divisoria** aparecen sin marcos y sus controles usan la misma tipografía. **Transparencia** regula solo el relleno, que desaparece al 100 %. **Contorno** y **Malla** gobiernan sus líneas y empiezan marcados. **Malla** recuerda su estado por resolución. Las coordenadas se leen después de **Suavizado** en formato **Cierre X831262.50 Y4675487.50 EPSG25830**. **Grado** está debajo de la casilla. A la izquierda, el botón STOP **Cancelar delineado** detiene el cálculo y recupera la última cuenca activa. El área y el perímetro se consultan en **Morfología**. Las casillas muestran la unidad una vez, como en **500x500m**.
-- En **Morfología** de **Cuenca delineado**, la tabla morfométrica presenta 23 parámetros, desde la resolución de celda hasta el TRI. **J** divide el desnivel máximo de la cuenca H por la longitud total del curso principal L, ambos en metros. **JL** y **J10-85** promedian las pendientes por celda del curso completo y de los centros entre el 10 % y el 85 % de L. Cada pendiente interior divide el desnivel entre las celdas vecinas aguas arriba y abajo por la distancia recorrida entre sus centroides siguiendo el cauce D8. **S** promedia las pendientes D8 de la cuenca. **DD** divide la longitud de la red D8 por el área con el umbral inicial recomendado. Las filas compactas muestran cada nombre en una línea. La columna **Parámetro** gana hasta un 10 % de ancho según el espacio disponible. El área (km²), el perímetro (km) y las longitudes L y L10-85 (km) se muestran con cuatro decimales. El número de celdas usa puntos de millar, como 14.957.130. Recorre la tabla con la rueda sin barra vertical. Selecciona celdas y pulsa **Ctrl+C**. El menú del botón derecho permite **Copiar tabla** con encabezados. Debajo, **Interpretación IA** resume la morfometría en un párrafo y termina con los tiempos de concentración disponibles. Emplea coma decimal y se actualiza al cambiar el MDT.
+- En **Morfología** de **Cuenca delineado**, la tabla morfométrica presenta 23 parámetros, desde la resolución de celda hasta el TRI. **J** divide el desnivel máximo de la cuenca H por la longitud total del curso principal L, ambos en metros. **JL** y **J10-85** promedian las pendientes por celda del curso completo y de los centros entre el 10 % y el 85 % de L. Cada pendiente interior divide el desnivel entre las celdas vecinas aguas arriba y abajo por la distancia recorrida entre sus centroides siguiendo el cauce D8. **S** promedia las pendientes D8 de la cuenca. **DD** divide la longitud de la red D8 por el área de la cuenca. El umbral de inicio de corrientes aplicado figura entre corchetes. Marca **Umbral de inicio de cauce** bajo la tabla para fijar el área en m² del MDT activo. La casilla empieza desmarcada y se aplica el umbral automático. El asterisco identifica el umbral obtenido al ajustar la cabecera con la red oficial Pfafstetter del MITECO. Si falta una coincidencia fiable, se aplica el umbral recomendado. Las filas compactas muestran cada nombre en una línea. La columna **Parámetro** gana hasta un 10 % de ancho según el espacio disponible. El área (km²), el perímetro (km) y las longitudes L y L10-85 (km) se muestran con cuatro decimales. El número de celdas usa puntos de millar, como 14.957.130. Recorre la tabla con la rueda sin barra vertical. Selecciona celdas y pulsa **Ctrl+C**. El menú del botón derecho permite **Copiar tabla** con encabezados. Debajo, **Interpretación IA** resume la morfometría en un párrafo y termina con los tiempos de concentración disponibles. Emplea coma decimal y se actualiza al cambiar el MDT.
 - En **Curva Hipsométrica** de **Cuenca delineado**, el campo **Intervalo** tiene un 10 % menos de altura. Al marcar **Curvas de Nivel** se activa **Etiquetas**.
 - En **Curva Hipsométrica** de **Cuenca delineado**, el título se alinea a la izquierda y los controles quedan en una fila. **Vista 3D** abre Morfología de la cuenca en Hipsometría. Al pulsar una cota, se resaltan en violeta el perfil y el curso principal desde el cierre hasta el primer cruce. Bajo la curva se leen el porcentaje de área por encima, las celdas resaltadas y el abscisado.
 - El menú del botón derecho de **Curva Hipsométrica** permite copiar las tablas absoluta y adimensional, copiar la gráfica actual a 2400 px de ancho y exportar un libro con dos hojas y gráficos vinculados.
@@ -182,7 +182,7 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La lectura local de los resultados está disponible sin conexión. Los recuadros de **Interpretación IA** consultan Pollinations con un resumen numérico.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-<!-- La versión v1.0.367 se distribuye -->
+<!-- La versión v1.0.368 se distribuye -->
 El complemento se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
@@ -190,12 +190,12 @@ El complemento se distribuye en el canal **estable** (`experimental=False`). El 
 Si ya usas HidroCAUMAX, pulsa **Actualizar** en su barra de herramientas de QGIS. El complemento oficial CAUMAX se instala y administra por separado.
 
 <!--
-Descargas de la versión **v1.0.367**:
+Descargas de la versión **v1.0.368**:
 -->
 **Descargas para la versión 1.0.5**
 
 - [Instalador de Windows con desinstalador (1.0.292)](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.292/HidroCAUMAX_v1_0_292_Setup.exe).
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.367/HidroCAUMAX_v1_0_367.zip).
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.368/HidroCAUMAX_v1_0_368.zip).
 
 **Instalación y desinstalación en Windows**
 
@@ -281,7 +281,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.367
+python scripts/build_release.py --output dist --tag v1.0.368
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -289,8 +289,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_367.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.367 --reuse-zip dist/HidroCAUMAX_v1_0_367.zip --installer dist/HidroCAUMAX_v1_0_367_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_368.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.368 --reuse-zip dist/HidroCAUMAX_v1_0_368.zip --installer dist/HidroCAUMAX_v1_0_368_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

@@ -57,13 +57,18 @@ class SurfaceTask(QgsTask):
             from .basin_hydrology import basin_raster_mean, po_source_statistics
             from .flow_quantiles import sample_quantiles
             self.publish('Recalculando morfología e hipsometría…', 0)
+            source_kind = getattr(self.query, 'source_kind', '')
+            manual_density = (self.base.diagnostics.get('drainage_density_manual_m2')
+                              if source_kind == 'free_basin' else None)
             analysis = analyze_basin(self.query.directions_path, self.query.dem_path,
                 self.base.outlet_x, self.base.outlet_y, surface_wkb=self.surface_wkb,
                 cancelled=self.isCanceled,
-                allow_different_extents=getattr(self.query, 'source_kind', '') == 'rational',
+                allow_different_extents=source_kind == 'rational',
+                manual_density_threshold=manual_density,
                 progress=self._publish_terrain_progress)
             diagnostics = dict(self.base.diagnostics)
-            for key in ('analysis_surface', 'terrain_valid_area_m2', 'terrain_weighting'):
+            for key in ('analysis_surface', 'terrain_valid_area_m2', 'terrain_weighting',
+                        'drainage_density_source'):
                 diagnostics.pop(key, None)
             diagnostics.update(analysis.diagnostics)
             if self.surface_wkb is not None:

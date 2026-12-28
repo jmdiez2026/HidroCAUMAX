@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Morfología** de **Cuenca delineado**, **Densidad de Drenaje** muestra el área de inicio de cauce aplicada entre corchetes. El cálculo automático usa la cabecera oficial Pfafstetter cuando hay coincidencia fiable y distingue el umbral con un asterisco. Si falta esa coincidencia se aplica el umbral recomendado. Para fijar el área en m², marca **Umbral de inicio de cauce** bajo la tabla. El proyecto guarda la elección con el MDT activo.
+
 - En **Cuenca delineado**, la **Curva Hipsométrica** ajusta el límite horizontal al área real, usa hasta dos decimales y aproxima el título vertical al eje. El punto usa el amarillo del resaltado en QGIS. La selección se resume con **%Área por encima**, **Celdas** y **Abscisado**.
 
 - En **Resolución MDT**, el botón morado **Escena 3D** queda junto a **2x2m**. Al abrir el visor de hipsometría desde la gráfica, **Ver en QGIS** controla si se añade el ráster al mapa.

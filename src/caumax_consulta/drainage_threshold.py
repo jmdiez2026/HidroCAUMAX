@@ -35,6 +35,12 @@ def recommended_threshold(area_m2, cell_area_m2):
     return max(1, math.ceil(proposed / cell)) * cell
 
 
+def drainage_density_threshold(area_m2, cell_area_m2, manual_m2=None):
+    if manual_m2 is None:
+        return recommended_threshold(area_m2, cell_area_m2)
+    return _positive(manual_m2, 'El umbral de inicio de corrientes')
+
+
 def manual_step(area_m2, cell_area_m2):
     """Small proportional arrow adjustment, at least one original DEM cell."""
     area = _positive(area_m2, 'La superficie de cuenca')

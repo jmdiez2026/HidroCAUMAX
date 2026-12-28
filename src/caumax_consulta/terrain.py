@@ -15,7 +15,7 @@ from .course_terrain import PROFILE_HEIGHTS, cell_slopes, mean_slopes
 from osgeo import ogr
 
 from . import basin as _b
-from .drainage_threshold import recommended_threshold
+from .drainage_threshold import drainage_density_threshold
 from .grid import cell_at_point
 from .hypsometry_data import build_hypsometric_curve
 from .metrics import shape_metrics
@@ -133,7 +133,7 @@ def _profile_value(distances, heights, target):
 
 
 def _paths(directions, mask, elevations, outlet_row, outlet_col,
-           transform, cancelled, weights=None, *, basin_area_m2=None):
+           transform, cancelled, weights=None, *, basin_area_m2=None, manual_density_threshold=None):
     """Longest D8 course and its Tc; retain old maximum Tc only as diagnostic."""
     rows, cols = mask.shape
     distances = np.full(mask.shape, -1.0, dtype=np.float64)
@@ -200,7 +200,7 @@ def _paths(directions, mask, elevations, outlet_row, outlet_col,
     # square metres, using exact polygon-intersection weights where given.
     area_m2 = np.zeros(mask.size, dtype=np.float64)
     cell_area_m2 = abs(transform[1] * transform[5] - transform[2] * transform[4])
-    threshold = (recommended_threshold(basin_area_m2, cell_area_m2)
+    threshold = (drainage_density_threshold(basin_area_m2, cell_area_m2, manual_density_threshold)
                  if basin_area_m2 is not None else math.inf)
     drainage_length = 0.
     distances_flat = distances.ravel()
@@ -277,6 +277,9 @@ def _paths(directions, mask, elevations, outlet_row, outlet_col,
     if basin_area_m2 is not None:
         diagnostics['drainage_density'] = float(1000 * drainage_length / basin_area_m2)
         diagnostics['drainage_density_threshold_m2'] = threshold
+        if manual_density_threshold is not None:
+            diagnostics['drainage_density_manual_m2'] = threshold
+            diagnostics['drainage_density_source'] = 'manual'
     if best_start is not None:
         row, col = divmod(best_start, cols)
         diagnostics["max_tc_all_paths_start_x"] = transform[0] + (col + 0.5) * transform[1]
@@ -334,7 +337,7 @@ def _grid_lines(mask, transform, cancelled):
 
 def analyze_basin(directions_path, dem_path, outlet_x, outlet_y,
                   cancelled=lambda: False, progress=lambda n: None, surface_wkb=None,
-                  *, upstream_only=False, allow_different_extents=False):
+                  *, upstream_only=False, allow_different_extents=False, manual_density_threshold=None):
     """Return one delineation with its original-grid terrain characteristics.
 
     Riley TRI and local maximum-descent D8 slope use complete valid 3x3 DEM
@@ -427,7 +430,7 @@ def analyze_basin(directions_path, dem_path, outlet_x, outlet_y,
         main_wkb, main_length, main_slope, tc, tc_length, tc_slope, diagnostics = _paths(
             local_directions, mask, elevations,
             selected.row - window[1], selected.col - window[0], local_transform, cancelled,
-            weights=weights, basin_area_m2=area
+            weights=weights, basin_area_m2=area, manual_density_threshold=manual_density_threshold
         )
         grid_wkb, grid_segments = _grid_lines(mask, local_transform, cancelled)
         tc_candidate = tc

@@ -16,6 +16,7 @@ from .dem_provider import _epsg, _reference, _transform_bounds
 _WFS = 'https://gis.miteco.gob.es/geoserver/agua/wfs'
 _SUBBASINS = 'agua:subcuencas_pfaf_cx'
 _REACHES = 'agua:rios_pfaf_cx'
+_RIVERS = 'agua:rios_comp_pfaf'
 _MAX_FEATURES = 2048
 _MAX_BYTES = 32 * 1024**2
 _MAX_POINTS = 600_000
@@ -75,9 +76,10 @@ def _features(layer, bbox, check):
     return features
 
 
-def _identifiers(props):
+def _identifiers(props, *, complete_river=False):
     sea = props.get('cod_mar')
-    basin, river = props.get('cod_pfafcuen'), props.get('cod_pfafrio')
+    river = props.get('cod_pfafrio')
+    basin = river if complete_river else props.get('cod_pfafcuen')
     if sea not in ('A','M') or not all(isinstance(s,str) and s.isascii() and s.isdigit()
                                       for s in (basin,river)):
         raise ValueError('Faltan códigos Pfafstetter válidos en la respuesta del MITECO.')
@@ -96,11 +98,10 @@ def _parts(geometry, kind):
             yield from _parts(geometry.GetGeometryRef(i), kind)
 
 
-def _clipped(layer, bbox, basin, transform, check):
+def _geometries(layer, bbox, transform, check):
     kind = ogr.wkbPolygon if layer == _SUBBASINS else ogr.wkbLineString
     allowed = (kind, ogr.wkbMultiPolygon if kind == ogr.wkbPolygon else ogr.wkbMultiLineString)
     seen = set()
-    prepared = basin.CreatePreparedGeometry()
     for feature in _features(layer, bbox, check):
         check()
         if (not isinstance(feature,dict) or feature.get('type') != 'Feature'
@@ -108,7 +109,7 @@ def _clipped(layer, bbox, basin, transform, check):
                 or not isinstance(feature.get('geometry'),dict)):
             raise ValueError('La clasificación Pfafstetter contiene una entidad incompleta.')
         props = feature['properties']
-        code, river = _identifiers(props)
+        code, river = _identifiers(props, complete_river=layer == _RIVERS)
         if code in seen:
             raise ValueError(f'El servicio Pfafstetter ha repetido el tramo {code}.')
         seen.add(code)
@@ -120,6 +121,14 @@ def _clipped(layer, bbox, basin, transform, check):
                 or transform is not None and geom.Transform(transform) != ogr.OGRERR_NONE
                 or not geom.IsValid()):
             raise ValueError(f'Geometría Pfafstetter no válida para {code}.')
+        geom.FlattenTo2D()
+        yield code, river, props, geom
+
+
+def _clipped(layer, bbox, basin, transform, check):
+    kind = ogr.wkbPolygon if layer == _SUBBASINS else ogr.wkbLineString
+    prepared = basin.CreatePreparedGeometry()
+    for code, river, props, geom in _geometries(layer, bbox, transform, check):
         if not prepared.Intersects(geom):
             continue
         clipped = geom.Intersection(basin)
@@ -131,16 +140,48 @@ def _clipped(layer, bbox, basin, transform, check):
             yield code, river, props, parts
 
 
-def classify(analysis, cancelled=lambda:False):
-    """Return plain geometries in the metric analysis CRS. Only the envelope leaves QGIS."""
+def _request_check(cancelled):
     deadline = monotonic()+60
-    points = 0
 
     def check():
         if cancelled():
             raise InterruptedError('Consulta Pfafstetter cancelada.')
         if monotonic() > deadline:
             raise ValueError('Se agotó el tiempo de consulta Pfafstetter. Vuelve a intentarlo.')
+    return check
+
+
+def _study_area(analysis, margin=0.):
+    target, source = _reference(analysis.crs_wkt,metric=True), _epsg(25830)
+    basin = ogr.CreateGeometryFromWkb(bytes(analysis.geometry_wkb))
+    if (basin is None or basin.IsEmpty() or not basin.IsValid()
+            or ogr.GT_Flatten(basin.GetGeometryType()) not in (ogr.wkbPolygon,ogr.wkbMultiPolygon)):
+        raise ValueError('La divisoria activa no es un polígono válido.')
+    left,right,bottom,top = basin.GetEnvelope()
+    bounds = _transform_bounds((left-margin,bottom-margin,right+margin,top+margin),target,source)
+    bbox = ','.join(map(str,bounds))+',EPSG:25830'
+    transform = None if source.IsSame(target) else osr.CoordinateTransformation(source,target)
+    return basin, bbox, transform
+
+
+def complete_rivers(analysis, margin, cancelled):
+    """Read full, uncut MITECO river features near the active basin."""
+    check = _request_check(cancelled)
+    check()
+    _, bbox, transform = _study_area(analysis, margin)
+    points = 0
+    for code, _, _, geometry in _geometries(_RIVERS, bbox, transform, check):
+        points += sum(line.GetPointCount() for line in _parts(geometry, ogr.wkbLineString))
+        if points > _MAX_POINTS:
+            raise ValueError('La red Pfafstetter es demasiado extensa.')
+        yield code, bytes(geometry.ExportToWkb())
+    check()
+
+
+def classify(analysis, cancelled=lambda:False):
+    """Return plain geometries in the metric analysis CRS. Only the envelope leaves QGIS."""
+    check = _request_check(cancelled)
+    points = 0
 
     def coordinates(line):
         nonlocal points
@@ -150,15 +191,7 @@ def classify(analysis, cancelled=lambda:False):
         return tuple(line.GetPoints())
 
     check()
-    target, source = _reference(analysis.crs_wkt,metric=True), _epsg(25830)
-    basin = ogr.CreateGeometryFromWkb(bytes(analysis.geometry_wkb))
-    if (basin is None or basin.IsEmpty() or not basin.IsValid()
-            or ogr.GT_Flatten(basin.GetGeometryType()) not in (ogr.wkbPolygon,ogr.wkbMultiPolygon)):
-        raise ValueError('La divisoria activa no es un polígono válido.')
-    left,right,bottom,top = basin.GetEnvelope()
-    bounds = _transform_bounds((left,bottom,right,top),target,source)
-    bbox = ','.join(map(str,bounds))+',EPSG:25830'
-    transform = None if source.IsSame(target) else osr.CoordinateTransformation(source,target)
+    basin, bbox, transform = _study_area(analysis)
     outlet = ogr.Geometry(ogr.wkbPoint)
     outlet.AddPoint_2D(analysis.outlet_x,analysis.outlet_y)
     records = {}

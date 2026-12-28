@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.367'
+REVISION = '1.0.368'
 REVIEW_DATE = '28/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -860,14 +860,17 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('En <b>MDT de base</b>, <b>Cuencas pequeñas, a partir de MDT05</b> calcula el D8 con cotas nativas de 5 m. Pulsa <b>i</b> para comparar métodos en la guía compacta.'),
     para('QGIS muestra la divisoria y el curso principal del MDT activo, también al reabrir una cuenca antigua. El complemento retira el relieve heredado y reintenta borrar sus archivos bloqueados.'),
 ]))
-closing_analysis_notes = [
-    para('Usa la rueda para recorrer la tabla y <b>Ctrl+C</b> para copiar la selección. En el menú derecho, <b>Copiar tabla</b> incluye encabezados. <b>Interpretación IA</b> termina con los Tc.'),
-    para('<b>Rásteres Morfología y Drenaje</b> y su resumen quedan bajo el perfil. Pasa el ratón o pulsa una celda visible para leer su valor. <b>Esc</b> cierra el recuadro.'),
-    para('<b>Nuevo cierre</b> retira el delineado, abre el selector y conserva las exportaciones y capas compartidas. El botón morado <b>Escena 3D</b> queda junto a <b>2x2m</b>.'),
-    para('<b>Método racional</b> se habilita en la red negra CAUMAX (10–50 km²) con área inferior a 50 km². En la red violeta (>50 km²), <b>Capas de máximos</b> abre el SNCZI y el perfil del cauce. Fuera de la red, ambos botones quedan desactivados.'),
-]
+closing_analysis_note_style = ParagraphStyle(
+    'closing-analysis-note', parent=styles['body'], fontSize=10.4, leading=14, spaceAfter=6)
+closing_analysis_notes = [para(text, closing_analysis_note_style) for text in (
+    'Recorre la tabla con la rueda. <b>Ctrl+C</b> copia la selección y <b>Copiar tabla</b> incluye encabezados. <b>Interpretación IA</b> termina con los Tc.',
+    'Marca <b>Umbral de inicio de cauce</b> para fijar el área en m² del MDT activo. El cálculo automático usa la cabecera Pfafstetter del MITECO (*) si coincide. En otro caso aplica el umbral recomendado.',
+    'Bajo el perfil, <b>Rásteres Morfología y Drenaje</b> muestra su resumen. Pasa el ratón o pulsa una celda para leer su valor. <b>Esc</b> cierra el recuadro.',
+    '<b>Nuevo cierre</b> retira el delineado y abre el selector. Conserva exportaciones y capas compartidas. <b>Escena 3D</b> está junto a <b>2x2m</b>.',
+    'En la red negra (10–50 km²), <b>Método racional</b> se habilita con menos de 50 km² delineados. <b>Capas de máximos</b> abre SNCZI y perfil en la red violeta (>50 km²). Fuera de la red, ambos quedan desactivados.',
+)]
 closing_analysis_view = Table([[
-    Image(str(FIGURES / 'caudal-cierre-libre.png'), width=245, height=245 * 1080 / 740),
+    Image(str(FIGURES / 'caudal-cierre-libre.png'), width=230, height=230 * 1080 / 740),
     closing_analysis_notes,
 ]], colWidths=(254, 229))
 closing_analysis_view.setStyle(TableStyle([
@@ -876,7 +879,7 @@ closing_analysis_view.setStyle(TableStyle([
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('<b>Resolución MDT</b> recalcula la divisoria y el curso principal. <b>Edición de la Divisoria</b> usa la misma tipografía y adapta sus filas al ancho. <b>Contorno</b> y <b>Malla</b> empiezan marcados. Al 100 %, <b>Transparencia</b> oculta el relleno. El cierre y su EPSG siguen a <b>Suavizado</b>, con <b>Grado</b> debajo. <b>Cancelar delineado</b> recupera el MDT anterior. <b>Morfología de la cuenca Avanzada</b> abre el visor.'),
-    para('La tabla morfométrica de <b>Morfología</b> reúne 23 parámetros. El área (km²), el perímetro (km) y las longitudes L y L10-85 (km) se muestran con cuatro decimales. <b>J</b> divide el desnivel máximo H por la longitud total L, ambos en metros. <b>JL</b> y <b>J10-85</b> promedian pendientes locales del curso completo y central. <b>S</b> promedia los máximos descensos D8 de la cuenca en %. <b>DD</b> divide la longitud de la red por el área con el umbral inicial recomendado.'),
+    para('La tabla de <b>Morfología</b> reúne 23 parámetros. El área (km²), el perímetro y las longitudes L y L10-85 (km) tienen cuatro decimales. <b>J</b> es H/L, en m/m. <b>JL</b> y <b>J10-85</b> promedian las pendientes del cauce completo y central. <b>S</b> promedia los máximos descensos D8 en %. <b>Densidad de Drenaje</b> divide la longitud de red por el área y muestra el umbral aplicado entre corchetes.'),
     closing_analysis_view,
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),

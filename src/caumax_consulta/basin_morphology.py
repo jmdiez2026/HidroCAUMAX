@@ -12,7 +12,7 @@ from osgeo import ogr
 
 from . import basin as b
 from .dem_provider import _reference
-from .drainage_threshold import recommended_threshold
+from .drainage_threshold import drainage_density_threshold, recommended_threshold
 from .flow_animation_data import _band_data, _flow_tree
 from .grid import cell_at_point
 from .morphology_threshold import ThresholdSamples, threshold_result
@@ -305,21 +305,30 @@ def _grid(d8, dem, analysis, cancelled):
     return (mask!=0),window,weights,(cell.row-row)*width+cell.col-col,(x0+col*dx,y0+row*sy,dx,-sy)
 
 
-def recover_drainage_density(task, analysis, dem_path, d8_path):
-    """Use the original local D8 grid to backfill a saved study's density."""
+def recover_drainage_density(task, analysis, dem_path, d8_path, manual_m2=None):
+    """Recalculate density from the original D8 grid and the active divisoria."""
     cancelled = task.isCanceled
     d8 = b._open_raster(d8_path, 'direcciones D8')
     dem = b._open_raster(dem_path, 'elevaciones')
-    inside, window, weights, outlet, (_, _, dx, dy) = _grid(d8, dem, analysis, cancelled)
+    inside, window, weights, outlet, grid = _grid(d8, dem, analysis, cancelled)
+    _, _, dx, dy = grid
     directions, valid = _band_data(d8.GetRasterBand(1), window)
     downstream, skips, distances, levels = _flow_tree(directions, valid & inside, outlet, dx, dy, cancelled)
     del skips
-    threshold = recommended_threshold(analysis.area_m2, dx * dy)
+    threshold = drainage_density_threshold(analysis.area_m2, dx * dy, manual_m2)
     mass = _network_mass(downstream, levels, weights, dx * dy, cancelled)
+    source = 'manual'
+    if manual_m2 is None:
+        from .pfafstetter_threshold import pfafstetter_threshold
+        official = pfafstetter_threshold(analysis, grid, mass.reshape(inside.shape), cancelled)
+        if official is None:
+            source = 'recommended'
+        else:
+            threshold, source = official, 'pfafstetter'
     nodes = np.flatnonzero(mass >= threshold - 1.e-8)
     length = np.sum(distances[nodes] - distances[downstream[nodes]], dtype=np.float64)
     b._check_cancel(cancelled)
-    return float(1000 * length / analysis.area_m2), threshold
+    return float(1000 * length / analysis.area_m2), threshold, source
 
 
 def _terrain_window(dem, inside, window, cancelled):

@@ -29,6 +29,9 @@ class FreeBasinChain(unittest.TestCase):
         cls.app.initQgis()
 
     def setUp(self):
+        calibration = patch('caumax_consulta.pfafstetter_threshold.pfafstetter_threshold', return_value=None)
+        self.density_calibration = calibration.start()
+        self.addCleanup(calibration.stop)
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)
@@ -229,10 +232,82 @@ class FreeBasinChain(unittest.TestCase):
                 (8, 'Pendiente media curso principal · J (m/m)', 'main_course_relief_slope', j),
                 (9, 'Pendiente promedio del curso principal D8 · JL (m/m)', 'main_course_mean_slope', jl),
                 (11, 'Pendiente promedio curso principal D8 · J10-85 (m/m)', 'main_course_mean_slope_10_85', central_jl),
-                (19, 'Densidad de Drenaje · DD (km/km²)', 'drainage_density', density),
+                (19, 'Densidad de Drenaje [5.000 m²] · DD (km/km²)', 'drainage_density', density),
                 (20, 'Pendiente media de la cuenca [D8] · S (%)', 'slope_d8_pct', numeric['slope_d8_pct'])):
             self.assertEqual(dialog.table.item(index, 0).text(), name)
             self.assertEqual(dialog.table.item(index, 1).text(), morphology_table_value(key, value))
+        diagnostic.pop('drainage_density_threshold_m2')
+        dialog._update_morphometry_values()
+        self.assertEqual(dialog.table.item(19, 0).text(), 'Densidad de Drenaje · DD (km/km²)')
+        self.assertEqual(dialog.table.item(19, 1).text(), morphology_table_value('drainage_density', density))
+
+    def test_density_threshold_edit_updates_the_active_grid_and_survives_round_trip(self):
+        plugin, window, held = self._free_analysis_plugin()
+        self.addCleanup(lambda: self.project.removeMapLayers(list(set(self.project.mapLayers()) - held)))
+        self.addCleanup(window.close)
+        self.addCleanup(plugin._close_dialogs)
+        self.density_calibration.return_value = 17500.
+        dialog = plugin._free_basin_ready(free_basin_products.build_layers(self.source, self.directory))
+        self._wait(dialog)
+
+        def wait_density():
+            for _ in range(200):
+                if not dialog._density_timer.isActive() and dialog._density_recovery_task is None:
+                    break
+                QTest.qWait(20)
+            self.assertFalse(dialog._density_timer.isActive())
+            self.assertIsNone(dialog._density_recovery_task)
+
+        wait_density()
+        auto_density = dialog.analysis.diagnostics['drainage_density']
+        self.assertIn('[17.500 m²*]', dialog.table.item(19, 0).text())
+        self.density_calibration.reset_mock()
+
+        def choose(manual_area, *, automatic_before):
+            check, threshold = dialog._density_manual, dialog._density_threshold
+            self.assertEqual(check.text(), 'Umbral de inicio de cauce')
+            self.assertEqual(check.isChecked(), not automatic_before)
+            self.assertEqual(threshold.isEnabled(), not automatic_before)
+            self.assertTrue(check.isEnabled())
+            check.click()
+            if manual_area is not None:
+                threshold.setValue(manual_area)
+            wait_density()
+
+        choose(35000., automatic_before=True)
+        manual_density = dialog.analysis.diagnostics['drainage_density']
+        self.assertLess(manual_density, auto_density)
+        self.assertIn('[35.000 m²]', dialog.table.item(19, 0).text())
+        self.density_calibration.assert_not_called()
+        self.density_calibration.return_value = None
+        with patch.object(free_basin, 'build_free_basin', return_value=self.grid(5)):
+            dialog.resolution_checkboxes['5'].click()
+            self._wait(dialog)
+            wait_density()
+            self.assertEqual(dialog.analysis.cell_width, 5.)
+            self.assertNotIn('drainage_density_manual_m2', dialog.analysis.diagnostics)
+            self.assertIn('[200 m²]', dialog.table.item(19, 0).text())
+            dialog.resolution_checkboxes['25'].click()
+            self._wait(dialog)
+        self.assertEqual(dialog.analysis.diagnostics['drainage_density'], manual_density)
+        self.assertIn('[35.000 m²]', dialog.table.item(19, 0).text())
+
+        dialog.smooth_check.setChecked(True)
+        self._wait(dialog)
+        self.assertEqual(dialog.analysis.diagnostics['drainage_density_threshold_m2'], 35000.)
+        path = dialog.save_project(self.directory / 'densidad.hidrocuenca')
+        plugin._close_dialogs()
+        self.project.removeMapLayers(list(set(self.project.mapLayers()) - held))
+        project = unpack_project(path)
+        dialog = open_native_session(plugin, project.saved, project=project)
+        self._wait(dialog)
+        self.assertEqual(dialog.analysis.diagnostics['drainage_density_manual_m2'], 35000.)
+        self.assertIn('[35.000 m²]', dialog.table.item(19, 0).text())
+        self.assertEqual(dialog.analysis.diagnostics['drainage_density_source'], 'manual')
+        choose(None, automatic_before=False)
+        self.assertNotIn('drainage_density_manual_m2', dialog.analysis.diagnostics)
+        self.assertIn('[5.000 m²]', dialog.table.item(19, 0).text())
+        self.assertEqual(dialog.analysis.diagnostics['drainage_density_source'], 'recommended')
 
     def test_fill_transparency_and_boundary_controls_are_independent_after_reopening(self):
         from caumax_consulta.boundary_layers import OWNER_PROPERTY
@@ -415,7 +490,11 @@ class FreeBasinChain(unittest.TestCase):
         interpretation = dialog.runoff_interpretation
         layout = dialog.table.parentWidget().layout()
         self.assertEqual(interpretation.title(), 'Interpretación IA')
-        self.assertIs(layout.itemAt(layout.indexOf(dialog.table) + 1).widget(), interpretation)
+        table_position = layout.indexOf(dialog.table)
+        controls = layout.itemAt(table_position + 1).layout()
+        self.assertIs(controls.itemAt(0).widget(), dialog._density_manual)
+        self.assertIs(controls.itemAt(1).widget(), dialog._density_threshold)
+        self.assertIs(layout.itemAt(table_position + 2).widget(), interpretation)
         hypsometry = dialog.hypsometry_interpretation
         self.assertEqual(hypsometry.title(), 'Interpretación IA')
         self.assertIs(layout.itemAt(layout.indexOf(dialog.hypsometry_widget) + 1).widget(), hypsometry)
