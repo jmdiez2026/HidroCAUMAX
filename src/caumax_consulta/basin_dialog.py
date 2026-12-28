@@ -881,7 +881,7 @@ class BasinDialog(QDialog):
         resolution_actions.setContentsMargins(0, 0, 0, 0)
         resolution_actions.setHorizontalSpacing(3)
         resolution_actions.setVerticalSpacing(3)
-        self.view3d_button = QPushButton('Vista 3D', resolution_group)
+        self.view3d_button = QPushButton('Escena 3D' if free_basin else 'Vista 3D', resolution_group)
         self.view3d_button.setObjectName('HidroCAUMAXVista3D')
         self.view3d_button.setAutoDefault(False)
         self.view3d_button.setStyleSheet(TERRAIN_ACTION_STYLE)
@@ -957,13 +957,20 @@ class BasinDialog(QDialog):
         if free_basin:
             self._resolution_action_buttons = (
                 self.new_selection_button, self.export_closure_button, self.export_button,
-                self.flow_animation_button, self.view3d_button)
+                self.flow_animation_button)
         else:
             self._resolution_action_buttons = (self.view3d_button, *(button for button, _ in styles))
         for button, icon_name in styles:
             style_resolution_action(button, icon_name)
         self.view3d_button.setFont(self.new_selection_button.font())
         self.view3d_button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
+        self._resolution_view3d_controls = None
+        if free_basin:
+            self._resolution_view3d_controls = QWidget(self._resolution_checks_widget)
+            view3d_controls = QHBoxLayout(self._resolution_view3d_controls)
+            view3d_controls.setContentsMargins(0, 0, 0, 0)
+            view3d_controls.setSpacing(self._resolution_checks_layout.horizontalSpacing())
+            view3d_controls.addWidget(self.view3d_button)
         self._resolution_actions_layout = resolution_actions
         self._resolution_actions_scroll = None
         self._resolution_action_columns = len(self._resolution_action_buttons)
@@ -4174,11 +4181,15 @@ class BasinDialog(QDialog):
             if not self._saving_project and not self._resolution_pending and not self._basin_hydrology_busy():
                 self.save_project_button.setEnabled(self.analysis is not None)
         while self._resolution_checks_layout.count():
-            item = self._resolution_checks_layout.takeAt(0)
-            box = item.widget()
-            if box is not None and box is not self._resolution_grid_control:
-                self._resolution_buttons.removeButton(box)
-                box.deleteLater()
+            self._resolution_checks_layout.takeAt(0)
+        view3d_controls = self._resolution_view3d_controls
+        previous_mdt2 = self.resolution_checkboxes.get('2')
+        if view3d_controls is not None and previous_mdt2 is not None:
+            view3d_controls.layout().removeWidget(previous_mdt2)
+        for box in self.resolution_checkboxes.values():
+            self._resolution_buttons.removeButton(box)
+            box.hide()
+            box.deleteLater()
         self.resolution_checkboxes = {}
         self._resolution_layout_columns = None
         free_basin = is_free_basin_query(self.query)
@@ -4200,6 +4211,8 @@ class BasinDialog(QDialog):
             box.setChecked(key == self._active_resolution_key)
             box.clicked.connect(lambda checked=False, key=key: self._select_resolution(key))
             self.resolution_checkboxes[key] = box
+            if view3d_controls is not None and key == '2':
+                view3d_controls.layout().insertWidget(0, box)
         self._refresh_mdt2_choice()
         self._layout_resolution_options()
         self._refresh_outlet_button()
@@ -4264,6 +4277,12 @@ class BasinDialog(QDialog):
         controls = list(self.resolution_checkboxes.values())
         if self._resolution_grid_control is not None:
             controls.insert(0, self._resolution_grid_control)
+        if self._resolution_view3d_controls is not None:
+            mdt2 = self.resolution_checkboxes.get('2')
+            if mdt2 is None:
+                controls.append(self._resolution_view3d_controls)
+            else:
+                controls[controls.index(mdt2)] = self._resolution_view3d_controls
         if not controls:
             return
         columns = len(controls)
@@ -4283,9 +4302,12 @@ class BasinDialog(QDialog):
         for column in range(max(len(controls), self._resolution_checks_layout.columnCount())):
             self._resolution_checks_layout.setColumnStretch(column,0)
             self._resolution_checks_layout.setColumnMinimumWidth(column,0)
+        alignment = Qt.AlignLeft
+        if self._resolution_view3d_controls is not None:
+            alignment |= Qt.AlignVCenter
         for index, control in enumerate(controls):
             self._resolution_checks_layout.addWidget(
-                control, index // columns, index % columns, Qt.AlignLeft)
+                control, index // columns, index % columns, alignment)
         self._resolution_checks_layout.setColumnStretch(columns, 1)
         self._resolution_layout_columns = columns
 
@@ -4498,6 +4520,8 @@ class BasinDialog(QDialog):
             self._morphology_dialog = MorphologyDialog(self)
         if hypsometry:
             self._morphology_dialog.show_hypsometry()
+        else:
+            self._morphology_dialog.prepare_general_open()
         self._morphology_dialog.show()
         self._morphology_dialog.raise_()
         self._morphology_dialog.sync()

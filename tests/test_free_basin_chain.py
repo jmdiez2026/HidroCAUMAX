@@ -319,6 +319,7 @@ class FreeBasinChain(unittest.TestCase):
         self.addCleanup(plugin._close_dialogs)
         dialog = plugin._free_basin_ready(free_basin_products.build_layers(self.source, self.directory))
         self._wait(dialog)
+        layer_ids = set(self.project.mapLayers())
         button = dialog.hypsometry_widget.view_3d_button
         self.assertTrue(button.isEnabled())
         button.click()
@@ -331,6 +332,8 @@ class FreeBasinChain(unittest.TestCase):
         self.assertIsNotNone(advanced.data, advanced.status.text())
         self.assertEqual(advanced.mode.currentText(), 'Hipsometría')
         self.assertEqual(advanced.view.currentData(), '3d')
+        self.assertIsNone(advanced.link)
+        self.assertEqual(set(self.project.mapLayers()), layer_ids)
 
         advanced.mode.setCurrentText('Altitud')
         advanced.view.setCurrentIndex(0)
@@ -339,6 +342,72 @@ class FreeBasinChain(unittest.TestCase):
         self.assertIs(dialog._morphology_dialog, advanced)
         self.assertEqual(advanced.mode.currentText(), 'Hipsometría')
         self.assertEqual(advanced.view.currentData(), '3d')
+        self.assertEqual(set(self.project.mapLayers()), layer_ids)
+
+        # The general advanced entry still links the viewer. Changing the
+        # displayed analysis within that viewer updates its automatic layer.
+        advanced.hide()
+        dialog.morphology_button.click()
+        link = advanced.link
+        self.assertIsNotNone(link)
+        layer = self.project.mapLayer(link.layer_id)
+        self.addCleanup(lambda: self.project.removeMapLayer(link.layer_id))
+        self.assertTrue(link.visible)
+        for mode in ('Altitud', 'Hipsometría'):
+            advanced.mode.setCurrentText(mode)
+            name = 'Morfología · ' + mode
+            for _ in range(150):
+                if layer.name() == name:
+                    break
+                QTest.qWait(20)
+            self.assertEqual(layer.name(), name, advanced.status.text())
+
+        button.click()
+        self.assertFalse(link.visible)
+        self.assertIs(advanced.link, link)
+        advanced.hide()
+        dialog.morphology_button.click()
+        self.assertTrue(link.visible)
+        self.assertIs(advanced.link, link)
+
+        # An explicit link survives a new visit through the chart.
+        button.click()
+        self.assertFalse(link.visible)
+        advanced.qgis.click()
+        self.assertTrue(link.visible)
+        button.click()
+        self.assertTrue(link.visible)
+        self.assertIs(advanced.link, link)
+
+    def test_free_scene_opens_the_html_without_loading_morphology_layers(self):
+        from caumax_consulta import view3d_controller
+
+        plugin, window, _ = self._free_analysis_plugin()
+        self.addCleanup(window.close)
+        self.addCleanup(plugin._close_dialogs)
+        result = free_basin_products.build_layers(self.grid(5), self.directory)
+        dialog = plugin._free_basin_ready(result)
+        self._wait(dialog)
+        layer_ids = set(self.project.mapLayers())
+        self.assertTrue(dialog.view3d_button.isEnabled())
+        with (patch.object(view3d_controller, 'results_directory', return_value=self.directory / 'VISTA3D'),
+              patch.object(view3d_controller.QDesktopServices, 'openUrl', return_value=True) as open_url,
+              patch.object(view3d_controller.QMessageBox, 'warning') as warning,
+              patch('caumax_consulta.view3d_imagery._reachable', return_value=False)):
+            dialog.view3d_button.click()
+            for _ in range(250):
+                if dialog._view3d.task is None:
+                    break
+                QTest.qWait(20)
+            self.assertIsNone(dialog._view3d.task)
+            warning.assert_not_called()
+            open_url.assert_called_once()
+            html = Path(open_url.call_args.args[0].toLocalFile())
+        self.assertTrue(html.is_file())
+        self.assertEqual(html.name, 'Vista_3D.html')
+        self.assertTrue(html.with_suffix('.json').is_file())
+        self.assertEqual(set(self.project.mapLayers()), layer_ids)
+        self.assertIsNone(dialog._morphology_dialog)
 
     def _check_free_tabs(self, dialog):
         tabs = dialog.analysis_tabs
@@ -433,9 +502,17 @@ class FreeBasinChain(unittest.TestCase):
         self.assertIs(dialog.hydrograph_button.parentWidget(), modules)
         self.assertEqual(dialog.layout().indexOf(modules) + 1,
                          dialog.layout().indexOf(dialog._analysis_report_group))
+        view3d = dialog.view3d_button
+        mdt2 = dialog.resolution_checkboxes['2']
+        self.assertEqual(view3d.text(), 'Escena 3D')
+        self.assertIs(mdt2.parentWidget(), view3d.parentWidget())
+        self.assertIs(view3d.parentWidget().parentWidget(), dialog._resolution_checks_widget)
+        self.assertNotIn(view3d, dialog._resolution_action_buttons)
         original_size = dialog.size()
         dialog.resize(380, original_size.height())
         QTest.qWait(30)
+        self.assertGreater(view3d.geometry().left(), mdt2.geometry().right())
+        self.assertLessEqual(abs(view3d.geometry().center().y() - mdt2.geometry().center().y()), 1)
         self.assertTrue(all(button.width() >= button.minimumSizeHint().width()
                             for button in dialog._module_buttons))
         dialog.resize(original_size)

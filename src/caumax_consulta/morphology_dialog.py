@@ -184,6 +184,8 @@ class MorphologyDialog(QDialog):
         self._morphology_export = None
         self.basin = parent
         self._free_basin = is_free_basin_query(parent.query)
+        self._link_on_show = True
+        self._automatic_link = self._paused_automatic_link = None
         self.highlight_color = FREE_BASIN_HIGHLIGHT if self._free_basin else HIGHLIGHT
         root = QVBoxLayout(self)
         root.setContentsMargins(8,8,8,8)
@@ -859,6 +861,7 @@ class MorphologyDialog(QDialog):
                 self.link.stop_picking()
 
     def show_qgis(self):
+        self._automatic_link = self._paused_automatic_link = None
         if self.link and self.link.visible:
             self.link.hide()
         else:
@@ -883,10 +886,12 @@ class MorphologyDialog(QDialog):
             self.status.setText('No se pudo mostrar la capa. '+str(exc))
 
     def _start_free_map_link(self):
-        if not is_free_basin_query(self.basin.query):
+        if not self._link_on_show or not is_free_basin_query(self.basin.query):
             return
-        if self.link is None:
+        if self.link is None or self.link is self._paused_automatic_link:
+            self._paused_automatic_link = None
             self._show_qgis()
+            self._automatic_link = self.link
         if self.link and self.link.visible:
             self.link.start_picking()
             self.link.schedule()
@@ -971,6 +976,7 @@ class MorphologyDialog(QDialog):
         self._display_terrain = self._terrain_resolution = None
         self._buffer_terrain = self._map_terrain_cache = None
         self.link = self.contours = self.official = None
+        self._automatic_link = self._paused_automatic_link = None
         self.widths = {}
         a = self.analysis = basin.analysis
         self.title.setText(f'Morfología    ·    {fmt(a.area_m2/1e6,6)} km²    ·    MDT {fmt(a.cell_width)} m'
@@ -981,7 +987,19 @@ class MorphologyDialog(QDialog):
         self.threshold.setValue(min(a.area_m2,recommended_threshold(a.area_m2,cell)))
         self.compute()
 
+    def prepare_general_open(self):
+        if self._link_on_show:
+            return
+        self._link_on_show = True
+        if self.isVisible() and self.data and self.analysis is self.basin.analysis:
+            self._start_free_map_link()
+
     def show_hypsometry(self):
+        if self._free_basin:
+            self._link_on_show = False
+            if self.link is not None and self.link is self._automatic_link and self.link.visible:
+                self.link.hide()
+                self._paused_automatic_link = self.link
         self._initial_mode = 'Hipsometría'
         self.mode.setCurrentText(self._initial_mode)
         self.view.setCurrentIndex(self.view.findData('3d'))
@@ -1095,7 +1113,7 @@ class MorphologyDialog(QDialog):
         self.mode.blockSignals(False)
         self.render_data()
         self.update_contours()
-        if self.link is None:
+        if self.link is None or self.link is self._paused_automatic_link:
             self._start_free_map_link()
 
     def interval_controls(self,enabled):

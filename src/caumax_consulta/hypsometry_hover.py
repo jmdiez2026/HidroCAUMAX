@@ -14,6 +14,7 @@ from qgis.core import (QgsApplication, QgsColorRampShader, QgsProject, QgsRaster
 
 from .delineation_cleanup import HYPSOMETRIC_SELECTION_OWNER
 from .hypsometric_selection import AltitudePreviewTask
+from .hypsometry import HYPSOMETRY_HIGHLIGHT_COLOR
 from .map_canvas import preserve_view
 
 
@@ -152,7 +153,7 @@ class HypsometryHover(QObject):
         minimum, maximum = data['zmin_m'], data['zmax_m']
         ramp = QgsColorRampShader(minimum, maximum)
         ramp.setColorRampType(QgsColorRampShader.Discrete)
-        ramp.setColorRampItemList([QgsColorRampShader.ColorRampItem(elevation, QColor('#FAFE02')),
+        ramp.setColorRampItemList([QgsColorRampShader.ColorRampItem(elevation, QColor(HYPSOMETRY_HIGHLIGHT_COLOR)),
                                   QgsColorRampShader.ColorRampItem(math.inf, QColor(0, 0, 0, 0))])
         shader = QgsRasterShader(minimum, maximum)
         shader.setRasterShaderFunction(ramp)

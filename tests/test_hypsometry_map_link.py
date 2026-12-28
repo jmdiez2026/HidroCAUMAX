@@ -451,11 +451,13 @@ class HypsometryMapLinkTests(unittest.TestCase):
             raster = gdal.Open(widget._selection_path)
             count = np.count_nonzero(raster.ReadAsArray() == 1)
             raster = None
-            expected = (f'% Área de la cuenca por encima {100 * curve["fraction"][index]:.2f}%'
-                        f' · Celdas resaltadas {count} · Abscisado curso principal {distance:.3f} km')
-            self.assertEqual(widget.selection_label.text(), expected.replace('.', ','))
+            percent = f'{100 * curve["fraction"][index]:.2f}'.replace('.', ',')
+            cells = f'{count:,}'.replace(',', '.')
+            station = f'{distance:.3f}'.replace('.', ',')
+            expected = f'%Área por encima {percent}% · Celdas {cells} · Abscisado {station} km.'
+            self.assertEqual(widget.selection_label.text(), expected)
             widget.set_dimensionless(True)
-            self.assertEqual(widget.selection_label.text(), expected.replace('.', ','))
+            self.assertEqual(widget.selection_label.text(), expected)
             self.assertEqual(dialog.hypsometry_interpretation.answer.text(), reading)
             QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, index))
             self.assert_hypsometry_idle(widget)
@@ -467,7 +469,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.wait_for(widget, lambda: widget._selection_layer is not None)
         self.assertIsNone(profile.selected)
         self.assertIsNone(profile._highlight)
-        self.assertTrue(widget.selection_label.text().endswith('Abscisado curso principal —'))
+        self.assertTrue(widget.selection_label.text().endswith('Abscisado —.'))
         QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 0))
         QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
         self.assertIsNotNone(profile._highlight)
@@ -485,7 +487,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 70))
         self.wait_for(widget, lambda: profile._highlight is not None and widget._selection_layer is not None)
         self.assertIsNone(widget._map_selection.marker)
-        self.assertTrue(widget.selection_label.text().endswith('0,023 km'))
+        self.assertTrue(widget.selection_label.text().endswith('0,023 km.'))
 
     def test_graph_clicks_leave_view_fixed_and_pan_drag_still_works(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')

@@ -10,8 +10,9 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from qgis.core import QgsApplication
 from qgis.PyQt.QtCore import QRectF
-from qgis.PyQt.QtGui import QImage
-from caumax_consulta.hypsometry import (HypsometricWidget, _ordinate_labels, _tick,
+from qgis.PyQt.QtGui import QColor, QImage
+from caumax_consulta.hypsometry import (HYPSOMETRY_HIGHLIGHT_COLOR, HypsometricWidget,
+                                       _abscissa_labels, _curve_image, _ordinate_labels, _tick,
                                        curve_chart_rect, curve_plot_data, curve_plot_point,
                                        render_hypsometric_png)
 from caumax_consulta.hypsometry_data import build_hypsometric_curve
@@ -244,6 +245,57 @@ class HypsometryTests(unittest.TestCase):
         self.assertEqual(data['hi'], .4565)
         self.assertEqual(_tick(data['hi']), '0,46')
         self.assertEqual(source.diagnostics, before)
+
+    def test_free_curve_fits_fractional_area_and_keeps_real_altitude_extrema(self):
+        source = analysis((620.828, 730, 903.784, 1040, 1350.946), .4068, 3.1087)
+        widget = HypsometricWidget(free_basin=True)
+        self.addCleanup(widget.close)
+        widget.set_analysis(source)
+
+        data = widget.plot_data()
+        self.assertEqual(data['x_display_limits'], (0, 3.2))
+        self.assertEqual(_abscissa_labels(data), ('0,0', '0,4', '0,8', '1,2', '1,6', '2,0', '2,4', '2,8', '3,2'))
+        self.assertEqual(data['x'][-1], 3.1087)
+        self.assertEqual(data['y_display_limits'], (620.828, 1350.946))
+        self.assertEqual((_ordinate_labels(data)[0], _ordinate_labels(data)[-1]), ('620,83', '1350,95'))
+        self.assertGreater(len(data['y_ticks']), len(curve_plot_data(source)['y_ticks']))
+        self.assertEqual(curve_plot_data(source)['x_display_limits'], (0, 4))
+        bounds = QRectF(0, 0, 300, 240)
+        chart = curve_chart_rect(bounds, compact=True, data=data)
+        point = curve_plot_point(data, bounds, len(data['x']) - 1, compact=True)
+        self.assertAlmostEqual((point.x() - chart.left()) / chart.width(), 3.1087 / 3.2)
+
+        widget.set_dimensionless(True)
+        relative = widget.plot_data()
+        self.assertEqual(relative['x_display_limits'], (0, 1))
+        self.assertEqual(relative['y_display_limits'], (0, 1))
+        self.assertEqual(_abscissa_labels(relative), _ordinate_labels(relative))
+        self.assertEqual(_abscissa_labels(relative)[1], '0,1')
+
+    def test_free_curve_keeps_distinct_ticks_for_sub_square_metre_area(self):
+        widget = HypsometricWidget(free_basin=True)
+        self.addCleanup(widget.close)
+        widget.set_analysis(analysis(area=.00000025))
+
+        data = widget.plot_data()
+        self.assertIn('(m²)', data['x_label'])
+        self.assertEqual(data['x_scale'], 1e6)
+        self.assertGreaterEqual(data['x_display_limits'][1], .25)
+        self.assertLess(data['x_display_limits'][1], .3)
+        labels = _abscissa_labels(data)
+        self.assertIn('0,02', labels)
+        self.assertEqual(len(labels), len(set(labels)))
+
+    def test_free_curve_selection_uses_the_yellow_map_highlight(self):
+        bounds = QRectF(0, 0, 450, 260)
+        for free_basin, color in ((True, HYPSOMETRY_HIGHLIGHT_COLOR), (False, '#FDA23A')):
+            with self.subTest(free_basin=free_basin):
+                data = curve_plot_data(analysis(), free_basin=free_basin)
+                index = len(data['x']) // 2
+                selection = data['y'][index], data['x'][index] / data['area_km2']
+                position = curve_plot_point(data, bounds, index).toPoint()
+                rendered = _curve_image(data, 450, 260, selection=selection)
+                self.assertEqual(rendered.pixelColor(position), QColor(color))
 
     def test_small_basin_uses_explicit_square_metres_without_duplicate_integer_ticks(self):
         for area in (.54, .0025, .00000025):

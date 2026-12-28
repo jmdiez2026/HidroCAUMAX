@@ -1,5 +1,11 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En **Cuenca delineado**, la **Curva Hipsométrica** ajusta el límite horizontal al área real, usa hasta dos decimales y aproxima el título vertical al eje. El punto usa el amarillo del resaltado en QGIS. La selección se resume con **%Área por encima**, **Celdas** y **Abscisado**.
+
+- En **Resolución MDT**, el botón morado **Escena 3D** queda junto a **2x2m**. Al abrir el visor de hipsometría desde la gráfica, **Ver en QGIS** controla si se añade el ráster al mapa.
+
+- La **Interpretación IA** de la curva hipsométrica resume el rango, la integral, el intervalo entre percentiles y la forma adimensional tras el encabezado de estadísticas.
+
 - En **Cuenca delineado**, **Edición de la Divisoria** usa la misma tipografía que **Resolución MDT** y ajusta las filas al ancho disponible. La primera pestaña se llama **Morfología**. El título **Curva Hipsométrica** se alinea a la izquierda y los dos títulos de **Interpretación IA** se centran. El texto hipsométrico usa un salto entre párrafos.
 
 - En **Cuenca delineado**, la tabla de **Morfometría** muestra con cuatro decimales el área en km² y el perímetro y las longitudes L y L10-85 en km.

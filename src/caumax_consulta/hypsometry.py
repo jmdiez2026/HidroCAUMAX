@@ -16,6 +16,9 @@ from .map_canvas import preserve_view, register_layer
 from .native_decimal import format_decimal
 
 
+HYPSOMETRY_HIGHLIGHT_COLOR = '#FAFE02'
+
+
 def _set_contour_labeling(layer, interval, features, enabled):
     from qgis.core import (QgsPalLayerSettings, QgsTextBufferSettings, QgsTextFormat,
                            QgsVectorLayerSimpleLabeling)
@@ -78,10 +81,24 @@ def _finite(value):
         return None
 
 
-def _area_axis(area_km2):
-    """Readable integer ticks without rounding or replacing the curve samples."""
+def _detailed_tick_step(span, minimum_step):
+    target = max(minimum_step, span / 10)
+    magnitude = 10 ** math.floor(math.log10(target))
+    return min((factor * magnitude for factor in (1, 2, 4, 5, 8, 10)),
+               key=lambda step: abs(math.log(step / target)))
+
+
+def _area_axis(area_km2, *, detailed=False):
+    """Use m² for basins under 1 km² and leave the curve samples at full precision."""
     scale, unit = (1e6, 'm²') if area_km2 < 1 else (1.0, 'km²')
     extent = area_km2 * scale
+    if detailed:
+        step = _detailed_tick_step(extent, .01)
+        last = max(1, math.ceil(extent / step - 1e-9))
+        ticks = tuple(round(index * step, 2) for index in range(last + 1))
+        # The final division is a visual bound. Preserve the full basin area
+        # even when it is infinitesimally beyond that division.
+        return scale, max(extent, ticks[-1]), ticks, unit
     target = max(1.0, extent / 10)
     magnitude = 10 ** math.floor(math.log10(target))
     step = min((int(factor * magnitude) for factor in (1, 2, 5, 10)),
@@ -90,11 +107,17 @@ def _area_axis(area_km2):
     return scale, maximum, tuple(range(0, maximum + 1, step)), unit
 
 
-def _altitude_axis(minimum, maximum):
-    """Keep the real extrema at the ends, with regular metre marks in between."""
+def _altitude_axis(minimum, maximum, *, detailed=False):
+    """Keep the real extrema at the ends, with regular marks in between."""
     if minimum == maximum:
         padding = max(1.0, abs(minimum) * .005)
         return (minimum - padding, maximum + padding), (minimum,)
+    if detailed:
+        step = _detailed_tick_step(maximum - minimum, .01)
+        first = math.floor(minimum / step) + 1
+        stop = math.ceil(maximum / step)
+        interior = (round(index * step, 2) for index in range(first, stop))
+        return (minimum, maximum), (minimum, *(value for value in interior if minimum < value < maximum), maximum)
     target = max(1.0, (maximum - minimum) / 8)
     magnitude = 10 ** math.floor(math.log10(target))
     step = min((int(factor * magnitude) for factor in (1, 2, 5, 10)),
@@ -104,13 +127,13 @@ def _altitude_axis(minimum, maximum):
     return (minimum, maximum), (minimum, *range(first, last, step), maximum)
 
 
-def curve_plot_data(analysis, dimensionless=False):
+def curve_plot_data(analysis, dimensionless=False, *, free_basin=False):
     """Map the saved quantiles to axes; HI always comes from the full analysis."""
     values = getattr(analysis, 'values', {}) or {}
     hi = _finite(values.get('hypsometric'))
     result = {
         'available': False, 'hi': hi, 'x': [], 'y': [],
-        'dimensionless': bool(dimensionless),
+        'dimensionless': bool(dimensionless), 'free_basin': free_basin,
         'x_label': 'Área relativa (a/A)' if dimensionless else 'Área acumulada por encima de la cota (km²)',
         'y_label': 'Altitud relativa (h−Hmín)/ΔH' if dimensionless else 'Altitud (m)',
         'reason': 'Curva no disponible: esta consulta no contiene la distribución de cotas. Recalcula la cuenca para obtenerla.',
@@ -144,9 +167,9 @@ def curve_plot_data(analysis, dimensionless=False):
         scale, axis_maximum, ticks = 1.0, 1.0, tuple(i / 10 for i in range(11))
         y_display_limits, y_ticks = (0.0, 1.0), ticks
     else:
-        scale, axis_maximum, ticks, unit = _area_axis(area)
+        scale, axis_maximum, ticks, unit = _area_axis(area, detailed=free_basin)
         result['x_label'] = f'Área acumulada por encima de la cota ({unit})'
-        y_display_limits, y_ticks = _altitude_axis(minimum, maximum)
+        y_display_limits, y_ticks = _altitude_axis(minimum, maximum, detailed=free_basin)
     result.update(
         available=True, reason='',
         x=fraction if dimensionless else [f * area for f in fraction],
@@ -178,9 +201,17 @@ def _curve_pixels(width, compact=False):
     return max(9 if compact else 11, min(18, round(width / 70)))
 
 
+def _abscissa_labels(data):
+    ticks = data['x_ticks']
+    if not data['free_basin'] and not data['dimensionless']:
+        return tuple(map(_tick, ticks))
+    decimals = len(_tick(ticks[1]).partition(',')[2]) if data['free_basin'] else 2
+    return tuple(f'{value:.{decimals}f}'.replace('.', ',') for value in ticks)
+
+
 def _ordinate_labels(data):
     if data['dimensionless']:
-        return tuple(f'{value:.2f}'.replace('.', ',') for value in data['y_ticks'])
+        return _abscissa_labels(data)
     relief = data['zmax_m'] - data['zmin_m']
     decimals = max(2, min(8, math.ceil(-math.log10(relief)) + 1)) if relief > 0 else 2
     labels = (f'{value:.{decimals}f}'.rstrip('0').rstrip('.') for value in data['y_ticks'])
@@ -196,8 +227,12 @@ def curve_chart_rect(bounds, *, compact=False, data=None, font_family=None):
     metrics = QFontMetrics(font)
     label_width = max(map(metrics.horizontalAdvance, _ordinate_labels(data)), default=0) if (
         data and data['available']) else pixels * 4
+    right_margin = pixels * 2
+    if data and data['available'] and data['free_basin']:
+        last_label = _abscissa_labels(data)[-1]
+        right_margin = max(right_margin, metrics.horizontalAdvance(last_label) / 2 + 3)
     return bounds.adjusted(label_width + pixels * 2 + 5, pixels * 3,
-                           -pixels * 2, -pixels * 4)
+                           -right_margin, -pixels * 4)
 
 
 def curve_plot_point(data, bounds, index, *, compact=False, font_family=None):
@@ -256,8 +291,7 @@ def paint_hypsometric_curve(painter, bounds, data, font_family=None, *, compact=
                        chart.bottom() - (y - ymin) / (ymax - ymin) * chart.height())
 
     ticks = data['x_ticks']
-    tick_label = (lambda value: f'{value:.2f}'.replace('.', ',')) if data['dimensionless'] else _tick
-    labels = [tick_label(value) for value in ticks]
+    labels = _abscissa_labels(data)
     spacing = chart.width() / max(1, len(ticks)-1)
     text_width = max(painter.fontMetrics().horizontalAdvance(text) for text in labels)
     label_stride = max(1, math.ceil((text_width + 8) / spacing))
@@ -305,7 +339,8 @@ def paint_hypsometric_curve(painter, bounds, data, font_family=None, *, compact=
     painter.drawText(QRectF(chart.left(), chart.bottom() + pixels * 1.9,
                            chart.width(), pixels * 1.6), Qt.AlignCenter, data['x_label'])
     painter.save()
-    painter.translate(chart.left() - y_label_width - pixels - 7, chart.center().y())
+    title_gap = 3 if data['free_basin'] else 7
+    painter.translate(chart.left() - y_label_width - pixels - title_gap, chart.center().y())
     painter.rotate(-90)
     painter.drawText(QRectF(-chart.height() / 2, -pixels, chart.height(), pixels * 2),
                      Qt.AlignCenter, data['y_label'])
@@ -331,7 +366,7 @@ def _paint_curve_selection(painter, bounds, data, selection, *, compact=False, a
     painter.setPen(QPen(QColor('#DC6F13'), 1.5, Qt.DashLine))
     painter.drawLine(QPointF(point.x(), chart.top()), QPointF(point.x(), chart.bottom()))
     painter.setPen(QPen(QColor('#C15E12'), 2))
-    painter.setBrush(QColor('#FDA23A'))
+    painter.setBrush(QColor(HYPSOMETRY_HIGHLIGHT_COLOR if data['free_basin'] else '#FDA23A'))
     painter.drawEllipse(point, 5, 5)
     unit = ' (a/A)' if data['dimensionless'] else ' km²'
     label = f'Altitud: {elevation:.2f} m · Área: {area:.3f}'.replace('.', ',') + unit
@@ -909,7 +944,7 @@ class HypsometricWidget(QWidget):
         return self.dimensionless_check.isChecked()
 
     def plot_data(self):
-        return curve_plot_data(self.analysis, self.is_dimensionless())
+        return curve_plot_data(self.analysis, self.is_dimensionless(), free_basin=self._free_basin)
 
     @staticmethod
     def _curve_dataset(data):
@@ -1062,8 +1097,7 @@ class HypsometricWidget(QWidget):
                 cells = f'{count:,}'.replace(',', '.')
             distance = preview.station if preview is not None else self._course_station
             station = '—' if distance is None else format_decimal(distance, '.3f') + ' km'
-            return (f'% Área de la cuenca por encima {percent}% · Celdas resaltadas {cells}'
-                    f' · Abscisado curso principal {station}')
+            return f'%Área por encima {percent}% · Celdas {cells} · Abscisado {station}.'
         relative = f' · {fraction:.3f} (a/A)' if data['dimensionless'] else ''
         return (f'Altitud: {elevation:.2f} m · Área sobre la cota: {area:.3f} km²'
                 f' · {100 * area / total:.2f} % de la cuenca{relative}').replace('.', ',') + '.'
@@ -1198,7 +1232,7 @@ class HypsometricWidget(QWidget):
             qlayer.setRenderer(QgsPalettedRasterRenderer(
                 qlayer.dataProvider(), 1, [
                     QgsPalettedRasterRenderer.Class(
-                        1, QColor('#FAFE02'), 'Celdas bajo la altitud seleccionada')]))
+                        1, QColor(HYPSOMETRY_HIGHLIGHT_COLOR), 'Celdas bajo la altitud seleccionada')]))
             qlayer.renderer().setOpacity(1.0 - self.opacity_slider.value() / 100.0)
             qlayer.setCustomProperty(HYPSOMETRIC_SELECTION_OWNER, 'true')
             if not self._add_map_overlay(qlayer, below_layer_id=self._contour_layer_id):
