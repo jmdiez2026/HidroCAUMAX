@@ -16,7 +16,6 @@ from .dem_provider import _epsg, _reference, _transform_bounds
 _WFS = 'https://gis.miteco.gob.es/geoserver/agua/wfs'
 _SUBBASINS = 'agua:subcuencas_pfaf_cx'
 _REACHES = 'agua:rios_pfaf_cx'
-_RIVERS = 'agua:rios_comp_pfaf'
 _MAX_FEATURES = 2048
 _MAX_BYTES = 32 * 1024**2
 _MAX_POINTS = 600_000
@@ -76,10 +75,10 @@ def _features(layer, bbox, check):
     return features
 
 
-def _identifiers(props, *, complete_river=False):
+def _identifiers(props):
     sea = props.get('cod_mar')
     river = props.get('cod_pfafrio')
-    basin = river if complete_river else props.get('cod_pfafcuen')
+    basin = props.get('cod_pfafcuen')
     if sea not in ('A','M') or not all(isinstance(s,str) and s.isascii() and s.isdigit()
                                       for s in (basin,river)):
         raise ValueError('Faltan códigos Pfafstetter válidos en la respuesta del MITECO.')
@@ -109,7 +108,7 @@ def _geometries(layer, bbox, transform, check):
                 or not isinstance(feature.get('geometry'),dict)):
             raise ValueError('La clasificación Pfafstetter contiene una entidad incompleta.')
         props = feature['properties']
-        code, river = _identifiers(props, complete_river=layer == _RIVERS)
+        code, river = _identifiers(props)
         if code in seen:
             raise ValueError(f'El servicio Pfafstetter ha repetido el tramo {code}.')
         seen.add(code)
@@ -164,17 +163,21 @@ def _study_area(analysis, margin=0.):
     return basin, bbox, transform
 
 
-def complete_rivers(analysis, margin, cancelled):
-    """Read full, uncut MITECO river features near the active basin."""
+def drainage_reaches(analysis, cancelled):
+    """Read complete, upstream-to-downstream reaches intersecting the basin."""
     check = _request_check(cancelled)
     check()
-    _, bbox, transform = _study_area(analysis, margin)
+    basin, bbox, transform = _study_area(analysis)
+    prepared = basin.CreatePreparedGeometry()
     points = 0
-    for code, _, _, geometry in _geometries(_RIVERS, bbox, transform, check):
-        points += sum(line.GetPointCount() for line in _parts(geometry, ogr.wkbLineString))
-        if points > _MAX_POINTS:
-            raise ValueError('La red Pfafstetter es demasiado extensa.')
-        yield code, bytes(geometry.ExportToWkb())
+    for _, _, _, geometry in _geometries(_REACHES, bbox, transform, check):
+        for line in _parts(geometry, ogr.wkbLineString):
+            check()
+            points += line.GetPointCount()
+            if points > _MAX_POINTS:
+                raise ValueError('La red Pfafstetter es demasiado extensa.')
+            if prepared.Intersects(line):
+                yield bytes(line.ExportToWkb())
     check()
 
 

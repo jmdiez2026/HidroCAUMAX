@@ -15,6 +15,7 @@ from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QAction, QMainWindow, QPushButton
 
 from caumax_consulta import free_basin, free_basin_products
+from caumax_consulta.drainage_threshold import DENSITY_PFAFSTETTER, DENSITY_RECOMMENDED
 from caumax_consulta.native_plugin import NativeCaumaxPlugin
 from caumax_consulta.portable_project import unpack_project
 from caumax_consulta.project_native_restore import open_native_session
@@ -29,7 +30,7 @@ class FreeBasinChain(unittest.TestCase):
         cls.app.initQgis()
 
     def setUp(self):
-        calibration = patch('caumax_consulta.pfafstetter_threshold.pfafstetter_threshold', return_value=None)
+        calibration = patch('caumax_consulta.pfafstetter_drainage.pfafstetter_nodes', return_value=None)
         self.density_calibration = calibration.start()
         self.addCleanup(calibration.stop)
         temporary = TemporaryDirectory()
@@ -252,7 +253,10 @@ class FreeBasinChain(unittest.TestCase):
         self.addCleanup(lambda: self.project.removeMapLayers(list(set(self.project.mapLayers()) - held)))
         self.addCleanup(window.close)
         self.addCleanup(plugin._close_dialogs)
-        self.density_calibration.return_value = 17500.
+        self.source.analysis.diagnostics.update(drainage_density_source='pfafstetter',
+                                                drainage_density_threshold_m2=17500.)
+        self.density_calibration.side_effect = lambda a,g,s,tree,outlet,cancel: np.flatnonzero(
+            (tree >= 0) & (np.arange(tree.size) != outlet))
         dialog = plugin._free_basin_ready(free_basin_products.build_layers(self.source, self.directory))
         self._wait(dialog)
 
@@ -266,7 +270,10 @@ class FreeBasinChain(unittest.TestCase):
 
         wait_density()
         auto_density = dialog.analysis.diagnostics['drainage_density']
-        self.assertIn('[17.500 m²*]', dialog.table.item(19, 0).text())
+        self.assertIn('[Pafstetter MITECO]', dialog.table.item(19, 0).text())
+        self.assertEqual(dialog.analysis.diagnostics['drainage_density_source'], DENSITY_PFAFSTETTER)
+        self.assertNotIn('drainage_density_threshold_m2', dialog.analysis.diagnostics)
+        self.density_calibration.assert_called_once()
         self.density_calibration.reset_mock()
 
         def choose(manual_area, *, automatic_before):
@@ -285,7 +292,7 @@ class FreeBasinChain(unittest.TestCase):
         self.assertLess(manual_density, auto_density)
         self.assertIn('[35.000 m²]', dialog.table.item(19, 0).text())
         self.density_calibration.assert_not_called()
-        self.density_calibration.return_value = None
+        self.density_calibration.side_effect = None
         with patch.object(free_basin, 'build_free_basin', return_value=self.grid(5)):
             dialog.resolution_checkboxes['5'].click()
             self._wait(dialog)
@@ -313,7 +320,7 @@ class FreeBasinChain(unittest.TestCase):
         choose(None, automatic_before=False)
         self.assertNotIn('drainage_density_manual_m2', dialog.analysis.diagnostics)
         self.assertIn('[5.000 m²]', dialog.table.item(19, 0).text())
-        self.assertEqual(dialog.analysis.diagnostics['drainage_density_source'], 'recommended')
+        self.assertEqual(dialog.analysis.diagnostics['drainage_density_source'], DENSITY_RECOMMENDED)
 
     def test_fill_transparency_and_boundary_controls_are_independent_after_reopening(self):
         from caumax_consulta.boundary_layers import OWNER_PROPERTY

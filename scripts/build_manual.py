@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.372'
+REVISION = '1.0.373'
 REVIEW_DATE = '29/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -864,7 +864,7 @@ closing_analysis_note_style = ParagraphStyle(
     'closing-analysis-note', parent=styles['body'], fontSize=10.4, leading=14, spaceAfter=6)
 closing_analysis_notes = [para(text, closing_analysis_note_style) for text in (
     'Recorre la tabla con la rueda. <b>Ctrl+C</b> copia la selección y <b>Copiar tabla</b> incluye encabezados. <b>Interpretación IA</b> termina con los Tc.',
-    'Marca <b>Umbral de inicio de cauce</b> para fijar el área en m² del MDT activo. El cálculo automático usa la cabecera Pfafstetter del MITECO (*) si coincide. En otro caso aplica el umbral recomendado.',
+    '<b>DD [Pafstetter MITECO]</b> suma los tramos D8 desde las cabeceras oficiales, cuenta una vez los tramos comunes y divide por el área. <b>Umbral de inicio de cauce</b> fija un área en m². El cálculo automático usa el umbral recomendado si falla el ajuste.',
     'Bajo el perfil, <b>Rásteres Morfología y Drenaje</b> muestra su resumen. Pasa el ratón o pulsa una celda para leer su valor. <b>Esc</b> cierra el recuadro.',
     '<b>Nuevo cierre</b> retira el delineado y abre el selector. Conserva exportaciones y capas compartidas. <b>Escena 3D</b> está junto a <b>2x2m</b>.',
     'En la red negra (10–50 km²), <b>Método racional</b> se habilita con menos de 50 km² delineados. <b>Capas de máximos</b> abre SNCZI y perfil en la red violeta (>50 km²). Fuera de la red, ambos quedan desactivados.',
@@ -879,7 +879,7 @@ closing_analysis_view.setStyle(TableStyle([
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('<b>Resolución MDT</b> recalcula la divisoria y el curso principal. <b>Edición de la Divisoria</b> usa la misma tipografía y adapta sus filas al ancho. <b>Contorno</b> y <b>Malla</b> empiezan marcados. Al 100 %, <b>Transparencia</b> oculta el relleno. El cierre y su EPSG siguen a <b>Suavizado</b>, con <b>Grado</b> debajo. <b>Cancelar delineado</b> recupera el MDT anterior. <b>Morfología de la cuenca Avanzada</b> abre el visor.'),
-    para('La tabla de <b>Morfología</b> reúne 23 parámetros. Área, perímetro, L y L10-85 tienen cuatro decimales. <b>H</b> resta la cota del cierre a la máxima. <b>J</b> es H/L en m/m. <b>J<sub>L</sub></b> y <b>J10-85</b> promedian las pendientes del cauce completo y central. <b>S</b> promedia los máximos descensos D8 en %. Las depresiones aportan cero y solo entran celdas con ocho vecinas válidas. <b>Densidad de Drenaje</b> indica el umbral entre corchetes.'),
+    para('La tabla de <b>Morfología</b> reúne 23 parámetros. Área, perímetro, L y L10-85 tienen cuatro decimales. <b>H</b> resta la cota del cierre a la máxima. <b>J</b> es H/L en m/m. <b>J<sub>L</sub></b> y <b>J10-85</b> promedian las pendientes del cauce completo y central. <b>S</b> promedia los máximos descensos D8 en %. Las depresiones aportan cero y solo entran celdas con ocho vecinas válidas. <b>Densidad de Drenaje</b> muestra entre corchetes la fuente oficial o el umbral aplicado.'),
     closing_analysis_view,
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),

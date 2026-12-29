@@ -12,7 +12,8 @@ from osgeo import ogr
 
 from . import basin as b
 from .dem_provider import _reference
-from .drainage_threshold import drainage_density_threshold, recommended_threshold
+from .drainage_threshold import (DENSITY_PFAFSTETTER, DENSITY_RECOMMENDED,
+                                 drainage_density_threshold, recommended_threshold)
 from .flow_animation_data import _band_data, _flow_tree
 from .grid import cell_at_point
 from .morphology_threshold import ThresholdSamples, threshold_result
@@ -344,17 +345,17 @@ def recover_drainage_density(task, analysis, dem_path, d8_path, manual_m2=None):
     directions, valid = _band_data(d8.GetRasterBand(1), window)
     downstream, skips, distances, levels = _flow_tree(directions, valid & inside, outlet, dx, dy, cancelled)
     del skips
-    threshold = drainage_density_threshold(analysis.area_m2, dx * dy, manual_m2)
-    mass = _network_mass(downstream, levels, weights, dx * dy, cancelled)
-    source = 'manual'
+    nodes, threshold = None, None
+    source = 'manual' if manual_m2 is not None else DENSITY_RECOMMENDED
     if manual_m2 is None:
-        from .pfafstetter_threshold import pfafstetter_threshold
-        official = pfafstetter_threshold(analysis, grid, mass.reshape(inside.shape), cancelled)
-        if official is None:
-            source = 'recommended'
-        else:
-            threshold, source = official, 'pfafstetter'
-    nodes = np.flatnonzero(mass >= threshold - 1.e-8)
+        from .pfafstetter_drainage import pfafstetter_nodes
+        nodes = pfafstetter_nodes(analysis, grid, inside.shape, downstream, outlet, cancelled)
+    if nodes is not None:
+        source = DENSITY_PFAFSTETTER
+    else:
+        threshold = drainage_density_threshold(analysis.area_m2, dx * dy, manual_m2)
+        mass = _network_mass(downstream, levels, weights, dx * dy, cancelled)
+        nodes = np.flatnonzero(mass >= threshold - 1.e-8)
     length = np.sum(distances[nodes] - distances[downstream[nodes]], dtype=np.float64)
     b._check_cancel(cancelled)
     return float(1000 * length / analysis.area_m2), threshold, source

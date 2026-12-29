@@ -4,7 +4,7 @@
 
 - La tabla de **Morfología** y el informe de **Cuenca delineado** usan la cota del cierre como **Hmín** de cálculo. El desnivel **H** es la cota máxima menos la del cierre, según el criterio de HEC-HMS. La curva absoluta y adimensional, el índice hipsométrico y los estadísticos de altitud usan también la cota del cierre como Hmín. Las celdas que quedan por debajo aportan toda su superficie a esa cota.
 
-- En **Morfología** de **Cuenca delineado**, **Densidad de Drenaje** muestra el área de inicio de cauce aplicada entre corchetes. El cálculo automático usa la cabecera oficial Pfafstetter cuando hay coincidencia fiable y distingue el umbral con un asterisco. Si falta esa coincidencia se aplica el umbral recomendado. Para fijar el área en m², marca **Umbral de inicio de cauce** bajo la tabla. El proyecto guarda la elección con el MDT activo.
+- En **Morfología** de **Cuenca delineado**, **Densidad de Drenaje [Pafstetter MITECO]** sigue el flujo D8 desde las cabeceras de la red oficial hasta el cierre y cuenta cada tramo compartido una vez. La longitud se divide por el área de la cuenca del MDT activo. Si falla el ajuste se usa el umbral recomendado. **Umbral de inicio de cauce** permite fijar un área manual en m². El proyecto guarda la elección con el MDT activo.
 
 - En **Cuenca delineado**, la **Curva Hipsométrica** ajusta el límite horizontal al área real, usa hasta dos decimales y aproxima el título vertical al eje. El punto usa el amarillo del resaltado en QGIS. La selección se resume con **%Área por encima**, **Celdas** y **Abscisado**.
 

@@ -8,6 +8,9 @@ All values are in square metres until the QGIS spin box converts them to km².
 import math
 
 
+DENSITY_PFAFSTETTER = 'pfafstetter_d8'
+DENSITY_RECOMMENDED = 'recommended_d8'
+
 INITIAL_BASIN_FRACTION = 0.005      # 0.5% of the delineated contributing area
 MAX_INITIAL_FRACTION = 0.05        # avoid excessive minimum on tiny basins
 INITIAL_CELL_FLOOR = 8            # avoid making every raster cell a channel

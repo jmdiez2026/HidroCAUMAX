@@ -29,7 +29,7 @@ from .parameter_schema import (
     FREE_MORPHOLOGY_TABLE_METRICS, MORPHOLOGY_TABLE_METRICS, format_value, free_morphometry_values,
     interpret_value, interpretation_reference, morphology_table_label, morphology_table_value,
 )
-from .drainage_threshold import manual_step, recommended_threshold
+from .drainage_threshold import DENSITY_PFAFSTETTER, DENSITY_RECOMMENDED, manual_step, recommended_threshold
 from .metrics import shape_metrics
 from .morphology_table import (InterpretationDelegate, InterpretationHeader, MorphologyTable, SubscriptDelegate,
                                compact_parameter_width, fit_morphology_rows)
@@ -534,8 +534,8 @@ class BasinDialog(QDialog):
             self._density_manual = QCheckBox('Umbral de inicio de cauce', body)
             self._density_manual.setToolTip(
                 'Marca la casilla para fijar el área de inicio de cauce en este MDT. '
-                'Al desmarcarla se busca una cabecera Pfafstetter fiable. '
-                'Si no hay coincidencia, se usa el umbral recomendado para la cuenca.')
+                'Al desmarcarla se sigue el D8 desde las cabeceras Pfafstetter hasta el cierre. '
+                'Si la red oficial no se puede ajustar al MDT, se usa el umbral recomendado.')
             self._density_threshold = QDoubleSpinBox(body)
             self._density_threshold.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
             self._density_threshold.setDecimals(4)
@@ -550,7 +550,7 @@ class BasinDialog(QDialog):
             self._density_threshold.valueChanged.connect(lambda _: self._density_timer.start())
             density_controls.addWidget(self._density_manual)
             density_controls.addWidget(self._density_threshold)
-            density_source = QLabel('El asterisco indica cabecera Pfafstetter (MITECO).', body)
+            density_source = QLabel('Automático con la red Pfafstetter del MITECO.', body)
             density_source.setWordWrap(True)
             density_controls.addWidget(density_source, 1)
             layout.addLayout(density_controls)
@@ -4695,16 +4695,17 @@ class BasinDialog(QDialog):
             if free_basin and metric.key == 'drainage_density':
                 threshold = self.analysis.diagnostics.get('drainage_density_threshold_m2')
                 label, detail = metric.label, ''
-                if (value != 'n.d.' and isinstance(threshold, (int, float))
+                if value != 'n.d.' and self.analysis.diagnostics.get('drainage_density_source') == DENSITY_PFAFSTETTER:
+                    label = label.replace(' · ', ' [Pafstetter MITECO] · ', 1)
+                    detail = (' Longitud de los recorridos D8 desde las cabeceras de la red oficial Pfafstetter '
+                              'hasta el cierre, dividida por el área de la cuenca. '
+                              'Cada tramo compartido se cuenta una vez.')
+                elif (value != 'n.d.' and isinstance(threshold, (int, float))
                         and math.isfinite(threshold) and threshold > 0):
                     area = QLocale(QLocale.Spanish, QLocale.Spain).toString(
                         float(threshold), 'f', QLocale.FloatingPointShortest)
-                    calibrated = self.analysis.diagnostics.get('drainage_density_source') == 'pfafstetter'
-                    mark = '*' if calibrated else ''
-                    label = label.replace(' · ', f' [{area} m²{mark}] · ', 1)
+                    label = label.replace(' · ', f' [{area} m²] · ', 1)
                     detail = f' Umbral de área de inicio de corrientes aplicado {area} m².'
-                    if calibrated:
-                        detail += ' Calibrado con la cabecera Pfafstetter del MITECO.'
                 detail += ' Puedes cambiarlo en Umbral de inicio de cauce bajo la tabla.'
                 self.table.item(row, 0).setText(label)
                 for column in (0, 1):
@@ -4718,12 +4719,14 @@ class BasinDialog(QDialog):
             task.cancel()
 
     def _recover_free_drainage_density(self):
-        if self._delineation_cleared or not is_free_basin_query(self.query):
+        if (self._delineation_cleared or self._density_recovery_task is not None
+                or not is_free_basin_query(self.query)):
             return
         diagnostics = self.analysis.diagnostics
         manual_m2 = diagnostics.get('drainage_density_manual_m2')
         source = diagnostics.get('drainage_density_source')
-        if 'drainage_density' not in diagnostics or (manual_m2 is None and source is None):
+        current = source in (DENSITY_PFAFSTETTER, DENSITY_RECOMMENDED)
+        if 'drainage_density' not in diagnostics or (manual_m2 is None and not current):
             self._start_drainage_density(manual_m2)
 
     def _sync_density_controls(self):
@@ -4783,8 +4786,11 @@ class BasinDialog(QDialog):
                         QMessageBox.warning(self, 'Densidad de drenaje', str(error))
                 return
             density, threshold, source = result
-            analysis.diagnostics.update(drainage_density=density, drainage_density_threshold_m2=threshold,
-                                        drainage_density_source=source)
+            analysis.diagnostics.update(drainage_density=density, drainage_density_source=source)
+            if threshold is None:
+                analysis.diagnostics.pop('drainage_density_threshold_m2', None)
+            else:
+                analysis.diagnostics['drainage_density_threshold_m2'] = threshold
             if manual_m2 is None:
                 analysis.diagnostics.pop('drainage_density_manual_m2', None)
             else:
