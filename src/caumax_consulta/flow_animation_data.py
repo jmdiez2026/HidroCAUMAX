@@ -348,6 +348,14 @@ class FlowAnimationData:
     _farthest_origin: int | None = field(default=None, repr=False)
 
     @property
+    def cell_area(self):
+        return abs(self._transform[1] * self._transform[5])
+
+    @property
+    def particle_count(self):
+        return self._origins.size
+
+    @property
     def map_extent(self):
         """Return the basin extent expanded to the sampled cells' outer edges."""
         xs, ys, _ = self.terrain

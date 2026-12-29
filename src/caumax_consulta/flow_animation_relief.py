@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from qgis.PyQt.QtCore import QLineF, QPointF, Qt
+from qgis.PyQt.QtCore import QLineF, QPointF, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QImage, QLinearGradient, QPainter, QPen, QPolygonF
 from qgis.PyQt.QtWidgets import QWidget
 
@@ -51,6 +51,8 @@ def _brackets(axis, points):
 class FlowAnimationRelief(QWidget):
     """Draw actual MDT elevations as an orbitable, shaded terrain mesh."""
 
+    view_changed = pyqtSignal()
+
     def __init__(self, terrain, outlet, parent=None):
         super().__init__(parent)
         self.setMinimumSize(320, 220)
@@ -93,6 +95,7 @@ class FlowAnimationRelief(QWidget):
         self._arrow_style = 'arrow'
         self._symbol_opacity = 1.
         self._symbol_outline = True
+        self.symbol_spacing = 0.
         self._particles = np.empty((0, 3))
         self._headings = None
         self._buckets = np.empty(0, dtype=np.intp)
@@ -118,6 +121,21 @@ class FlowAnimationRelief(QWidget):
     def _update_view(self):
         self._cache = None
         self.update()
+        self.view_changed.emit()
+
+    def _view_bounds(self, projected, width, height):
+        low, high = projected.min(axis=0), projected.max(axis=0)
+        dx, dy = np.maximum(high - low, 1.)
+        scale = self._zoom * min(max(1, width - 48) / dx, max(1, height - 48) / dy)
+        return low, high, scale
+
+    def symbol_view(self):
+        """Return the projected terrain dimensions in pixels."""
+        width, height = self.width(), self.height()
+        visible, _ = self._project(self._vertices[self._valid.ravel()])
+        low, high, scale = self._view_bounds(visible, width, height)
+        dx, dy = np.maximum(high - low, 1.) * scale
+        return dx, dy
 
     def set_palette(self, colors):
         palette = tuple(QColor(color) for color in colors)
@@ -240,9 +258,7 @@ class FlowAnimationRelief(QWidget):
         painter.fillRect(self.rect(), sky)
         points, depth = self._project(self._vertices)
         visible = points[self._valid.ravel()]
-        low, high = visible.min(axis=0), visible.max(axis=0)
-        dx, dy = np.maximum(high - low, 1.)
-        self._view_scale = self._zoom * min(max(1, width - 48) / dx, max(1, height - 48) / dy)
+        low, high, self._view_scale = self._view_bounds(visible, width, height)
         self._view_offset = np.asarray((width, height)) / 2 - (low + high) / 2 * self._view_scale
         screen = self._screen(points)
         if self._faces.size:
@@ -291,8 +307,9 @@ class FlowAnimationRelief(QWidget):
         # Keep the strongest mark when several routes share a screen pixel.
         # This reduces paint overdraw without changing the model or its weights.
         indexes = indexes[np.argsort(-self._buckets[indexes], kind='stable')]
-        coords = np.floor((screen[indexes] + 10) / 4).astype(np.intp)
-        stride = math.ceil((self.width() + 20) / 4)
+        spacing = max(4., self.symbol_spacing)
+        coords = np.floor((screen[indexes] + 10) / spacing).astype(np.intp)
+        stride = math.ceil((self.width() + 20) / spacing)
         _, unique = np.unique(coords[:, 0] + coords[:, 1] * stride, return_index=True)
         visible = indexes[unique]
         if visible.size > _MAX_MARKS:
@@ -398,6 +415,7 @@ class FlowAnimationRelief(QWidget):
     def resizeEvent(self, event):
         self._cache = None
         super().resizeEvent(event)
+        self.view_changed.emit()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:

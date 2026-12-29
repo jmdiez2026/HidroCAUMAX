@@ -5,7 +5,7 @@ import math
 
 import numpy as np
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from qgis.PyQt.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QFont, QFontInfo, QFontMetrics, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QStyle,
                                  QToolTip, QVBoxLayout, QWidget)
@@ -70,6 +70,50 @@ class _ReadTask(QgsTask):
 
     def finished(self, success):
         self.callback(self, success)
+
+
+class _ProfileHover(QObject):
+    """Preview a D8 station while retaining the last fixed selection."""
+
+    def __init__(self, profile):
+        super().__init__(profile)
+        self.profile = profile
+        self.index = self._source = self._cursor = None
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(32)
+        self._timer.timeout.connect(self._apply)
+
+    @property
+    def active(self):
+        canvas = self.profile._canvas
+        return canvas is not None and not sip.isdeleted(canvas)
+
+    def schedule(self, source, cursor):
+        if self.active:
+            self._source, self._cursor = source, cursor
+            if not self._timer.isActive():
+                self._timer.start()
+
+    def clear(self, source=None):
+        if source is None or self._source == source:
+            self._timer.stop()
+            self._source = self._cursor = None
+            self._show(None)
+
+    def _apply(self):
+        profile = self.profile
+        if not self.active or not profile.isVisible() or not profile.isEnabled():
+            self.clear()
+            return
+        index = profile._map_index(self._cursor) if self._source == 'map' else self._cursor
+        self._show(index)
+
+    def _show(self, index):
+        if index != self.index:
+            self.index = index
+            self.profile._update_marker()
+            self.profile.plot.update()
 
 
 class _Plot(QWidget):
@@ -249,12 +293,13 @@ class _Plot(QWidget):
             painter.setPen(QPen(QColor(CENTRAL_COLOR), PROFILE_LINE_WIDTH,
                                 Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             painter.drawPath(self._line_path(profile.central_stations, profile.central_values, box))
-        if profile.selected is not None:
-            end = profile.selected + 1
+        selected, fraction = profile._display_selection()
+        if selected is not None:
+            end = selected + 1
             stations, values = profile.rows[:end, 0], profile.values[:end]
             station = profile._selected_sample(profile.rows[:, 0])
             value = profile._selected_sample(profile.values)
-            if profile._selected_fraction:
+            if fraction:
                 stations, values = np.append(stations, station), np.append(values, value)
             if len(stations) > 1:
                 painter.setPen(QPen(QColor(HIGHLIGHT_COLOR), PROFILE_LINE_WIDTH + 1,
@@ -284,12 +329,20 @@ class _Plot(QWidget):
 
     def mouseMoveEvent(self, event):
         index = self._index_at(event.pos())
+        hover = self.profile._hover
+        if hover is not None:
+            if index is None or event.buttons():
+                hover.clear('profile')
+            else:
+                hover.schedule('profile', index)
         if index is None:
             QToolTip.hideText()
         else:
             QToolTip.showText(event.globalPos(), self.profile.details(index), self)
 
     def mousePressEvent(self, event):
+        if self.profile._hover is not None:
+            self.profile._hover.clear()
         if event.button() == Qt.LeftButton:
             index = self._index_at(event.pos())
             if index is not None:
@@ -306,6 +359,8 @@ class _Plot(QWidget):
             super().mouseDoubleClickEvent(event)
 
     def leaveEvent(self, event):
+        if self.profile._hover is not None:
+            self.profile._hover.clear('profile')
         QToolTip.hideText()
         super().leaveEvent(event)
 
@@ -327,6 +382,7 @@ class CourseTerrainWidget(QWidget):
         self._selected_fraction = 0.
         self._task = self._canvas = self._clicks = self._marker = None
         self._highlight = None
+        self._hover = _ProfileHover(self) if free_basin else None
         self.analysis = None
         self.note = 'Perfil longitudinal pendiente de cálculo.'
         layout = QVBoxLayout(self)
@@ -409,7 +465,7 @@ class CourseTerrainWidget(QWidget):
             QgsApplication.taskManager().addTask(self._task)
         self._canvas = canvas
         if canvas is not None:
-            self._clicks = ChartMapClicks.bind(canvas, self, self._select_map)
+            self._clicks = ChartMapClicks.bind(canvas, self, self._select_map, hover=self._hover)
             canvas.destinationCrsChanged.connect(self._update_marker)
         self.plot.update()
 
@@ -434,6 +490,8 @@ class CourseTerrainWidget(QWidget):
         self.plot.update()
 
     def refresh(self, *args):
+        if self._hover is not None:
+            self._hover.clear()
         self.limits = None
         self.visible = np.empty(0, dtype=int)
         self.central_stations = self.central_values = np.empty(0)
@@ -580,8 +638,14 @@ class CourseTerrainWidget(QWidget):
             self.select(index, fraction=fraction)
         return float(_interpolated_sample(self.rows[:, 0], index, fraction))
 
+    def _display_selection(self):
+        if self._hover is not None and self._hover.index is not None:
+            return self._hover.index, 0.
+        return self.selected, self._selected_fraction
+
     def _selected_sample(self, samples):
-        return _interpolated_sample(samples, self.selected, self._selected_fraction)
+        index, fraction = self._display_selection()
+        return _interpolated_sample(samples, index, fraction)
 
     def select(self, index, *, fraction=0.):
         self.selected = index
@@ -592,6 +656,8 @@ class CourseTerrainWidget(QWidget):
     def clear_selection(self):
         self.selected = None
         self._selected_fraction = 0.
+        if self._hover is not None:
+            self._hover.clear()
         self._update_marker()
         self.plot.update()
 
@@ -599,8 +665,13 @@ class CourseTerrainWidget(QWidget):
         return QgsCoordinateTransform(source, target, QgsProject.instance())
 
     def _select_map(self, pos):
+        index = self._map_index(pos)
+        if index is not None:
+            self.select(index)
+
+    def _map_index(self, pos):
         if not len(self.visible):
-            return
+            return None
         try:
             canvas_crs = self._canvas.mapSettings().destinationCrs()
             native_crs = QgsCoordinateReferenceSystem.fromWkt(self.analysis.crs_wkt)
@@ -613,7 +684,7 @@ class CourseTerrainWidget(QWidget):
             best = distance.argmin()
             tolerance = max(point.distance(near), self.analysis.cell_width / 2)
             if distance[best] <= tolerance:
-                self.select(int(self.visible[best]))
+                return int(self.visible[best])
             elif len(self.rows) > 1:
                 # At a diagonal midpoint the course can be within a click,
                 # even though neither D8 centre is within the pixel tolerance.
@@ -626,16 +697,18 @@ class CourseTerrainWidget(QWidget):
                 segment = squared_distance.argmin()
                 if squared_distance[segment] <= tolerance * tolerance:
                     start, end = self.rows[segment:segment + 2, 0]
-                    self.select(self.nearest_station(start + fraction[segment] * (end - start)))
+                    return self.nearest_station(start + fraction[segment] * (end - start))
         except (RuntimeError, ValueError, QgsCsException):
             pass
+        return None
 
     def _update_marker(self):
         remove_overlay(self._marker)
         remove_overlay(self._highlight)
         self._marker = None
         self._highlight = None
-        if self._canvas is None or sip.isdeleted(self._canvas) or self.selected is None:
+        selected, fraction = self._display_selection()
+        if self._canvas is None or sip.isdeleted(self._canvas) or selected is None:
             return
         try:
             station, x, y = self._selected_sample(self.rows)
@@ -647,8 +720,8 @@ class CourseTerrainWidget(QWidget):
                     self._canvas, QgsRubberBand(self._canvas, QgsWkbTypes.LineGeometry))
                 highlight.setColor(QColor(HIGHLIGHT_COLOR))
                 highlight.setWidth(4)
-                coords = [QgsPointXY(*xy) for xy in self.rows[:self.selected + 1, 1:]]
-                if self._selected_fraction:
+                coords = [QgsPointXY(*xy) for xy in self.rows[:selected + 1, 1:]]
+                if fraction:
                     coords.append(QgsPointXY(x, y))
                 highlight.setToGeometry(QgsGeometry.fromPolylineXY(coords), native)
             self._marker = marker = register_overlay(self._canvas, QgsVertexMarker(self._canvas))
@@ -662,6 +735,16 @@ class CourseTerrainWidget(QWidget):
             remove_overlay(self._highlight)
             self._marker = None
             self._highlight = None
+
+    def hideEvent(self, event):
+        if self._hover is not None:
+            self._hover.clear()
+        super().hideEvent(event)
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.EnabledChange and self._hover is not None and not self.isEnabled():
+            self._hover.clear()
+        super().changeEvent(event)
 
     def unbind_map(self):
         self.clear_selection()

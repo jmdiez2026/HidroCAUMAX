@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QElapsedTimer, QPointF, QSignalBlocker, QTimer, Qt
+from qgis.PyQt.QtCore import QElapsedTimer, QEvent, QPointF, QSignalBlocker, QTimer, Qt
 from qgis.PyQt.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
@@ -35,6 +35,8 @@ _ZOOM_FACTOR = 1.35
 _VIDEO_FPS = 24
 _ARROW_WIDTHS = (1.5, 2., 2.5, 3.)
 _ARROW_LENGTHS = (8., 10., 12., 14.)
+_AUTO_VIEW_DELAY_MS = 100
+_AUTO_SPACING = 16.
 _COMPACT_BUTTON_STYLE = 'QPushButton { padding: 1px 6px; min-height: 0px; }'
 _PAUSE_BUTTON_STYLE = _COMPACT_BUTTON_STYLE + '''
 QPushButton {
@@ -52,7 +54,7 @@ _RAMPS = (
 
 @dataclass(frozen=True)
 class _AnimationSettings:
-    density: float | None = None
+    density: float = 1.
     size: float = 1.
     width: float = 1.
     style: str = 'trail'
@@ -60,6 +62,7 @@ class _AnimationSettings:
     opacity: float = 1.
     outline: bool = True
     concentration: bool = True
+    spacing: float = 0.
 
     def routed_progress(self, progress):
         return progress / (1. + (self.start_slow - 1.) * (1. - progress))
@@ -82,7 +85,7 @@ class _FlowOverlay(QgsMapCanvasItem):
         self._size_scale = self._width_scale = self._opacity = 1.
         self._symbol_style = 'arrow'
         self._outline = True
-        self.auto_spacing = False
+        self.spacing = 0.
         self.setZValue(100)
         self.setAcceptedMouseButtons(Qt.NoButton)
         self.updatePosition()
@@ -130,15 +133,24 @@ class _FlowOverlay(QgsMapCanvasItem):
                 return None
             return point.x(), point.y()
 
-        groups = [[] for _ in _ARROW_WIDTHS]
-        headings = [[] for _ in _ARROW_WIDTHS]
-        for x, y, bucket, dx, dy in zip(*self._frame):
-            coordinate = project(x, y)
-            if coordinate is not None:
-                groups[bucket].append(coordinate)
-                headings[bucket].append(project(x + dx, y + dy))
-        self._groups = groups
-        self._heading_groups = headings
+        if transform is None:
+            x, y, buckets, dx, dy = self._frame
+            buckets = np.asarray(buckets)
+            coordinates = np.column_stack((x, y))
+            ahead = coordinates + np.column_stack((dx, dy))
+            masks = [buckets == bucket for bucket in range(len(_ARROW_WIDTHS))]
+            self._groups = [coordinates[mask] for mask in masks]
+            self._heading_groups = [ahead[mask] for mask in masks]
+        else:
+            groups = [[] for _ in _ARROW_WIDTHS]
+            headings = [[] for _ in _ARROW_WIDTHS]
+            for x, y, bucket, dx, dy in zip(*self._frame):
+                coordinate = project(x, y)
+                if coordinate is not None:
+                    groups[bucket].append(coordinate)
+                    headings[bucket].append(project(x + dx, y + dy))
+            self._groups = groups
+            self._heading_groups = headings
         self._outlet = project(*self._native_outlet)
         self._highlight = None
         if self._native_highlight is not None:
@@ -162,12 +174,29 @@ class _FlowOverlay(QgsMapCanvasItem):
         canvas = self._canvas
         if painter is None or canvas is None or sip.isdeleted(canvas):
             return
-        map_to_pixel = canvas.mapSettings().mapToPixel()
+        settings = canvas.mapSettings()
+        map_to_pixel = settings.mapToPixel()
         position = self.pos()
         margin = max(_ARROW_LENGTHS) * self._size_scale
         visible_bounds = self.boundingRect().adjusted(-margin, -margin, margin, margin)
-        spacing = 7. * self._size_scale if self.auto_spacing else 0.
-        occupied = set()
+        spacing = self.spacing
+        occupied = {}
+        centre = canvas.extent().center()
+        step = map_to_pixel.mapUnitsPerPixel()
+        if not math.isfinite(step) or step <= 0.:
+            return
+        anchor = map_to_pixel.transform(centre.x(), centre.y())
+        east = map_to_pixel.transform(centre.x() + step, centre.y())
+        north = map_to_pixel.transform(centre.x(), centre.y() + step)
+        basis = np.array(((east.x() - anchor.x(), east.y() - anchor.y()),
+                          (north.x() - anchor.x(), north.y() - anchor.y()))) / step
+        origin = centre.x(), centre.y()
+        offset = anchor.x() - position.x(), anchor.y() - position.y()
+        left, top, right, bottom = visible_bounds.getCoords()
+        output = settings.outputSize()
+        left, top = max(left, -position.x() - margin), max(top, -position.y() - margin)
+        right = min(right, output.width() - position.x() + margin)
+        bottom = min(bottom, output.height() - position.y() + margin)
 
         def canvas_point(coordinate):
             point = map_to_pixel.transform(*coordinate)
@@ -180,20 +209,31 @@ class _FlowOverlay(QgsMapCanvasItem):
                             self._groups, self._heading_groups))
         visible_symbols = []
         for width, length, color, coordinates, headings in reversed(buckets):
+            if not len(coordinates):
+                continue
             width *= self._width_scale
             length *= self._size_scale
             arrows = QPainterPath()
             trails = QPainterPath()
             dots = QPainterPath()
-            for coordinate, heading in zip(coordinates, headings):
-                tip = canvas_point(coordinate)
-                if not visible_bounds.contains(tip):
-                    continue
+            pixels = (np.asarray(coordinates) - origin) @ basis + offset
+            x, y = pixels.T
+            visible = np.flatnonzero((left <= x) & (x <= right) & (top <= y) & (y <= bottom))
+            for index in visible:
+                px, py = pixels[index]
                 if spacing:
-                    key = math.floor(tip.x() / spacing), math.floor(tip.y() / spacing)
-                    if key in occupied:
+                    key = math.floor(px / spacing), math.floor(py / spacing)
+                    col, row = key
+                    if key in occupied or any(
+                        (px - other[0]) ** 2 + (py - other[1]) ** 2 < spacing ** 2
+                        for c in range(col - 1, col + 2)
+                        for r in range(row - 1, row + 2)
+                        if (other := occupied.get((c, r))) is not None
+                    ):
                         continue
-                    occupied.add(key)
+                    occupied[key] = px, py
+                tip = QPointF(px, py)
+                heading = headings[index]
                 ahead = canvas_point(heading) if heading is not None else tip
                 vector = ahead - tip
                 distance = math.hypot(vector.x(), vector.y())
@@ -291,6 +331,10 @@ class FlowAnimationDialog(QDialog):
         self._timer = QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._advance)
+        self._auto_view_timer = QTimer(self)
+        self._auto_view_timer.setSingleShot(True)
+        self._auto_view_timer.setInterval(_AUTO_VIEW_DELAY_MS)
+        self._auto_view_timer.timeout.connect(self._settings_changed)
         canvas.destroyed.connect(self.dispose)
 
         self.play_button = QPushButton('Reproducir', self)
@@ -351,6 +395,11 @@ class FlowAnimationDialog(QDialog):
         )
         for button in (*navigation, *compact_buttons):
             button.setFixedHeight(control_height)
+        zoom_buttons = (self.zoom_out_button, self.zoom_in_button)
+        zoom_height = max(button.sizeHint().height() for button in zoom_buttons)
+        self.reset_view_button.setStyleSheet(_COMPACT_BUTTON_STYLE)
+        for button in (*zoom_buttons, self.reset_view_button):
+            button.setFixedHeight(zoom_height)
         self.video_status = QLabel(self)
         self.video_status.hide()
 
@@ -410,6 +459,9 @@ class FlowAnimationDialog(QDialog):
         controls.addWidget(self.close_button)
         layout.addLayout(controls)
         layout.addWidget(self.video_status)
+        canvas.extentsChanged.connect(self._queue_auto_settings)
+        canvas.destinationCrsChanged.connect(self._queue_auto_settings)
+        canvas.viewport().installEventFilter(self)
 
     def _icon_button(self, label, icon, slot, *, repeat=False):
         button = QToolButton(self)
@@ -437,7 +489,10 @@ class FlowAnimationDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         mode = QHBoxLayout()
         self.auto_settings_check = QCheckBox('Ajustes automáticos', panel)
-        self.auto_settings_check.setToolTip('Adapta los símbolos a la cuenca y a la escala del mapa.')
+        self.auto_settings_check.setChecked(True)
+        self.auto_settings_check.setToolTip(
+            'Adapta la cantidad, el tamaño y la separación de los rastros a la escala de la vista.'
+        )
         self.auto_settings_check.toggled.connect(self._settings_changed)
         self.reset_settings_button = QPushButton('Restablecer', panel)
         self.reset_settings_button.clicked.connect(self._reset_settings)
@@ -517,21 +572,74 @@ class FlowAnimationDialog(QDialog):
             self.arrow_style_combo.setCurrentIndex(self.arrow_style_combo.findData('arrow'))
             self.outline_check.setChecked(True)
         with QSignalBlocker(self.auto_settings_check), QSignalBlocker(self.color_by_concentration_check):
-            self.auto_settings_check.setChecked(False)
+            self.auto_settings_check.setChecked(True)
             self.color_by_concentration_check.setChecked(False)
         self.palette_combo.setCurrentIndex(0)
         self.set_playback_rate(_DEFAULT_SPEED)
-        self._settings_changed()
         self.relief_check.setChecked(False)
         self.settings_button.setChecked(True)
+        self._settings_changed()
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Resize:
+            self._queue_auto_settings()
+        return super().eventFilter(watched, event)
+
+    def _queue_auto_settings(self):
+        if not self._closing and self.auto_settings_check.isChecked():
+            self._auto_view_timer.start()
+
+    def _screen_metrics(self, bounds):
+        """Return the basin's projected dimensions in pixels."""
+        if self.relief_check.isChecked() and self._relief is not None:
+            return self._relief.symbol_view()
+        settings = self._canvas.mapSettings()
+        width, height = settings.outputSize().width(), settings.outputSize().height()
+        destination = settings.destinationCrs()
+        extent = QgsRectangle(*bounds)
+        if destination.isValid() and destination != self._source_crs:
+            try:
+                transform = QgsCoordinateTransform(self._source_crs, destination, settings.transformContext())
+                extent = transform.transformBoundingBox(extent)
+            except QgsCsException:
+                return width, height
+        units_per_pixel = settings.mapUnitsPerPixel()
+        if not math.isfinite(units_per_pixel) or units_per_pixel <= 0.:
+            return width, height
+        return extent.width() / units_per_pixel, extent.height() / units_per_pixel
+
+    def _automatic_settings(self, concentration):
+        bounds = getattr(self._data, 'map_extent', None)
+        if bounds is None:
+            east, north, _ = self._data.terrain
+            bounds = float(east.min()), float(north.min()), float(east.max()), float(north.max())
+        basin_width, basin_height = self._screen_metrics(bounds)
+        native_area = max(1., (bounds[2] - bounds[0]) * (bounds[3] - bounds[1]))
+        cells = self._data.cell_count
+        count = getattr(self._data, 'particle_count', min(cells, 6000))
+        cell_area = getattr(self._data, 'cell_area', native_area / max(1, cells))
+        pixels_per_unit = math.sqrt(basin_width * basin_height / native_area)
+        cell_pixels = math.sqrt(cell_area) * pixels_per_unit
+        size = min(1.05, max(.70, .70 + .035 * cell_pixels))
+        spacing = max(_AUTO_SPACING, 16. * size)
+        painted_area = min(basin_width * basin_height, cell_pixels ** 2 * cells)
+        # Budget over the whole basin so close-ups keep a useful local sample.
+        # The renderer also separates marks where trajectories converge.
+        budget = max(12, math.ceil(painted_area / spacing ** 2))
+        density = min(1., budget / max(1, count))
+        return _AnimationSettings(density=density, size=size, width=.85,
+                                  opacity=.90, concentration=concentration, spacing=spacing)
 
     def _settings_changed(self, *_):
         automatic = self.auto_settings_check.isChecked()
         concentration = self.color_by_concentration_check.isChecked()
+        layout_changed = self.manual_controls.isHidden() != automatic
         self.manual_controls.setEnabled(not automatic)
+        self.manual_controls.setVisible(not automatic)
+        if layout_changed and self.isVisible() and not self.relief_check.isChecked():
+            self.adjustSize()
         if automatic:
-            scale = .8 if self._data.cell_count > 2000 else 1.
-            settings = _AnimationSettings(size=scale, width=scale, concentration=concentration)
+            settings = self._automatic_settings(concentration)
         else:
             settings = _AnimationSettings(
                 self.density_spin.value() / 100., self.arrow_size_spin.value() / 100.,
@@ -540,6 +648,8 @@ class FlowAnimationDialog(QDialog):
                 concentration,
             )
         previous = self._settings
+        if previous == settings:
+            return
         self._settings = settings
         self._apply_appearance()
         if concentration != previous.concentration:
@@ -553,7 +663,9 @@ class FlowAnimationDialog(QDialog):
     def _apply_appearance(self):
         settings = self._settings
         if self._overlay is not None:
-            self._overlay.auto_spacing = settings.density is None
+            self._overlay.spacing = settings.spacing
+        if self._relief is not None:
+            self._relief.symbol_spacing = settings.spacing
         for view in (self._overlay, self._relief):
             if view is not None:
                 view.set_arrow_style(settings.size, settings.width, settings.style)
@@ -586,6 +698,9 @@ class FlowAnimationDialog(QDialog):
     def showEvent(self, event):
         super().showEvent(event)
         if self._overlay is None:
+            self._fit_map(warn=False)
+            self._auto_view_timer.stop()
+            self._settings_changed()
             self._overlay = _FlowOverlay(
                 self._canvas, self._source_crs, (self._data.outlet_x, self._data.outlet_y),
             )
@@ -654,6 +769,7 @@ class FlowAnimationDialog(QDialog):
                 return
             self.layout().insertWidget(self.layout().indexOf(self.video_status), self._relief, 1)
             self._relief.set_palette(self.palette_combo.currentData())
+            self._relief.view_changed.connect(self._queue_auto_settings)
             self._apply_appearance()
         if self._relief is not None:
             self._relief.setVisible(enabled)
@@ -664,6 +780,7 @@ class FlowAnimationDialog(QDialog):
             self.resize(max(600, self.width()), max(420, self.height()))
         else:
             self.adjustSize()
+        self._queue_auto_settings()
 
     def _zoom_view(self, closer):
         if self.relief_check.isChecked() and self._relief is not None:
@@ -675,6 +792,9 @@ class FlowAnimationDialog(QDialog):
         if self.relief_check.isChecked() and self._relief is not None:
             self._relief.reset_view()
             return
+        self._fit_map()
+
+    def _fit_map(self, *, warn=True):
         bounds = getattr(self._data, 'map_extent', None)
         if bounds is None:
             east, north, _ = self._data.terrain
@@ -690,7 +810,9 @@ class FlowAnimationDialog(QDialog):
                 transform = QgsCoordinateTransform(self._source_crs, destination, settings.transformContext())
                 extent = transform.transformBoundingBox(extent)
             except QgsCsException:
-                QMessageBox.warning(self, 'Flujo D8', 'No se pudo encuadrar la cuenca en el sistema de coordenadas del mapa.')
+                if warn:
+                    QMessageBox.warning(self, 'Flujo D8',
+                                        'No se pudo encuadrar la cuenca en el sistema de coordenadas del mapa.')
                 return
         self._canvas.setExtent(extent)
         self._canvas.refresh()
@@ -854,6 +976,7 @@ class FlowAnimationDialog(QDialog):
     def done(self, result):
         self._closing = True
         self._timer.stop()
+        self._auto_view_timer.stop()
         if self._video_export is not None:
             self._video_export.cancel()
         if self._overlay is not None:

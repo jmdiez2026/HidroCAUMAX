@@ -114,13 +114,17 @@ class FlowAnimationDialogTests(unittest.TestCase):
     def assert_default_settings(self, dialog):
         self.assertTrue(dialog.settings_button.isChecked())
         self.assertTrue(dialog.settings_panel.isVisible())
-        for check in (dialog.auto_settings_check, dialog.color_by_concentration_check, dialog.relief_check):
+        self.assertTrue(dialog.auto_settings_check.isChecked())
+        for check in (dialog.color_by_concentration_check, dialog.relief_check):
             self.assertFalse(check.isChecked(), check.text())
         self.assertTrue(dialog.outline_check.isChecked())
         controls = (dialog.density_spin, dialog.arrow_size_spin, dialog.arrow_width_spin,
                     dialog.start_slow_spin, dialog.opacity_spin)
         self.assertEqual(tuple(control.value() for control in controls), (100, 130, 100, 1.8, 100))
-        self.assertTrue(all(control.isEnabled() for control in controls))
+        self.assertTrue(all(not control.isEnabled() for control in controls))
+        self.assertFalse(dialog.manual_controls.isVisible())
+        self.assertTrue(dialog.speed_slider.isEnabled())
+        self.assertEqual(dialog._settings.style, 'trail')
         self.assertEqual(dialog.arrow_style_combo.currentData(), 'arrow')
         self.assertEqual(dialog.palette_combo.currentText(), 'Azul')
         self.assertEqual(dialog.speed_value_label.text(), '0,13×')
@@ -131,7 +135,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
         self.assert_default_settings(dialog)
         self.assertFalse(dialog._timer.isActive())
         self.assertEqual(dialog.play_button.text(), 'Reproducir')
-        self.assertTrue(any(dialog._overlay._groups))
+        self.assertTrue(any(map(len, dialog._overlay._groups)))
         QTest.qWait(120)
         self.assertEqual(dialog.progress_slider.value(), 0)
         self.assertEqual(dialog.progress_label.text(), '0 % · 0/720')
@@ -214,7 +218,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
         self.assertTrue(dialog._timer.isActive())
         dialog.progress_slider.setValue(1000)
         self.assertFalse(dialog._timer.isActive())
-        self.assertFalse(any(overlay._groups))
+        self.assertFalse(any(map(len, overlay._groups)))
         self.assertIsNone(overlay._highlight)
         self.assertEqual(overlay._outlet, (_Animation.outlet_x, _Animation.outlet_y))
         dialog.dispose()
@@ -359,6 +363,26 @@ class FlowAnimationDialogTests(unittest.TestCase):
         self.assertTrue(fitted.contains(expected))
         self.assertLess(fitted.width(), 2 * expected.width())
 
+    def test_open_frames_map_once_and_matches_zoom_button_height(self):
+        self.canvas.setExtent(QgsRectangle(0., 0., 1000., 1000.))
+        self.canvas.setRotation(12.)
+        data = _Animation()
+        data.map_extent = (499950., 4699950., 500250., 4700250.)
+        crs = self.canvas.mapSettings().destinationCrs()
+        dialog = self._paused_dialog(data)
+        fitted = self.canvas.extent()
+        self.assertTrue(fitted.contains(QgsRectangle(*data.map_extent)))
+        self.assertEqual(self.canvas.rotation(), 12.)
+        self.assertEqual(self.canvas.mapSettings().destinationCrs(), crs)
+        self.assertEqual(dialog.reset_view_button.height(), dialog.zoom_in_button.height())
+        self.assertEqual(dialog.reset_view_button.height(), dialog.zoom_out_button.height())
+        dialog.zoom_in_button.click()
+        zoomed = self.canvas.extent()
+        dialog.hide()
+        dialog.show()
+        QTest.qWait(150)
+        self.assertEqual(self.canvas.extent(), zoomed)
+
     def test_relief_zoom_controls_restore_camera_without_changing_map_extent(self):
         dialog = self._paused_dialog(_DenseAnimation())
         dialog.relief_check.setChecked(True)
@@ -427,7 +451,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
             self.assertTrue(all(not control.isEnabled() for control in controls))
             self.assertTrue(dialog.speed_slider.isEnabled())
             dialog.progress_slider.setValue(400)
-            self.assertIsNone(sample.call_args.kwargs['density'])
+            self.assertEqual(sample.call_args.kwargs['density'], dialog._settings.density)
             self.assertAlmostEqual(sample.call_args.args[0], .4 / (1.8 - .8 * .4))
 
             dialog.auto_settings_check.setChecked(False)
@@ -443,12 +467,14 @@ class FlowAnimationDialogTests(unittest.TestCase):
             self.assertAlmostEqual(sample.call_args.args[0], .4 / (3. - 2. * .4))
 
             dialog.auto_settings_check.setChecked(True)
-            self.assertIsNone(sample.call_args.kwargs['density'])
+            self.assertEqual(sample.call_args.kwargs['density'], dialog._settings.density)
+            self.assertAlmostEqual(dialog.playback_rate(), .5, delta=.002)
             dialog.auto_settings_check.setChecked(False)
             self.assertEqual(tuple(control.value() for control in controls), manual_values)
             self.assertEqual(dialog.arrow_style_combo.currentData(), 'dot')
             self.assertFalse(dialog.outline_check.isChecked())
             self.assertAlmostEqual(sample.call_args.kwargs['density'], .43)
+            self.assertEqual(dialog._overlay.spacing, 0.)
 
             dialog.color_by_concentration_check.setChecked(True)
             dialog.relief_check.setChecked(True)
@@ -456,7 +482,26 @@ class FlowAnimationDialogTests(unittest.TestCase):
             self.assert_default_settings(dialog)
             self.assertEqual(dialog.progress_slider.value(), 400)
             self.assertFalse(dialog._timer.isActive())
-            self.assertEqual(sample.call_args.kwargs['density'], 1.)
+            self.assertEqual(sample.call_args.kwargs['density'], dialog._settings.density)
+
+    def test_automatic_view_scales_trajectory_budget_without_resetting_progress(self):
+        data = _DenseAnimation()
+        data.origins = tuple(axis.ravel() for axis in np.meshgrid(
+            np.linspace(500020., 500180., 61), np.linspace(4700020., 4700180., 43),
+        ))
+        data.cell_count = len(data.origins[0])
+        dialog = self._paused_dialog(data)
+        dialog.set_playback_rate(.5)
+        dialog.progress_slider.setValue(250)
+        density = dialog._settings.density
+        self.assertLess(density, .3)
+        self.assertGreaterEqual(dialog._overlay.spacing, 16.)
+        dialog.zoom_in_button.click()
+        QTest.qWait(170)
+        self.assertGreater(dialog._settings.density, density)
+        self.assertEqual(dialog.progress_slider.value(), 250)
+        self.assertAlmostEqual(dialog.playback_rate(), .5, delta=.002)
+        self.assertFalse(dialog._timer.isActive())
 
     def test_longest_route_keeps_a_yellow_arrow_even_in_point_mode(self):
         dialog = self._paused_dialog(_Animation())

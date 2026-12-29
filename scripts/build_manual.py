@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.373'
+REVISION = '1.0.374'
 REVIEW_DATE = '29/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -298,7 +298,7 @@ CHAPTERS = [
    ('Perfil Longitudinal Curso Principal', 'El eje <b>Abscisado (km)</b> mantiene la escala de la longitud total L, desde el cierre hacia aguas arriba. El gráfico indica la cota del cierre y los extremos del eje vertical muestran los valores mínimo y máximo del curso completo. Marca <b>L10-85</b> para superponer el tramo del 10 al 85 % en verde, con extremos circulares amarillos.'),
    ('Capas del curso en QGIS', 'En el mapa, el curso total <b>L</b> se muestra en cian y el tramo <b>10–85 %</b> en verde oscuro, con círculos amarillos en los extremos. Ambas líneas tienen el mismo grosor. Activa cada capa en el árbol de QGIS para mostrarla.'),
    ('Pendiente por celda y medias', 'Marca <b>Pendiente</b> para mostrar valores en m/m. En <b>Cuenca delineado</b>, el cálculo inicial divide el desnivel entre vecinas aguas arriba y abajo por la suma de los dos pasos D8. Con un MDT de 5 m, cada paso mide 5 m en ortogonal o 7,07 m en diagonal. En los extremos se usa el vecino disponible. <b>J<sub>L</sub></b> y <b>J10-85</b> promedian las pendientes válidas de todo L o las de los centros dentro del tramo, respectivamente. El tiempo de concentración usa el desnivel entre los extremos del recorrido.'),
-   ('Tramo seleccionado y doble clic', 'Haz clic en el perfil o sobre el curso principal del mapa. El tramo entre el cierre y el punto seleccionado aparece en violeta en ambas vistas. Haz doble clic dentro de cualquiera de las dos gráficas para quitar el tramo, los marcadores y el sombreado amarillo que seleccionaste por altitud. Las curvas de nivel y las opciones de los gráficos se conservan.'),
+   ('Tramo seleccionado y doble clic', 'En <b>Cuenca delineado</b>, pasa el puntero por el perfil o sobre el curso principal en el mapa con la herramienta <b>Desplazar</b>. El punto y el tramo hasta el cierre se resaltan en ambas vistas. Haz clic para fijar la selección. Al apartar el puntero se recupera el tramo fijado. El doble clic en cualquiera de las dos gráficas retira el tramo, los marcadores y el sombreado amarillo de la selección hipsométrica.'),
    ('Lectura y Excel', 'Consulta el abscisado, la altitud y la pendiente junto al perfil. El mapa señala el tramo. <b>Exportar XLS</b> guarda las tablas y los gráficos vinculados en formato XLSX.'),
  ]),
  ('Generar capas Esri-D8 y configurar el cálculo', [
@@ -310,12 +310,12 @@ CHAPTERS = [
    ('Recalcular en CAUMAX', 'En <b>Configurar capas de cálculo</b> del Método Racional selecciona el par MDT/D8 exportado. Ambos archivos deben compartir sistema de coordenadas, resolución y malla y cubrir la cuenca. Comprueba la cuenca mínima que utilizarás. Pulsa <b>Calcular variables intermedias</b> y después <b>Calcular</b>.'),
  ]),
  ('Flujo D8 en el mapa', [
-   ('Iniciar la animación', 'Pulsa <b>Flujo D8</b> en <b>Resolución MDT</b>. Se abre en pausa. Ajusta el encuadre y pulsa <b>Reproducir</b> para seguir los aportes D8 hasta el cierre. La velocidad y los colores representan el avance visual y los aportes relativos.'),
+   ('Iniciar la animación', 'Pulsa <b>Flujo D8</b> en <b>Resolución MDT</b>. Se abre en pausa y el mapa de QGIS encuadra la cuenca activa. Pulsa <b>Reproducir</b> para seguir los aportes D8 hasta el cierre. La velocidad y los colores representan el avance visual y los aportes relativos.'),
    ('Capas durante la animación', 'QGIS muestra el curso principal total, la divisoria activa y el relieve y la altitud disponibles de la malla elegida. Aparta temporalmente los grupos de Hipsometría y de rásteres de Morfometría. Al cerrar <b>Flujo D8</b> se restaura la visibilidad previa.'),
    ('Reproducir y recorrer fotogramas', '<b>Reproducir</b> inicia la animación desde la posición seleccionada. Si estás en el último fotograma, vuelve al comienzo. <b>Pausar</b> se muestra en rojo mientras avanza. Usa <b>Ir al inicio</b>, <b>Retroceder un fotograma</b>, <b>Avanzar un fotograma</b> e <b>Ir al final</b> para revisar posiciones. Mantén pulsado un botón de fotograma para avanzar o retroceder repetidamente. El deslizador de <b>Velocidad</b> admite de 0,01× a 4× y abre a 0,13×.'),
    ('Seguir la flecha amarilla', 'La flecha amarilla de tamaño doble señala la ruta de mayor longitud horizontal por los enlaces D8, incluidos los diagonales, desde una celda de aporte hasta el cierre. Cuando existe una cota hipsométrica seleccionada, se destaca la ruta más larga entre los orígenes que cumplen el filtro. La marca permite seguir ese recorrido también en relieve y en el vídeo.'),
-   ('Ajustes de animación', 'El panel abre desplegado, en vista 2D y con la rampa <b>Azul</b>. El formato inicial es <b>Flechas</b>, con longitud del 130 %, densidad, grosor y opacidad del 100 %, ralentización inicial de 1,8× y <b>Contorno de contraste</b> marcado. Puedes elegir <b>Rastros</b> o <b>Puntos</b>, y cambiar a la rampa <b>Violeta</b> o <b>Viridis</b>.'),
-   ('Densidad, aportes y encuadre', '<b>Ajustes automáticos</b> adapta los símbolos a la escala y a la cuenca. <b>Intensificar el color por concentración</b> colorea el aporte acumulado que ha llegado desde aguas arriba. <b>Restablecer</b> recupera los ajustes iniciales. Usa <b>−</b>, <b>+</b> o <b>Encuadrar</b> para ajustar la vista.'),
+   ('Ajustes de animación', 'El panel abre desplegado, en vista 2D y con la rampa <b>Azul</b>. El modo manual permite ajustar la densidad, el tamaño, el grosor, la opacidad, la ralentización inicial y el contorno. Elige <b>Flechas</b>, <b>Rastros</b> o <b>Puntos</b> y cambia a la rampa <b>Violeta</b> o <b>Viridis</b> desde la lista de colores.'),
+   ('Densidad, aportes y encuadre', '<b>Ajustes automáticos</b> se activa al abrir o pulsar <b>Restablecer</b>. El tamaño, la cantidad y la separación de los rastros se adaptan al zoom. El deslizador de velocidad controla el ritmo en ambos modos. Desmarca la casilla para ajustar los símbolos a mano. <b>Intensificar el color por concentración</b> colorea el aporte acumulado. Usa <b>−</b>, <b>+</b> o <b>Encuadrar</b> para mover la vista.'),
  ]),
  ('Flujo D8 en relieve y exportación a vídeo', [
    ('Relieve 3D', 'Marca <b>Relieve 3D</b> para seguir los aportes sobre una representación del terreno del MDT activo. El relieve muestra una muestra de las cotas de esa malla. Al cambiar entre el mapa y el relieve, se mantiene la posición en la reproducción.'),

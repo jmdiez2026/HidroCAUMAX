@@ -174,6 +174,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         # A click on the main course still operates both graphs without map labels.
         dialog = self.fixture.dialogs[-1]
         profile = dialog.course_terrain_widget
+        self.assertIsNone(profile._hover)
         self.map_click(500037.5, 4699912.5)
         self.wait_for(widget, lambda: widget._selection_layer is not None and
                       widget._map_selection.marker is not marker)
@@ -488,6 +489,67 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.wait_for(widget, lambda: profile._highlight is not None and widget._selection_layer is not None)
         self.assertIsNone(widget._map_selection.marker)
         self.assertTrue(widget.selection_label.text().endswith('0,023 km.'))
+
+    def test_free_basin_profile_hover_links_map_and_restores_fixed_selection(self):
+        widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        dialog = self.fixture.dialogs[-1]
+        profile = dialog.course_terrain_widget
+        plot = profile.plot
+        dialog.body_scroll.ensureWidgetVisible(plot, 0, 0)
+        self.fixture.app.processEvents()
+        start, end = profile.rows
+        extent = self.canvas.extent()
+        project = self.fixture.project
+        project.setDirty(False)
+
+        outlet_pixel = plot.xy(.1 * end[0], float(profile.heights.mean())).toPoint()
+        upstream_pixel = plot.xy(.9 * end[0], float(profile.heights.mean())).toPoint()
+        QTest.mouseClick(plot, Qt.LeftButton, pos=outlet_pixel)
+        self.assertEqual(profile.selected, 0)
+
+        self.mouse_move(plot, upstream_pixel)
+        self.wait_for(widget, lambda: profile._hover.index == 1)
+        self.assertEqual(profile.selected, 0)
+        upstream = self.to_map.transform(QgsPointXY(*end[1:]))
+        self.assertLess(profile._marker.center().distance(upstream), 1e-6)
+        self.assertLess(profile._highlight.asGeometry().asPolyline()[-1].distance(upstream), 1e-6)
+        QCoreApplication.sendEvent(plot, QEvent(QEvent.Leave))
+        self.assertIsNone(profile._hover.index)
+        self.assertIsNone(profile._highlight)
+
+        self.map_move(*end[1:])
+        self.wait_for(widget, lambda: profile._hover.index == 1)
+        self.assertEqual(profile._display_selection(), (1, 0.))
+        self.map_move(499980, 4700020)
+        self.wait_for(widget, lambda: profile._hover.index is None)
+        self.assertEqual(profile._display_selection(), (0, 0.))
+        self.assertIsNone(profile._highlight)
+        self.assertEqual(extent, self.canvas.extent())
+        self.assertFalse(project.isDirty())
+
+        # With both previews active, the actual D8 station takes precedence
+        # temporarily and the fixed interpolated station remains recoverable.
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
+        fixed_station = profile._display_selection()
+        self.assertTrue(0 < fixed_station[1] < 1)
+        self.map_move(*end[1:])
+        self.wait_for(widget, lambda: profile._hover.index == 1 and
+                      widget._hover.selection is not None)
+        self.assertEqual(profile._display_selection(), (1, 0.))
+        self.assertLess(profile._marker.center().distance(upstream), 1e-6)
+        QCoreApplication.sendEvent(self.canvas.viewport(), QEvent(QEvent.Leave))
+        self.assertEqual(profile._display_selection(), fixed_station)
+        self.assertIsNone(profile._hover.index)
+        self.assertIsNone(widget._hover.selection)
+        self.assertEqual(extent, self.canvas.extent())
+        self.assertIs(self.canvas.mapTool(), self.pan)
+
+        QTest.mouseDClick(plot, Qt.LeftButton, pos=outlet_pixel)
+        self.assertIsNone(profile.selected)
+        self.assertIsNone(profile._highlight)
+        self.assertIsNone(profile._marker)
+        self.assert_hypsometry_idle(widget)
 
     def test_graph_clicks_leave_view_fixed_and_pan_drag_still_works(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')
