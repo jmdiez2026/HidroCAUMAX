@@ -223,6 +223,7 @@ class FlowAnimationDataTests(unittest.TestCase):
                 model = load_flow_animation(flow, dem, analysis, variable_speed=True)
                 self.assertEqual(model.cell_count, 16)
                 self.assertEqual(model.max_distance_m, 6 * resolution)
+                self.assertAlmostEqual(model.channel_entry_progress, .75)
                 self.assertEqual(len(model.frame(0, density=None)[0]), 16)
                 x, y, _, dx, dy = model.frame_with_direction(.1)
                 upper = np.flatnonzero((x == west + .5 * resolution)
@@ -265,6 +266,7 @@ class FlowAnimationDataTests(unittest.TestCase):
                                          variable_speed=True)
         no_course = load_flow_animation(flow, dem, replace(analysis, main_course_wkb=b''),
                                        max_elevation_m=40., variable_speed=True)
+        self.assertIsNone(no_course.channel_entry_progress)
         self.assertAlmostEqual(no_course.frame(.5)[0].item(), 115.)
         self.assertAlmostEqual(with_course.frame(.5)[0].item(), 105. + 20. / 3.)
         self.assertAlmostEqual(with_course.frame(.875)[0].item(), 120.)

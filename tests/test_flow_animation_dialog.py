@@ -118,11 +118,13 @@ class FlowAnimationDialogTests(unittest.TestCase):
         for check in (dialog.color_by_concentration_check, dialog.relief_check):
             self.assertFalse(check.isChecked(), check.text())
         self.assertTrue(dialog.outline_check.isChecked())
-        controls = (dialog.density_spin, dialog.arrow_size_spin, dialog.arrow_width_spin,
-                    dialog.start_slow_spin, dialog.opacity_spin)
-        self.assertEqual(tuple(control.value() for control in controls), (100, 130, 100, 1.8, 100))
+        controls = (dialog.density_spin, dialog.arrow_size_spin, dialog.arrow_width_spin, dialog.opacity_spin)
+        self.assertEqual(tuple(control.value() for control in controls), (100, 130, 100, 100))
         self.assertTrue(all(not control.isEnabled() for control in controls))
         self.assertFalse(dialog.manual_controls.isVisible())
+        self.assertTrue(dialog.start_slow_spin.isVisible())
+        self.assertTrue(dialog.start_slow_spin.isEnabled())
+        self.assertEqual(dialog.start_slow_spin.value(), 1.8)
         self.assertTrue(dialog.speed_slider.isEnabled())
         self.assertEqual(dialog._settings.style, 'trail')
         self.assertEqual(dialog.arrow_style_combo.currentData(), 'arrow')
@@ -136,6 +138,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
         self.assertFalse(dialog._timer.isActive())
         self.assertEqual(dialog.play_button.text(), 'Reproducir')
         self.assertTrue(any(map(len, dialog._overlay._groups)))
+        self.assertFalse(dialog.phase_label.isVisible())
         QTest.qWait(120)
         self.assertEqual(dialog.progress_slider.value(), 0)
         self.assertEqual(dialog.progress_label.text(), '0 % · 0/720')
@@ -448,7 +451,8 @@ class FlowAnimationDialogTests(unittest.TestCase):
             controls = (dialog.density_spin, dialog.arrow_size_spin, dialog.arrow_width_spin,
                         dialog.start_slow_spin, dialog.opacity_spin)
             dialog.auto_settings_check.setChecked(True)
-            self.assertTrue(all(not control.isEnabled() for control in controls))
+            self.assertTrue(all(not control.isEnabled() for control in controls
+                                if control is not dialog.start_slow_spin))
             self.assertTrue(dialog.speed_slider.isEnabled())
             dialog.progress_slider.setValue(400)
             self.assertEqual(sample.call_args.kwargs['density'], dialog._settings.density)
@@ -502,6 +506,31 @@ class FlowAnimationDialogTests(unittest.TestCase):
         self.assertEqual(dialog.progress_slider.value(), 250)
         self.assertAlmostEqual(dialog.playback_rate(), .5, delta=.002)
         self.assertFalse(dialog._timer.isActive())
+
+    def test_channel_phase_pacing_is_configurable_and_preserves_playback_duration(self):
+        data = _Animation()
+        data.channel_entry_progress = .45
+        dialog = self._paused_dialog(data)
+        dialog.set_playback_rate(.5)
+        self.assertEqual(dialog.phase_label.text(), 'Fase de ladera')
+        initial_rate = dialog.playback_rate()
+        pace = dialog._settings.routed_progress
+        times = np.linspace(0., 1., 1001)
+        routed = np.array([pace(time) for time in times])
+        self.assertEqual((routed[0], routed[-1]), (0., 1.))
+        velocities = np.diff(routed) * 1000.
+        self.assertTrue(np.all(velocities > 0.))
+        self.assertTrue(np.all(np.diff(velocities) >= -1e-8))
+        self.assertLess(float(np.max(np.diff(velocities))), .01)
+        self.assertLess(pace(.20), .20)
+        self.assertGreater((1. - pace(.90)) / .10, 1.)
+        self.assertGreater(times[np.flatnonzero(routed >= .45)[0]], .45)
+        dialog.progress_slider.setValue(780)
+        self.assertEqual(dialog.phase_label.text(), 'Fase de cauces')
+        dialog.start_slow_spin.setValue(1.)
+        self.assertEqual(dialog.playback_rate(), initial_rate)
+        self.assertEqual(dialog.progress_slider.value(), 780)
+        self.assertEqual(dialog._settings.routed_progress(.20), .20)
 
     def test_longest_route_keeps_a_yellow_arrow_even_in_point_mode(self):
         dialog = self._paused_dialog(_Animation())

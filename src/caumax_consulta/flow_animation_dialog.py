@@ -63,9 +63,26 @@ class _AnimationSettings:
     outline: bool = True
     concentration: bool = True
     spacing: float = 0.
+    channel_entry: float | None = None
 
     def routed_progress(self, progress):
-        return progress / (1. + (self.start_slow - 1.) * (1. - progress))
+        if self.channel_entry is None:
+            return progress / (1. + (self.start_slow - 1.) * (1. - progress))
+        if self.start_slow == 1. or progress in (0., 1.):
+            return progress
+        channel_entry = self.channel_entry
+        fast = 1. + (self.start_slow - 1.) * channel_entry
+        slow = fast / self.start_slow
+        switch = channel_entry / slow
+        half_width = min(.08, switch / 2., (1. - switch) / 2.)
+        start = switch - half_width
+        if progress <= start:
+            return slow * progress
+        if progress >= switch + half_width:
+            return channel_entry + fast * (progress - switch)
+        # A linear change of speed over a symmetric interval preserves
+        # the total distance and avoids a jump when flow enters the channels.
+        return slow * progress + (fast - slow) * (progress - start) ** 2 / (4. * half_width)
 
 
 class _FlowOverlay(QgsMapCanvasItem):
@@ -325,6 +342,7 @@ class FlowAnimationDialog(QDialog):
         self._closing = False
         self._progress = 0.0
         self._unit_weight = 1.0
+        self._channel_entry = getattr(data, 'channel_entry_progress', None)
         self._settings = _AnimationSettings()
         self._resume_after_seek = False
         self._elapsed = QElapsedTimer()
@@ -416,6 +434,12 @@ class FlowAnimationDialog(QDialog):
         self.progress_label.setMinimumWidth(self.progress_label.fontMetrics().horizontalAdvance(size) + 4)
         self.progress_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.progress_label.setToolTip('Posición en la animación y número de fotograma en la secuencia base.')
+        self.phase_label = QLabel(self)
+        self.phase_label.setVisible(self._channel_entry is not None)
+        self.phase_label.setToolTip(
+            'El cambio se basa en el tiempo que tarda el 75 % del área de ladera '
+            'que alcanza un cauce en entrar en el primero. Puede haber flujo en ambas zonas.'
+        )
 
         layout = QVBoxLayout(self)
         if max_elevation_m is not None:
@@ -442,6 +466,7 @@ class FlowAnimationDialog(QDialog):
         speed.addWidget(QLabel('4×', self))
         speed.addWidget(self.speed_value_label)
         layout.addLayout(speed)
+        layout.addWidget(self.phase_label)
         self._set_palette()
         self._settings_changed()
         self._set_duration()
@@ -508,6 +533,27 @@ class FlowAnimationDialog(QDialog):
         self.color_by_concentration_check.toggled.connect(self._settings_changed)
         layout.addWidget(self.color_by_concentration_check)
 
+        pace = QFormLayout()
+        pace.setContentsMargins(0, 0, 0, 0)
+        self.start_slow_spin = QDoubleSpinBox(panel)
+        self.start_slow_spin.setRange(1., 3.5)
+        self.start_slow_spin.setDecimals(1)
+        self.start_slow_spin.setSingleStep(.1)
+        self.start_slow_spin.setValue(_DEFAULT_START_SLOW)
+        self.start_slow_spin.setSuffix('×')
+        self.start_slow_spin.setKeyboardTracking(False)
+        pace_tip = (
+            'Da más tiempo en pantalla al flujo de ladera y acelera la fase de cauces.'
+            if self._channel_entry is not None else
+            'Aumenta el tiempo dedicado a los primeros movimientos de las trayectorias.'
+        )
+        self.start_slow_spin.setToolTip(
+            f'{pace_tip} Conserva la duración total. Con 1× no se redistribuye el tiempo.'
+        )
+        self.start_slow_spin.valueChanged.connect(self._settings_changed)
+        pace.addRow('Ralentización inicial', self.start_slow_spin)
+        layout.addLayout(pace)
+
         self.manual_controls = QWidget(panel)
         form = QFormLayout(self.manual_controls)
         form.setContentsMargins(0, 0, 0, 0)
@@ -536,16 +582,6 @@ class FlowAnimationDialog(QDialog):
             setattr(self, name, field)
             form.addRow(label, field)
 
-        self.start_slow_spin = QDoubleSpinBox(self.manual_controls)
-        self.start_slow_spin.setRange(1., 3.5)
-        self.start_slow_spin.setDecimals(1)
-        self.start_slow_spin.setSingleStep(.1)
-        self.start_slow_spin.setValue(_DEFAULT_START_SLOW)
-        self.start_slow_spin.setSuffix('×')
-        self.start_slow_spin.setKeyboardTracking(False)
-        self.start_slow_spin.setToolTip('Aumenta el tiempo dedicado a los primeros movimientos de las trayectorias.')
-        self.start_slow_spin.valueChanged.connect(self._settings_changed)
-        form.addRow('Ralentización inicial', self.start_slow_spin)
         self.outline_check = QCheckBox('Contorno de contraste', self.manual_controls)
         self.outline_check.setChecked(True)
         self.outline_check.toggled.connect(self._settings_changed)
@@ -628,7 +664,9 @@ class FlowAnimationDialog(QDialog):
         budget = max(12, math.ceil(painted_area / spacing ** 2))
         density = min(1., budget / max(1, count))
         return _AnimationSettings(density=density, size=size, width=.85,
-                                  opacity=.90, concentration=concentration, spacing=spacing)
+                                  start_slow=self.start_slow_spin.value(), opacity=.90,
+                                  concentration=concentration, spacing=spacing,
+                                  channel_entry=self._channel_entry)
 
     def _settings_changed(self, *_):
         automatic = self.auto_settings_check.isChecked()
@@ -645,7 +683,7 @@ class FlowAnimationDialog(QDialog):
                 self.density_spin.value() / 100., self.arrow_size_spin.value() / 100.,
                 self.arrow_width_spin.value() / 100., self.arrow_style_combo.currentData(),
                 self.start_slow_spin.value(), self.opacity_spin.value() / 100., self.outline_check.isChecked(),
-                concentration,
+                concentration, channel_entry=self._channel_entry,
             )
         previous = self._settings
         if previous == settings:
@@ -719,9 +757,11 @@ class FlowAnimationDialog(QDialog):
             self.progress_slider.setValue(round(progress * _PROGRESS_STEPS))
         intervals = self._frame_intervals()
         self.progress_label.setText(f'{round(progress * 100)} % · {round(progress * intervals)}/{intervals}')
+        settings = self._settings if settings is None else settings
+        routed = settings.routed_progress(progress)
+        if settings.channel_entry is not None:
+            self.phase_label.setText('Fase de ladera' if routed < settings.channel_entry else 'Fase de cauces')
         if self._overlay is not None:
-            settings = self._settings if settings is None else settings
-            routed = settings.routed_progress(progress)
             x, y, weights, dx, dy = self._data.frame_with_direction(
                 routed, density=settings.density, concentration=settings.concentration,
             )

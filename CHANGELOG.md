@@ -4,6 +4,8 @@
 
 - **Flujo D8** encuadra la cuenca activa en QGIS al abrir. Los ajustes automáticos adaptan el tamaño y la separación de los rastros al zoom para agilizar el dibujo de cada fotograma. **Encuadrar** tiene la misma altura que los botones **−** y **+**.
 
+- **Ralentización inicial** dedica más tiempo al flujo por las laderas y acelera gradualmente la animación al alcanzar los cauces. La transición se estima con las rutas del D8 activo y el deslizador de velocidad controla la duración total.
+
 - En la tabla de **Morfología** de **Cuenca delineado**, la pendiente promedio del curso principal D8 muestra **J<sub>L</sub>** con la L en subíndice.
 
 - En **Cuenca delineado**, el cálculo inicial de **JL** y **J10-85** usa las distancias acumuladas de los pasos ortogonales y diagonales del curso principal D8, igual que el perfil longitudinal.

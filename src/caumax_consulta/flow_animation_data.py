@@ -115,9 +115,9 @@ def _upstream_counts(downstream, levels, cancelled):
 
 
 def _travel_costs(distances, downstream, levels, accumulation, outlet, course, cell_area, cancelled):
-    """Give established channels a faster visual pace along the same D8 edges."""
+    """Return the travel costs and detected channels along the active D8 edges."""
     if not levels:
-        return distances
+        return distances, None
     total = int(accumulation[outlet])
     # Keep lightly supplied headwaters at the hillslope pace, including the
     # uppermost cells on the main path, which is chosen by length.
@@ -142,7 +142,34 @@ def _travel_costs(distances, downstream, levels, accumulation, outlet, course, c
         lengths = distances[level] - distances[receivers]
         lengths[channel[level]] /= _CHANNEL_SPEED
         costs[level] = costs[receivers] + lengths
-    return costs
+    channel[outlet] = True
+    return costs, channel
+
+
+def _channel_entry_progress(origins, weights, costs, max_cost, channel, downstream, skips, outlet):
+    """Estimate the 75th percentile of first arrival at a downstream channel."""
+    if channel is None or max_cost <= 0.:
+        return None
+    hillslope = ~channel[origins]
+    weights = weights[hillslope]
+    origins = origins[hillslope]
+    positions = origins.copy()
+    receivers = downstream[positions]
+    # Accumulation increases downstream and the main course connects to the
+    # outlet, so the channel mask is continuous below the first marked cell.
+    while (moving := ~channel[receivers]).any():
+        jumps = skips[positions[moving]]
+        positions[moving] = np.where(channel[jumps], receivers[moving], jumps)
+        receivers = downstream[positions]
+    reaches_channel = receivers != outlet
+    arrived = float(weights[reaches_channel].sum())
+    if arrived <= 0. or 2 * arrived < float(weights.sum()):
+        return None
+    elapsed = costs[origins[reaches_channel]] - costs[receivers[reaches_channel]]
+    order = np.argsort(elapsed)
+    rank = np.searchsorted(np.cumsum(weights[reaches_channel][order]), .75 * arrived)
+    progress = float(elapsed[order[rank]] / max_cost)
+    return progress if .05 <= progress <= .90 else None
 
 
 def _representative_origins(eligible, distances, weights, limit, *, dispersed=False):
@@ -346,6 +373,7 @@ class FlowAnimationData:
     _density_ranks: np.ndarray = field(repr=False)
     _concentration: _Concentration = field(repr=False)
     _farthest_origin: int | None = field(default=None, repr=False)
+    channel_entry_progress: float | None = None
 
     @property
     def cell_area(self):
@@ -538,13 +566,18 @@ def load_flow_animation(directions_path, dem_path, analysis, *, max_particles=60
             terrain_valid = valid_heights & (mask != 0)
         terrain = _terrain_samples(elevations, terrain_valid, local_transform, outlet)
         costs = distances
+        channel = None
         if variable_speed:
             course = _course_cells(getattr(analysis, 'main_course_wkb', None),
                                    (height, width), local_transform, outlet, downstream)
-            costs = _travel_costs(distances, downstream, levels, upstream_counts,
-                                  outlet, course, dx * -dy, cancelled)
+            costs, channel = _travel_costs(distances, downstream, levels, upstream_counts,
+                                          outlet, course, dx * -dy, cancelled)
         represented, sizes, max_cost = _representative_origins(
             origins, costs, weights, limit, dispersed=variable_speed)
+        channel_entry = _channel_entry_progress(
+            represented, sizes, costs, max_cost, channel, downstream, skips, outlet,
+        )
+        del channel
         # Origins are ordered by row and column, so equal lengths select the
         # first cell independently of visual speed and of the sampled origins.
         farthest = int(origins[np.argmax(distances[origins])])
@@ -555,7 +588,8 @@ def load_flow_animation(directions_path, dem_path, analysis, *, max_particles=60
         return FlowAnimationData(crs_wkt, len(origins), max_distance, x, y, terrain, width,
                                  local_transform, downstream, skips, costs, represented, sizes,
                                  max_cost, _density_order(costs[represented]), arrival,
-                                 _farthest_origin=farthest if max_distance > 0. else None)
+                                 _farthest_origin=farthest if max_distance > 0. else None,
+                                 channel_entry_progress=channel_entry)
     except (RuntimeError, MemoryError) as error:
         raise ValueError(f'No se ha podido preparar la animación D8: {error}') from error
     finally:

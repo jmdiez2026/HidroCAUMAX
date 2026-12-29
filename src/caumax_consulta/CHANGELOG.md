@@ -4,6 +4,8 @@
 
 - **Flujo D8** encuadra la cuenca activa en QGIS al abrir. Los ajustes automáticos adaptan el tamaño y la separación de los rastros al zoom para agilizar el dibujo de cada fotograma. **Encuadrar** tiene la misma altura que los botones **−** y **+**.
 
+- **Ralentización inicial** dedica más tiempo al flujo por las laderas y acelera gradualmente la animación al alcanzar los cauces. La transición se estima con las rutas del D8 activo y el deslizador de velocidad controla la duración total.
+
 - En **Cuenca delineado**, el cálculo inicial de **JL** y **J10-85** usa las distancias acumuladas de los pasos ortogonales y diagonales del curso principal D8, igual que el perfil longitudinal.
 
 - La tabla de **Morfología** y el informe de **Cuenca delineado** usan la cota del cierre como **Hmín** de cálculo. El desnivel **H** es la cota máxima menos la del cierre, según el criterio de HEC-HMS. La curva absoluta y adimensional, el índice hipsométrico y los estadísticos de altitud usan también la cota del cierre como Hmín. Las celdas que quedan por debajo aportan toda su superficie a esa cota.
