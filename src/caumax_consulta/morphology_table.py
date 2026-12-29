@@ -1,6 +1,6 @@
 """Compact tables for the morphology viewer and parameter interpretation."""
-from qgis.PyQt.QtCore import QEvent, Qt, pyqtSignal
-from qgis.PyQt.QtGui import QFontMetrics, QKeySequence, QTextLayout, QTextOption
+from qgis.PyQt.QtCore import QEvent, QPointF, Qt, pyqtSignal
+from qgis.PyQt.QtGui import QFontMetrics, QKeySequence, QPalette, QTextCharFormat, QTextLayout, QTextOption
 from qgis.PyQt.QtWidgets import (
     QAction, QApplication, QHeaderView, QStyle, QStyledItemDelegate,
     QStyleOptionViewItem, QTableWidget, QToolTip,
@@ -80,6 +80,46 @@ class MorphologyTable(QTableWidget):
         row = self.currentRow()
         if row >= 0 and (row != previous or event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space)):
             self._choose_row(row)
+
+
+class SubscriptDelegate(QStyledItemDelegate):
+    """Typeset one character of a parameter label below the baseline."""
+
+    def __init__(self, offset, parent):
+        super().__init__(parent)
+        self._offset = offset
+
+    def paint(self, painter, option, index):
+        if index.column() != 0:
+            return super().paint(painter, option, index)
+
+        styled = QStyleOptionViewItem(option)
+        self.initStyleOption(styled, index)
+        style = styled.widget.style() if styled.widget is not None else QApplication.style()
+        rect = style.subElementRect(QStyle.SE_ItemViewItemText, styled, styled.widget)
+        margin = 1 + style.pixelMetric(QStyle.PM_FocusFrameHMargin, styled, styled.widget)
+        rect.adjust(margin, 0, -margin, 0)
+        text = QFontMetrics(styled.font).elidedText(styled.text, styled.textElideMode, rect.width())
+        if not text.startswith(styled.text[:self._offset + 1]):
+            return super().paint(painter, option, index)
+
+        subscript = QTextLayout.FormatRange()
+        subscript.start, subscript.length = self._offset, 1
+        subscript.format = QTextCharFormat()
+        subscript.format.setVerticalAlignment(QTextCharFormat.AlignSubScript)
+        layout = QTextLayout(text, styled.font)
+        layout.setFormats([subscript])
+        layout.beginLayout()
+        line = layout.createLine()
+        layout.endLayout()
+
+        styled.text = ''
+        painter.save()
+        style.drawControl(QStyle.CE_ItemViewItem, styled, painter, styled.widget)
+        painter.setClipRect(rect, Qt.IntersectClip)
+        painter.setPen(styled.palette.color(QPalette.Text))
+        layout.draw(painter, QPointF(rect.x(), rect.y() + (rect.height() - line.height()) / 2))
+        painter.restore()
 
 
 class MorphologyResultsTable(QTableWidget):

@@ -31,7 +31,7 @@ from .parameter_schema import (
 )
 from .drainage_threshold import manual_step, recommended_threshold
 from .metrics import shape_metrics
-from .morphology_table import (InterpretationDelegate, InterpretationHeader, MorphologyTable,
+from .morphology_table import (InterpretationDelegate, InterpretationHeader, MorphologyTable, SubscriptDelegate,
                                compact_parameter_width, fit_morphology_rows)
 from .outlet_hypsometry import OUTLET_HYPSOMETRY, outlet_elevation, outlet_hypsometry
 from .drainage_panel import DrainageControls, DrainageStatusLabel, suggested_drainage_export_filename
@@ -500,6 +500,8 @@ class BasinDialog(QDialog):
         self.table.setMinimumHeight(280)
         for row, metric in enumerate(self._table_metrics):
             name = metric.label if free_basin else morphology_table_label(metric)
+            if free_basin and metric.key == 'main_course_mean_slope':
+                self.table.setItemDelegateForRow(row, SubscriptDelegate(name.index('JL') + 1, self.table))
             cells = (name, 'Calculando…', '')
             for column, text in enumerate(cells[:len(columns)]):
                 item = QTableWidgetItem(text)

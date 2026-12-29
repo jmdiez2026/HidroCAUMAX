@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En la tabla de **Morfología** de **Cuenca delineado**, la pendiente promedio del curso principal D8 muestra **J<sub>L</sub>** con la L en subíndice.
+
 - En **Cuenca delineado**, el cálculo inicial de **JL** y **J10-85** usa las distancias acumuladas de los pasos ortogonales y diagonales del curso principal D8, igual que el perfil longitudinal.
 
 - La tabla de **Morfología** y el informe de **Cuenca delineado** usan la cota del cierre como **Hmín** de cálculo. El desnivel **H** es la cota máxima menos la del cierre, según el criterio de HEC-HMS. La curva absoluta y adimensional, el índice hipsométrico y los estadísticos de altitud usan también la cota del cierre como Hmín. Las celdas que quedan por debajo aportan toda su superficie a esa cota.
