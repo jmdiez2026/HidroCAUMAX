@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.371'
+REVISION = '1.0.372'
 REVIEW_DATE = '29/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -879,7 +879,7 @@ closing_analysis_view.setStyle(TableStyle([
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('<b>Resolución MDT</b> recalcula la divisoria y el curso principal. <b>Edición de la Divisoria</b> usa la misma tipografía y adapta sus filas al ancho. <b>Contorno</b> y <b>Malla</b> empiezan marcados. Al 100 %, <b>Transparencia</b> oculta el relleno. El cierre y su EPSG siguen a <b>Suavizado</b>, con <b>Grado</b> debajo. <b>Cancelar delineado</b> recupera el MDT anterior. <b>Morfología de la cuenca Avanzada</b> abre el visor.'),
-    para('La tabla de <b>Morfología</b> reúne 23 parámetros. Área, perímetro, L y L10-85 tienen cuatro decimales. Como en HEC-HMS, <b>H</b> resta la cota del cierre a la máxima. <b>J</b> es H/L en m/m. <b>J<sub>L</sub></b> y <b>J10-85</b> promedian las pendientes del cauce completo y central. <b>S</b> promedia los máximos descensos D8 en %. <b>Densidad de Drenaje</b> muestra el umbral aplicado entre corchetes.'),
+    para('La tabla de <b>Morfología</b> reúne 23 parámetros. Área, perímetro, L y L10-85 tienen cuatro decimales. <b>H</b> resta la cota del cierre a la máxima. <b>J</b> es H/L en m/m. <b>J<sub>L</sub></b> y <b>J10-85</b> promedian las pendientes del cauce completo y central. <b>S</b> promedia los máximos descensos D8 en %. Las depresiones aportan cero y solo entran celdas con ocho vecinas válidas. <b>Densidad de Drenaje</b> indica el umbral entre corchetes.'),
     closing_analysis_view,
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
@@ -889,7 +889,7 @@ ADDITIONS.append(('Morfología avanzada de la cuenca', [
     Image(str(FIGURES / 'morfologia-avanzada.png'), width=275, height=275 * 900 / 1430),
     para('<para align="center">Palencia · 54,85875 km². Entre <b>1100 y 1150 m</b> hay <b>1391,250 ha</b>, el <b>25,36 %</b> de la superficie válida.<br/>En <b>Cuenca delineado</b> se centran los encabezados y valores de las dos columnas derechas.<br/>Área con tres decimales y porcentaje con dos. Análisis MDT25, relieve 3D MDT5 y margen de 1 km.</para>', 'small'),
     para('Define las franjas y las curvas de nivel', 'h2'),
-    para('Elige <b>Amplitud</b> o <b>Auto</b> en Altitud, Pendiente D8 y TRI de Riley. Activa <b>Curvas de nivel</b> en cualquier variable. Escribe los intervalos o usa las flechas para avanzar de uno en uno.'),
+    para('Elige <b>Amplitud</b> o <b>Auto</b> en Altitud, Pendiente D8 y TRI de Riley. Las depresiones se incluyen con pendiente D8 de 0 %. Activa <b>Curvas de nivel</b> en cualquier variable y ajusta su intervalo.'),
     para('Elige <b>Vista</b>, <b>Fondo</b> y <b>MDT del dibujo</b> (25, 5 o 2 m). Con fondo, las clases de <b>Cuenca delineado</b> tienen un <b>75 % de transparencia en 2D</b> y un <b>83 % en 3D</b>. El amarillo se dibuja sobre el fondo. Al 100 % reaparece la rampa de clases.'),
     para('Gira con el botón derecho o activa <b>Girar</b> y arrastra con el izquierdo. En 3D, el arrastre vertical inclina el modelo. Mantén <b>Mayús</b> y arrastra horizontalmente para girarlo sobre el eje de la vista.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),

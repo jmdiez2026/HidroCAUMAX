@@ -208,17 +208,28 @@ class TerrainTests(unittest.TestCase):
         self.assertEqual(result.diagnostics["tri_excluded_cells"], 1)
         self.assertEqual(result.diagnostics["dem_missing_cells"], 0)
 
-    def test_unfilled_strict_pit_is_nodata_for_d8_slope_but_not_riley_tri(self):
+    def test_unfilled_strict_pit_contributes_zero_slope_and_keeps_riley_tri(self):
         directions = np.zeros((5, 5), dtype=np.uint8)
         dem = np.full((5, 5), 10.0)
         dem[2, 2] = 0
         result = self.analyze(directions, dem, row=2, col=2)
         self.assertAlmostEqual(result.values["tri_m"], math.sqrt(8 * 100))
-        self.assertIsNone(result.values["slope_d8_pct"])
+        self.assertEqual(result.values["slope_d8_pct"], 0)
         self.assertEqual(result.diagnostics["tri_valid_cells"], 1)
-        self.assertEqual(result.diagnostics["slope_valid_cells"], 0)
-        self.assertEqual(result.diagnostics["slope_pit_excluded_cells"], 1)
+        self.assertEqual(result.diagnostics["slope_valid_cells"], 1)
+        self.assertEqual(result.diagnostics["slope_pit_zero_cells"], 1)
         self.assertFalse(result.diagnostics["taudem_pipeline_executed"])
+
+    def test_d8_mean_includes_both_pit_and_flat_cells(self):
+        directions = np.zeros((5, 6), dtype=np.uint8)
+        directions[2, 1:4] = 1
+        dem = np.full((5, 6), 10.0)
+        dem[2, 2] = 0
+        result = self.analyze(directions, dem, row=2, col=4)
+        self.assertEqual(result.values["slope_d8_pct"], (100 + 0 + 100 + 0) / 4)
+        self.assertEqual(result.diagnostics["slope_valid_cells"], 4)
+        self.assertEqual(result.diagnostics["slope_excluded_cells"], 0)
+        self.assertEqual(result.diagnostics["slope_pit_zero_cells"], 1)
 
     def test_nodata_profile_does_not_bridge_gap_or_compute_tc_through_it(self):
         directions = np.zeros((3, 7), dtype=np.uint8)

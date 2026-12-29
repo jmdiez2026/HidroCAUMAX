@@ -839,6 +839,26 @@ class SessionStoreTests(unittest.TestCase):
         self.assertFalse(Path(restored.query.directions_path).exists())
         self.assertEqual(restored.smoothing_state['map_caption'], self.state['map_caption'])
 
+    def test_restore_archived_arithmetic_slope_with_pits_as_zero(self):
+        count = self.analysis.cell_count
+
+        def historical_slope(document):
+            data = document['analysis']
+            data['values']['slope_d8_pct'] = 40.0
+            data['diagnostics'].pop('slope_pit_zero_cells')
+            data['diagnostics'].update(slope_valid_cells=count - 2, slope_excluded_cells=2,
+                                       slope_pit_excluded_cells=1)
+
+        self.changed_document(historical_slope)
+        self.directions_path.unlink()
+        self.dem_path.unlink()
+        restored = session_store.load_session(self.path).analysis
+        self.assertAlmostEqual(restored.values['slope_d8_pct'], 40.0 * (count - 2) / (count - 1))
+        self.assertEqual(restored.diagnostics['slope_valid_cells'], count - 1)
+        self.assertEqual(restored.diagnostics['slope_excluded_cells'], 1)
+        self.assertEqual(restored.diagnostics['slope_pit_zero_cells'], 1)
+        self.assertNotIn('slope_pit_excluded_cells', restored.diagnostics)
+
     def test_fractional_degree_and_non_epsg_wkt_are_preserved(self):
         custom = QgsCoordinateReferenceSystem.fromProj(
             '+proj=tmerc +lat_0=0 +lon_0=3.12345 +k=0.9996 +x_0=500123.456 '

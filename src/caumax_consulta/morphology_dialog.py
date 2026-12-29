@@ -1325,7 +1325,7 @@ class MorphologyDialog(QDialog):
             count = str(len(f.area))+' intervalos' if len(f.area)>1 else '1 intervalo'
             self.legend.setText(count+' · Pulsa el mapa, una barra o una fila para resaltar la zona.')
             definition={'TRI de Riley':'Raíz de la suma de las diferencias cuadráticas con las ocho celdas vecinas.',
-                        'Pendiente D8':'Máximo descenso local entre ocho vecinos. Se excluyen depresiones sin descenso.',
+                        'Pendiente D8':'Máximo descenso local entre ocho vecinos. Las depresiones aportan pendiente cero.',
                         'Altitud':'Distribución de cotas ponderada por la superficie de cada celda.'}[mode]
             if mode=='Altitud' and getattr(data,'outlet_hypsometry',None) is not None:
                 definition += ' La cota del cierre fija el mínimo de la distribución.'

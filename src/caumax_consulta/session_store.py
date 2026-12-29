@@ -25,7 +25,7 @@ from .grid import Cell
 from .metrics import shape_metrics
 from .outlet_hypsometry import OUTLET_HYPSOMETRY, outlet_elevation
 from .parameter_schema import METRICS
-from .terrain import Analysis
+from .terrain import Analysis, SLOPE_D8_DEFINITION, SLOPE_D8_NOTE
 
 SCHEMA = 'caumax-consulta'
 SCHEMA_VERSION = 1
@@ -1445,6 +1445,36 @@ def _document(analysis, query, state):
     }
 
 
+def _restore_slope_d8(values, diagnostics, notes, cell_count):
+    """Include archived pits using the stored arithmetic mean and counts."""
+    pits = diagnostics.get('slope_pit_excluded_cells')
+    valid = diagnostics.get('slope_valid_cells')
+    if type(pits) is not int or type(valid) is not int or not 0 <= valid + pits <= cell_count:
+        return notes
+    slope = values.get('slope_d8_pct')
+    if pits < 0 or valid < 0 or (valid > 0) != (slope is not None):
+        return notes
+    if pits and (diagnostics.get('analysis_surface') or diagnostics.get('terrain_weighting')):
+        note = 'Pendiente D8 histórica. Recalcula la divisoria suavizada para incluir las depresiones con pendiente cero.'
+        return notes if note in notes else notes + (note,)
+
+    updated_valid = valid + pits
+    if pits:
+        values['slope_d8_pct'] = slope * (valid / updated_valid) if valid else 0.0
+    excluded = cell_count - updated_valid
+    diagnostics.pop('slope_pit_excluded_cells')
+    diagnostics.update(slope_valid_cells=updated_valid, slope_excluded_cells=excluded,
+                       slope_pit_zero_cells=pits, slope_d8_definition=SLOPE_D8_DEFINITION)
+    notes = tuple(note for note in notes if not note.startswith('La pendiente D8 es la media')
+                  and not (note.startswith('Se excluyen ') and 'celdas de pendiente D8' in note))
+    notes += (SLOPE_D8_NOTE,)
+    if excluded:
+        notes += (f'Celdas excluidas de la media D8 por vecindario sin datos válidos: {excluded}.',)
+    if pits:
+        notes += (f'Depresiones incluidas con pendiente cero en la media D8: {pits}.',)
+    return notes
+
+
 def _decode_single(document):
     _keys(document, {'schema', 'version', 'analysis', 'query', 'smoothing_state'}, 'documento')
     if document['schema'] != SCHEMA or type(document['version']) is not int or document['version'] != SCHEMA_VERSION:
@@ -1547,6 +1577,7 @@ def _decode_single(document):
     if not isinstance(data['notes'], list) or len(data['notes']) > 10_000:
         _fail('observaciones', 'lista no válida')
     notes = tuple(_text(note, 'observación') for note in data['notes'])
+    notes = _restore_slope_d8(values, diagnostics, notes, basin.cell_count)
     if 'hypsometric_curve' in diagnostics:
         _hypsometric_curve(diagnostics['hypsometric_curve'], basin, values)
     if OUTLET_HYPSOMETRY in diagnostics:

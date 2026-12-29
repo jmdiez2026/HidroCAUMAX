@@ -385,7 +385,7 @@ def _distributions(halo, inside, valid, grid, weights, stride, widths, cancelled
             fields.append(field)
     include('Altitud','m',halo[1:-1,1:-1],valid,altitude_floor)
     if only != 'Altitud':
-        sums,slopes,_,tri_ok,slope_ok = _terrain_fields(halo,inside,dx,dy,cancelled)
+        sums,slopes,tri_ok,slope_ok,_ = _terrain_fields(halo,inside,dx,dy,cancelled)
         np.sqrt(sums,out=sums)
         include('TRI de Riley','m',sums,tri_ok)
         slopes *= 100

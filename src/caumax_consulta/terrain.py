@@ -21,6 +21,13 @@ from .hypsometry_data import build_hypsometric_curve
 from .metrics import shape_metrics
 
 
+SLOPE_D8_DEFINITION = "100 × media del máximo descenso/distancia entre 8 vecinos válidos, con mínimo de 0 por celda"
+SLOPE_D8_NOTE = (
+    "La pendiente D8 de la cuenca promedia el máximo descenso por distancia entre ocho vecinos "
+    "sobre las cotas originales del MDT. Un máximo negativo entra en la media como cero."
+)
+
+
 @dataclass(frozen=True)
 class Analysis:
     basin: _b.BasinResult
@@ -59,13 +66,10 @@ def _dem_halo(band, window, raster_cols, raster_rows, cancelled):
 
 
 def _terrain_fields(halo, mask, dx, dy, cancelled):
-    """Riley TRI and local D8 slope, independently excluding invalid cells.
+    """Return Riley TRI inputs and D8 slopes over complete DEM neighbourhoods.
 
-    TauDEM defines D8 slope as the steepest neighbour drop/distance. On an
-    unfilled DEM a strict local pit has no D8 descent and is NoData, not zero.
-    This is the local definition on the configured DEM, not a TauDEM run:
-    no pit filling, flat routing or replacement of CAUMAX directions occurs.
-    https://hydrology.usu.edu/taudem/taudem5/help53/D8FlowDirections.html
+    Strict pits contribute a zero slope and retain a separate diagnostic mask.
+    The operation measures the input elevations without changing flow directions.
     """
     centre = halo[1:-1, 1:-1]
     complete = np.isfinite(centre) & (mask != 0)
@@ -84,20 +88,22 @@ def _terrain_fields(halo, mask, dx, dy, cancelled):
             distance = math.hypot(col_offset * dx, row_offset * dy)
             np.maximum(maximum_descent, difference / distance, out=maximum_descent)
     tri_valid = complete & np.isfinite(sum_squares)
-    slope_valid = complete & np.isfinite(maximum_descent) & (maximum_descent >= 0)
-    return sum_squares, maximum_descent, complete, tri_valid, slope_valid
+    slope_valid = complete & np.isfinite(maximum_descent)
+    pits = slope_valid & (maximum_descent < 0)
+    maximum_descent[pits] = 0.0
+    return sum_squares, maximum_descent, tri_valid, slope_valid, pits
 
 
 def _terrain_means(halo, mask, dx, dy, cancelled, weights=None):
-    sum_squares, maximum_descent, complete, tri_valid, slope_valid = _terrain_fields(
+    sum_squares, slope, tri_valid, slope_valid, pits = _terrain_fields(
         halo, mask, dx, dy, cancelled)
     tri_count, slope_count = int(np.count_nonzero(tri_valid)), int(np.count_nonzero(slope_valid))
-    pit_count = int(np.count_nonzero(complete & (maximum_descent < 0)))
+    pit_count = int(np.count_nonzero(pits))
     average = lambda values, valid: (np.mean(values, dtype=np.float64) if weights is None
                                      else np.average(values, weights=weights[valid]))
     tri = (float(average(np.sqrt(sum_squares[tri_valid]), tri_valid))
            if tri_count else None)
-    slope_pct = (float(average(maximum_descent[slope_valid], slope_valid) * 100)
+    slope_pct = (float(average(slope[slope_valid], slope_valid) * 100)
                  if slope_count else None)
     return tri, slope_pct, tri_count, slope_count, pit_count
 
@@ -483,8 +489,8 @@ def analyze_basin(directions_path, dem_path, outlet_x, outlet_y,
             "dem_valid_cells": dem_valid, "dem_missing_cells": count - dem_valid,
             "tri_valid_cells": tri_cells, "tri_excluded_cells": count - tri_cells,
             "slope_valid_cells": slope_cells, "slope_excluded_cells": count - slope_cells,
-            "slope_pit_excluded_cells": pit_cells,
-            "slope_d8_definition": "100 × media del máximo descenso/desplazamiento entre 8 vecinos válidos",
+            "slope_pit_zero_cells": pit_cells,
+            "slope_d8_definition": SLOPE_D8_DEFINITION,
             "slope_d8_reference": "https://hydrology.usu.edu/taudem/taudem5/help53/D8FlowDirections.html",
             "taudem_pipeline_executed": False,
             "grid_segments": grid_segments,
@@ -503,7 +509,7 @@ def analyze_basin(directions_path, dem_path, outlet_x, outlet_y,
             "Lb es la máxima distancia recta del centro de cierre a un vértice exterior de la divisoria.",
             "El tramo 10–85 % se mide desde el cierre sobre el curso D8 de máxima longitud.",
             "TRI Riley y pendiente D8 usan vecindarios completos de 8 vecinos válidos del MDT, con halo exterior.",
-            "La pendiente D8 es la media del máximo desnivel/distancia entre ocho vecinos, expresado en %, sobre las cotas originales del MDT. La procedencia del análisis identifica por separado el motor que generó las direcciones de drenaje.",
+            SLOPE_D8_NOTE,
             "Hmed es la mediana P50 de cotas válidas. El índice hipsométrico sigue usando la media aritmética, no la mediana.",
             "Tc(L) usa el curso D8 de máxima longitud y su pendiente de extremos; Tc(10–85) usa la longitud 0,75·L y la pendiente propia de ese tramo, sin suavizado cartográfico.",
             "Son cálculos sobre el curso elegido. La 5.2-IC requiere tantear recorridos para determinar el tiempo de concentración global; el máximo de todos los recorridos se conserva solo como diagnóstico.",
@@ -533,7 +539,9 @@ def analyze_basin(directions_path, dem_path, outlet_x, outlet_y,
         if tri_cells < count:
             notes.append(f"Se excluyen {count - tri_cells} celdas sin vecindario válido del TRI de Riley.")
         if slope_cells < count:
-            notes.append(f"Se excluyen {count - slope_cells} celdas de pendiente D8 por vecindarios incompletos o depresiones locales sin descenso; de ellas, {pit_cells} son depresiones estrictas del MDT sin rellenar.")
+            notes.append(f"Celdas excluidas de la media D8 por vecindario sin datos válidos: {count - slope_cells}.")
+        if pit_cells:
+            notes.append(f"Depresiones incluidas con pendiente cero en la media D8: {pit_cells}.")
         if hypsometric is None:
             notes.append("La integral hipsométrica no está definida por falta de cotas o relieve nulo.")
         if main_slope is None:

@@ -23,7 +23,11 @@ METRICS = (
     Metric('kc', 'Compacidad de Gravelius · Kc', '', 2, 'Kc = P/(2·√(π·A)), con A en m² y P en m. Normalización exacta del círculo.'),
     Metric('ic', 'Índice de circularidad · Ic', '', 2, 'Ic = 4·π·A/P² = 1/Kc², con área y perímetro en unidades coherentes. Adimensional.'),
     Metric('melton', 'Índice de rugosidad de Melton', '', 2, 'Melton = (z máxima − z mínima)/√A, con desnivel en m y área en m².'),
-    Metric('slope_d8_pct', 'Pendiente media de la cuenca (D8)', '%', 2, 'Media de las pendientes locales D8 según el método Esri-D8: máximo descenso de cota dividido por la distancia horizontal a uno de ocho vecinos, incluida la distancia diagonal. Esta estadística utiliza las cotas originales del MDT; se excluyen NoData, bordes sin vecindario completo y mínimos de depresiones sin salida. La procedencia identifica el motor que generó las direcciones de drenaje.'),
+    Metric('slope_d8_pct', 'Pendiente media de la cuenca (D8)', '%', 2,
+           'Media del máximo descenso local dividido por la distancia horizontal entre centros de celda, '
+           'incluidos los pasos diagonales. Se usan las cotas originales del MDT. '
+           'Cuando el máximo es negativo, la celda entra en la media con pendiente cero. '
+           'Se omiten las celdas sin un vecindario completo de cotas válidas.'),
     Metric('main_course_mean_slope', 'Pendiente media curso principal (J)', 'm/m', 4, 'Promedio de las pendientes por celda del curso principal. Se utiliza el desnivel hacia aguas arriba dividido por la distancia horizontal entre los centroides contiguos. En los extremos se usa el único vecino y se omiten las pendientes sin cotas válidas.'),
     Metric('main_course_mean_slope_10_85', 'Pendiente media curso principal 10%-85% (J10-85)', 'm/m', 4, 'Mismo promedio para las celdas con centro entre el 10 % y el 85 % de la longitud del curso, medida desde el cierre.'),
     Metric('hypsometric', 'Índice hipsométrico', '', 2, 'HI = (z media − z mínima)/(z máxima − z mínima). La media se pondera por superficie cuando hay fracciones de celda. Indefinido cuando el relieve es cero.'),
