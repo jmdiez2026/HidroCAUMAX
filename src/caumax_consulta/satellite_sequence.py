@@ -20,6 +20,8 @@ from qgis.PyQt.QtWidgets import (QAbstractItemView, QDialog, QHBoxLayout, QLabel
 from qgis.core import QgsApplication
 
 from . import satellite_output
+from .chart_export import ChartContextMenu
+from .chart_workbook import Chart, Series
 from .satellite_compare import SatelliteCompare
 from .satellite_radar_timeline import CADENCE_MINUTES, RadarTimeline, radar_label, radar_status
 
@@ -213,6 +215,27 @@ class BasinPlot(QWidget):
         self.frames = frames
         self.position = 0
         self.setMinimumHeight(155)
+        self.chart_menu = ChartContextMenu(self, 'Serie de observaciones de cuenca',
+                                           dataset=self._export_dataset, available=self._has_export)
+
+    def _has_export(self):
+        return any(row[key] is not None for row in self.frames for key in ('mean', 'low', 'high'))
+
+    def _export_dataset(self):
+        if not self._has_export():
+            return None
+        unit = next((row['unit'] for row in self.frames if row['unit']), '')
+        x_title, y_title = 'Tiempo desde la primera observación (h)', f'Valor observado ({unit})' if unit else 'Valor observado'
+        keys = ('mean', 'low', 'high')
+        names = ('Media de cuenca', 'Límite inferior', 'Límite superior')
+        first = observation_time(self.frames[0]['day'])
+        rows = [(row['day'], (observation_time(row['day']) - first) / 3600,
+                 *(row[key] for key in keys)) for row in self.frames]
+        series = tuple(Series(name, 1, index, '196489', width=0, marker='196489')
+                       for index, (key, name) in enumerate(zip(keys, names), 2)
+                       if any(row[key] is not None for row in self.frames))
+        return ('Adquisición (UTC)', x_title, *names), rows, (
+            Chart('Observaciones sobre la cuenca', x_title, y_title, series),)
 
     def paintEvent(self, event):
         painter = QPainter(self)

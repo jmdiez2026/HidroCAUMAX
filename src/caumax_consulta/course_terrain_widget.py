@@ -7,8 +7,8 @@ import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QFont, QFontInfo, QFontMetrics, QPainter, QPainterPath, QPen
-from qgis.PyQt.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QStyle,
-                                 QToolTip, QVBoxLayout, QWidget)
+from qgis.PyQt.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+                                 QStyle, QToolTip, QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsCsException, QgsGeometry, QgsPointXY, QgsProject, QgsTask, QgsWkbTypes)
 from qgis.gui import QgsRubberBand, QgsVertexMarker
@@ -19,6 +19,7 @@ from .chart_workbook import Chart, Series
 from .course_flow_profile import _integer_tick_step, course_centres
 from .course_terrain import (CENTRAL_SLOPE, MEAN_SLOPE, PROFILE_HEIGHTS, cell_slopes,
                              mean_slopes, read_course_heights)
+from .course_terrain_table import ProfileTables
 from .delineation_cleanup import register_overlay, remove_overlay
 from .native_decimal import format_decimal
 
@@ -40,14 +41,6 @@ def _vertical_bounds(values):
     if not len(finite):
         return None
     return float(finite.min()), float(finite.max())
-
-
-def _value_at_station(stations, values, station):
-    index = np.searchsorted(stations, station)
-    if index < len(stations) and stations[index] == station:
-        return values[index]
-    # Interpolate solely along the drawn segment. NaN endpoints preserve gaps.
-    return np.interp(station, stations[index - 1:index + 1], values[index - 1:index + 1])
 
 
 def _interpolated_sample(samples, index, fraction):
@@ -79,6 +72,7 @@ class _ProfileHover(QObject):
         super().__init__(profile)
         self.profile = profile
         self.index = self._source = self._cursor = None
+        self.fraction = 0.
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(32)
@@ -90,7 +84,7 @@ class _ProfileHover(QObject):
         return canvas is not None and not sip.isdeleted(canvas)
 
     def schedule(self, source, cursor):
-        if self.active:
+        if source != 'map' or self.active:
             self._source, self._cursor = source, cursor
             if not self._timer.isActive():
                 self._timer.start()
@@ -103,17 +97,18 @@ class _ProfileHover(QObject):
 
     def _apply(self):
         profile = self.profile
-        if not self.active or not profile.isVisible() or not profile.isEnabled():
+        if (self._source == 'map' and not self.active) or not profile.isVisible() or not profile.isEnabled():
             self.clear()
             return
-        index = profile._map_index(self._cursor) if self._source == 'map' else self._cursor
-        self._show(index)
+        if self._source == 'map':
+            self._show(profile._map_index(self._cursor))
+        else:
+            self._show(*self._cursor)
 
-    def _show(self, index):
-        if index != self.index:
-            self.index = index
-            self.profile._update_marker()
-            self.profile.plot.update()
+    def _show(self, index, fraction=0.):
+        if (index, fraction) != (self.index, self.fraction):
+            self.index, self.fraction = index, fraction
+            self.profile._refresh_selection(scroll=self._source != 'table')
 
 
 class _Plot(QWidget):
@@ -327,27 +322,41 @@ class _Plot(QWidget):
         station = x0 + (pos.x() - box.left()) / box.width() * (x1 - x0)
         return self.profile.nearest_station(station)
 
+    def _selection_at(self, pos):
+        profile = self.profile
+        if profile._free_basin and profile.central_values.size:
+            box = self.chart_rect()
+            for i in (0, -1):
+                station, value = profile.central_stations[i], profile.central_values[i]
+                if np.isfinite(value):
+                    point = self.xy(station, value, box)
+                    if (point.x() - pos.x()) ** 2 + (point.y() - pos.y()) ** 2 <= 36:
+                        return profile._location(station)
+        index = self._index_at(pos)
+        return (index, 0.) if index is not None else None
+
     def mouseMoveEvent(self, event):
-        index = self._index_at(event.pos())
+        selection = self._selection_at(event.pos())
         hover = self.profile._hover
         if hover is not None:
-            if index is None or event.buttons():
+            if selection is None or event.buttons():
                 hover.clear('profile')
             else:
-                hover.schedule('profile', index)
-        if index is None:
+                hover.schedule('profile', selection)
+        if selection is None:
             QToolTip.hideText()
         else:
-            QToolTip.showText(event.globalPos(), self.profile.details(index), self)
+            QToolTip.showText(event.globalPos(), self.profile.details(*selection), self)
 
     def mousePressEvent(self, event):
         if self.profile._hover is not None:
             self.profile._hover.clear()
         if event.button() == Qt.LeftButton:
-            index = self._index_at(event.pos())
-            if index is not None:
-                self.profile.select(index)
-                QToolTip.showText(event.globalPos(), self.profile.details(index), self)
+            selection = self._selection_at(event.pos())
+            if selection is not None:
+                index, fraction = selection
+                self.profile.select(index, fraction=fraction)
+                QToolTip.showText(event.globalPos(), self.profile.details(*selection), self)
 
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.LeftButton and self.chart_rect().contains(QPointF(event.pos())):
@@ -368,6 +377,7 @@ class _Plot(QWidget):
 class CourseTerrainWidget(QWidget):
     recovered = pyqtSignal(object, dict, str)
     selection_reset_requested = pyqtSignal()
+    view_3d_changed = pyqtSignal()
 
     def __init__(self, parent, *, free_basin=False):
         super().__init__(parent)
@@ -377,12 +387,15 @@ class CourseTerrainWidget(QWidget):
         self.y_bounds = {}
         self.slope_means = {}
         self.central_stations = self.central_values = np.empty(0)
+        self._central_xy = np.empty((0, 2))
         self.visible = np.empty(0, dtype=int)
         self.limits = self.selected = None
         self._selected_fraction = 0.
         self._task = self._canvas = self._clicks = self._marker = None
         self._highlight = None
         self._hover = _ProfileHover(self) if free_basin else None
+        self._allow_3d = False
+        self.view_3d_button = self.profile_tables = None
         self.analysis = None
         self.note = 'Perfil longitudinal pendiente de cálculo.'
         layout = QVBoxLayout(self)
@@ -427,7 +440,20 @@ class CourseTerrainWidget(QWidget):
         plot_layout.addStretch()
         self.export = ChartExport(self.plot, self._export_dataset,
                                   'Perfil longitudinal curso principal', self._controls)
+        if free_basin:
+            self.export.button.hide()
+            self.view_3d_button = QPushButton('Vista 3D', self.header)
+            self.view_3d_button.setToolTip('Mostrar el curso principal y el tramo L10–85 sobre el relieve.')
+            self.view_3d_button.setEnabled(False)
+            self._controls.addWidget(self.view_3d_button)
         layout.addWidget(self.export)
+        if free_basin:
+            self.profile_tables = ProfileTables(self)
+            self.profile_tables.toggle.setEnabled(False)
+            self.profile_tables.station_chosen.connect(self._select_table)
+            self.profile_tables.station_previewed.connect(self._preview_table)
+            self.profile_tables.preview_ended.connect(lambda: self._hover.clear('table'))
+            layout.addWidget(self.profile_tables)
 
     def fit_width(self, width):
         height = max(190, min(260, round(width * .62)))
@@ -476,7 +502,21 @@ class CourseTerrainWidget(QWidget):
                                   stations_m=1000 * stations if self._free_basin else None)
         self.y_bounds = {False: _vertical_bounds(self.heights), True: _vertical_bounds(self.slopes)}
         self.slope_means = mean_slopes(stations, self.slopes)
+        if self.profile_tables is not None:
+            full = np.column_stack((stations, heights, self.slopes))
+            central_stations = self._central_abscissae(stations)
+            fields = (heights, self.slopes, *self.rows[:, 1:].T)
+            values = [np.interp(central_stations, stations, field) for field in fields]
+            self._central_xy = np.column_stack(values[2:])
+            self.profile_tables.load(full, np.column_stack((central_stations, *values[:2])))
         self.refresh()
+
+    @staticmethod
+    def _central_abscissae(stations):
+        start, end = .10 * stations[-1], .85 * stations[-1]
+        if start == end:
+            return np.empty(0)
+        return np.r_[start, stations[(stations > start) & (stations < end)], end]
 
     def _read_finished(self, task, success):
         if task is not self._task:
@@ -504,25 +544,21 @@ class CourseTerrainWidget(QWidget):
             self.limits = (0., length, *bounds)
             self.visible = np.flatnonzero(np.isfinite(self.values))
             if self.central_check.isChecked():
-                start, end = .10 * length, .85 * length
-                between = (stations > start) & (stations < end)
-                self.central_stations = np.r_[start, stations[between], end]
-                self.central_values = np.r_[_value_at_station(stations, self.values, start),
-                                            self.values[between],
-                                            _value_at_station(stations, self.values, end)]
+                self.central_stations = self._central_abscissae(stations)
+                self.central_values = np.interp(self.central_stations, stations, self.values)
         self._refresh_summary(slope)
         self.note = ('Perfil longitudinal sin pendientes disponibles.' if slope
                      else 'Perfil longitudinal sin cotas disponibles.')
         self.export.set_available(self.limits is not None)
-        self._update_marker()
-        self.plot.update()
+        self.set_3d_available(self._allow_3d)
+        self._refresh_selection(scroll=False)
 
     def _refresh_summary(self, slope):
         font = QFont(self.header.font())
         compact = self.plot.width() <= 360
         if compact:
             font.setPixelSize(max(9, QFontInfo(font).pixelSize() - 2))
-        button = self.export.button
+        button = self.view_3d_button or self.export.button
         button.setFont(font)
         for check in (self.central_check, self.slope_check):
             check.setFont(font)
@@ -609,8 +645,24 @@ class CourseTerrainWidget(QWidget):
         distances = np.abs(self.rows[self.visible, 0] - station)
         return int(self.visible[distances.argmin()])
 
-    def details(self, index):
-        station, altitude, slope = self.rows[index, 0], self.heights[index], self.slopes[index]
+    def _location(self, station):
+        stations = self.rows[:, 0]
+        index = int(np.searchsorted(stations, station, side='right')) - 1
+        fraction = ((station - stations[index]) / (stations[index + 1] - stations[index])
+                    if index + 1 < len(stations) else 0.)
+        return index, fraction
+
+    def _select_table(self, station):
+        self._hover.clear()
+        index, fraction = self._location(station)
+        self.select(index, fraction=fraction, scroll_table=False)
+
+    def _preview_table(self, station):
+        self._hover.schedule('table', self._location(station))
+
+    def details(self, index, fraction=0.):
+        station, altitude, slope = [_interpolated_sample(values, index, fraction)
+                                    for values in (self.rows[:, 0], self.heights, self.slopes)]
 
         def number(value, figures):
             return f'{value:.{figures}f}'.replace('.', ',') if np.isfinite(value) else 'n.d.'
@@ -640,26 +692,45 @@ class CourseTerrainWidget(QWidget):
 
     def _display_selection(self):
         if self._hover is not None and self._hover.index is not None:
-            return self._hover.index, 0.
+            return self._hover.index, self._hover.fraction
         return self.selected, self._selected_fraction
 
     def _selected_sample(self, samples):
         index, fraction = self._display_selection()
         return _interpolated_sample(samples, index, fraction)
 
-    def select(self, index, *, fraction=0.):
+    def set_3d_available(self, available):
+        self._allow_3d = available
+        if self.view_3d_button is not None:
+            self.view_3d_button.setEnabled(available and self.limits is not None)
+
+    def relief_routes(self):
+        return self.rows[:, 1:], self._central_xy
+
+    def relief_point(self):
+        if self._display_selection()[0] is not None:
+            return self._selected_sample(self.rows[:, 1:])
+        return None
+
+    def _refresh_selection(self, *, scroll):
+        self._update_marker()
+        if self.profile_tables is not None:
+            station = self._selected_sample(self.rows[:, 0]) if self._display_selection()[0] is not None else None
+            self.profile_tables.highlight(station, scroll=scroll)
+            self.view_3d_changed.emit()
+        self.plot.update()
+
+    def select(self, index, *, fraction=0., scroll_table=True):
         self.selected = index
         self._selected_fraction = fraction
-        self.plot.update()
-        self._update_marker()
+        self._refresh_selection(scroll=scroll_table)
 
     def clear_selection(self):
         self.selected = None
         self._selected_fraction = 0.
         if self._hover is not None:
             self._hover.clear()
-        self._update_marker()
-        self.plot.update()
+        self._refresh_selection(scroll=False)
 
     def _transform(self, source, target):
         return QgsCoordinateTransform(source, target, QgsProject.instance())
@@ -762,6 +833,9 @@ class CourseTerrainWidget(QWidget):
         self.analysis = self.selected = None
         self.rows = np.empty((0, 3))
         self.heights = self.slopes = np.empty(0)
+        self._central_xy = np.empty((0, 2))
         self.y_bounds.clear()
         self.slope_means.clear()
+        if self.profile_tables is not None:
+            self.profile_tables.load(self.rows, self.rows)
         self.refresh()

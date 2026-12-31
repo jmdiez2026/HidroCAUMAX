@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import html
+from itertools import zip_longest
 import json
 import math
 import os
@@ -72,6 +73,8 @@ from qgis.core import (
 )
 from qgis.gui import QgsMapToolEmitPoint, QgsRubberBand
 
+from ..chart_export import ChartContextMenu, WorkbookExport
+from ..chart_workbook import Chart, Series, Worksheet
 from ..storage_layout import results_root
 from .hydraulic_jump_core import (
     classify_jump, jump_energy_loss, momentum_function, wetted_centroid_depth,
@@ -179,6 +182,26 @@ def _view_bounds_from_relative_transform(transform, auto_bounds):
     return (vcx - half_x, vcx + half_x, vcz - half_z, vcz + half_z)
 
 
+def _section_sheet(title, profile, water_level, wet, velocities=()):
+    x_title, y_title = 'Distancia transversal (m)', 'Cota (m)'
+    headers = [x_title, 'Cota del lecho (m)']
+    columns = list(zip(*profile))
+    series = [Series('Lecho', 0, 1, '523C29')]
+    if water_level is not None and len(wet) >= 2:
+        headers.extend(('Distancia de orillas (m)', 'Cota de la lámina (m)'))
+        columns.extend(((wet[0][0], wet[-1][0]), (water_level, water_level)))
+        series.append(Series('Lámina', 2, 3, '0589C7'))
+    charts = [Chart(title, x_title, y_title, tuple(series))]
+    if velocities:
+        start = len(headers)
+        headers.extend(('Distancia al centro de celda (m)', 'Velocidad (m/s)'))
+        columns.extend(zip(*((.5 * (float(cell['x0']) + float(cell['x1'])), float(cell['velocity']))
+                             for cell in velocities)))
+        charts.append(Chart('Distribución de velocidades', x_title, 'Velocidad (m/s)',
+                            (Series('Velocidad', start, start + 1, 'C4472D'),)))
+    return Worksheet(title, tuple(headers), tuple(zip_longest(*columns)), tuple(charts))
+
+
 class SectionPlotWidget(QWidget):
     """Compact profile plot rendered without optional plotting dependencies."""
 
@@ -219,6 +242,16 @@ class SectionPlotWidget(QWidget):
             "Perfil transversal · rueda: zoom bajo el cursor · arrastrar: desplazar · "
             "doble clic: encuadre automático · clic corto: seleccionar punto"
         )
+        title = 'Perfil transversal'
+        export = WorkbookExport(self, self._export_sheets, title, prefer_xls=True)
+        self.chart_menu = ChartContextMenu(self, title, workbook=export, available=lambda: len(self.profile) >= 2)
+
+    def _export_sheets(self):
+        if len(self.profile) < 2:
+            return None
+        velocities = self.velocity_distribution if self.velocity_distribution_enabled else ()
+        return (_section_sheet('Perfil transversal', self.profile, self.water_level,
+                               self.wetted_profile, velocities),)
 
     def set_results(self, profile, water_level=None, wetted_profile=None, depth=None, bed_elevation=None, bed_x=None):
         raw_profile = list(profile or [])
@@ -917,6 +950,19 @@ class SectionPairPreviewWidget(QWidget):
         self.setMinimumHeight(int(round(285 * GRAPH_HEIGHT_SCALE)))
         self.setToolTip("ST inmediatamente contiguas a la sección principal mostrada, con autoencuadre independiente")
         self.hide()
+        title = 'Secciones transversales contiguas'
+        export = WorkbookExport(self, self._export_sheets, title, prefer_xls=True)
+        self.chart_menu = ChartContextMenu(self, title, workbook=export,
+                                           available=lambda: bool(self.upstream_section or self.downstream_section))
+
+    def _export_sheets(self):
+        sheets = []
+        for title, section in (('Aguas arriba', self.upstream_section), ('Aguas abajo', self.downstream_section)):
+            if section and len(section.get('profile') or ()) >= 2:
+                result = section.get('result') or {}
+                sheets.append(_section_sheet(title, section['profile'], result.get('water_level'),
+                                             result.get('wet') or ()))
+        return sheets
 
     def set_sections(self, sections, current_index=None):
         """Show the real STs immediately adjacent to the main profile section.
@@ -1064,6 +1110,25 @@ class LongitudinalPlotWidget(QWidget):
             "Perfil longitudinal · rueda: zoom bajo el cursor · arrastrar: desplazar · "
             "doble clic: encuadre automático · pase el ratón por un punto azul: consultar hidráulica"
         )
+        self.chart_menu = ChartContextMenu(self, 'Perfil longitudinal hidráulico',
+                                           dataset=self._export_dataset, available=self._has_export)
+
+    def _has_export(self):
+        return len(self.sections) >= 2 and (self.show_bed or self.show_water)
+
+    def _export_dataset(self):
+        if not self._has_export():
+            return None
+        x_title, y_title = 'Distancia longitudinal (m)', 'Cota (m)'
+        sections = sorted(self.sections, key=self._abscissa)
+        rows = [(self._abscissa(section), section['result']['bed_elevation'],
+                 section['result']['water_level'], str(section.get('id', ''))) for section in sections]
+        series = tuple(item for item, shown in (
+            (Series('Lecho', 0, 1, '59432F'), self.show_bed),
+            (Series('Lámina', 0, 2, '008FC5'), self.show_water),
+        ) if shown)
+        return (x_title, 'Cota del lecho (m)', 'Cota de la lámina (m)', 'Sección'), rows, (
+            Chart('Perfil longitudinal hidráulico', x_title, y_title, series),)
 
     @staticmethod
     def _abscissa(section):
@@ -3099,9 +3164,7 @@ class HydraulicDialog(QDialog):
         """Install the same export menu on every graphical/result tab."""
         targets = (
             self.profile_tab,
-            self.plot,
             self.perspective_3d,
-            self.results_longitudinal_plot,
             self.st_results_table,
             self.st_results_table.viewport(),
         )

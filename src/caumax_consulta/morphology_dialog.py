@@ -1,4 +1,5 @@
 """Shared, read-only exploration of the currently displayed basin."""
+from math import isfinite
 from pathlib import Path
 
 from qgis.core import QgsApplication, QgsTask
@@ -12,6 +13,7 @@ from qgis.PyQt.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QCo
 from .basin_morphology import (
     calculate, distribution_edges, hypsometric_curve, hypsometric_statistics, reclassify,
 )
+from .chart_export import ChartContextMenu
 from .contour_levels import suggest_contour_interval
 from .dialog_edge_resize import install_dialog_edge_resize
 from .morphology_ai import MorphologyAI
@@ -21,7 +23,8 @@ from .drainage_threshold import recommended_threshold
 from .flow_quantiles import is_free_basin_query
 from .map_canvas import clear_selection_labels
 from .morphology_charts import FREE_BASIN_HIGHLIGHT, HIGHLIGHT, draw_plot, export, fmt, _ramp
-from .morphology_map import BasinMap
+from .morphology_export_data import workbook_dataset
+from .morphology_map import BasinMap, PROFILE_MODE
 from .morphology_sentinel import SentinelSearchRow
 from .morphology_table import MorphologyResultsTable
 from .morphology_threshold_ui import MorphologyThreshold
@@ -131,6 +134,9 @@ class _Chart(QWidget):
         self.setMouseTracking(True)
         self.setCursor(Qt.CrossCursor)
         self.hit = None
+        self.chart_menu = ChartContextMenu(
+            self, 'Morfología de la cuenca', dataset=lambda: workbook_dataset(dialog),
+            available=lambda: dialog.data is not None and dialog.table.rowCount() > 0)
 
     def paintEvent(self, event):
         d = self.dialog
@@ -187,6 +193,8 @@ class MorphologyDialog(QDialog):
         self.metrics = {}
         self._morphology_export = None
         self.basin = parent
+        self.course_profile = None
+        self.hypsometric_preview = None
         self._free_basin = is_free_basin_query(parent.query)
         self._link_on_show = True
         self._automatic_link = self._paused_automatic_link = None
@@ -744,7 +752,8 @@ class MorphologyDialog(QDialog):
         return super().eventFilter(obj,event)
 
     def preview_row(self,row):
-        if row is not None and (self.threshold_filter.active or not 0 <= row < self.table.rowCount()):
+        if row is not None and (self.mode.currentText() == PROFILE_MODE or self.threshold_filter.active
+                                or not 0 <= row < self.table.rowCount()):
             row = None
         if row == self.hovered:
             return
@@ -909,6 +918,7 @@ class MorphologyDialog(QDialog):
             self.threshold_filter.refresh()
 
     def hideEvent(self,event):
+        self.set_hypsometric_preview(None)
         self._cancel_display_terrain()
         self._cancel_buffer()
         if self.sentinel_search is not None:
@@ -992,6 +1002,10 @@ class MorphologyDialog(QDialog):
         self.compute()
 
     def prepare_general_open(self):
+        if self._initial_mode == PROFILE_MODE:
+            self._initial_mode = 'Altitud'
+            if self.mode.currentText() == PROFILE_MODE:
+                self.mode.setCurrentText(self._initial_mode)
         if self._link_on_show:
             return
         self._link_on_show = True
@@ -999,12 +1013,38 @@ class MorphologyDialog(QDialog):
             self._start_free_map_link()
 
     def show_hypsometry(self):
+        self._show_chart_3d('Hipsometría')
+
+    def set_hypsometric_preview(self, elevation):
+        """Preview an absolute elevation without changing the viewer's selection."""
+        mode = self.mode.currentText() or self._initial_mode
+        preview = None
+        if mode == 'Hipsometría' and elevation is not None and isfinite(elevation):
+            preview = float(elevation)
+        if self.hypsometric_preview != preview:
+            self.hypsometric_preview = preview
+            self.map.update()
+
+    def show_course_profile(self, profile):
+        if self.course_profile is not profile:
+            self.course_profile = profile
+            profile.view_3d_changed.connect(self._update_course_profile)
+        if self.mode.count() and self.mode.findText(PROFILE_MODE) == -1:
+            self.mode.addItem(PROFILE_MODE)
+        self.threshold_filter.check.setChecked(False)
+        self._show_chart_3d(PROFILE_MODE)
+
+    def _update_course_profile(self):
+        if self.mode.currentText() == PROFILE_MODE:
+            self.map.update()
+
+    def _show_chart_3d(self, mode):
         if self._free_basin:
             self._link_on_show = False
             if self.link is not None and self.link is self._automatic_link and self.link.visible:
                 self.link.hide()
                 self._paused_automatic_link = self.link
-        self._initial_mode = 'Hipsometría'
+        self._initial_mode = mode
         self.mode.setCurrentText(self._initial_mode)
         self.view.setCurrentIndex(self.view.findData('3d'))
 
@@ -1113,6 +1153,8 @@ class MorphologyDialog(QDialog):
         self.mode.clear()
         self.mode.addItems(['Dimensiones',*[f.name for f in self.data.distributions],
                             'Hipsometría',MODE,GEOMORPHONS])
+        if self.course_profile is not None:
+            self.mode.addItem(PROFILE_MODE)
         self.mode.setCurrentText(previous or self._initial_mode)
         self.mode.blockSignals(False)
         self.render_data()
@@ -1239,20 +1281,26 @@ class MorphologyDialog(QDialog):
         self.selected = self.dimension_row = -1
         self.chart.hit = None
         mode=self.mode.currentText()
+        if mode != 'Hipsometría':
+            self.set_hypsometric_preview(None)
+        profile_mode = mode == PROFILE_MODE
+        if self._free_basin:
+            for control in (self.chart, self.qgis, self.pick, self.threshold_filter, self.interpretation.panel):
+                control.setVisible(not profile_mode)
         self.field=next((f for f in data.distributions if f.name==mode),None)
         if mode==GEOMORPHONS:
             self.field = data.geomorphons or Geomorphons.empty(data.distributions[0].image.shape)
         else:
             self.forms_error = ''
         for control in (self.start_label,self.threshold,self.apply):
-            control.setVisible(mode not in (MODE,GEOMORPHONS))
+            control.setVisible(mode not in (MODE,GEOMORPHONS,PROFILE_MODE))
         for control in (self.context,self.requery):
             control.setVisible(mode==MODE)
         self.table.setWordWrap(True)
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(26)
         self.relative.setVisible(mode=='Hipsometría')
-        self.plot_metric.setVisible(mode!='Hipsometría')
+        self.plot_metric.setVisible(mode not in ('Hipsometría', PROFILE_MODE))
         self.plot_metric.blockSignals(True)
         self.plot_metric.clear()
         self.plot_metric.addItems({'Dimensiones':['Anchura (m)','Anchura (km)'],
@@ -1303,6 +1351,17 @@ class MorphologyDialog(QDialog):
             else:
                 self.legend.setText(self.forms_error or 'Calculando formas del relieve sobre el MDT…')
                 self.status.setText(scale_description(self.analysis))
+        elif profile_mode:
+            profile = self.course_profile
+            rows = []
+            if profile is not None and len(profile.rows):
+                length = profile.rows[-1, 0]
+                rows = [('Longitud total (L)', fmt(length, 3), 'km'),
+                        ('Longitud L10–85', fmt(.75 * length, 3), 'km')]
+            self._rows(['Indicador','Valor','Unidad'], rows)
+            self.legend.setText('Azul · curso principal    Verde y círculos amarillos · L10–85    '
+                                'Círculo naranja · punto del perfil')
+            self.status.setText('Pasa el ratón por el gráfico o la tabla del perfil para localizar cada punto en el relieve.')
         elif mode=='Hipsometría':
             curve=hypsometric_curve(data,self.analysis)
             self._rows(['Superficie superior (%)','Cota (m)'],

@@ -904,7 +904,7 @@ function drawMarks(light=false){
   const a=samples[cursor];dot(...project(a.x,a.y,a.h),7,'#102632','#fff',2);dot(...project(a.x,a.y,a.h),3.3,'#b1ffca','#b1ffca',1)
  }else if(pinned&&!profiling)dot(...pos(...pinned),5,'#fff8dc','#183445',2);
 }
-const graph=$('graph'),g=graph.getContext('2d');
+const graph=$('graph');
 let axis;
 function getSeries(){
  const a=custom?vertices:isFlow?route:pathD8;
@@ -935,10 +935,10 @@ function getSeries(){
  }
  chart();hint();render()
 }
-function chart(){
+function chart(target=graph,px=Math.min(devicePixelRatio||1,2)){
  if(!profiling||samples.length<2)return;
- const W=graph.clientWidth,H=graph.clientHeight,px=Math.min(devicePixelRatio||1,2);
- adjustCanvas(graph,W,H,px);
+ const W=graph.clientWidth,H=graph.clientHeight,g=target.getContext('2d');
+ adjustCanvas(target,W,H,px);
  g.setTransform(px,0,0,px,0,0);g.clearRect(0,0,W,H);
  let min=Infinity,max=-Infinity;
  for(const a of samples){min=Math.min(a.h,min);max=Math.max(a.h,max)}
@@ -949,7 +949,8 @@ function chart(){
  if(max-min<.1){max+=.05;min-=.05}
  const left=prec===0?45:61,right=W-15,top=10,base=H-22;
  const sx=v=>left+v*(right-left)/d,sy=v=>base-(v-min)/(max-min)*(base-top);
- axis={left,right,d};g.font='11px "Segoe UI",Arial,sans-serif';g.textAlign='right';g.textBaseline='middle';
+ if(target===graph)axis={left,right,d};
+ g.font='11px "Segoe UI",Arial,sans-serif';g.textAlign='right';g.textBaseline='middle';
  for(let i=0;i<=2;i++){
   const h=min+(max-min)*i/2,y=sy(h);
   g.strokeStyle='#badde137';g.lineWidth=1;g.beginPath();g.moveTo(left,y);g.lineTo(right,y);g.stroke();
@@ -970,8 +971,8 @@ function chart(){
   const x=sx(a.d),y=sy(a.h);
   g.beginPath();g.moveTo(x,top);g.lineTo(x,base);g.strokeStyle='#f9fff9ab';g.lineWidth=1;g.stroke();
   g.beginPath();g.arc(x,y,4,0,Math.PI*2);g.fillStyle='#d9ffe9';g.fill();g.stroke();
-  $('pvalue').textContent=num(a.d)+' m · Cota '+num(a.h)+' m';
- }else $('pvalue').textContent=innerWidth<730?'':num(samples[0].h)+' → '+num(samples.at(-1).h)+' m';
+  if(target===graph)$('pvalue').textContent=num(a.d)+' m · Cota '+num(a.h)+' m';
+ }else if(target===graph)$('pvalue').textContent=innerWidth<730?'':num(samples[0].h)+' → '+num(samples.at(-1).h)+' m';
 }
 function panel(on){
  profiling=on;$('profile').hidden=!on;pressed('openProfile',on);
@@ -1073,17 +1074,17 @@ knob.onpointerdown=e=>knob.setPointerCapture(e.pointerId);
 knob.onpointermove=e=>{if(knob.hasPointerCapture(e.pointerId))moveSplit(e.clientX/innerWidth)};
 knob.onpointerup=()=>render();
 knob.onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){moveSplit(threshold+(e.key==='ArrowLeft'?-.02:.02));e.preventDefault();e.stopPropagation()}};
-const hypso=data3D.hypso,hy=$('hypso'),hc=hy.getContext('2d');
+const hypso=data3D.hypso,hy=$('hypso');
 let hyPct=50;
-function drawHypso(pct){
+function drawHypso(pct,target=hy,px=Math.min(devicePixelRatio||1,2)){
  if(!$('water').open)return;
  hyPct=clamp(pct,0,100);
  let lo=0,hi=hypso.length-1;
  while(lo<hi){const mid=(lo+hi)>>1;if(hypso[mid][0]<hyPct)lo=mid+1;else hi=mid}
  if(lo>0&&hyPct-hypso[lo-1][0]<hypso[lo][0]-hyPct)lo--;
  const [a,h]=hypso[lo];
- const W=hy.clientWidth,H=hy.clientHeight,px=Math.min(devicePixelRatio||1,2);
- adjustCanvas(hy,W,H,px);hc.setTransform(px,0,0,px,0,0);hc.clearRect(0,0,W,H);
+ const W=hy.clientWidth,H=hy.clientHeight,hc=target.getContext('2d');
+ adjustCanvas(target,W,H,px);hc.setTransform(px,0,0,px,0,0);hc.clearRect(0,0,W,H);
  const sx=p=>58+(W-80)*p/100,sy=e=>H-25-(e-loZ)*(H-37)/(hiZ-loZ);
  hc.font='12px Segoe UI';hc.fillStyle='#cee1e0';hc.textBaseline='middle';
  for(let i=0;i<4;i++){
@@ -1096,7 +1097,7 @@ function drawHypso(pct){
  const grad=hc.createLinearGradient(0,12,0,H-25);grad.addColorStop(0,'#f3c47970');grad.addColorStop(1,'#64b78518');hc.fillStyle=grad;hc.fill(path);
  hc.beginPath();hc.moveTo(50,sy(h));hc.lineTo(sx(a),sy(h));hc.lineTo(sx(a),sy(loZ));hc.strokeStyle='#ffcd82';hc.lineWidth=1;hc.stroke();
  hc.fillStyle='#ffcd82';hc.beginPath();hc.arc(sx(a),sy(h),4,0,Math.PI*2);hc.fill();
- $('waterVal').textContent=num(a)+' % de la cuenca ('+num(a*area/100,3)+' km²) por encima de '+num(h)+' m.'
+ if(target===hy)$('waterVal').textContent=num(a)+' % de la cuenca ('+num(a*area/100,3)+' km²) por encima de '+num(h)+' m.'
 }
 $('waterBtn').onclick=()=>{$('water').showModal();drawHypso(50)};
 $('waterClose').onclick=()=>$('water').close();
@@ -1108,6 +1109,7 @@ $('waterCsv').onclick=()=>{
  for(const [a,h] of hypso)rows.push([a.toFixed(7),h.toFixed(2),(a*area/100).toFixed(7)].join(';').replaceAll('.',','));
  save(new Blob(['\ufeff'+rows.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}),filePrefix+'curva_hipsometrica.csv')
 };
+@@VIEW_CHARTS@@
 
 const fingers=new Map(),dist=()=>{const [a,b]=[...fingers.values()];return Math.hypot(a.x-b.x,a.y-b.y)};
 canvas.onpointerdown=e=>{

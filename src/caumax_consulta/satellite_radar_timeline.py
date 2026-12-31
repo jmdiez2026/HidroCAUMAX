@@ -6,6 +6,8 @@ from qgis.PyQt.QtCore import QRectF, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QPainter
 from qgis.PyQt.QtWidgets import QToolTip, QWidget
 
+from .chart_export import ChartContextMenu
+from .chart_workbook import Chart, Series
 
 CADENCE_MINUTES = {
     'aemet_ppi': 10, 'aemet_rn1': 60, 'aemet_rnn': 360,
@@ -53,6 +55,17 @@ class RadarTimeline(QWidget):
         self.setMouseTracking(True)
         self.setMinimumHeight(72)
         self.setAccessibleName('Línea temporal del radar sobre la cuenca, en UTC')
+        self.chart_menu = ChartContextMenu(self, 'Línea temporal del radar', dataset=self._export_dataset)
+
+    def _export_dataset(self):
+        labels = tuple(radar_label(state, self.product) for state in _COLORS)
+        rows = [(row['day'], radar_label(observed, self.product), percent,
+                 *(1 if observed == state else None for state in _COLORS))
+                for row, (observed, percent) in zip(self.frames, self.states)]
+        series = tuple(Series(label, 0, index, color[1:])
+                       for index, (label, color) in enumerate(zip(labels, _COLORS.values()), 3))
+        return ('Adquisición (UTC)', 'Estado', 'Cuenca interpretable (%)', *labels), rows, (
+            Chart('Observaciones del radar', 'Adquisición (UTC)', 'Estado observado', series, kind='bar'),)
 
     def _band(self):
         return QRectF(8, 28, max(1, self.width() - 16), 19)

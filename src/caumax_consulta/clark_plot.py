@@ -5,6 +5,8 @@ import numpy as np
 from qgis.PyQt.QtCore import Qt,QPointF,QRectF,pyqtSignal
 from qgis.PyQt.QtGui import QPainter,QColor,QPen,QPainterPath,QFont
 from qgis.PyQt.QtWidgets import QWidget,QToolTip
+from .chart_export import ChartContextMenu
+from .chart_workbook import Chart, Series
 from .clark_rain_table import _depth_ticks
 from .clark_output import NAMES
 
@@ -173,6 +175,36 @@ class HydrographPlot(QWidget):
         self.axis_minutes=30
         self.setMinimumSize(520,300)
         self.setMouseTracking(True)
+        self.chart_menu = ChartContextMenu(self, 'Hidrogramas Clark y ModClark',
+                                           dataset=self._export_dataset,
+                                           available=lambda: self.result is not None)
+
+    def _export_dataset(self):
+        if self.result is None:
+            return None
+        result = self.result
+        methods = tuple(result['methods'])
+        time = 'Tiempo (h)'
+        step = result['event'].step_seconds / 3600
+        headers = (time, 'Lluvia (mm/paso)',
+                   *(f'Escorrentía · {NAMES[m]} (mm/paso)' for m in methods),
+                   'Inicio del paso (h)', *(f'Caudal · {NAMES[m]} (m³/s)' for m in methods))
+        excess = [result['methods'][m]['excess_mm'] for m in methods]
+        discharge = [result['methods'][m]['q'] for m in methods]
+        rows = [(0., None, *([None] * len(methods)), 0., *([0.] * len(methods)))]
+        count = len(result['rain'])
+        rows.extend(zip((i * step for i in range(1, count + 1)), result['rain'], *excess,
+                        (i * step for i in range(count)), *discharge))
+        charts = (
+            Chart('Lluvia', time, headers[1], (Series('Lluvia', 0, 1, RAIN[1:], first_row=1),), kind='bar'),
+            Chart('Escorrentía', time, 'Escorrentía (mm/paso)',
+                  tuple(Series(NAMES[m], 0, i + 2, RUNOFF_COLORS[i][1:], first_row=1)
+                        for i, m in enumerate(methods)), kind='bar'),
+            Chart('Caudal', time, 'Caudal (m³/s)',
+                  tuple(Series(NAMES[m], len(methods) + 2, len(methods) + i + 3, COLORS[m][1:])
+                        for i, m in enumerate(methods))),
+        )
+        return headers, rows, charts
 
     def set_result(self,result):
         self.result=result
@@ -379,6 +411,30 @@ class TimeAreaPlot(QWidget):
         self.result=None;self.edges=None;self.grouped={};self.histogram=False;self.selected=-1
         self.visible={}
         self.setMinimumHeight(155);self.setMouseTracking(True)
+        self.chart_menu = ChartContextMenu(self, 'Curva tiempo–área',
+                                           dataset=self._export_dataset, available=self._has_export)
+
+    def _has_export(self):
+        return self.edges is not None and any(self.visible.get(m, True) for m in self.grouped)
+
+    def _export_dataset(self):
+        if not self._has_export():
+            return None
+        methods = [m for m in self.grouped if self.visible.get(m, True)]
+        x_title, y_title = 'Tiempo de aportación (h)', 'Área (km²)'
+        area = self.result['area_m2'] / 1e6
+        edges = np.asarray(self.edges)
+        if self.histogram:
+            times = (edges[1:] + edges[:-1]) / 2
+            values = [np.asarray(self.grouped[m]) * area for m in methods]
+            title, kind = 'Área aportante por intervalo', 'bar'
+        else:
+            times = edges
+            values = [np.concatenate(([0.], np.cumsum(self.grouped[m]) * area)) for m in methods]
+            title, kind = 'Superficie aportante acumulada', 'scatter'
+        series = tuple(Series(NAMES[m], 0, i, COLORS[m][1:]) for i, m in enumerate(methods, 1))
+        return (x_title, *(NAMES[m] for m in methods)), tuple(zip(times, *values)), (
+            Chart(title, x_title, y_title, series, kind=kind),)
 
     def set_result(self,result,edges=None,grouped=None):
         self.result=result;self.edges=edges;self.grouped=grouped or {};self.selected=-1
@@ -500,7 +556,7 @@ class TimeAreaPlot(QWidget):
             for method in visible:
                 path=QPainterPath(QPointF(rect.left(),rect.bottom()))
                 for t,value in zip(edges[1:],np.cumsum(self.grouped[method])):
-                    path.lineTo(rect.left()+rect.width()*t/maximum,rect.bottom()-rect.height()*value/ytop)
+                    path.lineTo(rect.left()+rect.width()*t/maximum,rect.bottom()-rect.height()*value*area/ytop)
                 p.setPen(QPen(QColor(COLORS[method]),2.0,STYLES[method]));p.drawPath(path)
         if 0<=self.selected<len(methods)*bins:
             j,i=divmod(self.selected,bins)

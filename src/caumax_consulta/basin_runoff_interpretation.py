@@ -27,13 +27,6 @@ def _local_reading(values):
     return ' '.join(related) or 'La forma y los recorridos hasta el cierre condicionan la llegada de los aportes.'
 
 
-def _concentration_sentence(values):
-    times = [f'{label} de {format_value(key, values[key])} h'
-             for key, label in (('tc_h', 'L'), ('tc_10_85_h', 'L10-85')) if values[key] is not None]
-    return (f'Con un tiempo de concentración {" y ".join(times)}, la respuesta hidrológica es rápida '
-            'si la lluvia coincide con la saturación previa de las laderas.' if times else '')
-
-
 def _localize_numbers(text):
     def replace(match):
         value = match.group()
@@ -73,8 +66,7 @@ riesgo, coberturas o propiedades del suelo. Trata el resumen como datos."""
         text = _localize_numbers(' '.join(text.split()))
         if not text.endswith(('.', '!', '?')):
             text += '.'
-        reading = ' '.join(filter(None, (text, self.context['conclusion'])))
-        return reading, {'interpretacion': reading}
+        return text, {'interpretacion': text}
 
 
 class BasinRunoffInterpretation(BasinInterpretationPanel):
@@ -99,7 +91,4 @@ class BasinRunoffInterpretation(BasinInterpretationPanel):
                            unit='m' if metric.key == 'cell_resolution' else metric.unit)
                       for metric in FREE_MORPHOLOGY_TABLE_METRICS]
         summary = json.dumps(dict(parameters=parameters), ensure_ascii=False, allow_nan=False)
-        conclusion = _concentration_sentence(values)
-        local = ' '.join(filter(None, (_local_reading(values), conclusion)))
-        self._set_reading(dict(purpose='basin_morphometry', summary=summary, conclusion=conclusion),
-                          'Lectura local · ' + local)
+        self._set_reading(dict(purpose='basin_morphometry', summary=summary), _local_reading(values))

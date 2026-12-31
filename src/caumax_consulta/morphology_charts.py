@@ -109,7 +109,8 @@ def mapped_rect(bounds, frame, scale, center):
 
 def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=None,
                  backdrop=False,contours=None,perspective=False,*,highlight_opacity=1.,
-                 highlight_color=HIGHLIGHT, threshold=None, emphasize_background=False):
+                 highlight_color=HIGHLIGHT, threshold=None, emphasize_background=False,
+                 profile=None):
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     west,south,east,north = data.extent
@@ -207,6 +208,12 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
         p.drawPolygon(QPolygonF([pt+QPointF(0,-6),pt+QPointF(-6,5),pt+QPointF(6,5)]))
         p.setBrush(QColor(_INK))
         p.drawEllipse(xy(data.origin),4.,4.)
+    if profile is not None:
+        from .course_terrain_widget import CENTRAL_COLOR, FULL_COLOR, PROFILE_LINE_WIDTH
+        full, central = profile
+        path(full, 'white', PROFILE_LINE_WIDTH + 1.8)
+        path(full, FULL_COLOR, PROFILE_LINE_WIDTH)
+        path(central, CENTRAL_COLOR, PROFILE_LINE_WIDTH)
     p.setPen(QPen(QColor('white'),1.7))
     p.setBrush(QColor('#ed501c'))
     p.drawEllipse(xy(data.outlet),5.,5.)

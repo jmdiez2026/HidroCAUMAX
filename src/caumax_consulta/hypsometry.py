@@ -1,5 +1,5 @@
 """Hypsometric plots shared by the QGIS dialog and the PDF (Qt only)."""
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 import math
 from pathlib import Path
 
@@ -7,10 +7,10 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import (QBuffer, QEvent, QIODevice, QLocale, QMimeData, QPointF, QRectF, QSize,
                             QSignalBlocker, Qt, QTimer, pyqtSignal)
 from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen
-from qgis.PyQt.QtWidgets import (QApplication, QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QMenu,
+from qgis.PyQt.QtWidgets import (QApplication, QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel,
                                QPushButton, QSizePolicy, QSlider, QStyle, QStyleOptionSpinBox, QVBoxLayout, QWidget)
 
-from .chart_export import ChartExport, WorkbookExport
+from .chart_export import ChartContextMenu, ChartExport, WorkbookExport
 from .chart_workbook import Chart, Series, Worksheet
 from .map_canvas import preserve_view, register_layer
 from .native_decimal import format_decimal
@@ -486,7 +486,7 @@ class _CurveCanvas(QWidget):
 
     def mouseMoveEvent(self, event):
         hover = self.owner._hover
-        if hover is not None and hover.active and not event.buttons():
+        if hover is not None and not event.buttons():
             data = self.owner.plot_data()
             chart = curve_chart_rect(self.plot_bounds(), compact=self.compact, data=data,
                                      font_family=self.font().family())
@@ -503,14 +503,6 @@ class _CurveCanvas(QWidget):
         if self.owner._hover is not None:
             self.owner._hover.clear('curve')
         super().leaveEvent(event)
-
-    def contextMenuEvent(self, event):
-        if self.owner._free_basin and self.plot_bounds().contains(QPointF(event.pos())):
-            self.owner._hover.clear()
-            self.owner._chart_menu(event.globalPos())
-            event.accept()
-        else:
-            super().contextMenuEvent(event)
 
     def mousePressEvent(self, event):
         if self.owner._hover is not None:
@@ -600,6 +592,7 @@ class HypsometricWidget(QWidget):
     """Clickable hypsometric curve with native elevation-cell overlay in QGIS."""
 
     elevation_selection_changed = pyqtSignal()
+    preview_elevation_changed = pyqtSignal(object)
     selection_reset_requested = pyqtSignal()
 
     def __init__(self, parent=None, *, free_basin=False, course_profile=None):
@@ -616,6 +609,12 @@ class HypsometricWidget(QWidget):
         self._selected_index = None
         self._iface = None
         self._dem_path = ''
+        self._d8_path = ''
+        self._automatic_interval = True
+        self._distribution_task = None
+        self._distribution_key = None
+        self._distribution_rows = ()
+        self.distribution = None
         self._selection_generation = 0
         self._selection_task = None
         self._selection_layer = None
@@ -629,6 +628,10 @@ class HypsometricWidget(QWidget):
         self._contour_timer.setSingleShot(True)
         self._contour_timer.setInterval(240)
         self._contour_timer.timeout.connect(self._start_contours)
+        self._distribution_timer = QTimer(self)
+        self._distribution_timer.setSingleShot(True)
+        self._distribution_timer.setInterval(180)
+        self._distribution_timer.timeout.connect(self._read_distribution)
         self.canvas = _CurveCanvas(self)
         self.contours_check = QCheckBox('Curvas de Nivel', self.canvas)
         self.contours_check.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
@@ -730,8 +733,16 @@ class HypsometricWidget(QWidget):
         layout.addWidget(self.selection_label)
         layout.addWidget(self.contour_status)
         if free_basin:
+            from .hypsometry_distribution_widget import HypsometryDistributionWidget
             from .hypsometry_hover import HypsometryHover
             self._hover = HypsometryHover(self)
+            self.distribution = HypsometryDistributionWidget(self)
+            self.distribution.interval_hovered.connect(self._hover_interval)
+            layout.addWidget(self.distribution)
+            self._chart_actions = ChartContextMenu(
+                self.canvas, 'Curva hipsométrica', workbook=self._workbook_export,
+                available=lambda: self._workbook_sheets() is not None,
+                render=self._chart_image, extra_actions=self._chart_extra_actions)
             self.view_3d_button.installEventFilter(self)
         self.dimensionless_check.toggled.connect(self._refresh)
         self._refresh()
@@ -773,11 +784,13 @@ class HypsometricWidget(QWidget):
             self.selection_label.hide()
         self._refresh()
 
-    def bind_qgis_map(self, iface, dem_path):
+    def bind_qgis_map(self, iface, dem_path, d8_path=''):
         new_path = str(dem_path or '')
-        if self._iface is not iface or self._dem_path != new_path:
+        new_d8 = str(d8_path or '')
+        if self._iface is not iface or self._dem_path != new_path or self._d8_path != new_d8:
             self.clear_selection()
             self._iface, self._dem_path = iface, new_path
+            self._d8_path = new_d8
             self._update_contour_context()
         try:
             canvas = iface.mapCanvas() if new_path else None
@@ -799,13 +812,100 @@ class HypsometricWidget(QWidget):
         self.contours_check.setEnabled(available)
         self.interval_group.setEnabled(available)
         self.contour_labels_check.setEnabled(available)
+        self._set_initial_interval()
         self._schedule_contours()
+        self._queue_distribution()
+
+    def _set_initial_interval(self):
+        if self._free_basin and self._automatic_interval and self.analysis is not None:
+            from .hypsometry_distribution import initial_interval
+            value = initial_interval(*self._contour_range())
+            with QSignalBlocker(self.contour_interval):
+                self.contour_interval.setValue(value)
+            self.contour_interval.setSingleStep(.1 if value < 1 else 1.)
 
     def _change_contour_interval(self, value):
+        self._automatic_interval = False
         self.contour_interval.setSingleStep(.1 if value < 1 else 1.)
         self.contour_interval.updateGeometry()
         self.canvas.fit_controls()
         self._schedule_contours()
+        self._queue_distribution()
+
+    def _cancel_distribution(self):
+        self._distribution_timer.stop()
+        task, self._distribution_task = self._distribution_task, None
+        if task is not None:
+            task.cancel()
+
+    def _queue_distribution(self):
+        if self.distribution is None:
+            return
+        analysis = self.analysis
+        data = curve_plot_data(analysis, free_basin=True)
+        floor = data.get('zmin_m') if data['outlet_reference'] else None
+        ready = bool(self._iface is not None and analysis is not None and data['available']
+                     and self._dem_path and self._d8_path and getattr(analysis, 'geometry_wkb', None))
+        key = (id(analysis), self._dem_path, self._d8_path, self.contour_interval.value(), floor) if ready else None
+        if key == self._distribution_key:
+            return
+        self._cancel_distribution()
+        self._distribution_key = key
+        self._distribution_rows = ()
+        self.distribution.set_distribution(())
+        if ready:
+            self._distribution_timer.start()
+
+    def _read_distribution(self):
+        if self._distribution_key is None:
+            return
+        from qgis.core import QgsApplication, QgsTask
+        from .hypsometry_distribution import read_interval_areas
+
+        key = self._distribution_key
+        _, dem_path, directions_path, interval, floor = key
+
+        def finish(error, rows=None):
+            if sip.isdeleted(self) or task is not self._distribution_task:
+                return
+            self._distribution_task = None
+            if key != self._distribution_key:
+                return
+            self._distribution_rows = tuple(rows or ()) if error is None else ()
+            self.distribution.set_distribution(self._distribution_rows)
+            self.distribution.setToolTip(str(error) if error is not None else '')
+            self._sync_distribution_highlight()
+
+        task = QgsTask.fromFunction('HidroCAUMAX · Áreas por intervalo de altitud', read_interval_areas,
+                                    on_finished=finish, analysis=self.analysis, dem_path=dem_path,
+                                    d8_path=directions_path, interval=interval, altitude_floor=floor)
+        self._distribution_task = task
+        if not QgsApplication.taskManager().addTask(task):
+            finish(RuntimeError('No se pudo calcular la distribución hipsométrica.'))
+
+    def _hover_interval(self, index):
+        if self._hover is None:
+            return
+        if index is None:
+            self._hover.clear('histogram')
+        elif 0 <= index < len(self._distribution_rows):
+            lower, upper, _, _ = self._distribution_rows[index]
+            self._hover.schedule('histogram', .5 * (lower + upper))
+
+    def _sync_distribution_highlight(self):
+        if self.distribution is None:
+            return
+        selection = self._hover.selection if self._hover and self._hover.selection is not None else (
+            self._selected_elevation_fraction())
+        elevation = selection[0] if selection is not None else None
+        index = None
+        if elevation is not None and self._distribution_rows:
+            edges = [row[0] for row in self._distribution_rows]
+            index = bisect_right(edges, elevation) - 1
+            if index < 0 or elevation > self._distribution_rows[-1][1]:
+                index = None
+        self.distribution.set_active_index(index)
+        self.preview_elevation_changed.emit(elevation)
 
     def _toggle_contour_labels(self, enabled):
         from qgis.core import QgsProject
@@ -962,6 +1062,9 @@ class HypsometricWidget(QWidget):
     def refresh_distribution(self):
         if self._selected_index is not None:
             self.select_quantile(self._selected_index)
+        self._set_initial_interval()
+        self._schedule_contours()
+        self._queue_distribution()
         self._refresh()
 
     @staticmethod
@@ -989,15 +1092,10 @@ class HypsometricWidget(QWidget):
         return (Worksheet('Absoluta', *self._curve_dataset(absolute)),
                 Worksheet('Adimensional', *self._curve_dataset(relative)))
 
-    def _chart_menu(self, position):
-        menu = QMenu(self.canvas)
-        available = self.plot_data()['available']
-        has_curve = available or curve_plot_data(self.analysis, free_basin=self._free_basin)['available']
-        menu.addAction('Tabla de resultados', self._show_chart_results).setEnabled(has_curve)
-        menu.addAction('Copiar gráfico', self._copy_graph).setEnabled(available)
-        menu.addAction('Exportar XLS', self._workbook_export.save).setEnabled(has_curve and not self._workbook_export.busy)
-        menu.aboutToHide.connect(menu.deleteLater)
-        menu.popup(position)
+    def _chart_extra_actions(self, menu):
+        self._hover.clear()
+        menu.addAction('Tabla de resultados', self._show_chart_results).setEnabled(
+            curve_plot_data(self.analysis, free_basin=self._free_basin)['available'])
 
     def _show_chart_results(self):
         from .hypsometry_results import HypsometryResultsDialog
@@ -1010,19 +1108,23 @@ class HypsometricWidget(QWidget):
             dialog.show()
 
     def _copy_graph(self):
-        data = self.plot_data()
-        if not data['available']:
+        if not self.plot_data()['available']:
             return
+        image = self._chart_image()
+        mime = QMimeData()
+        mime.setImageData(image)
+        mime.setData('image/png', _png_bytes(image))
+        QApplication.clipboard().setMimeData(mime)
+
+    def _chart_image(self):
+        data = self.plot_data()
         bounds = self.canvas.plot_bounds()
         height = max(360, min(720, round(800 * bounds.height() / max(1, bounds.width()))))
         image = _curve_image(data, 800, height, self.canvas.font().family(), scale=3,
                              selection=self._selected_elevation_fraction())
         image.setDotsPerMeterX(11811)
         image.setDotsPerMeterY(11811)
-        mime = QMimeData()
-        mime.setImageData(image)
-        mime.setData('image/png', _png_bytes(image))
-        QApplication.clipboard().setMimeData(mime)
+        return image
 
     def selection_state(self):
         """Return the current selection and its legacy opacity value."""
@@ -1054,6 +1156,7 @@ class HypsometricWidget(QWidget):
             self._selected_index = index
             self._selected_elevation_and_fraction = elevation_and_fraction
             self.elevation_selection_changed.emit()
+            self._sync_distribution_highlight()
 
     def restore_selection_state(self, selected_index=None, opacity=70):
         """Restore legacy opacity and any saved selection for native consultations."""
@@ -1126,6 +1229,7 @@ class HypsometricWidget(QWidget):
         self.selection_label.setText(summary)
         self.selection_label.setVisible(bool(summary))
         self.canvas.update()
+        self._sync_distribution_highlight()
 
     def _selection_feedback(self, detail):
         if self._free_basin:
@@ -1354,6 +1458,7 @@ class HypsometricWidget(QWidget):
         super().closeEvent(event)
 
     def dispose(self, *, preserve_generated_files=False):
+        self._cancel_distribution()
         if self._hover is not None:
             self._hover.reset()
         self._cancel_selection(preserve_generated_files=preserve_generated_files)

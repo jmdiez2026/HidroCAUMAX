@@ -1,5 +1,6 @@
 """Linked table/plot and reversible result-window integration for CAUMAX."""
 from copy import deepcopy
+from itertools import zip_longest
 import math
 
 from qgis.PyQt.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, pyqtSignal
@@ -12,6 +13,8 @@ from qgis.PyQt.QtWidgets import (
 )
 from qgis.PyQt.QtCore import QLocale
 
+from .chart_export import ChartContextMenu
+from .chart_workbook import Chart, Series
 from .native_decimal import format_decimal
 from .quantile_graphics import _diamond, integer_log_ticks
 from .rainfall_table import EXTERNAL_COLOR, RainfallColorDelegate
@@ -78,6 +81,29 @@ class FrequencyPlot(QWidget):
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAccessibleName('Gráfico de periodo de retorno y caudal punta')
         self.reset_view()
+        self.chart_menu = ChartContextMenu(self, 'Caudal punta y periodo de retorno',
+                                           dataset=self._export_dataset, available=self._visible_points)
+
+    def _export_dataset(self):
+        x_title, y_title = 'Periodo de retorno (años)', 'Caudal punta (m³/s)'
+        groups = {}
+        visible = self._visible_points()
+        for source, point in visible:
+            groups.setdefault(source, []).append(point)
+        if not groups:
+            return None
+        headers, columns, series = [], [], []
+        for source, points in groups.items():
+            name, color = ('CEDEX', self.color.name()) if source == 'cedex' else ('Externo', self.EXTERNAL_COLOR)
+            index = len(headers)
+            series.append(Series(name, index, index + 1, color[1:],
+                                 width=2 if source == 'cedex' else 0, marker='FFFFFF'))
+            headers.extend((f'{x_title} · {name}', f'{y_title} · {name}', f'Origen · {name}'))
+            columns.extend(zip(*((p.period, p.flow, p.origin)
+                                 for p in sorted(points, key=lambda p: p.period))))
+        return tuple(headers), tuple(zip_longest(*columns)), (
+            Chart('Caudal punta y periodo de retorno', x_title, y_title, tuple(series),
+                  x_log=self.logarithmic),)
 
     def transform(self, period):
         return math.log10(period) if self.logarithmic else period

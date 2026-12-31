@@ -7,6 +7,8 @@ import numpy as np
 from qgis.PyQt.QtCore import Qt,pyqtSignal,QRectF,QPointF
 from qgis.PyQt.QtGui import QKeySequence,QColor,QPainter,QPen,QPainterPath
 from qgis.PyQt.QtWidgets import QApplication,QWidget,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QStyledItemDelegate
+from .chart_export import ChartContextMenu
+from .chart_workbook import Chart, Series
 from .clark_engine import MAX_STEPS,_number,parse_paste
 
 
@@ -231,6 +233,26 @@ class RainPreview(QWidget):
         self._peak=0.
         self.setMinimumHeight(211);self.setMaximumHeight(257)
         self.setMouseTracking(True)
+        self.chart_menu = ChartContextMenu(self, 'Pluviograma del episodio',
+                                           dataset=self._export_dataset, available=lambda: bool(self.ends))
+
+    def _export_dataset(self):
+        if not self.ends:
+            return None
+        x_title, y_title = 'Tiempo (h)', 'Lluvia (mm/intervalo)'
+        times = tuple(end / 3600 for end in self.ends)
+        starts = (0., *times[:-1])
+        rows = list(zip(starts, times, self.depths))
+        headers = ('Inicio (h)', x_title, y_title)
+        accumulated = bool(self.show_cumulative and self.cumulative)
+        charts = (Chart('Pluviograma del episodio', x_title, y_title,
+                        (Series('Lluvia', 1, 2, '83B9DC', first_row=int(accumulated)),), kind='bar'),)
+        if accumulated:
+            headers += ('Acumulada (mm)',)
+            rows = [(None, 0., None, 0.)] + [(*row, value) for row, value in zip(rows, self.cumulative)]
+            charts += (Chart('Lluvia acumulada', x_title, headers[-1],
+                             (Series('Acumulada', 1, 3, 'AA5312'),)),)
+        return headers, rows, charts
 
     def set_rain(self,ends,depths):
         self.ends=tuple(ends);self.depths=tuple(depths)

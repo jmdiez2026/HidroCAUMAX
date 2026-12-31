@@ -47,8 +47,9 @@ class HypsometryTests(unittest.TestCase):
             self.app.sendEvent(widget.canvas, QContextMenuEvent(QContextMenuEvent.Mouse, point,
                                                                widget.canvas.mapToGlobal(point)))
             menu = next(menu for menu in widget.canvas.findChildren(QMenu) if menu.isVisible())
-            self.assertEqual([action.text() for action in menu.actions()],
-                             ['Tabla de resultados', 'Copiar gráfico', 'Exportar XLS'])
+            self.assertEqual([action.text() for action in menu.actions() if not action.isSeparator()],
+                             ['Tabla de resultados', 'Guardar imagen', 'Copiar',
+                              'Exportar XLS', 'Zoom/Desplazar'])
             return menu
 
         menu = menu_at(QPoint(410, 110))  # Away from the curve.
@@ -87,7 +88,7 @@ class HypsometryTests(unittest.TestCase):
         for dimensionless in (False, True):
             widget.set_dimensionless(dimensionless)
             menu = menu_at(QPoint(410, 110))
-            menu.actions()[1].trigger()
+            next(action for action in menu.actions() if action.text() == 'Copiar').trigger()
             menu.close()
             mime = self.app.clipboard().mimeData()
             self.assertTrue(mime.hasImage())

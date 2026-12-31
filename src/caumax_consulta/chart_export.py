@@ -1,12 +1,13 @@
-"""Compact export control for the on-screen basin charts."""
+"""Image and workbook export and common navigation for on-screen charts."""
 from pathlib import Path
 import subprocess
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QObject, QStandardPaths, pyqtSignal
-from qgis.PyQt.QtGui import QColor, QPalette
-from qgis.PyQt.QtWidgets import (QFileDialog, QHBoxLayout, QMessageBox, QPushButton,
-                               QSizePolicy, QVBoxLayout, QWidget)
+from qgis.PyQt.QtCore import QBuffer, QEvent, QIODevice, QMimeData, QObject, QStandardPaths, Qt, pyqtSignal
+from qgis.PyQt.QtGui import QColor, QImage, QPainter, QPalette, QPixmap
+from qgis.PyQt.QtWidgets import (
+    QApplication, QDialog, QFileDialog, QGraphicsScene, QGraphicsView,
+    QHBoxLayout, QMenu, QMessageBox, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 from qgis.core import QgsApplication, QgsTask
 
 from .chart_workbook import Worksheet, can_export_xls, export_sheets
@@ -14,6 +15,131 @@ from .chart_workbook import Worksheet, can_export_xls, export_sheets
 
 _XLS = 'Excel 97-2003 (*.xls)'
 _XLSX = 'Libro de Excel (*.xlsx)'
+
+
+def _documents():
+    return Path(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation) or Path.home())
+
+
+def _dataset_sheets(dataset):
+    return None if dataset is None else (Worksheet('Datos', *dataset),)
+
+
+def chart_image(plot):
+    """Render the chart widget with three pixels per logical pixel."""
+    image = QImage(max(1, plot.width()) * 3, max(1, plot.height()) * 3,
+                   QImage.Format_ARGB32_Premultiplied)
+    image.fill(Qt.white)
+    painter = QPainter(image)
+    painter.scale(3, 3)
+    plot.render(painter)
+    painter.end()
+    return image
+
+
+class _ChartViewer(QGraphicsView):
+    def __init__(self, image, parent):
+        super().__init__(parent)
+        scene = QGraphicsScene(self)
+        scene.addPixmap(QPixmap.fromImage(image))
+        self.setScene(scene)
+        self.setRenderHint(QPainter.SmoothPixmapTransform)
+        self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+        self.setDragMode(QGraphicsView.ScrollHandDrag)
+
+    def fit(self):
+        self.fitInView(self.sceneRect(), Qt.KeepAspectRatio)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.fit()
+
+    def zoom(self, step):
+        factor = 1.25 ** step
+        if 0.02 <= self.transform().m11() * factor <= 5:
+            self.scale(factor, factor)
+
+    def wheelEvent(self, event):
+        self.zoom(event.angleDelta().y() / 120 or event.pixelDelta().y() / 30)
+        event.accept()
+
+
+class ChartContextMenu(QObject):
+    """Expose the same chart actions for wrapped and standalone widgets."""
+    def __init__(self, plot, filename, *, dataset=None, workbook=None, available=None,
+                 render=None, extra_actions=None):
+        super().__init__(plot)
+        self.plot = plot
+        self.filename = filename
+        self.available = available or (lambda: True)
+        self.render = render or (lambda: chart_image(plot))
+        self.extra_actions = extra_actions
+        self.workbook = workbook
+        if self.workbook is None and dataset is not None:
+            self.workbook = WorkbookExport(plot, lambda: _dataset_sheets(dataset()), filename,
+                                           prefer_xls=True)
+        plot.installEventFilter(self)
+
+    def build_menu(self):
+        menu = QMenu(self.plot)
+        if self.extra_actions:
+            self.extra_actions(menu)
+            menu.addSeparator()
+        menu.addAction('Guardar imagen', self.save_image)
+        menu.addAction('Copiar', self.copy)
+        export = menu.addAction('Exportar XLS')
+        export.setEnabled(bool(self.workbook and self.available() and not self.workbook.busy))
+        if self.workbook:
+            export.triggered.connect(self.workbook.save)
+        menu.addAction('Zoom/Desplazar', self.navigate)
+        return menu
+
+    def eventFilter(self, watched, event):
+        if watched is self.plot and event.type() == QEvent.ContextMenu:
+            menu = self.build_menu()
+            menu.aboutToHide.connect(menu.deleteLater)
+            menu.popup(event.globalPos())
+            return True
+        return super().eventFilter(watched, event)
+
+    def save_image(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self.plot, 'Guardar imagen', str(_documents() / (self.filename + '.png')),
+            'Imagen PNG (*.png)')
+        if not path or sip.isdeleted(self):
+            return
+        if Path(path).suffix.lower() != '.png':
+            path += '.png'
+        if not self.render().save(path, 'PNG'):
+            QMessageBox.warning(self.plot, 'Guardar imagen', 'No se pudo guardar la imagen.')
+
+    def copy(self):
+        image = self.render()
+        mime = QMimeData()
+        mime.setImageData(image)
+        with_png = QBuffer()
+        if with_png.open(QIODevice.WriteOnly) and image.save(with_png, 'PNG'):
+            mime.setData('image/png', with_png.data())
+        QApplication.clipboard().setMimeData(mime)
+
+    def navigate(self):
+        dialog = QDialog(self.plot)
+        dialog.setWindowTitle(f'{self.filename} · Zoom/Desplazar')
+        layout = QVBoxLayout(dialog)
+        view = _ChartViewer(self.render(), dialog)
+        layout.addWidget(view)
+        controls = QHBoxLayout()
+        for label, callback in (
+                ('−', lambda: view.zoom(-1)), ('+', lambda: view.zoom(1)),
+                ('Encajar', view.fit), ('Cerrar', dialog.reject)):
+            button = QPushButton(label, dialog)
+            button.clicked.connect(callback)
+            controls.addWidget(button)
+        layout.addLayout(controls)
+        dialog.resize(900, 600)
+        dialog.exec_()
+        if not sip.isdeleted(dialog):
+            dialog.deleteLater()
 
 
 class _ExportTask(QgsTask):
@@ -61,9 +187,8 @@ class WorkbookExport(QObject):
             formats.reverse()
             suffix = '.xls'
         parent = self.parent()
-        folder = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation) or str(Path.home())
         path, selected = QFileDialog.getSaveFileName(
-            parent, 'Exportar gráfico a Excel', str(Path(folder) / (self.filename + suffix)),
+            parent, 'Exportar gráfico a Excel', str(_documents() / (self.filename + suffix)),
             ';;'.join(formats))
         if not path or sip.isdeleted(self):
             return
@@ -87,7 +212,7 @@ class WorkbookExport(QObject):
 
 class ChartExport(QWidget):
     """Add the export button to the on-screen chart controls."""
-    def __init__(self, plot, dataset, filename, controls=None):
+    def __init__(self, plot, dataset, filename, controls=None, *, render=None):
         super().__init__(plot.parentWidget())
         self.dataset = dataset
         self._available = False
@@ -116,14 +241,15 @@ class ChartExport(QWidget):
         self.button.clicked.connect(self.workbook.save)
         controls.addWidget(self.button)
         layout.addWidget(plot)
+        self.menu = ChartContextMenu(plot, filename, workbook=self.workbook,
+                                     available=lambda: self._available, render=render)
 
     def set_available(self, available):
         self._available = bool(available)
         self._update_button()
 
     def _sheets(self):
-        dataset = self.dataset()
-        return None if dataset is None else (Worksheet('Datos', *dataset),)
+        return _dataset_sheets(self.dataset())
 
     def _update_button(self):
         self.button.setEnabled(self._available and not self.workbook.busy)

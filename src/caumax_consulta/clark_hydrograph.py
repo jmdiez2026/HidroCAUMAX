@@ -7,6 +7,8 @@ from qgis.PyQt.QtGui import QColor, QPainter, QPen, QPainterPath, QImage, QFont,
 from qgis.PyQt.QtWidgets import QWidget
 from qgis.core import QgsMapSettings, QgsMapRendererParallelJob, QgsPointXY, QgsCsException
 
+from .chart_export import ChartContextMenu
+from .chart_workbook import Chart, Series
 from .clark_output import NAMES
 
 WIDTH, HEIGHT = 308, 146
@@ -96,9 +98,40 @@ class _MapChart(QWidget):
         super().__init__(canvas.viewport())
         self.panel=panel
         self.draw=draw
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setFixedSize(WIDTH,HEIGHT)
+        name = 'Lluvia del episodio' if draw is draw_rain else NAMES['modclark_ki']
+        self.chart_menu = ChartContextMenu(self, name, dataset=self._export_dataset,
+                                           available=lambda: self.panel.result is not None)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.RightButton:
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.RightButton:
+            event.accept()
+        else:
+            super().mouseReleaseEvent(event)
+
+    def _export_dataset(self):
+        result = self.panel.result
+        if result is None:
+            return None
+        step = result['event'].step_seconds / 3600
+        if self.draw is draw_rain:
+            values = result['rain']
+            title, y_title, kind = 'Lluvia', 'Precipitación (mm)', 'bar'
+            rows = [(i * step, depth) for i, depth in enumerate(values, 1)]
+        else:
+            values = result['methods']['modclark_ki']['q']
+            title, y_title, kind = NAMES['modclark_ki'], 'Caudal (m³/s)', 'scatter'
+            rows = [(0., 0.)]
+            rows.extend((i * step, value) for i, value in enumerate(values[:self.panel.slider.value() + 1]))
+        x_title = 'Tiempo (h)'
+        return (x_title, y_title), rows, (Chart(title, x_title, y_title, (Series(y_title, 0, 1),), kind=kind),)
 
     def paintEvent(self,event):
         if self.panel.result is None:return

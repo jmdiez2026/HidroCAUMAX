@@ -135,6 +135,8 @@ class Perspective:
         factor = 1-depth*height_scale/(3.04*span)
         a = np.radians(angle)
         cosine,sine = float(np.cos(a)),float(np.sin(a))
+        self._projection = ((west,south,east,north), (cx,cy), span, ground_scale, height_scale,
+                            cosine,sine,terrain_z,finite)
         self.back = np.zeros((n,n,4),np.uint8)
         screen_u = np.full((n,n),-1,np.float32)
         screen_v = np.empty((n,n),np.float32)
@@ -188,6 +190,40 @@ class Perspective:
         i = np.searchsorted(self.visible,pixel)
         if i < self.visible.size and self.visible[i] == pixel:
             return float(self.uv[0][i]),float(self.uv[1][i])
+
+    def project_ground(self, x, y, *, require_visible=True):
+        """Project a terrain position to the same cropped pixels as locate()."""
+        extent, center, span, gs, hs, cosine, sine, z, valid = self._projection
+        west,south,east,north = extent
+        u, v = (x - west) / (east - west), (north - y) / (north - south)
+        if not (0 <= u < 1 and 0 <= v < 1):
+            return None
+        h, w = z.shape
+        col, row = np.clip(u * w - .5, 0, w - 1), np.clip(v * h - .5, 0, h - 1)
+        if not valid[round(row), round(col)]:
+            return None
+        altitude = float(_terrain_height(z, valid, np.array(col), np.array(row)))
+        dx, dy = x - center[0], center[1] - y
+        depth = dx * sine + dy * cosine
+        factor = 1 - depth * hs / (3.04 * span)
+        across = (dx * cosine - dy * sine) / factor
+        profile = (depth * gs - altitude * hs * self.gain) / factor
+        left, top, width, height = self.clip
+        pixels = (self.resolution - 1) / (2.44 * span)
+        px = (across + 1.22 * span) * pixels - left
+        py = (profile + 1.22 * span) * pixels - top
+        if not (0 <= px < width and 0 <= py < height):
+            return None
+        if not require_visible:
+            return px, py
+        # Hidden points might project onto a closer hillside. Check the same
+        # lookup used for picking and allow for rounding to a rendered pixel.
+        tolerance = max(3 / w, 3 / h, 5 / self.resolution)
+        for ox, oy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
+            near = self.locate(round(px) + ox, round(py) + oy)
+            if near is not None and np.hypot(u - near[0], v - near[1]) <= tolerance:
+                return px, py
+        return None
 
     def render(self, texture):
         from qgis.PyQt.QtGui import QImage

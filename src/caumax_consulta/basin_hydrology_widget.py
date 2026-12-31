@@ -468,13 +468,13 @@ def _precipitation_plot_inputs(state, hidden=()):
 
 
 def render_precipitation_plots(state,width=1100,height=500,font_family=None,*,fit_height=False,
-                               selected=None,responsive_pair=False,hidden=()):
+                               selected=None,responsive_pair=False,hidden=(),scale=1):
     """Pd uses the same integer ticks and measured margins as the Qci plots."""
     from .quantile_graphics import render
     prepared,known,forward,inverse=_precipitation_plot_inputs(state, hidden)
     return render(prepared,known,forward,inverse,width,height,font_family,quantity='Pd',unit='mm',
                   fit_height=fit_height,selected=selected,period_bounds=(2.,500.),
-                  responsive_pair=responsive_pair)
+                  responsive_pair=responsive_pair,scale=scale)
 
 
 class _PrecipitationPlots(QWidget):
@@ -609,16 +609,20 @@ class _PrecipitationPlots(QWidget):
         self.update()
         event.accept()
 
+    def _render_image(self, scale=1):
+        width, height = self._render_size()
+        if self.state is None:
+            image = QImage(max(1, width) * scale, max(1, height) * scale, QImage.Format_RGB32)
+            image.fill(Qt.white)
+            return image
+        png = render_precipitation_plots(self.state, width, height, self.font().family(),
+                                         fit_height=True, selected=self.selected, responsive_pair=True,
+                                         hidden=self.hidden_series, scale=scale)
+        return QImage.fromData(png)
+
     def paintEvent(self,event):
         painter=QPainter(self)
-        if self.state is None:
-            painter.fillRect(self.rect(),QColor('white'))
-        else:
-            width,height=self._render_size()
-            png=render_precipitation_plots(self.state,width,height,self.font().family(),
-                                          fit_height=True,selected=self.selected,responsive_pair=True,
-                                          hidden=self.hidden_series)
-            painter.drawImage(self.rect(),QImage.fromData(png))
+        painter.drawImage(self.rect(), self._render_image())
         painter.end()
 
 
@@ -1052,7 +1056,8 @@ class BasinHydrologyWidget(QWidget):
         self.method_label.setWordWrap(True)
         rainfall_layout.addWidget(self.method_label)
         self.plots = _PrecipitationPlots(self)
-        self.precipitation_export = ChartExport(self.plots, self.plots.export_dataset, 'Cuantiles Pd-T')
+        self.precipitation_export = ChartExport(self.plots, self.plots.export_dataset, 'Cuantiles Pd-T',
+                                                render=lambda: self.plots._render_image(scale=3))
         rainfall_layout.addWidget(self.precipitation_export)
         rainfall_layout.addWidget(self._build_torrentiality(), 0, Qt.AlignLeft)
         rainfall_layout.addWidget(self._build_erosivity(), 0, Qt.AlignLeft)

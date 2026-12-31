@@ -9,11 +9,15 @@ from qgis.PyQt.QtCore import Qt,QPointF,QRectF,pyqtSignal
 from qgis.PyQt.QtGui import QPainter,QPainterPath,QPen,QColor
 from qgis.PyQt.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QFileDialog,
     QInputDialog,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView,QSpinBox,QStyle,QToolTip)
+from itertools import zip_longest
+from .chart_export import ChartContextMenu
+from .chart_workbook import Chart, Series
 from .clark_engine import MAX_STEPS
 from .clark_output import NAMES as CURRENT_NAMES
 
 # Older exported files had a uniform reservoir K. Retain their original identity.
 NAMES={**CURRENT_NAMES,'modclark':'ModClark (K uniforme)'}
+COLORS = ('145EAA', '307DC3')
 
 
 @dataclass
@@ -79,6 +83,22 @@ class ComparePlot(QWidget):
     def __init__(self,parent=None):
         super().__init__(parent);self.series=[];self.axis=[];self.selected=-1;self.minutes=30
         self.setMouseTracking(True);self.setMinimumHeight(190)
+        self.chart_menu = ChartContextMenu(self, 'Comparación de hidrogramas',
+                                           dataset=self._export_dataset, available=lambda: bool(self.series))
+
+    def _export_dataset(self):
+        x_title, y_title = 'Tiempo (h)', 'Caudal (m³/s)'
+        all_columns, headers, series = [], [], []
+        for i, graph in enumerate(self.series):
+            name = f'{i + 1} · {graph.name}'
+            headers.extend((f'{name} · {x_title}', f'{name} · {y_title}'))
+            all_columns.extend((np.concatenate(([0.], graph.times / 3600)),
+                                np.concatenate(([0.], graph.discharge))))
+            series.append(Series(name, 2 * i, 2 * i + 1, COLORS[i]))
+        if not series:
+            return None
+        return tuple(headers), tuple(zip_longest(*all_columns)), (
+            Chart('Comparación de hidrogramas', x_title, y_title, tuple(series)),)
 
     def set_series(self,series,axis):
         self.series=series;self.axis=axis;self.selected=-1;self.update()
@@ -137,7 +157,7 @@ class ComparePlot(QWidget):
             p.setPen(QColor('#344e61'));p.drawText(QRectF(x-24,r.bottom()+2,48,18),Qt.AlignCenter,_fmt(t/3600,2))
         legend_x=r.left()
         for k,s in enumerate(self.series):
-            color=QColor(('#145eaa','#307dc3')[k]);style=Qt.SolidLine if k==0 else Qt.DashLine
+            color=QColor('#'+COLORS[k]);style=Qt.SolidLine if k==0 else Qt.DashLine
             path=QPainterPath(QPointF(r.left(),r.bottom()))
             for t,q in zip(s.times,s.discharge):
                 pt=QPointF(r.left()+r.width()*t/seconds,r.bottom()-r.height()*q/ytop)

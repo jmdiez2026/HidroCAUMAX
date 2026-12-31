@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.375** abre el análisis de **Cuenca delineado** en la columna derecha. Añade el histograma y la tabla hipsométricos vinculados con la curva, el mapa y el visor 3D. La tabla y la vista 3D del perfil siguen el abscisado y señalan los extremos de L10–85. Los gráficos incorporan un menú de imagen, copia, exportación a Excel y navegación.
+
 - En **Cuenca delineado**, el perfil longitudinal y el mapa resaltan el mismo punto y el tramo hasta el cierre al mover el puntero. Un clic fija el tramo.
 
 - **Flujo D8** encuadra la cuenca activa en QGIS al abrir. Los ajustes automáticos adaptan el tamaño y la separación de los rastros al zoom para agilizar el dibujo de cada fotograma. **Encuadrar** tiene la misma altura que los botones **−** y **+**.

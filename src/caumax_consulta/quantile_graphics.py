@@ -254,7 +254,7 @@ def _draw_linked_selection(painter, layout, selected, quantity, unit):
 
 def render(state, known, forward, inverse, width, height, font_family=None,
            quantity='Qci', unit='m³/s', *, fit_height=False, selected=None, period_bounds=None,
-           responsive_pair=False):
+           responsive_pair=False, scale=1):
     layout = geometry(state, known, forward, inverse, width, height, font_family,
                       fit_height=fit_height, period_bounds=period_bounds, responsive_pair=responsive_pair)
     rain = state.get('rainfall_series')
@@ -267,9 +267,10 @@ def render(state, known, forward, inverse, width, height, font_family=None,
         known = [(period, value) for period, value in known
                  if layout['tmin'] <= period <= layout['tmax']]
     width, height, line = layout['width'], layout['height'], layout['line']
-    image = QImage(width, height, QImage.Format_RGB32)
+    image = QImage(width * scale, height * scale, QImage.Format_RGB32)
     image.fill(QColor('white'))
     painter = QPainter(image)
+    painter.scale(scale, scale)
     painter.setRenderHint(QPainter.Antialiasing, True)
     painter.setFont(layout['font'])
     metrics = QFontMetricsF(layout['font'])

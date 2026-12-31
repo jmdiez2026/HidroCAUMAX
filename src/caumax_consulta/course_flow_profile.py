@@ -21,6 +21,8 @@ from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem,
                        QgsWkbTypes)
 from qgis.gui import QgsMapToolEmitPoint, QgsRubberBand, QgsVertexMarker
 
+from .chart_export import ChartContextMenu
+from .chart_workbook import Chart, Series
 from .flow_quantiles import PERIODS, estimate_flow
 
 
@@ -266,6 +268,22 @@ class _ProfilePlot(QWidget):
         self.setFixedHeight(252)
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        name = 'Aportación específica del curso' if self.specific else 'Caudal máximo del curso'
+        self.chart_menu = ChartContextMenu(self, name, dataset=self._export_dataset, available=self._has_export)
+
+    def _has_export(self):
+        return any(q is not None for q in self.flows)
+
+    def _export_dataset(self):
+        if not self._has_export():
+            return None
+        x_title = 'Abscisado desde el cierre (km)'
+        y_title = 'Aportación específica (m³/s·km²)' if self.specific else 'Caudal máximo (m³/s)'
+        rows = [(row[0], q if not estimate else None, q if estimate else None)
+                for row, q, estimate in zip(self.rows, self.flows, self.estimated)]
+        series = tuple(item for item in (Series('Oficial', 0, 1, '0080BB'), Series('Estimado', 0, 2, 'C76A1D'))
+                       if any(row[item.y_column] is not None for row in rows))
+        return (x_title, y_title, f'{y_title} · Estimado'), rows, (Chart(y_title, x_title, y_title, series),)
 
     @staticmethod
     def number(value):

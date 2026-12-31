@@ -278,22 +278,26 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertTrue(widget._hover.active)
         self.assert_clean_map()
 
-    def test_hover_starts_inactive_and_toggles_on_the_next_valid_curve_click(self):
+    def test_curve_hover_previews_before_the_click_that_enables_map_hover(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')
         profile = self.fixture.dialogs[-1].course_terrain_widget
         preview = widget._hover
         project = self.fixture.project
 
-        def verify_idle():
-            for move in (lambda: self.mouse_move(widget.canvas, self.chart_position(widget, 92)),
-                         lambda: self.map_move(500087.5, 4699937.5)):
-                move()
-                QTest.qWait(80)
-                self.assert_hypsometry_idle(widget)
-                self.assertIsNone(profile._highlight)
-                self.assertIsNone(profile._marker)
+        def verify_map_idle():
+            self.map_move(500087.5, 4699937.5)
+            QTest.qWait(80)
+            self.assert_hypsometry_idle(widget)
+            self.assertIsNone(profile._highlight)
+            self.assertIsNone(profile._marker)
 
-        verify_idle()
+        verify_map_idle()
+        self.mouse_move(widget.canvas, self.chart_position(widget, 92))
+        self.wait_for(widget, lambda: preview._layer_id is not None)
+        self.assertFalse(preview.active)
+        self.assertIsNone(widget.selected_elevation_m())
+        QCoreApplication.sendEvent(widget.canvas, QEvent(QEvent.Leave))
+        self.assert_hypsometry_idle(widget)
 
         QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
         first = widget.selection_state()['selected_index']
@@ -318,7 +322,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assert_hypsometry_idle(widget)
         self.assertIsNone(project.mapLayer(fixed_id))
         self.assertIsNone(project.mapLayer(preview_id))
-        verify_idle()
+        verify_map_idle()
 
         # The next pair of clicks can also use the same point.
         QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))

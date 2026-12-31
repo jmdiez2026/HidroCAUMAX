@@ -13,6 +13,8 @@ from qgis.PyQt.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDia
     QLabel, QMessageBox, QProgressDialog, QPushButton, QSlider, QSpinBox, QStyle, QTableView, QTabWidget,
     QVBoxLayout, QWidget)
 
+from .chart_export import ChartContextMenu
+from .chart_workbook import Chart, Series
 
 def _number(value, digits=2):
     return f'{value:.{digits}f}'.replace('.', ',')
@@ -48,6 +50,18 @@ class _Profile(QWidget):
         if longitudinal:
             self.setCursor(Qt.PointingHandCursor)
             self.setToolTip('Pulse sobre el perfil para seleccionar una sección transversal.')
+        title = 'Perfil longitudinal' if longitudinal else 'Sección transversal'
+        self.chart_menu = ChartContextMenu(self, title, dataset=self._export_dataset,
+                                           available=lambda: hasattr(self, 'x'))
+
+    def _export_dataset(self):
+        if not hasattr(self, 'x'):
+            return None
+        x_title = 'Distancia aguas abajo (m)' if self.longitudinal else 'Distancia transversal (m)'
+        title = 'Perfil longitudinal' if self.longitudinal else f'Sección transversal ST{self.index}'
+        headers = (x_title, 'Cota del lecho (m)', 'Cota de la lámina (m)')
+        series = (Series('Lecho', 0, 1, '886238'), Series('Lámina', 0, 2, '006DAD'))
+        return headers, list(zip(self.x, self.bed, self.water)), (Chart(title, x_title, 'Cota (m)', series),)
 
     def plot(self, x, bed, water, peak, index):
         self.x, self.bed, self.water = x, bed, water

@@ -6,10 +6,12 @@ samples, direction codes, georeferencing, metrics and available imagery.
 """
 from base64 import b64encode
 import csv
+from io import BytesIO
 import json
 import math
 from pathlib import Path
 import zlib
+from zipfile import ZipFile
 
 import numpy as np
 from osgeo import gdal
@@ -17,6 +19,7 @@ from qgis.PyQt.QtCore import QBuffer, QIODevice
 from qgis.PyQt.QtGui import QImage
 
 from . import satellite_palettes, view3d_imagery
+from .chart_workbook import Chart, Series, Worksheet, write_xlsx_sheets
 
 TEMPLATE = Path(__file__).with_name('assets') / 'view3d.html'
 RAMP = ('13465c', '206e70', '398b68', '7ba85f', 'b7c66e', 'e8d486',
@@ -234,16 +237,29 @@ def _tables(folder, data):
             writer.writerow([label, data[key], unit])
 
 
+def _chart_workbook_templates():
+    templates = {}
+    for key, title, labels in (
+            ('hypso', 'Curva hipsométrica', ('Superficie por encima (%)', 'Cota (m)')),
+            ('graph', 'Perfil longitudinal', ('Distancia horizontal (m)', 'Cota (m)'))):
+        memory = BytesIO()
+        chart = Chart(title, *labels, (Series(title, 0, 1, '277E65'),))
+        write_xlsx_sheets(memory, (Worksheet('Datos', labels, [(0., 0.)], (chart,)),))
+        with ZipFile(memory) as book:
+            templates[key] = {name: book.read(name).decode('utf-8') for name in book.namelist()}
+    return json.dumps(templates, ensure_ascii=False, separators=(',', ':'))
+
+
 def viewer_template():
     """Inline the viewer assets so exported files can be moved and opened offline."""
     text = TEMPLATE.read_text(encoding='utf-8')
     for key, name in (('STYLES', 'satellite.css'), ('PANELS', 'panels.html'),
                       ('CATALOG', 'catalog.js'), ('FETCH', 'fetch.js'),
                       ('IMPORT', 'import.js'), ('STATS', 'stats.js'), ('SATELLITE', 'satellite.js'),
-                      ('LAYERS', 'layers.js')):
+                      ('LAYERS', 'layers.js'), ('CHARTS', 'charts.js')):
         contents = TEMPLATE.with_name('view3d_' + name).read_text(encoding='utf-8')
         text = text.replace('@@VIEW_' + key + '@@', contents)
-    return text
+    return text.replace('@@VIEW_CHART_WORKBOOKS@@', _chart_workbook_templates())
 
 
 def write_scene(path, dem, hydro, layers, title, outline, vector_area, cancel, progress):

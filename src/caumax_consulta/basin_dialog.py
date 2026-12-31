@@ -113,6 +113,12 @@ def _apply_basin_frame(dialog, frame, target):
         dialog.move(dialog.pos() + destination - actual.topLeft())
 
 
+def _delineated_basin_frame(available):
+    """Reserve the right column of the work area for the delineated basin."""
+    width = min(available.width(), max(380, round(available.width() * .24)))
+    return QRect(available.right() - width + 1, available.top(), width, available.height())
+
+
 def _rational_morphology_color(key):
     """Mix the existing selection blue with white, keeping text opaque."""
     fraction = {'area_km2': .50, 'tc_h': .50, 'tc_10_85_h': .875}.get(key)
@@ -538,11 +544,11 @@ class BasinDialog(QDialog):
                 'Si la red oficial no se puede ajustar al MDT, se usa el umbral recomendado.')
             self._density_threshold = QDoubleSpinBox(body)
             self._density_threshold.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
-            self._density_threshold.setDecimals(4)
+            self._density_threshold.setDecimals(2)
             self._density_threshold.setGroupSeparatorShown(True)
             self._density_threshold.setKeyboardTracking(False)
-            self._density_threshold.setSuffix(' m²')
-            self._density_threshold.setAccessibleName('Umbral de inicio de cauce en m²')
+            self._density_threshold.setSuffix(' km²')
+            self._density_threshold.setAccessibleName('Umbral de inicio de cauce en km²')
             self._density_manual.setEnabled(False)
             self._density_threshold.setEnabled(False)
             self._density_manual.toggled.connect(self._density_threshold.setEnabled)
@@ -556,7 +562,6 @@ class BasinDialog(QDialog):
             layout.addLayout(density_controls)
             from .basin_runoff_interpretation import BasinRunoffInterpretation
             self.runoff_interpretation = BasinRunoffInterpretation(body)
-            layout.addWidget(self.runoff_interpretation)
         from .terrain_raster_panel import TerrainRasterPanel
         self.terrain_raster_panel = TerrainRasterPanel(self)
         if not free_basin:
@@ -571,6 +576,9 @@ class BasinDialog(QDialog):
         layout.addWidget(self.hypsometry_widget)
         if free_basin:
             self.hypsometry_widget.view_3d_button.clicked.connect(lambda: self._open_morphology(hypsometry=True))
+            self.course_terrain_widget.view_3d_button.clicked.connect(lambda: self._open_morphology(profile=True))
+            self.hypsometry_widget.preview_elevation_changed.connect(self._preview_hypsometry_3d)
+            layout.addWidget(self.runoff_interpretation)
             from .hypsometry_interpretation import HypsometryInterpretation
             self.hypsometry_interpretation = HypsometryInterpretation(body)
             layout.addWidget(self.hypsometry_interpretation)
@@ -694,7 +702,7 @@ class BasinDialog(QDialog):
             self._snczi_storm_controller = SNCZIStormController(self, self._set_snczi_storm_inputs)
         terrain_sections = (self.morphology_button, self.morphology_group)
         if free_basin:
-            terrain_sections += (self.runoff_interpretation, self.hypsometry_widget, self.hypsometry_interpretation,
+            terrain_sections += (self.hypsometry_widget, self.runoff_interpretation, self.hypsometry_interpretation,
                                  self.course_terrain_widget, self.terrain_raster_panel)
         else:
             terrain_sections += (self.terrain_raster_panel, self.hypsometry_widget, self.course_terrain_widget)
@@ -1216,7 +1224,9 @@ class BasinDialog(QDialog):
         if self._qgis_window is not None:
             self._qgis_window.installEventFilter(self)
         available = _available_screen_geometry(self._placement_origin or self._qgis_window or self)
-        self.resize(round(available.width() * .36), available.height())
+        initial_width = (_delineated_basin_frame(available).width() if free_basin
+                         else round(available.width() * .36))
+        self.resize(initial_width, available.height())
         self._row_timer.start(0)
         from .delineation_cleanup import register_dialog
         register_dialog(self)
@@ -1350,12 +1360,11 @@ class BasinDialog(QDialog):
             self._placement_timer.start(0)
 
     def set_delineation_placement(self, picker):
-        """Use the picker column through the bottom of its monitor work area."""
+        """Use the right column of the picker's monitor work area."""
         from .native_dialog_resize import _visible_frame
 
-        source = _visible_frame(picker)
         available = _available_screen_geometry(picker)
-        self._delineation_target = _initial_basin_frame(available, source_frame=source)
+        self._delineation_target = _delineated_basin_frame(available)
         self._initial_placement_done = False
         _apply_basin_frame(self, _visible_frame(self), self._delineation_target)
         if self.isVisible():
@@ -1418,6 +1427,11 @@ class BasinDialog(QDialog):
         frame = _visible_frame(self)
         if (target := getattr(self, '_delineation_target', None)) is not None:
             _apply_basin_frame(self, frame, target)
+            self._initial_placement_done = True
+            return
+        if is_free_basin_query(getattr(self, 'query', None)):
+            available = _available_screen_geometry(self._qgis_window or self)
+            _apply_basin_frame(self, frame, _delineated_basin_frame(available))
             self._initial_placement_done = True
             return
         origin = self._placement_origin
@@ -2242,7 +2256,7 @@ class BasinDialog(QDialog):
         self.hypsometry_widget.set_analysis(self.analysis)
         self.hypsometry_widget.bind_qgis_map(
             self.iface if not self._delineation_cleared else None,
-            getattr(self.query, 'dem_path', ''))
+            getattr(self.query, 'dem_path', ''), getattr(self.query, 'directions_path', ''))
         self.terrain_raster_panel.set_context(
             None if self._delineation_cleared else self.analysis,
             self.query.dem_path, self.query.directions_path)
@@ -4554,19 +4568,27 @@ class BasinDialog(QDialog):
                 and bool(getattr(self.query, 'directions_path', None))
                 and bool(getattr(self.query, 'dem_path', None)))
 
-    def _open_morphology(self, *, hypsometry=False):
-        if hypsometry and not self._flow_animation_available():
+    def _open_morphology(self, *, hypsometry=False, profile=False):
+        if (hypsometry or profile) and not self._flow_animation_available():
             return
         from .morphology_dialog import MorphologyDialog
         if self._morphology_dialog is None:
             self._morphology_dialog = MorphologyDialog(self)
         if hypsometry:
             self._morphology_dialog.show_hypsometry()
+        elif profile:
+            self._morphology_dialog.show_course_profile(self.course_terrain_widget)
         else:
             self._morphology_dialog.prepare_general_open()
         self._morphology_dialog.show()
         self._morphology_dialog.raise_()
         self._morphology_dialog.sync()
+        if hypsometry:
+            self.hypsometry_widget._sync_distribution_highlight()
+
+    def _preview_hypsometry_3d(self, elevation):
+        if self._morphology_dialog is not None and self._morphology_dialog.isVisible():
+            self._morphology_dialog.set_hypsometric_preview(elevation)
 
     def _open_free_maximum(self):
         from .basin_maximum import MaximumDialog
@@ -4601,6 +4623,7 @@ class BasinDialog(QDialog):
         self.morphology_button.setEnabled(ready)
         if self.hypsometry_widget.view_3d_button is not None:
             self.hypsometry_widget.view_3d_button.setEnabled(ready)
+        self.course_terrain_widget.set_3d_available(ready)
         self._refresh_caumax_modules()
         for dialog in (self._morphology_dialog, self._maximum_dialog):
             if dialog is not None and dialog.isVisible():
@@ -4703,9 +4726,9 @@ class BasinDialog(QDialog):
                 elif (value != 'n.d.' and isinstance(threshold, (int, float))
                         and math.isfinite(threshold) and threshold > 0):
                     area = QLocale(QLocale.Spanish, QLocale.Spain).toString(
-                        float(threshold), 'f', QLocale.FloatingPointShortest)
-                    label = label.replace(' · ', f' [{area} m²] · ', 1)
-                    detail = f' Umbral de área de inicio de corrientes aplicado {area} m².'
+                        float(threshold) / 1e6, 'f', 2)
+                    label = label.replace(' · ', f' [{area} km²] · ', 1)
+                    detail = f' Umbral de área de inicio de corrientes aplicado {area} km².'
                 detail += ' Puedes cambiarlo en Umbral de inicio de cauce bajo la tabla.'
                 self.table.item(row, 0).setText(label)
                 for column in (0, 1):
@@ -4736,12 +4759,16 @@ class BasinDialog(QDialog):
         manual_m2 = analysis.diagnostics.get('drainage_density_manual_m2')
         cell_area = analysis.cell_width * analysis.cell_height
         applied = analysis.diagnostics.get('drainage_density_threshold_m2')
-        value = applied if applied is not None else recommended_threshold(analysis.area_m2, cell_area)
+        value = manual_m2 if manual_m2 is not None else (
+            applied if applied is not None else recommended_threshold(analysis.area_m2, cell_area))
         with QSignalBlocker(self._density_manual), QSignalBlocker(self._density_threshold):
             self._density_manual.setChecked(manual_m2 is not None)
-            self._density_threshold.setRange(min(cell_area, analysis.area_m2), max(analysis.area_m2, value))
-            self._density_threshold.setSingleStep(manual_step(analysis.area_m2, cell_area))
-            self._density_threshold.setValue(value)
+            self._density_threshold.setRange(min(cell_area, analysis.area_m2) / 1e6,
+                                             max(analysis.area_m2, value) / 1e6)
+            self._density_threshold.setSingleStep(max(.01, manual_step(analysis.area_m2, cell_area) / 1e6))
+            self._density_threshold.setValue(value / 1e6)
+        # Conservar el umbral original cuando la cifra en km² se ha redondeado.
+        self._density_display = self._density_threshold.value(), value
         self._density_threshold.setEnabled(self._density_manual.isEnabled() and manual_m2 is not None)
 
     def _apply_density_threshold(self):
@@ -4750,7 +4777,13 @@ class BasinDialog(QDialog):
                 or self._saving_project):
             return
         self._cancel_density_recovery()
-        selected = self._density_threshold.value() if self._density_manual.isChecked() else None
+        selected = None
+        if self._density_manual.isChecked():
+            displayed, previous = self._density_display
+            value = self._density_threshold.value()
+            cell_area = self.analysis.cell_width * self.analysis.cell_height
+            area = self.analysis.area_m2
+            selected = previous if value == displayed else min(max(value * 1e6, min(area, cell_area)), area)
         if selected != self.analysis.diagnostics.get('drainage_density_manual_m2'):
             self._start_drainage_density(selected, edited=True)
         else:

@@ -17,6 +17,10 @@ from qgis.PyQt.QtWidgets import (
 )
 
 
+from .chart_export import ChartContextMenu
+from .chart_workbook import Chart, Series
+
+
 PERIODS = (2, 5, 10, 25, 100, 500)
 METHOD = 'piecewise_linear_q_log_t'
 
@@ -334,7 +338,7 @@ def sample_quantiles(query, paths=None):
 
 
 def render_quantile_plots(snapshot,width=1100,height=500,font_family=None,*,fit_height=False,
-                          selected=None,responsive_pair=False):
+                          selected=None,responsive_pair=False,scale=1):
     """Render the same responsive, integer-labelled Qci/T plots for screen and PDF."""
     from .quantile_graphics import render
     state=_normalise(snapshot)
@@ -342,7 +346,7 @@ def render_quantile_plots(snapshot,width=1100,height=500,font_family=None,*,fit_
                   estimate_flow(state['input_period'],state['flows'],state['extrapolate']),
                   estimate_period(state['input_flow'],state['flows'],state['extrapolate']),
                   width,height,font_family,fit_height=fit_height,selected=selected,
-                  responsive_pair=responsive_pair)
+                  responsive_pair=responsive_pair,scale=scale)
 
 
 class _Plots(QWidget):
@@ -355,6 +359,32 @@ class _Plots(QWidget):
         policy=QSizePolicy(QSizePolicy.Expanding,QSizePolicy.Preferred)
         policy.setHeightForWidth(True);self.setSizePolicy(policy)
         self.setMaximumHeight(self.PLOT_HEIGHT)
+        self.chart_menu = ChartContextMenu(self, 'Cuantiles Qci',
+                                           dataset=self._export_dataset, available=self._has_export,
+                                           render=lambda: self._render_image(scale=3))
+
+    def _has_export(self):
+        return self.state is not None and bool(_known(self.state['flows']))
+
+    def _export_dataset(self):
+        if not self._has_export():
+            return None
+        period, flow = 'Periodo de retorno (años)', 'Qci (m³/s)'
+        rows = _known(self.state['flows'])
+        return (period, flow), rows, (
+            Chart('Qci vs. T', period, flow, (Series('Qci', 0, 1, marker='FFFFFF'),), x_log=True),
+            Chart('T vs. Qci', flow, period, (Series('Qci', 1, 0, marker='FFFFFF'),), y_log=True),
+        )
+
+    def _render_image(self, scale=1):
+        width, height = self._render_size()
+        if self.state is None:
+            image = QImage(max(1, width) * scale, max(1, height) * scale, QImage.Format_RGB32)
+            image.fill(Qt.white)
+            return image
+        png = render_quantile_plots(self.state, width, height, self.font().family(), fit_height=True,
+                                    selected=self.selected, responsive_pair=True, scale=scale)
+        return QImage.fromData(png)
 
     def sizeHint(self):return QSize(self.PLOT_WIDTH,self.PLOT_HEIGHT)
 
@@ -390,12 +420,7 @@ class _Plots(QWidget):
 
     def paintEvent(self,event):
         painter=QPainter(self)
-        if self.state is not None:
-            width,height=self._render_size()
-            png=render_quantile_plots(self.state,width,height,self.font().family(),
-                fit_height=True,selected=self.selected,responsive_pair=True)
-            painter.drawImage(self.rect(),QImage.fromData(png))
-        else:painter.fillRect(self.rect(),QColor('white'))
+        painter.drawImage(self.rect(), self._render_image())
         painter.end()
 
 

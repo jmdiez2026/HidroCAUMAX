@@ -22,6 +22,7 @@ from qgis.PyQt.QtSvg import QSvgGenerator
 from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
 
 from . import chart_workbook as workbook
+from .chart_export import ChartContextMenu
 from .runoff_comparison import MOISTURE_OPTIONS, storm_runoff
 from . import excel_storm_interaction as excel_interaction
 
@@ -663,6 +664,20 @@ class StormBlocksExportController(QObject):
         self._busy = False
         self._disposed = False
         widget.export_requested.connect(self.export)
+        self.chart_menus = [
+            ChartContextMenu(plot, title, workbook=self,
+                             available=lambda: not self._disposed and self.widget.result is not None)
+            for plot, title in ((widget.idf_plot, 'Función IDF'),
+                                (widget.block_plot, 'Pluviograma sintético'))
+            if hasattr(plot, 'installEventFilter')
+        ]
+
+    @property
+    def busy(self):
+        return self._busy
+
+    def save(self):
+        self.export(workbook_only=True)
 
     def dispose(self):
         if self._disposed:
@@ -674,7 +689,7 @@ class StormBlocksExportController(QObject):
             except (TypeError, RuntimeError):
                 pass
 
-    def export(self):
+    def export(self, *, workbook_only=False):
         if self._disposed or self._busy or sip.isdeleted(self.widget) or self.widget.result is None:
             return
         self._busy = True
@@ -685,6 +700,8 @@ class StormBlocksExportController(QObject):
             if not Path(directory).is_dir():
                 directory = default
             filters = _export_filters()
+            if workbook_only:
+                filters = tuple(item for item in filters if item[1] in ('.xls', '.xlsx', '.xlsm'))
             path, selected = QFileDialog.getSaveFileName(
                 self.widget, 'Exportar XLS',
                 str(Path(directory) / ('IDF-Pluviograma Sintético' + filters[0][1])),
@@ -693,7 +710,8 @@ class StormBlocksExportController(QObject):
                 return
             suffix = next((extension for label, extension in filters if label == selected), '.xlsx')
             destination = Path(path)
-            if destination.suffix.lower() not in {extension for _, extension in (*_FILTERS, *_INTERACTIVE_FILTERS)}:
+            extensions = (filters if workbook_only else (*_FILTERS, *_INTERACTIVE_FILTERS))
+            if destination.suffix.lower() not in {extension for _, extension in extensions}:
                 destination = Path(path + suffix)
             result = self.widget.result
             if result is None:

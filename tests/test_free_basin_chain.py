@@ -239,7 +239,7 @@ class FreeBasinChain(unittest.TestCase):
                 (8, 'Pendiente media curso principal · J (m/m)', 'main_course_relief_slope', j),
                 (9, 'Pendiente promedio del curso principal D8 · JL (m/m)', 'main_course_mean_slope', jl),
                 (11, 'Pendiente promedio curso principal D8 · J10-85 (m/m)', 'main_course_mean_slope_10_85', central_jl),
-                (19, 'Densidad de Drenaje [5.000 m²] · DD (km/km²)', 'drainage_density', density),
+                (19, 'Densidad de Drenaje [0,01 km²] · DD (km/km²)', 'drainage_density', density),
                 (20, 'Pendiente media de la cuenca [D8] · S (%)', 'slope_d8_pct', numeric['slope_d8_pct'])):
             self.assertEqual(dialog.table.item(index, 0).text(), name)
             self.assertEqual(dialog.table.item(index, 1).text(), morphology_table_value(key, value))
@@ -284,13 +284,13 @@ class FreeBasinChain(unittest.TestCase):
             self.assertTrue(check.isEnabled())
             check.click()
             if manual_area is not None:
-                threshold.setValue(manual_area)
+                threshold.setValue(manual_area / 1e6)
             wait_density()
 
-        choose(35000., automatic_before=True)
+        choose(40000., automatic_before=True)
         manual_density = dialog.analysis.diagnostics['drainage_density']
         self.assertLess(manual_density, auto_density)
-        self.assertIn('[35.000 m²]', dialog.table.item(19, 0).text())
+        self.assertIn('[0,04 km²]', dialog.table.item(19, 0).text())
         self.density_calibration.assert_not_called()
         self.density_calibration.side_effect = None
         with patch.object(free_basin, 'build_free_basin', return_value=self.grid(5)):
@@ -299,27 +299,27 @@ class FreeBasinChain(unittest.TestCase):
             wait_density()
             self.assertEqual(dialog.analysis.cell_width, 5.)
             self.assertNotIn('drainage_density_manual_m2', dialog.analysis.diagnostics)
-            self.assertIn('[200 m²]', dialog.table.item(19, 0).text())
+            self.assertIn('[0,00 km²]', dialog.table.item(19, 0).text())
             dialog.resolution_checkboxes['25'].click()
             self._wait(dialog)
         self.assertEqual(dialog.analysis.diagnostics['drainage_density'], manual_density)
-        self.assertIn('[35.000 m²]', dialog.table.item(19, 0).text())
+        self.assertIn('[0,04 km²]', dialog.table.item(19, 0).text())
 
         dialog.smooth_check.setChecked(True)
         self._wait(dialog)
-        self.assertEqual(dialog.analysis.diagnostics['drainage_density_threshold_m2'], 35000.)
+        self.assertEqual(dialog.analysis.diagnostics['drainage_density_threshold_m2'], 40000.)
         path = dialog.save_project(self.directory / 'densidad.hidrocuenca')
         plugin._close_dialogs()
         self.project.removeMapLayers(list(set(self.project.mapLayers()) - held))
         project = unpack_project(path)
         dialog = open_native_session(plugin, project.saved, project=project)
         self._wait(dialog)
-        self.assertEqual(dialog.analysis.diagnostics['drainage_density_manual_m2'], 35000.)
-        self.assertIn('[35.000 m²]', dialog.table.item(19, 0).text())
+        self.assertEqual(dialog.analysis.diagnostics['drainage_density_manual_m2'], 40000.)
+        self.assertIn('[0,04 km²]', dialog.table.item(19, 0).text())
         self.assertEqual(dialog.analysis.diagnostics['drainage_density_source'], 'manual')
         choose(None, automatic_before=False)
         self.assertNotIn('drainage_density_manual_m2', dialog.analysis.diagnostics)
-        self.assertIn('[5.000 m²]', dialog.table.item(19, 0).text())
+        self.assertIn('[0,01 km²]', dialog.table.item(19, 0).text())
         self.assertEqual(dialog.analysis.diagnostics['drainage_density_source'], DENSITY_RECOMMENDED)
 
     def test_fill_transparency_and_boundary_controls_are_independent_after_reopening(self):
@@ -507,10 +507,11 @@ class FreeBasinChain(unittest.TestCase):
         controls = layout.itemAt(table_position + 1).layout()
         self.assertIs(controls.itemAt(0).widget(), dialog._density_manual)
         self.assertIs(controls.itemAt(1).widget(), dialog._density_threshold)
-        self.assertIs(layout.itemAt(table_position + 2).widget(), interpretation)
+        self.assertIs(layout.itemAt(table_position + 2).widget(), dialog.hypsometry_widget)
+        self.assertIs(layout.itemAt(layout.indexOf(dialog.hypsometry_widget) + 1).widget(), interpretation)
         hypsometry = dialog.hypsometry_interpretation
         self.assertEqual(hypsometry.title(), 'Interpretación IA')
-        self.assertIs(layout.itemAt(layout.indexOf(dialog.hypsometry_widget) + 1).widget(), hypsometry)
+        self.assertIs(layout.itemAt(layout.indexOf(interpretation) + 1).widget(), hypsometry)
         self.assertIn('Percentil 90', hypsometry.answer.text())
         self.assertIn('Curva adimensional', hypsometry.answer.text())
         rasters = dialog.terrain_raster_panel
@@ -520,8 +521,8 @@ class FreeBasinChain(unittest.TestCase):
         self.assertIs(rasters.layout().itemAt(rasters.layout().count() - 1).widget(), rasters.interpretation)
         self.assertTrue(interpretation.isFlat())
         self.assertNotIn('\n', interpretation.answer.text())
-        self.assertIn('Con un tiempo de concentración L de ', interpretation.answer.text())
-        self.assertTrue(interpretation.answer.text().endswith('la saturación previa de las laderas.'))
+        self.assertNotIn('Con un tiempo de concentración L de ', interpretation.answer.text())
+        self.assertNotIn('Lectura local ·', interpretation.answer.text())
         self.assertEqual([tabs.tabText(i) for i in range(tabs.count())],
                          ['Morfología', 'Lluvias Máximas (Pd-T)', 'Umbral Po', 'Agroclimático'])
         self.assertTrue(all(tabs.isTabVisible(i) for i in range(tabs.count())))

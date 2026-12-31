@@ -14,7 +14,7 @@ from qgis.core import (QgsApplication, QgsColorRampShader, QgsProject, QgsRaster
 
 from .delineation_cleanup import HYPSOMETRIC_SELECTION_OWNER
 from .hypsometric_selection import AltitudePreviewTask
-from .hypsometry import HYPSOMETRY_HIGHLIGHT_COLOR
+from .hypsometry import HYPSOMETRY_HIGHLIGHT_COLOR, curve_plot_data
 from .map_canvas import preserve_view
 
 
@@ -53,7 +53,7 @@ class HypsometryHover(QObject):
         self._timer.timeout.connect(self._apply)
 
     def schedule(self, source, cursor):
-        if not self.active:
+        if source == 'map' and not self.active:
             return
         if self._source != source:
             self.clear()
@@ -67,7 +67,8 @@ class HypsometryHover(QObject):
 
     def _apply(self):
         owner = self.owner
-        if not self.active or not owner.isVisible() or not owner.isEnabled():
+        if ((self._source == 'map' and not self.active) or self._source is None
+                or not owner.isVisible() or not owner.isEnabled()):
             self.clear()
             return
         if self._source == 'map':
@@ -83,12 +84,18 @@ class HypsometryHover(QObject):
                 return
             _, selection, _ = sample
         else:
-            data = owner.plot_data()
+            data = (curve_plot_data(owner.analysis, free_basin=True) if self._source == 'histogram'
+                    else owner.plot_data())
             if not data['available']:
                 self.clear()
                 return
-            fraction = self._cursor
-            selection = float(np.interp(fraction, data['fractions'], data['elevations'])), fraction
+            if self._source == 'histogram':
+                elevation = min(data['zmax_m'], max(data['zmin_m'], self._cursor))
+                fraction = float(np.interp(elevation, data['elevations'][::-1], data['fractions'][::-1]))
+                selection = elevation, fraction
+            else:
+                fraction = self._cursor
+                selection = float(np.interp(fraction, data['fractions'], data['elevations'])), fraction
         if selection == self.selection:
             return
         self.selection = selection

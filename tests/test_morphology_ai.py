@@ -95,7 +95,7 @@ class MorphologyAITests(unittest.TestCase):
         self.assertEqual(set(summary), {'parameters'})
         self.assertNotIn('SECRET', json.dumps(payload))
         self.assertTrue(panel.isFlat())
-        self.assertIn('L de 4,32 h y L10-85 de 3,79 h', panel.answer.text())
+        self.assertNotIn('L de 4,32 h y L10-85 de 3,79 h', panel.answer.text())
         self.assertNotIn('\n', panel.answer.text())
 
         reply = self.manager.reply
@@ -104,9 +104,8 @@ class MorphologyAITests(unittest.TestCase):
         self.assertTrue(reply.aborted)
         reply.finished.emit()
         self.assertNotIn('60,68', panel.answer.text())
-        conclusion = ('Con un tiempo de concentración L de 1,09 h y L10-85 de 0,90 h, '
-                      'la respuesta hidrológica es rápida si la lluvia coincide con la saturación previa de las laderas.')
-        self.assertTrue(panel.answer.text().endswith(conclusion))
+        self.assertNotIn('Con un tiempo de concentración L de ', panel.answer.text())
+        self.assertNotIn('Lectura local ·', panel.answer.text())
         self.manager.reply = FakeReply()
         ai_analysis._NEXT_REQUEST_AT = 0.
         self.wait(lambda: len(self.manager.requests) == 2)
@@ -117,8 +116,7 @@ class MorphologyAITests(unittest.TestCase):
                            'La pendiente D8 de 42.31 % describe las laderas y el índice hipsométrico es 0.368.'))))
         self.manager.reply.finished.emit()
         self.assertEqual(panel.answer.text(), 'El área es de 2,8 km² y la malla tiene 4.476 celdas. '
-                         'La pendiente D8 de 42,31 % describe las laderas y el índice hipsométrico es 0,368. '
-                         + conclusion)
+                         'La pendiente D8 de 42,31 % describe las laderas y el índice hipsométrico es 0,368.')
 
     def test_hypsometry_reads_ordered_altitudes_and_rejects_recommended_checks(self):
         panel = HypsometryInterpretation(self.d)
