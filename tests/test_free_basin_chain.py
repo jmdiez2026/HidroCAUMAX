@@ -467,6 +467,94 @@ class FreeBasinChain(unittest.TestCase):
         self.assertTrue(link.visible)
         self.assertIs(advanced.link, link)
 
+    def test_terrain_distributions_and_raster_view_share_the_active_class(self):
+        from qgis.PyQt.QtCore import QEvent, QPointF, Qt
+        from qgis.PyQt.QtGui import QMouseEvent
+        from qgis.PyQt.QtWidgets import QApplication
+
+        from caumax_consulta import terrain_raster_panel
+        from caumax_consulta.morphology_raster_view import RASTER_MODE
+
+        plugin, window, _ = self._free_analysis_plugin()
+        self.addCleanup(window.close)
+        self.addCleanup(plugin._close_dialogs)
+        canvas = plugin.iface.mapCanvas()
+        window.setCentralWidget(canvas)
+        window.resize(590, 490)
+        window.show()
+        canvas.setRotation(12)
+        dialog = plugin._free_basin_ready(free_basin_products.build_layers(self.source, self.directory))
+        self._wait(dialog)
+        panel = dialog.terrain_raster_panel
+        widget = panel.distribution_widget
+        dialog.body_scroll.ensureWidgetVisible(panel)
+        bounds = canvas.extent(), canvas.scale(), canvas.rotation(), canvas.mapSettings().destinationCrs()
+
+        def wait_for(predicate):
+            for _ in range(250):
+                if predicate():
+                    return
+                QTest.qWait(20)
+            self.fail(f'Tiempo agotado: {panel.status.text()} {panel.distribution_status.text()}')
+
+        with patch.object(terrain_raster_panel, 'results_directory', return_value=self.directory):
+            for key, check in panel.checkboxes.items():
+                check.setChecked(True)
+                wait_for(lambda: panel._distribution is not None and panel._distribution.data.key == key)
+                self.assertAlmostEqual(sum(row.percent for row in panel._distribution.rows), 100.)
+                self.assertEqual(widget.categorical, key in ('direction', 'geomorphons'))
+                self.assertTrue(panel.view_3d_button.isEnabled())
+            panel.active_raster.setCurrentIndex(panel.active_raster.findData('slope'))
+            wait_for(lambda: panel._distribution is not None and panel._distribution.data.key == 'slope')
+            self.assertTrue(widget.automatic_check.isChecked())
+            widget.automatic_check.setChecked(False)
+            widget.amplitude_spin.setValue(2.)
+            wait_for(lambda: panel._distribution is not None and panel._distribution.width == 2.)
+            automatically = panel._distribution
+            panel.slope_units.setCurrentIndex(1)
+            wait_for(lambda: panel._distribution is not None and panel._distribution.data.unit == '°')
+            self.assertTrue(widget.automatic_check.isChecked())
+            self.assertIsNot(panel._distribution.data, automatically.data)
+
+        panel.view_3d_button.click()
+        viewer = dialog._morphology_dialog
+        wait_for(lambda: viewer.data is not None)
+        self.assertEqual(viewer.mode.currentText(), RASTER_MODE)
+        self.assertEqual(viewer.view.currentData(), '3d')
+        self.assertEqual(viewer.current_terrain_raster()['key'], 'slope')
+
+        panel.active_raster.setCurrentIndex(panel.active_raster.findData('direction'))
+        wait_for(lambda: panel._distribution is not None and panel._distribution.data.key == 'direction')
+        self.assertEqual(viewer.current_terrain_raster()['key'], 'direction')
+        chart_row = panel._distribution.rows[0]
+        widget._hover_interval(0)
+        self.assertEqual(viewer.current_terrain_raster()['selection'], (chart_row.code, chart_row.code, True))
+        self.assertIsNotNone(panel._raster_hover._overlay_id)
+        widget._hover_interval(None)
+        self.assertIsNone(panel._raster_hover._overlay_id)
+
+        result = panel._distribution
+        data = result.data
+        row, col = np.argwhere(data.valid & (data.values != chart_row.code))[0]
+        xmin, _, _, ymax = data.extent
+        point = QgsPointXY(xmin + (col + .5) * 25, ymax - (row + .5) * 25)
+        pixel = canvas.mapSettings().mapToPixel().transform(point)
+        event = QMouseEvent(QEvent.MouseMove, QPointF(pixel.x(), pixel.y()),
+                            Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+        QApplication.sendEvent(canvas.viewport(), event)
+        wait_for(lambda: widget.active_index == result.class_at(point.x(), point.y()))
+        self.assertEqual(viewer.current_terrain_raster()['selection'][0], data.value_at(point.x(), point.y()))
+        QApplication.sendEvent(canvas.viewport(), QEvent(QEvent.Leave))
+        self.assertIsNone(widget.active_index)
+
+        viewer.terrain_raster_panel.set_raster_3d_hover(point)
+        self.assertEqual(widget.active_index, result.class_at(point.x(), point.y()))
+        self.assertFalse(viewer.map.grab().isNull())
+        self.assertIsNotNone(viewer.map.mesh)
+        viewer.terrain_raster_panel.set_raster_3d_hover(None)
+        self.assertEqual((canvas.extent(), canvas.scale(), canvas.rotation(), canvas.mapSettings().destinationCrs()),
+                         bounds)
+
     def test_free_scene_opens_the_html_without_loading_morphology_layers(self):
         from caumax_consulta import view3d_controller
 

@@ -3,6 +3,7 @@ from math import isfinite
 from pathlib import Path
 
 from qgis.core import QgsApplication, QgsTask
+from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QDate, QEvent, QLocale, QRectF, Qt
 from qgis.PyQt.QtGui import QColor, QPainter
 from qgis.PyQt.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog,
@@ -25,6 +26,7 @@ from .map_canvas import clear_selection_labels
 from .morphology_charts import FREE_BASIN_HIGHLIGHT, HIGHLIGHT, draw_plot, export, fmt, _ramp
 from .morphology_export_data import workbook_dataset
 from .morphology_map import BasinMap, PROFILE_MODE
+from .morphology_raster_view import RASTER_MODE, legend_colors
 from .morphology_sentinel import SentinelSearchRow
 from .morphology_table import MorphologyResultsTable
 from .morphology_threshold_ui import MorphologyThreshold
@@ -194,6 +196,9 @@ class MorphologyDialog(QDialog):
         self._morphology_export = None
         self.basin = parent
         self.course_profile = None
+        self.terrain_raster_panel = None
+        self._raster_highlight_transparency = 25
+        self._previous_highlight_transparency = None
         self.hypsometric_preview = None
         self._free_basin = is_free_basin_query(parent.query)
         self._link_on_show = True
@@ -432,6 +437,7 @@ class MorphologyDialog(QDialog):
         panels.setSizes([290,250])
         stack.addWidget(panels)
         right = QWidget(self.split)
+        self.results_pane = right
         if self._free_basin:
             self.results_toggle = QPushButton('Panel de resultados', self)
             self.results_toggle.setCheckable(True)
@@ -752,7 +758,7 @@ class MorphologyDialog(QDialog):
         return super().eventFilter(obj,event)
 
     def preview_row(self,row):
-        if row is not None and (self.mode.currentText() == PROFILE_MODE or self.threshold_filter.active
+        if row is not None and (self.mode.currentText() in (PROFILE_MODE, RASTER_MODE) or self.threshold_filter.active
                                 or not 0 <= row < self.table.rowCount()):
             row = None
         if row == self.hovered:
@@ -1002,9 +1008,9 @@ class MorphologyDialog(QDialog):
         self.compute()
 
     def prepare_general_open(self):
-        if self._initial_mode == PROFILE_MODE:
+        if self._initial_mode in (PROFILE_MODE, RASTER_MODE):
             self._initial_mode = 'Altitud'
-            if self.mode.currentText() == PROFILE_MODE:
+            if self.mode.currentText() in (PROFILE_MODE, RASTER_MODE):
                 self.mode.setCurrentText(self._initial_mode)
         if self._link_on_show:
             return
@@ -1037,6 +1043,63 @@ class MorphologyDialog(QDialog):
     def _update_course_profile(self):
         if self.mode.currentText() == PROFILE_MODE:
             self.map.update()
+
+    def show_terrain_raster(self, raster_panel):
+        if self.terrain_raster_panel is not raster_panel:
+            if self.terrain_raster_panel is not None:
+                self.terrain_raster_panel.raster_3d_changed.disconnect(self._update_terrain_raster)
+            self.terrain_raster_panel = raster_panel
+            raster_panel.raster_3d_changed.connect(self._update_terrain_raster)
+        if self.mode.count() and self.mode.findText(RASTER_MODE) == -1:
+            self.mode.addItem(RASTER_MODE)
+        self.threshold_filter.check.setChecked(False)
+        self._show_chart_3d(RASTER_MODE)
+        self._update_terrain_raster()
+
+    def current_terrain_raster(self):
+        if self.mode.currentText() != RASTER_MODE or self.terrain_raster_panel is None:
+            return None
+        raster = self.terrain_raster_panel.raster_3d_data()
+        if raster is None:
+            return None
+        layer = raster['layer']
+        if sip.isdeleted(layer) or not layer.isValid() or layer.renderer() is None:
+            return None
+        return raster
+
+    def _terrain_raster_legend(self):
+        raster = self.current_terrain_raster()
+        if raster is None:
+            return 'Selecciona un ráster en Morfología y Drenaje.'
+        title = raster.get('title', raster['layer'].name())
+        selection = raster.get('selection')
+        if selection is None:
+            return title
+        lower, upper, _ = selection
+        categorical, colors = legend_colors(raster['layer'].renderer())
+        if categorical and lower == upper:
+            label = next((name for value, _, name in colors if value == lower and name), '')
+            if label:
+                return f'{title} · {fmt(lower)} · {label}'
+        interval = fmt(lower, 5) if lower == upper else f'{fmt(lower, 5)} a {fmt(upper, 5)}'
+        unit = raster.get('unit', '')
+        return f'{title} · {interval} {unit}'.rstrip()
+
+    def _update_terrain_raster(self):
+        if self.mode.currentText() == RASTER_MODE:
+            self.legend.setText(self._terrain_raster_legend())
+            self.map.update()
+
+    def _set_raster_transparency(self, active):
+        slider = self.highlight_transparency
+        previous = self._previous_highlight_transparency
+        if active and previous is None:
+            self._previous_highlight_transparency = slider.value()
+            slider.setValue(self._raster_highlight_transparency)
+        elif not active and previous is not None:
+            self._raster_highlight_transparency = slider.value()
+            self._previous_highlight_transparency = None
+            slider.setValue(previous)
 
     def _show_chart_3d(self, mode):
         if self._free_basin:
@@ -1155,6 +1218,8 @@ class MorphologyDialog(QDialog):
                             'Hipsometría',MODE,GEOMORPHONS])
         if self.course_profile is not None:
             self.mode.addItem(PROFILE_MODE)
+        if self.terrain_raster_panel is not None:
+            self.mode.addItem(RASTER_MODE)
         self.mode.setCurrentText(previous or self._initial_mode)
         self.mode.blockSignals(False)
         self.render_data()
@@ -1284,23 +1349,30 @@ class MorphologyDialog(QDialog):
         if mode != 'Hipsometría':
             self.set_hypsometric_preview(None)
         profile_mode = mode == PROFILE_MODE
+        raster_mode = mode == RASTER_MODE
+        self._set_raster_transparency(raster_mode)
+        linked_chart = profile_mode or raster_mode
         if self._free_basin:
             for control in (self.chart, self.qgis, self.pick, self.threshold_filter, self.interpretation.panel):
-                control.setVisible(not profile_mode)
+                control.setVisible(not linked_chart)
+            self.results_toggle.setVisible(not raster_mode)
+            self.results_pane.setVisible(not raster_mode and self.results_toggle.isChecked())
+        if not raster_mode:
+            self.map.clear_raster_hover()
         self.field=next((f for f in data.distributions if f.name==mode),None)
         if mode==GEOMORPHONS:
             self.field = data.geomorphons or Geomorphons.empty(data.distributions[0].image.shape)
         else:
             self.forms_error = ''
         for control in (self.start_label,self.threshold,self.apply):
-            control.setVisible(mode not in (MODE,GEOMORPHONS,PROFILE_MODE))
+            control.setVisible(not linked_chart and mode not in (MODE,GEOMORPHONS))
         for control in (self.context,self.requery):
             control.setVisible(mode==MODE)
         self.table.setWordWrap(True)
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(26)
         self.relative.setVisible(mode=='Hipsometría')
-        self.plot_metric.setVisible(mode not in ('Hipsometría', PROFILE_MODE))
+        self.plot_metric.setVisible(not linked_chart and mode != 'Hipsometría')
         self.plot_metric.blockSignals(True)
         self.plot_metric.clear()
         self.plot_metric.addItems({'Dimensiones':['Anchura (m)','Anchura (km)'],
@@ -1351,6 +1423,10 @@ class MorphologyDialog(QDialog):
             else:
                 self.legend.setText(self.forms_error or 'Calculando formas del relieve sobre el MDT…')
                 self.status.setText(scale_description(self.analysis))
+        elif raster_mode:
+            self._rows(['Indicador','Valor','Unidad'], [])
+            self.legend.setText(self._terrain_raster_legend())
+            self.status.setText('Pasa el ratón sobre el relieve para localizar la clase o el intervalo del ráster.')
         elif profile_mode:
             profile = self.course_profile
             rows = []

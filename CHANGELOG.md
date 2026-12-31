@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.376** añade a **Rásteres Morfología y Drenaje** de **Cuenca delineado** histogramas o columnas por clase, una tabla de áreas copiable y una vista 3D del ráster activo. La gráfica, la tabla y los dos mapas resaltan el mismo intervalo al pasar el puntero.
+
 - La revisión **1.0.375** abre el análisis de **Cuenca delineado** en la columna derecha. Añade el histograma y la tabla hipsométricos vinculados con la curva, el mapa y el visor 3D. La tabla y la vista 3D del perfil siguen el abscisado y señalan los extremos de L10–85. Los gráficos incorporan un menú de imagen, copia, exportación a Excel y navegación.
 
 - En **Cuenca delineado**, el perfil longitudinal y el mapa resaltan el mismo punto y el tramo hasta el cierre al mover el puntero. Un clic fija el tramo.

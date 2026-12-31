@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.375'
+REVISION = '1.0.376'
 REVIEW_DATE = '31/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -272,9 +272,9 @@ CHAPTERS = [
    ('Retirar los dibujos del mapa', '<b>Borrar Delineado</b> retira los delineados generados de la sesión y conserva los cálculos disponibles en el diálogo. <b>Nueva selección</b> inicia una consulta sobre otro punto. Guarda o exporta los resultados que necesites antes de iniciar la nueva consulta.'),
  ]),
  ('Rásteres Morfología y Drenaje', [
-   ('Generar y mostrar capas', 'En <b>Morfometría</b> (IC-5.2 o SNCZI), marca las capas para generarlas. QGIS carga plegado el grupo más reciente de <b>Rásteres Morfología y Drenaje</b>. Al desmarcar una casilla se oculta su capa. Los archivos se conservan al reemplazar el grupo.'),
-   ('Exportar capas y transparencia', 'El deslizador de la derecha va de opaco a transparente y afecta a las capas marcadas. <b>Exportar capas</b> copia sus GeoTIFF a la carpeta elegida. Los nombres indican la resolución, la unidad de pendiente y, si hay coincidencias, un número.'),
-   ('Resumen de la cuenca', 'El recuadro blanco resume la pendiente y el TRI, las formas dominantes, la dirección de flujo D8 más frecuente y la proporción de celdas con TPI negativo. Los valores corresponden a la cuenca y resolución activas y se calculan aunque las casillas estén desmarcadas.'),
+   ('Generar y mostrar capas', 'Marca la casilla de un ráster para generarlo y mostrarlo en QGIS. Desmárcala para ocultarlo. El deslizador ajusta la transparencia de las capas marcadas y <b>Exportar rásteres</b> guarda sus GeoTIFF.'),
+   ('Distribución y tabla de áreas', 'En <b>Cuenca delineado</b>, el gráfico muestra la variable en horizontal y el área válida (%) en vertical. Con varios rásteres marcados, elige la variable en el selector. Desmarca <b>Automática</b> para fijar la amplitud numérica. Despliega <b>Tabla de resultados</b> para copiar las clases y las áreas en km² y %.'),
+   ('Vista 3D vinculada', 'Pulsa <b>Vista 3D</b> bajo <b>Pendiente</b>. Pasa el puntero por las columnas, las filas, QGIS o el relieve para resaltar el mismo intervalo o clase en todas las vistas. El resumen de la cuenca queda debajo del gráfico y la tabla.'),
    ('Casillas, de izquierda a derecha', None),
    ('Malla y divisoria activas', 'Al cambiar la malla, el cierre o el suavizado se recalculan las capas marcadas y la interpretación. Los GeoTIFF de trabajo se guardan en <b>C:\\HidroCAUMAX\\Morfologia_Drenaje</b> en Windows.'),
  ], [
@@ -867,7 +867,7 @@ closing_analysis_note_style = ParagraphStyle(
 closing_analysis_notes = [para(text, closing_analysis_note_style) for text in (
     'El análisis se abre a la derecha junto al mapa. Recorre la tabla con la rueda. <b>Ctrl+C</b> copia la selección y <b>Copiar tabla</b> incluye encabezados.',
     '<b>DD [Pafstetter MITECO]</b> suma los tramos D8 desde las cabeceras oficiales, cuenta una vez los tramos comunes y divide por el área. <b>Umbral de inicio de cauce</b> fija un área en km² con dos decimales. El cálculo automático usa el umbral recomendado si falla el ajuste.',
-    'Bajo <b>Tabla perfil longitudinal</b>, <b>Rásteres Morfología y Drenaje</b> muestra su resumen. Pasa el ratón o pulsa una celda para leer su valor. <b>Esc</b> cierra el recuadro.',
+    'Bajo <b>Tabla perfil longitudinal</b>, marca un ráster para ver su distribución de área. El gráfico, <b>Tabla de resultados</b>, <b>Vista 3D</b> y QGIS señalan la misma clase al pasar el puntero.',
     '<b>Nuevo cierre</b> retira el delineado y abre el selector. Conserva exportaciones y capas compartidas. <b>Escena 3D</b> está junto a <b>2x2m</b>.',
     'En la red negra (10–50 km²), <b>Método racional</b> se habilita con menos de 50 km² delineados. <b>Capas de máximos</b> abre SNCZI y perfil en la red violeta (>50 km²). Fuera de la red, ambos quedan desactivados.',
 )]

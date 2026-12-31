@@ -563,7 +563,7 @@ class BasinDialog(QDialog):
             from .basin_runoff_interpretation import BasinRunoffInterpretation
             self.runoff_interpretation = BasinRunoffInterpretation(body)
         from .terrain_raster_panel import TerrainRasterPanel
-        self.terrain_raster_panel = TerrainRasterPanel(self)
+        self.terrain_raster_panel = TerrainRasterPanel(self, interactive=free_basin, iface=self.iface)
         if not free_basin:
             layout.addWidget(self.terrain_raster_panel)
         from .course_terrain_widget import CourseTerrainWidget
@@ -589,6 +589,7 @@ class BasinDialog(QDialog):
         layout.addWidget(self.course_terrain_widget)
         if free_basin:
             layout.addWidget(self.terrain_raster_panel)
+            self.terrain_raster_panel.view_3d_button.clicked.connect(lambda: self._open_morphology(raster=True))
         from .flow_quantiles import FlowQuantileWidget
         self.quantiles_widget = FlowQuantileWidget(self, show_rational_summary=False)
         self.quantiles_widget.changed.connect(self._quantiles_changed)
@@ -4568,8 +4569,8 @@ class BasinDialog(QDialog):
                 and bool(getattr(self.query, 'directions_path', None))
                 and bool(getattr(self.query, 'dem_path', None)))
 
-    def _open_morphology(self, *, hypsometry=False, profile=False):
-        if (hypsometry or profile) and not self._flow_animation_available():
+    def _open_morphology(self, *, hypsometry=False, profile=False, raster=False):
+        if (hypsometry or profile or raster) and not self._flow_animation_available():
             return
         from .morphology_dialog import MorphologyDialog
         if self._morphology_dialog is None:
@@ -4578,6 +4579,8 @@ class BasinDialog(QDialog):
             self._morphology_dialog.show_hypsometry()
         elif profile:
             self._morphology_dialog.show_course_profile(self.course_terrain_widget)
+        elif raster:
+            self._morphology_dialog.show_terrain_raster(self.terrain_raster_panel)
         else:
             self._morphology_dialog.prepare_general_open()
         self._morphology_dialog.show()

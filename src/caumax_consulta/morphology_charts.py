@@ -110,7 +110,7 @@ def mapped_rect(bounds, frame, scale, center):
 def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=None,
                  backdrop=False,contours=None,perspective=False,*,highlight_opacity=1.,
                  highlight_color=HIGHLIGHT, threshold=None, emphasize_background=False,
-                 profile=None):
+                 profile=None, show_classes=True):
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     west,south,east,north = data.extent
@@ -155,7 +155,7 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
                 if show_selection and (selected==i or i in threshold_rows):
                     p.fillPath(polygon,highlight)
                 p.strokePath(polygon,outline)
-    else:
+    elif show_classes:
         class_index = -1 if dimensions or above is not None else selected
         grid = field.image
         selection_mask = None
@@ -228,7 +228,7 @@ def map_key_rectangles(box):
             QRectF(box.right()-legend_width,y,legend_width,40))
 
 
-def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle=0):
+def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle=0,*,draw_legend=None):
     field = field or data.distributions[0]
     if backdrop:
         compass, ruler, legend = map_key_rectangles(box)
@@ -259,7 +259,10 @@ def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle
         dist = max(x*unit for x in (1,2,5) if x*unit<=target)
         p.drawLine(QPointF(x,y),QPointF(x+dist*scale,y))
         p.drawText(QRectF(x,y-20,110,17),Qt.AlignLeft,fmt(dist)+' m')
-    if network:
+    if draw_legend is not None:
+        _font(p, 11)
+        draw_legend(p, map_key_rectangles(box)[2])
+    elif network:
         _font(p,11,True)
         p.drawText(QRectF(box.center().x(),y-12,box.width()*.5-10,23),
                    Qt.AlignRight|Qt.AlignVCenter,'Pfafstetter · MITECO')
