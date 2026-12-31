@@ -230,6 +230,69 @@ class SoilBasinDialogTests(unittest.TestCase):
         task.discard()
         self.assertEqual(self.source.read_bytes(), original)
 
+    def test_free_basin_hysogs_highlight_is_limited_to_its_visible_table(self):
+        dialog = self.case.make_dialog(query=replace(
+            self.case.fixture.query, source_kind='free_basin', rational_context=None))
+        self.case.iface.activeLayer = lambda: None
+        data = gdal.Open(str(self.source), gdal.GA_Update)
+        data.GetRasterBand(1).Fill(3)
+        data = None
+        controller = dialog._soil_basin_controller
+        comparison = dialog.basin_hydrology_widget.group_comparison
+        canvas = self.case.canvas
+        canvas.resize(360, 360)
+        canvas.setExtent(QgsRectangle(0, 0, 225, 225))
+        canvas.show()
+        pan = QgsMapToolPan(canvas)
+        canvas.setMapTool(pan)
+        dialog.show()
+        self.case.fixture.app.processEvents()
+        initial_layers = set(self.project.mapLayers())
+        pixel = canvas.getCoordinateTransform().transform(dialog.query.x, dialog.query.y)
+        click = QPoint(round(pixel.x()), round(pixel.y()))
+
+        def map_click():
+            QTest.mouseClick(canvas.viewport(), Qt.LeftButton, Qt.NoModifier, click)
+            return controller._selection_task
+
+        with (patch('caumax_consulta.soil_basin_controller.soil_reference_path', return_value=self.source),
+              patch.object(dialog._po_auto_preview, 'enter')):
+            controller._start_summary()
+            summary = controller._summary_task
+            self.assertTrue(summary.run(), summary.error)
+            summary.finished(True)
+            self.assertIsNone(map_click())
+            self.assertIsNone(controller._highlight)
+
+            dialog.analysis_tabs.setCurrentIndex(dialog.analysis_tab_ids.index(3))
+            comparison.checks['igme'].setChecked(True)
+            self.assertIsNone(map_click())
+            comparison.checks['hysogs'].setChecked(True)
+            self.assertTrue(comparison.table.isVisible())
+            task = map_click()
+            self.assertIsNotNone(task)
+            self.assertTrue(task.run(), task.error)
+            task.finished(True)
+            self.assertAlmostEqual(controller._highlight.asGeometry().area(), dialog.analysis.area_m2)
+            self.assertEqual(controller._highlight.strokeColor().name(), '#007c80')
+            self.assertEqual(controller._highlight.fillColor().alpha(), 0)
+            self.assertEqual(set(self.project.mapLayers()), initial_layers)
+
+            pending = map_click()
+            self.assertTrue(pending.run(), pending.error)
+            dialog.analysis_tabs.setCurrentIndex(0)
+            self.assertTrue(pending.isCanceled())
+            pending.finished(True)
+            self.assertIsNone(controller._highlight)
+            self.assertIsNone(map_click())
+
+            dialog.analysis_tabs.setCurrentIndex(dialog.analysis_tab_ids.index(3))
+            pending = map_click()
+            self.assertIsNotNone(pending)
+            comparison.checks['igme'].setChecked(True)
+            self.assertTrue(pending.isCanceled())
+            self.assertIsNone(map_click())
+
     def test_outdated_group_tasks_do_not_publish(self):
         dialog = self.case.dialog
         widget = dialog.basin_hydrology_widget

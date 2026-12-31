@@ -1022,6 +1022,9 @@ class MorphologyDialog(QDialog):
     def show_hypsometry(self):
         self._show_chart_3d('Hipsometría')
 
+    def show_altitude(self):
+        self._show_chart_3d('Altitud')
+
     def set_hypsometric_preview(self, elevation):
         """Preview a curve elevation or histogram band without changing the selection."""
         mode = self.mode.currentText() or self._initial_mode

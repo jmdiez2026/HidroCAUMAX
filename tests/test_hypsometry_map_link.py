@@ -392,6 +392,39 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertEqual(self.canvas.extent(), bounds)
         self.assertIs(self.canvas.mapTool(), self.pan)
 
+    def test_curve_hover_after_removing_the_hypsometry_group_in_qgis(self):
+        widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        project = self.fixture.project
+        root = project.layerTreeRoot()
+        widget.contour_interval.setValue(2.)
+        self.wait_for(widget, lambda: len(widget._distribution_rows) == 3)
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
+        fixed_id = widget._selection_layer.id()
+        widget._pin_interval(2)
+        self.wait_for(widget, lambda: widget._band_hover._layer_id is not None)
+        band_id = widget._band_hover._layer_id
+
+        group = root.findLayer(fixed_id).parent()
+        group.parent().removeChildNode(group)
+        self.wait_for(widget, lambda: project.mapLayer(fixed_id) is None and project.mapLayer(band_id) is None)
+        widget.opacity_slider.setValue(65)
+        self.mouse_move(widget.canvas, self.chart_position(widget, 65))
+        preview = widget._hover
+        self.wait_for(widget, lambda: preview.count is not None)
+        preview_id = preview._layer_id
+        self.assertIsNotNone(project.mapLayer(preview_id))
+        self.assertIsNone(project.mapLayer(fixed_id))
+        self.assertIsNone(project.mapLayer(band_id))
+
+        dialog = self.fixture.dialogs[-1]
+        dialog.retain_free_analysis_on_close()
+        dialog.reject()
+        self.assert_hypsometry_idle(widget)
+        self.assertIsNone(widget._band_hover._layer_id)
+        self.assertIsNone(project.mapLayer(preview_id))
+        self.assertIsNone(root.findGroup('HidroCAUMAX · Hipsometría'))
+
     def test_saved_and_hidden_free_analysis_reopen_without_a_hypsometry_selection(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')
         preview = widget._hover
@@ -501,16 +534,34 @@ class HypsometryMapLinkTests(unittest.TestCase):
 
     def test_histogram_marks_its_exact_color_band_without_clearing_the_curve_cota(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')
-        widget.contour_interval.setValue(3.)
-        self.assertEqual(widget.distribution.amplitude_spin.value(), 3.)
-        widget.distribution.amplitude_spin.setValue(2.)
+        distribution = widget.distribution
+        heading = distribution.layout().itemAt(0).widget()
+        self.assertEqual(heading.text(), 'Altimetría')
+        self.assertTrue(heading.font().bold())
+        self.assertFalse(distribution.show_heading)
+        self.assertIsNone(distribution.export)
+        widget.contour_interval.setValue(2.5)
+        self.assertEqual(distribution.amplitude_spin.value(), 2.5)
+        distribution.amplitude_spin.stepUp()
+        self.assertEqual(widget.contour_interval.value(), 3.5)
+        distribution.amplitude_spin.setValue(2.)
         self.assertEqual(widget.contour_interval.value(), 2.)
         self.wait_for(widget, lambda: len(widget._distribution_rows) == 3)
-        widget.distribution.table_button.click()
-        table = widget.distribution.table
+        distribution.table_button.click()
+        table = distribution.table
         self.assertTrue(table.isVisible())
-        self.assertEqual(table.item(0, 0).text(), '112–114')
-        plot = widget.distribution.plot
+        data = widget.plot_data()
+        minimum = f'{data["zmin_m"]:.1f}'.replace('.', ',')
+        maximum = f'{data["zmax_m"]:.1f}'.replace('.', ',')
+        self.assertEqual(table.item(0, 0).text(), f'{minimum}–114')
+        self.assertEqual(table.item(1, 0).text(), '114–116')
+        self.assertEqual(table.item(2, 0).text(), f'116–{maximum}')
+        self.assertEqual(table.item(0, 1).textAlignment(), Qt.AlignCenter)
+        self.assertEqual(table.item(0, 2).textAlignment(), Qt.AlignCenter)
+        menu = distribution.chart_menu.build_menu()
+        self.assertTrue(next(action for action in menu.actions() if action.text() == 'Exportar XLS').isEnabled())
+        menu.deleteLater()
+        plot = distribution.plot
         dialog = self.fixture.dialogs[-1]
         dialog.body_scroll.ensureWidgetVisible(plot, 0, 0)
         QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))

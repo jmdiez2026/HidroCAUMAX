@@ -7,7 +7,7 @@ from qgis.PyQt.QtGui import QBrush, QColor, QFont, QFontMetrics, QIcon, QPainter
 from qgis.PyQt.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QTableWidgetItem,
                                QToolButton, QVBoxLayout, QWidget)
 
-from .chart_export import ChartExport
+from .chart_export import ChartContextMenu, ChartExport, chart_image
 from .chart_workbook import Chart, Series
 from .morphology_table import MorphologyTable
 from .native_decimal import format_decimal
@@ -97,7 +97,9 @@ class _DistributionPlot(QWidget):
         if self.owner.rows and not self.owner.categorical:
             bounds = self.owner.rows[0][0], self.owner.rows[-1][1]
             margin = max(metrics.horizontalAdvance(format_decimal(value, '.9g')) for value in bounds)
-        return QRectF(self.rect()).adjusted(51, 26, -max(12, margin / 2 + 5), -40)
+        controls = self.layout()
+        top = max(26, controls.minimumSize().height() + 3) if controls is not None else 26
+        return QRectF(self.rect()).adjusted(51, top, -max(12, margin / 2 + 5), -40)
 
     def _index_at(self, position):
         chart = self.chart_rect()
@@ -143,13 +145,14 @@ class _DistributionPlot(QWidget):
         painter.fillRect(self.rect(), QColor('white'))
         painter.setRenderHint(QPainter.Antialiasing)
         font = self._chart_font()
-        heading = QFont(font)
-        heading.setBold(True)
-        heading.setPixelSize(font.pixelSize() + 2)
-        painter.setFont(heading)
-        painter.setPen(QColor('#253342'))
-        title = painter.fontMetrics().elidedText(self.owner.chart_title, Qt.ElideRight, self.width() - 10)
-        painter.drawText(QRectF(5, 3, self.width() - 10, 19), Qt.AlignCenter, title)
+        if self.owner.show_heading:
+            heading = QFont(font)
+            heading.setBold(True)
+            heading.setPixelSize(font.pixelSize() + 2)
+            painter.setFont(heading)
+            painter.setPen(QColor('#253342'))
+            title = painter.fontMetrics().elidedText(self.owner.chart_title, Qt.ElideRight, self.width() - 10)
+            painter.drawText(QRectF(5, 3, self.width() - 10, 19), Qt.AlignCenter, title)
         painter.setFont(font)
         if self.owner.rows:
             self._paint_distribution(painter)
@@ -238,11 +241,13 @@ class BasinDistributionWidget(QWidget):
     """Keep the bar chart, table and an external map highlight in the same interval."""
 
     interval_hovered = pyqtSignal(object)
+    area_alignment = Qt.AlignRight
 
     def __init__(self, parent=None, *, chart_title, axis_label, unit='', table_title='Tabla de resultados',
-                 empty_text='Sin datos', palette=_STOPS):
+                 empty_text='Sin datos', palette=_STOPS, show_heading=True, show_export_button=True):
         super().__init__(parent)
         self.chart_title = chart_title
+        self.show_heading = show_heading
         self.axis_label = axis_label
         self.unit = unit
         self.empty_text = empty_text
@@ -273,11 +278,19 @@ class BasinDistributionWidget(QWidget):
         controls = QHBoxLayout()
         controls.addWidget(self.table_button)
         controls.addStretch()
-        self.export = ChartExport(self.plot, self.export_dataset, chart_title, controls)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(3)
-        layout.addWidget(self.export)
+        self.export = None
+        if show_export_button:
+            self.export = ChartExport(self.plot, self.export_dataset, chart_title, controls)
+            self.chart_menu = self.export.menu
+            layout.addWidget(self.export)
+        else:
+            self.chart_menu = ChartContextMenu(
+                self.plot, chart_title, dataset=self.export_dataset, available=lambda: bool(self.rows),
+                render=lambda: chart_image(self.plot, draw_children=False))
+            layout.addWidget(self.plot)
         layout.addLayout(controls)
         layout.addWidget(self.table)
         self.table_button.setEnabled(False)
@@ -308,9 +321,9 @@ class BasinDistributionWidget(QWidget):
         for index, row in enumerate(self.rows):
             swatch = QPixmap(12, 12)
             swatch.fill(self._colors[index])
-            for column, value in enumerate(_display_row(row)):
+            for column, value in enumerate(self._table_values(index, row)):
                 item = QTableWidgetItem(value)
-                item.setTextAlignment((Qt.AlignLeft if column == 0 else Qt.AlignRight) | Qt.AlignVCenter)
+                item.setTextAlignment((Qt.AlignLeft if column == 0 else self.area_alignment) | Qt.AlignVCenter)
                 if column == 0:
                     item.setIcon(QIcon(swatch))
                 self.table.setItem(index, column, item)
@@ -319,9 +332,13 @@ class BasinDistributionWidget(QWidget):
         self.table.setFixedHeight(min(210, height))
         self.table_button.setEnabled(bool(self.rows))
         self._toggle_table(self.table_button.isChecked())
-        self.export.set_available(bool(self.rows))
+        if self.export is not None:
+            self.export.set_available(bool(self.rows))
         self.plot.setToolTip('')
         self.plot.update()
+
+    def _table_values(self, _index, row):
+        return _display_row(row)
 
     def color_for_index(self, index):
         return self._colors[index].name() if index is not None and 0 <= index < len(self._colors) else None

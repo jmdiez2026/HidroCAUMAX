@@ -251,7 +251,8 @@ class HypsometryHover(QObject):
 
     def hide_fixed_layer(self):
         layer = self.owner._selection_layer
-        if self._layer_id is None or self.interval is not None or layer is None:
+        # QGIS may have removed the layer or its group while the preview was running.
+        if self._layer_id is None or self.interval is not None or layer is None or sip.isdeleted(layer):
             return
         layer_id = layer.id()
         node = QgsProject.instance().layerTreeRoot().findLayer(layer_id)

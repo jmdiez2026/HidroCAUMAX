@@ -555,7 +555,7 @@ class BasinDialog(QDialog):
             self._density_threshold.valueChanged.connect(lambda _: self._density_timer.start())
             density_controls.addWidget(self._density_manual)
             density_controls.addWidget(self._density_threshold)
-            density_source = QLabel('Automático con la red Pfafstetter del MITECO.', body)
+            density_source = QLabel('Automático coherente con Pafstetter MITECO', body)
             density_source.setWordWrap(True)
             density_controls.addWidget(density_source, 1)
             layout.addLayout(density_controls)
@@ -575,20 +575,19 @@ class BasinDialog(QDialog):
         layout.addWidget(self.hypsometry_widget)
         if free_basin:
             self.hypsometry_widget.view_3d_button.clicked.connect(lambda: self._open_morphology(hypsometry=True))
+            self.hypsometry_widget.distribution.view_requested.connect(lambda: self._open_morphology(altitude=True))
             self.course_terrain_widget.view_3d_button.clicked.connect(lambda: self._open_morphology(profile=True))
             self.hypsometry_widget.preview_elevation_changed.connect(self._preview_hypsometry_3d)
-            layout.addWidget(self.runoff_interpretation)
             from .hypsometry_interpretation import HypsometryInterpretation
             self.hypsometry_interpretation = HypsometryInterpretation(self.hypsometry_widget)
-            hypso_layout = self.hypsometry_widget.layout()
-            hypso_layout.insertWidget(hypso_layout.indexOf(self.hypsometry_widget.distribution) + 1,
-                                     self.hypsometry_interpretation)
+            self.hypsometry_widget.layout().addWidget(self.hypsometry_interpretation)
             self._morphometry_interpretations = (self.runoff_interpretation, self.hypsometry_interpretation)
         self.course_terrain_widget.recovered.connect(self._course_terrain_recovered)
         self.course_terrain_widget.selection_reset_requested.connect(self.hypsometry_widget.clear_point_selection)
         self.hypsometry_widget.selection_reset_requested.connect(self.course_terrain_widget.clear_selection)
         layout.addWidget(self.course_terrain_widget)
         if free_basin:
+            layout.addWidget(self.runoff_interpretation)
             layout.addWidget(self.terrain_raster_panel)
             self.terrain_raster_panel.view_3d_button.clicked.connect(lambda: self._open_morphology(raster=True))
         from .flow_quantiles import FlowQuantileWidget
@@ -628,6 +627,8 @@ class BasinDialog(QDialog):
         self._clc2000_controller = Clc2000Controller(self)
         from .internal_po_controller import InternalPoController
         self.basin_hydrology_widget.enable_internal_po()
+        if free_basin:
+            self._soil_basin_controller.restrict_map_selection(hydrology.group_comparison)
         self._internal_po_controller = InternalPoController(self)
         from .internal_po_highlight import InternalPoHighlight
         self._internal_po_highlight = InternalPoHighlight(self)
@@ -704,8 +705,8 @@ class BasinDialog(QDialog):
             self._snczi_storm_controller = SNCZIStormController(self, self._set_snczi_storm_inputs)
         terrain_sections = (self.morphology_button, self.morphology_group)
         if free_basin:
-            terrain_sections += (self.hypsometry_widget, self.runoff_interpretation,
-                                 self.course_terrain_widget, self.terrain_raster_panel)
+            terrain_sections += (self.hypsometry_widget, self.course_terrain_widget,
+                                 self.runoff_interpretation, self.terrain_raster_panel)
         else:
             terrain_sections += (self.terrain_raster_panel, self.hypsometry_widget, self.course_terrain_widget)
         self._analysis_sections = (*terrain_sections, discharge_widget, self.basin_hydrology_widget, climate)
@@ -4570,14 +4571,16 @@ class BasinDialog(QDialog):
                 and bool(getattr(self.query, 'directions_path', None))
                 and bool(getattr(self.query, 'dem_path', None)))
 
-    def _open_morphology(self, *, hypsometry=False, profile=False, raster=False):
-        if (hypsometry or profile or raster) and not self._flow_animation_available():
+    def _open_morphology(self, *, hypsometry=False, altitude=False, profile=False, raster=False):
+        if (hypsometry or altitude or profile or raster) and not self._flow_animation_available():
             return
         from .morphology_dialog import MorphologyDialog
         if self._morphology_dialog is None:
             self._morphology_dialog = MorphologyDialog(self)
         if hypsometry:
             self._morphology_dialog.show_hypsometry()
+        elif altitude:
+            self._morphology_dialog.show_altitude()
         elif profile:
             self._morphology_dialog.show_course_profile(self.course_terrain_widget)
         elif raster:
@@ -4627,6 +4630,7 @@ class BasinDialog(QDialog):
         self.morphology_button.setEnabled(ready)
         if self.hypsometry_widget.view_3d_button is not None:
             self.hypsometry_widget.view_3d_button.setEnabled(ready)
+            self.hypsometry_widget.distribution.view_3d_button.setEnabled(ready)
         self.course_terrain_widget.set_3d_available(ready)
         self._refresh_caumax_modules()
         for dialog in (self._morphology_dialog, self._maximum_dialog):

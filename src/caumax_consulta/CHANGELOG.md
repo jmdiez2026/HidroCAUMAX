@@ -1,5 +1,9 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.380** coloca el encabezado **Altimetría** antes de **Amplitud** y retira el título dentro del histograma. Las flechas de **Amplitud** cambian 1 m por paso. El campo admite decimales y se sincroniza con **Intervalo**. **Exportar XLS** queda en el menú contextual del histograma. **Vista 3D**, en su esquina superior derecha, abre **Altitud**. El **Visor 3D** de la curva sigue abriendo **Hipsometría**. El modo automático de densidad de drenaje se identifica como **Automático coherente con Pafstetter MITECO**.
+  La **Tabla hipsometría** muestra las cotas mínima y máxima con un decimal, los límites interiores como enteros y las dos columnas de área centradas. La **Interpretación IA** de Altimetría queda debajo de la **Curva Hipsométrica** y la morfométrica, después del perfil longitudinal.
+  La selección HYSOGs se limita a **Umbral Po** y señala el grupo con un contorno. Se retira al salir de la pestaña. La curva retoma la vista previa si se retira su capa de QGIS.
+
 - La revisión **1.0.379** sitúa la distribución altitudinal, su tabla legible y su interpretación antes de la curva hipsométrica. La amplitud se puede editar desde ambos gráficos. Cada barra señala una franja de su color en QGIS, por separado de la selección amarilla de la curva. El recuadro de la cota incluye el área por encima y el abscisado.
 
 - La revisión **1.0.378** completa las referencias de HidroCAUMAX al pulsar **HidroCAUMAX v.1.0**, también en proyectos que ya tienen parte del catálogo cargado.

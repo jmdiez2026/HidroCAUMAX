@@ -3,8 +3,8 @@ from pathlib import Path
 import subprocess
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QBuffer, QEvent, QIODevice, QMimeData, QObject, QStandardPaths, Qt, pyqtSignal
-from qgis.PyQt.QtGui import QColor, QImage, QPainter, QPalette, QPixmap
+from qgis.PyQt.QtCore import QBuffer, QEvent, QIODevice, QMimeData, QObject, QPoint, QStandardPaths, Qt, pyqtSignal
+from qgis.PyQt.QtGui import QColor, QImage, QPainter, QPalette, QPixmap, QRegion
 from qgis.PyQt.QtWidgets import (
     QApplication, QDialog, QFileDialog, QGraphicsScene, QGraphicsView,
     QHBoxLayout, QMenu, QMessageBox, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
@@ -25,14 +25,15 @@ def _dataset_sheets(dataset):
     return None if dataset is None else (Worksheet('Datos', *dataset),)
 
 
-def chart_image(plot):
+def chart_image(plot, *, draw_children=True):
     """Render the chart widget with three pixels per logical pixel."""
     image = QImage(max(1, plot.width()) * 3, max(1, plot.height()) * 3,
                    QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.white)
     painter = QPainter(image)
     painter.scale(3, 3)
-    plot.render(painter)
+    flags = QWidget.DrawWindowBackground | QWidget.DrawChildren if draw_children else QWidget.DrawWindowBackground
+    plot.render(painter, QPoint(), QRegion(), flags)
     painter.end()
     return image
 

@@ -931,7 +931,9 @@ class HypsometricWidget(QWidget):
             if key != self._distribution_key:
                 return
             self._distribution_rows = tuple(rows or ()) if error is None else ()
-            self.distribution.set_distribution(self._distribution_rows)
+            data = self.plot_data()
+            limits = (data['zmin_m'], data['zmax_m']) if self._distribution_rows else None
+            self.distribution.set_distribution(self._distribution_rows, limits)
             self.distribution.setToolTip(str(error) if error is not None else '')
             self._sync_distribution_highlight()
 

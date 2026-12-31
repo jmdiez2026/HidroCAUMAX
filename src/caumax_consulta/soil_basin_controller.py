@@ -121,6 +121,7 @@ class SoilBasinController(QObject):
         self.project.layersRemoved.connect(self._schedule_summary)
         self._selection_task = self._map_basin = self._map_crs = self._press = None
         self._highlight = self._highlight_geometry = None
+        self._group_comparison = None
         self._syncing_map = False
         self.widget.soil_group_selected.connect(self._group_selected)
         canvas = dialog.iface.mapCanvas()
@@ -130,6 +131,21 @@ class SoilBasinController(QObject):
         if self._viewport is not None:
             self._viewport.installEventFilter(self)
             self._canvas.destinationCrsChanged.connect(self._render_highlight)
+
+    def restrict_map_selection(self, comparison):
+        self._group_comparison = comparison
+        comparison.table.installEventFilter(self)
+        comparison.checks['hysogs'].toggled.connect(self._hysogs_toggled)
+
+    def _hysogs_toggled(self, checked):
+        if not checked:
+            self._clear_map_selection()
+
+    def _map_selection_visible(self):
+        comparison = self._group_comparison
+        return (not self.dialog._disposed and self.dialog.isVisible() and
+                (comparison is None or
+                 (comparison.checks['hysogs'].isChecked() and comparison.table.isVisible())))
 
     def set_analysis(self, analysis):
         fingerprint = basin_fingerprint(analysis) if analysis is not None else None
@@ -307,11 +323,14 @@ class SoilBasinController(QObject):
                 self._take_map_focus()
             elif kind == QEvent.Hide:
                 self._clear_map_selection()
-        elif (watched is self._viewport and self.dialog.isVisible() and self._map_basin is not None
+        elif self._group_comparison is not None and watched is self._group_comparison.table:
+            if kind == QEvent.Hide:
+                self._clear_map_selection()
+        elif (watched is self._viewport and self._map_selection_visible() and self._map_basin is not None
               and kind in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
                            QEvent.MouseButtonDblClick, QEvent.MouseMove)):
             owner = self._map_owner()
-            if owner is None or sip.isdeleted(owner) or not owner.dialog.isVisible():
+            if owner is None or sip.isdeleted(owner) or not owner._map_selection_visible():
                 self._take_map_focus()
                 owner = self
             if owner is self:
@@ -352,13 +371,13 @@ class SoilBasinController(QObject):
         self._cancel_map_task()
         self._highlight_geometry = None
         self._render_highlight()
-        if group in _GROUP_CODES and self.dialog.isVisible():
+        if group in _GROUP_CODES and self._map_selection_visible():
             self.dialog._vector_map_link.prefer_soil()
             self._take_map_focus()
             self._start_map_selection(code=_GROUP_CODES[group])
 
     def _start_map_selection(self, **selection):
-        if self._canvas is None:
+        if self._canvas is None or not self._map_selection_visible():
             return
         analysis, source = self._active_context()
         if analysis is None or source is None:
@@ -380,7 +399,7 @@ class SoilBasinController(QObject):
         if task is not self._selection_task:
             return
         self._selection_task = None
-        if not self._is_current(task) or not self.dialog.isVisible():
+        if not self._is_current(task) or not self._map_selection_visible():
             return
         if not success:
             if task.error and not task.isCanceled():
@@ -404,13 +423,17 @@ class SoilBasinController(QObject):
         remove_overlay(self._highlight)
         self._highlight = None
         if (self._highlight_geometry is None or self._canvas is None
-                or sip.isdeleted(self._canvas) or not self.dialog.isVisible()):
+                or sip.isdeleted(self._canvas) or not self._map_selection_visible()):
             return
         try:
             self._highlight = band = register_overlay(
                 self._canvas, QgsRubberBand(self._canvas, QgsWkbTypes.PolygonGeometry))
-            band.setStrokeColor(QColor('#a35502'))
-            band.setFillColor(QColor(255, 195, 21, 100))
+            if self._group_comparison is None:
+                band.setStrokeColor(QColor('#a35502'))
+                band.setFillColor(QColor(255, 195, 21, 100))
+            else:
+                band.setStrokeColor(QColor('#007c80'))
+                band.setFillColor(QColor(Qt.transparent))
             band.setWidth(2)
             band.setToGeometry(self._highlight_geometry, self._map_crs)
         except (RuntimeError, ValueError, QgsCsException):
@@ -533,6 +556,10 @@ class SoilBasinController(QObject):
     def dispose(self, *, preserve_generated_files=False):
         self.cancel(preserve_generated_files=preserve_generated_files)
         self._clear_map_selection()
+        if self._group_comparison is not None:
+            self._group_comparison.table.removeEventFilter(self)
+            self._group_comparison.checks['hysogs'].toggled.disconnect(self._hysogs_toggled)
+            self._group_comparison = None
         self.dialog.removeEventFilter(self)
         if self._canvas is not None and not sip.isdeleted(self._canvas):
             self._canvas.destinationCrsChanged.disconnect(self._render_highlight)
