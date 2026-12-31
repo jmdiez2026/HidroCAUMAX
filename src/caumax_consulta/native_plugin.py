@@ -142,7 +142,7 @@ class NativeCaumaxPlugin(QObject):
             self.iface.messageBar().pushMessage('HidroCAUMAX',
                 'No se ha podido migrar Proyectos a IC-5.2 Aplicaciones: ' + str(error),
                 level=Qgis.Warning, duration=12)
-        # The logo starts the updater and delegates layer loading to CAUMAX.
+        # The logo checks for updates and loads both catalogues.
         self.action = QAction('Cargar capas CAUMAX e HidroCAUMAX', self.iface.mainWindow())
         self._map_bindings.bind(self.action.triggered, self._load_native_caumax_layers)
         self.iface.addPluginToMenu(self.MENU, self.action)
@@ -344,12 +344,12 @@ class NativeCaumaxPlugin(QObject):
             self._toolbar_startup_signal.connect(self._complete_startup)
 
     def _load_native_caumax_layers(self, *args):
-        """Check for updates and complete the three base entries on demand."""
+        """Check for updates and complete both layer catalogues on demand."""
         from .base_layers import ensure_base_layers
 
         if self.update_action.isEnabled():
             self.update_action.trigger()
-        ensure_base_layers(self, initialize_view=True)
+        ensure_base_layers(self, initialize_view=True, complete_references=True)
 
     def _load_base_layers(self, *_):
         from .base_layers import ensure_base_layers

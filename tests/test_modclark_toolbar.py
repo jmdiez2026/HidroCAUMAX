@@ -17,7 +17,7 @@ class HydrographToolbarTests(unittest.TestCase):
         self.addCleanup(window.close)
         plugin = SimpleNamespace(iface=SimpleNamespace(mainWindow=lambda: window),
                                  MENU=NativeCaumaxPlugin.MENU, _show_toolbar=lambda: None)
-        for attr in ('action', 'open_action', 'reference_action', 'satellite_action',
+        for attr in ('action', 'open_action', 'reference_action', 'layers_action', 'satellite_action',
                      'clark_action', 'hydraulics_action', 'clear_layers_action', 'update_action', 'help_action'):
             setattr(plugin, attr, QAction(window))
         NativeCaumaxPlugin._create_toolbar(plugin)

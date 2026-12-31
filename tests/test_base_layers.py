@@ -56,6 +56,8 @@ class BaseLayerTests(unittest.TestCase):
 
     def load_references(self):
         self.events.append('references')
+        if self.root.findGroup(ROOT_TITLE) is not None:
+            return
         group = self.root.addGroup(ROOT_TITLE)
         group.setCustomProperty(ROOT_PROPERTY, 'v1')
         self.add_layer(group, 'Referencia').setItemVisibilityChecked(False)
@@ -75,7 +77,7 @@ class BaseLayerTests(unittest.TestCase):
         for node in self.root.children():
             node.setItemVisibilityChecked(False)
         click(self.plugin)
-        self.assertEqual(self.events, ['update', 'official', 'references', 'update'])
+        self.assertEqual(self.events, ['update', 'official', 'references', 'update', 'references'])
         self.assertEqual(initial_ids, set(self.project.mapLayers()))
         self.assertEqual([n.name() for n in self.root.children()],
                          [ROOT_TITLE, 'CAUMAX_CAPAS', 'Google Terrain'])
@@ -195,3 +197,28 @@ class BaseLayerTests(unittest.TestCase):
         self.assertEqual([n.name() for n in self.root.children()],
                          [ROOT_TITLE, 'CAUMAX_CAPAS', 'Google Terrain'])
         self.assertEqual(len(self.root.findGroup(ROOT_TITLE).findLayers()), len(service.layers))
+
+        # A project may contain some references from an earlier session.
+        kept, missing = self.root.findGroup(ROOT_TITLE).findLayers()
+        kept.parent().setItemVisibilityChecked(True)
+        kept.setItemVisibilityChecked(True)
+        removed_id = missing.layerId()
+        removed_key = missing.layer().customProperty(maps.LAYER_PROPERTY)
+        self.project.removeMapLayer(removed_id)
+        existing_ids = set(self.project.mapLayers())
+        click = NativeCaumaxPlugin._load_native_caumax_layers
+        with patch.object(QgsApplication, 'taskManager', return_value=manager):
+            click(self.plugin)
+            self.assertTrue(loader.busy)
+            click(self.plugin)
+            self.assertEqual(manager.addTask.call_count, 2)
+            task = next(iter(loader._tasks))
+            self.assertEqual(tuple(spec.layer_id for _, specs in task.pending for spec in specs),
+                             (removed_key,))
+            self.assertTrue(task.run())
+            task.finished(True)
+            click(self.plugin)
+            self.assertEqual(manager.addTask.call_count, 2)
+        self.assertTrue(existing_ids <= set(self.project.mapLayers()))
+        self.assertEqual(len(self.project.mapLayers()), len(existing_ids) + 1)
+        self.assertTrue(kept.isVisible())

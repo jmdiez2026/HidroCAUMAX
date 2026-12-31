@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.378** completa las referencias de HidroCAUMAX al pulsar **HidroCAUMAX v.1.0**, también en proyectos que ya tienen parte del catálogo cargado.
+
 - La revisión **1.0.377** unifica el nombre **Visor 3D** en la ventana de morfología y sus accesos desde el análisis, la curva hipsométrica, el perfil longitudinal y los rásteres.
 
 - En **Cuenca delineado**, el perfil longitudinal y el mapa resaltan el mismo punto y el tramo hasta el cierre al mover el puntero. Un clic fija el tramo.

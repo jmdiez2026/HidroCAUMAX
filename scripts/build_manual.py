@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.377'
+REVISION = '1.0.378'
 REVIEW_DATE = '31/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -88,7 +88,7 @@ CHAPTERS = [
  ('Instalación y barra de herramientas', [
    ('1. Prepara el perfil', 'En QGIS 3.34 a 3.99 instala y activa <b>CAUMAX 3.0</b> e <b>HidroCAUMAX</b> en el mismo perfil. Si ya tienes CAUMAX, conserva tu copia.'),
    ('2. Instala los complementos', 'Si necesitas CAUMAX, descarga el <link href="https://ceh.cedex.es/caumax/caumax_v30.zip" color="#006F9B"><u>ZIP oficial del CEDEX</u></link>. Para HidroCAUMAX, usa el ZIP de la <link href="https://github.com/jmdiez2026/HidroCAUMAX/releases/latest" color="#006F9B"><u>última publicación</u></link>. En <b>Complementos → Administrar e instalar complementos → Instalar a partir de ZIP</b>, selecciona cada ZIP sin descomprimir. Comprueba la activación en <b>Instalados</b>.'),
-   ('3. Carga la cartografía', 'Pulsa <b>Capas</b>, a la derecha de <b>Abrir</b>. De arriba abajo aparecen <b>HidroCAUMAX · Capas de referencia</b>, <b>CAUMAX_CAPAS</b> y <b>Google Terrain</b>. Las capas nuevas de CAUMAX quedan desmarcadas. Marca las que quieras ver dentro del grupo. Si falla Terrain, se activa <b>Relieve sombreado · Topónimos IGN</b>. QGIS usa <b>EPSG:25830</b> y conserva centro y escala. Sin vista previa, encuadra la Península y Baleares.'),
+   ('3. Carga la cartografía', 'Pulsa <b>HidroCAUMAX v.1.0</b> o <b>Capas</b> para cargar las capas oficiales y completar las referencias. De arriba abajo aparecen <b>HidroCAUMAX · Capas de referencia</b>, <b>CAUMAX_CAPAS</b> y <b>Google Terrain</b>. Las capas nuevas de CAUMAX quedan desmarcadas. Marca las que quieras ver dentro del grupo. Si falla Terrain, se activa <b>Relieve sombreado · Topónimos IGN</b>. QGIS usa <b>EPSG:25830</b> y conserva centro y escala. Sin vista previa, encuadra la Península y Baleares.'),
    ('Barra principal', 'Para abrir el asistente de un tramo fluvial, ve a <b>Complementos → HidroCAUMAX → 13. Hidráulica…</b>.'),
    ('Acciones de la barra', None),
  ], [
@@ -439,7 +439,7 @@ CHAPTERS = [
    ('Reapertura de resultados', 'Abre el proyecto desde otra carpeta. Comprueba la malla de cálculo, la cuenca mínima, las fuentes de Pd y P₀ y los cambios de las celdas que editaste. Si hay avisos, revísalos antes de repetir los cálculos.'),
  ]),
  ('Actualizar, limpiar y resolver incidencias', [
-   ('Actualizar', 'Pulsa <b>Actualizar</b> en la barra o en el aviso de QGIS. El botón <b>HidroCAUMAX v.1.0</b> también inicia esta acción antes de cargar las capas oficiales. Si hay una actualización compatible, se descarga el paquete, se comprueba su integridad y se instala. Espera al aviso <b>Actualización de HidroCAUMAX completada</b>. Si hay un cálculo activo, termina o cancela el trabajo antes de volver a intentarlo.'),
+   ('Actualizar', 'Pulsa <b>Actualizar</b> en la barra o en el aviso de QGIS. El botón <b>HidroCAUMAX v.1.0</b> también busca actualizaciones y completa las capas de CAUMAX y las referencias de HidroCAUMAX. Si hay una actualización compatible, se descarga el paquete, se comprueba su integridad y se instala. Espera al aviso <b>Actualización de HidroCAUMAX completada</b>. Si hay un cálculo activo, termina o cancela el trabajo antes de volver a intentarlo.'),
    ('Limpiar en la barra principal', 'Se mantienen <b>CAUMAX_CAPAS</b>, <b>HidroCAUMAX · Capas de referencia</b> y el fondo de inicio activo, sea <b>Google Terrain</b> o <b>Relieve sombreado · Topónimos IGN</b>. Las demás capas se retiran de QGIS, incluidas las añadidas manualmente. Guarda antes las ediciones pendientes. En <b>Detalles</b> revisa las capas y los archivos vinculados dentro de <b>C:\\HidroCAUMAX</b>. <b>Limpiar y borrar</b> elimina esos archivos de forma irreversible. Se conservan los externos, los compartidos con capas que permanecen y los archivos ajenos a la operación. <b>Cancelar</b> conserva todo.<br/><b>Abrir</b> hace la <b>misma limpieza directa</b> que <b>Limpiar capas</b> de los diálogos. Mantiene los archivos en disco y las capas ajenas.'),
    ('Resolución de fallos', 'Si un MDT 5 m no genera productos, revisa cobertura, descargas, cierre, CRS y TauDEM. Si faltan direcciones, comprueba que la exportación ESRI D8 ha terminado. Si no aparece una capa WMS, comprueba red, zona, escala y visibilidad.'),
    ('Al comunicar un error', 'Indica la versión de QGIS y CAUMAX, las coordenadas X/Y, el CRS, la resolución, la acción ejecutada y el texto del aviso. Para un problema de D8, incluye también el umbral y si ocurrió durante la descarga, el cálculo o la exportación.'),

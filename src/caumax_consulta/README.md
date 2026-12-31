@@ -162,7 +162,7 @@ El [manual de usuario](docs/manual/Manual_HidroCAUMAX_v1.0.pdf) explica Satélit
 
 ## Barra de herramientas HidroCAUMAX
 
-**HidroCAUMAX v.1.0** carga las capas de referencia. Elige la consulta de cuenca según su superficie o entra directamente en **Hidrograma ModClark** o **Satélite**. La barra también permite abrir proyectos, limpiar el mapa, actualizar el complemento y consultar la ayuda.
+**HidroCAUMAX v.1.0** busca actualizaciones, carga las capas oficiales de CAUMAX y completa las referencias de HidroCAUMAX que faltan. Elige la consulta de cuenca según su superficie o entra directamente en **Hidrograma ModClark** o **Satélite**. La barra también permite abrir proyectos, limpiar el mapa, actualizar el complemento y consultar la ayuda.
 
 En Windows, al minimizar una consulta de máximos, el Método racional o su análisis de cuenca, la barra compacta se sitúa junto a la otra ventana. Arrastra el título para moverla. La chincheta fija la posición y el doble clic restaura la ventana.
 
