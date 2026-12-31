@@ -22,6 +22,7 @@ from .morphology_background import BACKGROUND_OPTIONS
 from .morphology_contours import build_contours
 from .drainage_threshold import recommended_threshold
 from .flow_quantiles import is_free_basin_query
+from .hypsometry_distribution import altitude_edges
 from .map_canvas import clear_selection_labels
 from .morphology_charts import FREE_BASIN_HIGHLIGHT, HIGHLIGHT, draw_plot, export, fmt, _ramp
 from .morphology_export_data import workbook_dataset
@@ -202,6 +203,8 @@ class MorphologyDialog(QDialog):
         self._previous_highlight_transparency = None
         self.hypsometric_preview = None
         self._free_basin = is_free_basin_query(parent.query)
+        self.use_outlet_minimum = self._free_basin
+        self._outlet_changed = False
         self._link_on_show = True
         self._automatic_link = self._paused_automatic_link = None
         self.highlight_color = FREE_BASIN_HIGHLIGHT if self._free_basin else HIGHLIGHT
@@ -988,6 +991,9 @@ class MorphologyDialog(QDialog):
             self.apply.setEnabled(False)
             return
         if self.analysis is basin.analysis and (self.data is not None or self.task is not None):
+            if self._outlet_changed:
+                self.compute()
+                return
             if self.mode.currentText()==GEOMORPHONS and self.data and self.data.geomorphons is None and not self.task:
                 self.render_data()
             if self.mode.currentText()==MODE and not self.official:
@@ -1024,6 +1030,17 @@ class MorphologyDialog(QDialog):
 
     def show_altitude(self):
         self._show_chart_3d('Altitud')
+
+    def set_outlet_minimum(self, enabled):
+        """Apply the analysis window's altitude reference without changing its physical MDT."""
+        enabled = self._free_basin and bool(enabled)
+        if self.use_outlet_minimum == enabled:
+            return
+        self.use_outlet_minimum = enabled
+        self._outlet_changed = True
+        self.set_hypsometric_preview(None)
+        if self.isVisible():
+            self.sync()
 
     def set_hypsometric_preview(self, elevation):
         """Preview a curve elevation or histogram band without changing the selection."""
@@ -1154,11 +1171,12 @@ class MorphologyDialog(QDialog):
 
     def compute(self,*_):
         self.stop(keep_picker=True)
+        self._outlet_changed = False
         self._busy('Analizando las cotas, las secciones y la conectividad D8…')
         query = self.basin.query
         task = self.task = _Compute(self.analysis,query.dem_path,query.directions_path,
                                     self.threshold.value(),self._completed,self.widths.copy(),
-                                    with_thresholds=self._free_basin, outlet_adjusted=self._free_basin)
+                                    with_thresholds=self._free_basin, outlet_adjusted=self.use_outlet_minimum)
         if not QgsApplication.taskManager().addTask(task):
             self.task = None
             self.status.setText('No se pudo iniciar el cálculo de morfología.')
@@ -1254,7 +1272,8 @@ class MorphologyDialog(QDialog):
         if not self.data or not field or field.name==GEOMORPHONS or width == field.width or self.task:
             return
         try:
-            distribution_edges(field.minimum,field.maximum,width)
+            edges = altitude_edges if self._free_basin and field.name == 'Altitud' else distribution_edges
+            edges(field.minimum,field.maximum,width)
         except ValueError as exc:
             self.set_interval(field.width)
             self.status.setText(str(exc))
@@ -1266,7 +1285,7 @@ class MorphologyDialog(QDialog):
         task = self.task = _Compute(self.analysis,query.dem_path,query.directions_path,
                                     self.data.threshold,self._completed,{field.name:width},field.name,
                                     previous=field,with_thresholds=self._free_basin,
-                                    outlet_adjusted=self._free_basin)
+                                    outlet_adjusted=self.use_outlet_minimum)
         if not QgsApplication.taskManager().addTask(task):
             self._completed(task,False)
 
@@ -1413,8 +1432,9 @@ class MorphologyDialog(QDialog):
             self._rows(['Indicador','Valor','Unidad'],rows)
             for i,(_,_,_,definition) in enumerate(data.dimensions):
                 self.table.item(i,0).setToolTip(definition)
+            origin = 'cierre' if data.outlet_hypsometry is not None else 'mínimo'
             self.legend.setText('● Naranja · cierre     ▲ Cota máxima     Azul · curso principal\n'
-                                'Discontinua · eje desde el mínimo     Granate · anchura máxima')
+                                f'Discontinua · eje desde el {origin}     Granate · anchura máxima')
             self.status.setText(data.note+' Pulsa en el gráfico para recorrer las secciones.')
         elif mode==MODE:
             self.official_rows()

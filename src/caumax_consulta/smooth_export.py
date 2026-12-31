@@ -123,7 +123,7 @@ def _set_geometry(layer, geometry):
     layer.updateExtents()
 
 
-def export_layer(analysis, query, geometry, kind, iterations=0):
+def export_layer(analysis, query, geometry, kind, iterations=0, *, use_outlet_minimum=True):
     """Build export attributes around the already previewed geometry.
 
     AREA_KM2/PERIM_KM/KC_GRAV/IC_CIRC describe the output geometry. The
@@ -161,7 +161,7 @@ def export_layer(analysis, query, geometry, kind, iterations=0):
     original_perimeter = surface.get('original_perimeter_m', analysis.perimeter_m)
     original_shape = shape_metrics(original_area, original_perimeter)
     output_shape = shape_metrics(geometry.area(), geometry.length())
-    values = (free_morphometry_values(analysis) if is_free_basin_query(query)
+    values = (free_morphometry_values(analysis, use_outlet_minimum=use_outlet_minimum) if is_free_basin_query(query)
               else getattr(analysis, 'values', {}) or {})
     updates = {name: values.get(key) for key, name in _EXTRA_METRICS}
     updates.update({
@@ -196,7 +196,7 @@ def _export_destinations(geometries, destination):
 
 
 def export_previewed(analysis, query, geometries, destination, degree,
-                     add_to_project=False):
+                     add_to_project=False, *, use_outlet_minimum=True):
     """Export the cached geometries already displayed on the QGIS map.
 
     This function never smooths, simplifies, transforms or renders a geometry.
@@ -218,7 +218,8 @@ def export_previewed(analysis, query, geometries, destination, degree,
         _check_new_destination(target)
     layers = {
         kind: export_layer(analysis, query, geometries[kind], kind,
-                           value if kind == 'suavizada' else 0.0)
+                           value if kind == 'suavizada' else 0.0,
+                           use_outlet_minimum=use_outlet_minimum)
         for kind in targets
     }
     saved = [write_layer(layers[kind], target) for kind, target in targets.items()]
@@ -247,7 +248,7 @@ def _suggested_basin_destination(analysis, query):
             round(analysis.outlet_x), round(analysis.outlet_y), period_suffix))
 
 
-def choose_export_destination(parent, analysis, query, geometries, degree):
+def choose_export_destination(parent, analysis, query, geometries, degree, *, use_outlet_minimum=True):
     """Ask for one SHP/GPKG path and export the current visible snapshot.
 
     Return the saved layers, or an empty list after cancellation or an error.
@@ -276,7 +277,7 @@ def choose_export_destination(parent, analysis, query, geometries, degree):
         destination += '.gpkg' if '*.gpkg' in selected else '.shp'
     try:
         return export_previewed(analysis, query, geometries, destination, degree,
-                                add_to_project=False)
+                                add_to_project=False, use_outlet_minimum=use_outlet_minimum)
     except Exception as error:
         QMessageBox.critical(parent, 'CAUMAX · Exportar divisoria', str(error))
         return []

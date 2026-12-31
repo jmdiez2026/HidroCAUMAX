@@ -97,6 +97,7 @@ class MorphologyExport:
         analysis, query, distance = d.analysis, d.basin.query, d.buffer_distance
         mode, metric = d.mode.currentText(), d.plot_metric.currentText()
         widths, drainage_threshold = d.widths.copy(), d.data.threshold
+        outlet_adjusted = d.use_outlet_minimum
         wide = d.background.currentData() == 'area' and not distance
         threshold = ((d.threshold_filter.spin.value(), d.threshold_filter.spin.suffix().strip())
                      if d.threshold_filter.active else None)
@@ -116,7 +117,7 @@ class MorphologyExport:
             from .morphology_export_refinement import refine_export
             result = refine_export(analysis, query, resolution, mode, widths, drainage_threshold,
                                    distance, task.isCanceled, lambda _, percent: task.setProgress(percent),
-                                   existing=existing, wide=wide)
+                                   existing=existing, wide=wide, outlet_adjusted=outlet_adjusted)
             contours = build_contours(result.terrain, interval) if interval and result.terrain else None
             overlay = None
             if threshold:

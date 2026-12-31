@@ -14,7 +14,7 @@ from qgis.core import (QgsApplication, QgsColorRampShader, QgsProject, QgsRaster
 
 from .delineation_cleanup import HYPSOMETRIC_SELECTION_OWNER
 from .hypsometric_selection import AltitudePreviewTask
-from .hypsometry import HYPSOMETRY_HIGHLIGHT_COLOR, curve_plot_data
+from .hypsometry import HYPSOMETRY_HIGHLIGHT_COLOR
 from .map_canvas import preserve_view
 
 
@@ -162,7 +162,7 @@ class HypsometryHover(QObject):
         if is_interval:
             if not owner._d8_path:
                 return
-            data = curve_plot_data(owner.analysis, free_basin=True)
+            data = owner.plot_data(dimensionless=False)
             floor = data['zmin_m'] if data.get('outlet_reference') else None
             interval_grid = owner.analysis, owner._d8_path, floor
         self._task = task = AltitudePreviewTask(owner._dem_path, owner.analysis.geometry_wkb,

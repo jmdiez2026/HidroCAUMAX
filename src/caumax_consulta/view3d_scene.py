@@ -262,7 +262,8 @@ def viewer_template():
     return text.replace('@@VIEW_CHART_WORKBOOKS@@', _chart_workbook_templates())
 
 
-def write_scene(path, dem, hydro, layers, title, outline, vector_area, cancel, progress):
+def write_scene(path, dem, hydro, layers, title, outline, vector_area, cancel, progress,
+                *, use_outlet_minimum=False):
     ds = gdal.Open(str(dem))
     gt = ds.GetGeoTransform()
     grid = dict(width=ds.RasterXSize, height=ds.RasterYSize, gt=gt, wkt=ds.GetProjection())
@@ -280,12 +281,16 @@ def write_scene(path, dem, hydro, layers, title, outline, vector_area, cancel, p
     low, high = 5*math.floor(float(z.min())/5), 5*math.ceil(float(z.max())/5)
     high = max(low+5, high)
     cm = np.rint(z*100).astype('<i4')
+    closing = int(cm[hydro['outlet_rc']])
     samples = cm[mask]
+    if use_outlet_minimum:
+        # Advanced indexing copies the statistical sample. Terrain, D8 and profile keep native heights.
+        np.maximum(samples, closing, out=samples)
     mean = float(samples.mean())/100
     zmin, zmax = int(samples.min())/100, int(samples.max())/100
     data = dict(title=title, w=w, h=h, x0=x0, y0=y0, loZ=low, hiZ=high, pixelSizeMetres=step,
                 vectorArea=vector_area / 1e6, area=samples.size * step**2/1e6,
-                minZ=zmin, maxZ=zmax, meanZ=mean, closingZ=int(cm[hydro['outlet_rc']])/100,
+                minZ=zmin, maxZ=zmax, meanZ=mean, closingZ=closing/100, outletMinimum=use_outlet_minimum,
                 integral=(mean-zmin)/(zmax-zmin) if zmax > zmin else None,
                 lengthKm=float(hydro['stream_length_m'])/1000, streams=int(hydro['stream_count']),
                 thresholdM2=int(hydro['threshold'])*step**2,

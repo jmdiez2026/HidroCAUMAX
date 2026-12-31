@@ -106,18 +106,33 @@ FREE_MORPHOLOGY_TABLE_METRICS = tuple(replace(BY_KEY[key], label=label,
 ))
 
 
-def free_morphometry_values(analysis):
+_OBSERVED_MINIMUM_METRICS = tuple(
+    replace(metric, label='Altitud mínima del MDT · Hmín (m)', definition=BY_KEY[metric.key].definition)
+    if metric.key == 'zmin_m' else
+    replace(metric, definition=BY_KEY[metric.key].definition)
+    if metric.key in ('relief_m', 'melton', 'hypsometric') else metric
+    for metric in FREE_MORPHOLOGY_TABLE_METRICS
+)
+
+
+def free_morphometry_metrics(*, use_outlet_minimum=True):
+    return FREE_MORPHOLOGY_TABLE_METRICS if use_outlet_minimum else _OBSERVED_MINIMUM_METRICS
+
+
+def free_morphometry_values(analysis, *, use_outlet_minimum=True):
     values = dict(analysis.values)
     diagnostics = getattr(analysis, 'diagnostics', {}) or {}
-    outlet = outlet_elevation(diagnostics)
-    maximum = values.get('zmax_m')
-    relief = (maximum - outlet if outlet is not None and maximum is not None
-              and math.isfinite(maximum) and maximum >= outlet else None)
-    values.update(zmin_m=outlet, relief_m=relief)
-    adjusted = outlet_hypsometry(analysis)
+    if use_outlet_minimum:
+        values['zmin_m'] = outlet_elevation(diagnostics)
+    adjusted = outlet_hypsometry(analysis) if use_outlet_minimum else None
     if adjusted is not None:
-        values.update(zmean_m=adjusted['zmean_m'], zmedian_m=adjusted['zmedian_m'],
+        values.update(zmin_m=adjusted['curve']['zmin_m'], zmax_m=adjusted['curve']['zmax_m'],
+                      zmean_m=adjusted['zmean_m'], zmedian_m=adjusted['zmedian_m'],
                       hypsometric=adjusted['curve']['hi_exact'])
+    minimum, maximum = values.get('zmin_m'), values.get('zmax_m')
+    relief = (maximum - minimum if minimum is not None and maximum is not None
+              and math.isfinite(minimum) and math.isfinite(maximum) and maximum >= minimum else None)
+    values['relief_m'] = relief
     area = values.get('area_km2')
     values['melton'] = (relief / (1000 * math.sqrt(area))
                         if relief is not None and area is not None and math.isfinite(area) and area > 0

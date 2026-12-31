@@ -186,6 +186,39 @@ class ReportTests(unittest.TestCase):
         self.assertIn('Pendiente media del curso principal J = H/L', content)
         self.assertEqual(self.analysis.values['zmin_m'], 450.)
 
+    def test_free_basin_report_uses_one_altitude_reference_in_table_and_curve(self):
+        from caumax_consulta.hypsometry_data import build_hypsometric_curve
+        from caumax_consulta.outlet_hypsometry import OUTLET_HYPSOMETRY, build_outlet_hypsometry
+
+        elevations = [450., 450., 500., 1436.]
+        area = self.analysis.values['area_km2']
+        closure = 500.
+        curve = build_hypsometric_curve(elevations, area)
+        self.analysis.values.update(zmean_m=709., zmedian_m=475., hypsometric=curve['hi_exact'])
+        self.analysis.diagnostics.update({
+            'main_outlet_z_m': closure, 'hypsometric_curve': curve,
+            OUTLET_HYPSOMETRY: build_outlet_hypsometry(elevations, area, closure),
+        })
+        self.query.source_kind = 'free_basin'
+        original_values = dict(self.analysis.values)
+        outlet = reports.build_report_html(self.analysis, self.query)
+        terrain = reports.build_report_html(self.analysis, self.query, {'hypsometry_outlet_minimum': False})
+
+        for content, label, minimum, relief, reference, hi in (
+            (outlet, 'Altitud del cierre (Hmín)', 500., 936., 'La cota del cierre fija Hmín', '0,25'),
+            (terrain, 'Altitud mínima del MDT (Hmín)', 450., 986., 'Hmín corresponde a la cota mínima del MDT', '0,26'),
+        ):
+            with self.subTest(reference=label):
+                minimum_row = content.split(label, 1)[1].split('</tr>', 1)[0]
+                relief_row = content.split('Desnivel máximo (Hmáx - Hmín)', 1)[1].split('</tr>', 1)[0]
+                self.assertIn(schema.format_value('zmin_m', minimum), minimum_row)
+                self.assertIn(schema.format_value('relief_m', relief), relief_row)
+                self.assertIn(reference, content)
+                self.assertIn(f'HI exacto: {hi}', content)
+        self.assertNotEqual(re.search(r'data:image/png;base64,([^\"]+)', outlet)[1],
+                            re.search(r'data:image/png;base64,([^\"]+)', terrain)[1])
+        self.assertEqual(self.analysis.values, original_values)
+
     def test_smoothing_pdf_contains_current_selection_decimal_degree_and_comparison(self):
         state = {
             'original_checked': False, 'smooth_checked': True, 'degree': 4.5,

@@ -16,6 +16,7 @@ from .drainage_threshold import (DENSITY_PFAFSTETTER, DENSITY_RECOMMENDED,
                                  drainage_density_threshold, recommended_threshold)
 from .flow_animation_data import _band_data, _flow_tree
 from .grid import cell_at_point
+from .hypsometry_distribution import altitude_edges
 from .morphology_threshold import ThresholdSamples, threshold_result
 from .outlet_hypsometry import OUTLET_HYPSOMETRY, build_outlet_hypsometry
 from .terrain import _dem_halo, _terrain_fields
@@ -213,11 +214,11 @@ def _distribution(name, unit, field, valid, weights, cell_area, stride, width=0.
         np.maximum(values, altitude_floor, out=values)
     low = float(values.min()) if altitude_floor is None else altitude_floor
     high = float(values.max())
-    edges = distribution_edges(low,high,width)
-    if altitude_floor is not None:
-        edges = edges[edges >= altitude_floor]
-        if edges[0] != altitude_floor:
-            edges = np.insert(edges,0,altitude_floor)
+    if name == 'Altitud' and (with_thresholds or altitude_floor is not None):
+        # The free viewer uses the same class limits as the altitude histogram.
+        edges = np.asarray(altitude_edges(low, high, width))
+    else:
+        edges = distribution_edges(low,high,width)
     mass = weights[valid] if weights is not None else None
     area = np.histogram(values, bins=edges, weights=mass)[0].astype(float)
     if mass is None:
@@ -440,8 +441,14 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
         x,y = x0+(cols+.5)*dx,y0-(rows+.5)*dy
         i = np.argmin((x-analysis.outlet_x)**2+(y-analysis.outlet_y)**2)
         return float(x[i]),float(y[i])
-    zmin,zmax = np.min(z[valid]),np.max(z[valid])
-    origin,high = extreme(zmin),extreme(zmax)
+    if closing_height is not None:
+        zmin = closing_height
+        origin = analysis.outlet_x, analysis.outlet_y
+    else:
+        zmin = np.min(z[valid])
+        origin = extreme(zmin)
+    zmax = np.max(z[valid])
+    high = extreme(zmax)
     geometry = ogr.CreateGeometryFromWkb(bytes(analysis.geometry_wkb))
     rings = tuple(_rings(geometry))
     far,length,sections,widest = _dimensions(rings,np.asarray(origin),cancelled)
@@ -498,10 +505,12 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
     hi = adjusted['curve']['hi_exact'] if adjusted is not None else values.get('hypsometric')
     hi_definition = ('(Cota media ajustada − cota del cierre) / desnivel desde el cierre'
                      if adjusted is not None else '(Cota media − mínima) / relieve')
+    axis_definition = ('L · El mínimo se fija en la celda de cierre. Ambas longitudes coinciden.'
+                       if adjusted is not None else 'L · Eje desde la cota mínima del terreno')
     dims = [
         ('Superficie','km²',area/1e6,'Área de la divisoria activa'),
         ('Perímetro','km',analysis.perimeter_m/1000,'Anillos exteriores e interiores'),
-        ('Longitud desde la cota mínima','m',length,'L · Eje desde la cota mínima del terreno'),
+        ('Longitud desde la cota mínima','m',length,axis_definition),
         ('Longitud desde el cierre','m',1000*values['basin_length_km'],'Distancia máxima a la divisoria desde la celda de salida'),
         ('Anchura máxima estimada','m',widest_m,'W · Mayor sección continua muestreada perpendicular a L'),
         ('Anchura media equivalente','m',area/length,'A / L'),
@@ -524,7 +533,8 @@ def calculate(analysis, dem_path, d8_path, threshold=None, cancelled=lambda:Fals
     for field in fields:
         dims.extend([(field.name+' · media',field.unit,field.mean,'Solo superficie válida'),
                      (field.name+' · desviación típica',field.unit,field.deviation,'Población, ponderada por superficie')])
-    note = (f'El eje parte del centro de la celda de cota mínima ({zmin:.2f} m). '
+    start = 'de cierre, fijada como mínimo' if adjusted is not None else 'de cota mínima'
+    note = (f'El eje parte del centro de la celda {start} ({zmin:.2f} m). '
             f'La cota máxima es {zmax:.2f} m. El extremo del eje puede ser otro punto. '
             f'Se midieron {len(sections)} cortes sin sumar huecos. ')
     if ratio:

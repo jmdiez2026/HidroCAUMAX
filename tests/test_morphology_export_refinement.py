@@ -22,7 +22,7 @@ class MorphologyExportRefinementTests(unittest.TestCase):
         self.base = self.grid(25, 3)
         self.fine = self.grid(5, 15)
 
-    def grid(self, step, size, offset=0):
+    def grid(self, step, size, offset=0, *, depression=False):
         """A square basin draining to the same point on either grid."""
         side = size + 12
         x, y = 500000 + offset, 4700000
@@ -31,6 +31,8 @@ class MorphologyExportRefinementTests(unittest.TestCase):
         directions = codes[np.sign(rows) + 1, np.sign(cols) + 1]
         directions[np.maximum(abs(rows), abs(cols)) > size // 2] = 0
         heights = 100 + np.hypot(rows, cols) * step
+        if depression:
+            heights[side // 2, side // 2 + 1] = 92.5
         crs = osr.SpatialReference()
         crs.ImportFromEPSG(25830)
 
@@ -50,10 +52,23 @@ class MorphologyExportRefinementTests(unittest.TestCase):
         return dict(analysis=analyze_basin(d8, dem, x, y),
                     query=SimpleNamespace(dem_path=dem, directions_path=d8))
 
-    def refine(self, mode='Altitud', *, existing=None, wide=False, cancelled=lambda: False):
+    def refine(self, mode='Altitud', *, existing=None, wide=False, cancelled=lambda: False,
+               outlet_adjusted=True):
         return export.refine_export(**self.base, resolution=5, mode=mode, widths={'Altitud': 5},
                                     drainage_threshold=625., buffer_m=0, cancelled=cancelled,
-                                    publish=lambda *_: None, existing=existing, wide=wide)
+                                    publish=lambda *_: None, existing=existing, wide=wide,
+                                    outlet_adjusted=outlet_adjusted)
+
+    def test_refined_export_references_the_fine_outlet_or_retains_a_lower_cell(self):
+        fine = self.grid(5, 15, depression=True)
+        adjusted = self.refine(existing=fine)
+        raw = self.refine(existing=fine, outlet_adjusted=False)
+        self.assertEqual(adjusted.data.distributions[0].minimum, 100.)
+        self.assertEqual(adjusted.data.outlet_hypsometry['curve']['zmin_m'], 100.)
+        self.assertEqual(raw.data.distributions[0].minimum, 92.5)
+        self.assertIsNone(raw.data.outlet_hypsometry)
+        self.assertEqual(threshold_result(raw.data, 'Altitud', 100.).area_m2, 224 * 25)
+        np.testing.assert_array_equal(adjusted.terrain.heights, raw.terrain.heights)
 
     def test_existing_grid_recomputes_real_cells_and_does_not_replace_project(self):
         with patch.object(export, 'delineate', side_effect=AssertionError):

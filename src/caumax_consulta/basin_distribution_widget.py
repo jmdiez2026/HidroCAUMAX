@@ -1,5 +1,6 @@
 """Column chart, matching color key and copyable table for basin distributions."""
 
+from bisect import bisect_right
 import math
 
 from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, QSize, Qt, pyqtSignal
@@ -96,7 +97,7 @@ class _DistributionPlot(QWidget):
         margin = 0
         if self.owner.rows and not self.owner.categorical:
             bounds = self.owner.rows[0][0], self.owner.rows[-1][1]
-            margin = max(metrics.horizontalAdvance(format_decimal(value, '.9g')) for value in bounds)
+            margin = max(metrics.horizontalAdvance(self.owner.axis_tick(value, extreme=True)) for value in bounds)
         controls = self.layout()
         top = max(26, controls.minimumSize().height() + 3) if controls is not None else 26
         return QRectF(self.rect()).adjusted(51, top, -max(12, margin / 2 + 5), -40)
@@ -106,17 +107,28 @@ class _DistributionPlot(QWidget):
         count = len(self.owner.rows)
         if not count or chart.width() <= 0 or not chart.contains(position):
             return None
-        return min(count - 1, int((position.x() - chart.left()) * count / chart.width()))
+        return min(count - 1, bisect_right(self._positions(chart), position.x()) - 1)
 
-    def _bar_rect(self, chart, index, maximum):
-        step = chart.width() / len(self.owner.rows)
+    def _positions(self, chart):
+        rows = self.owner.rows
+        if self.owner.categorical or rows[0][0] == rows[-1][1]:
+            step = chart.width() / len(rows)
+            return tuple(chart.left() + index * step for index in range(len(rows))) + (chart.right(),)
+        minimum, maximum = rows[0][0], rows[-1][1]
+        scale = chart.width() / (maximum - minimum)
+        return tuple(chart.left() + (row[0] - minimum) * scale for row in rows) + (chart.right(),)
+
+    def _bar_rect(self, chart, index, maximum, positions):
+        left, right = positions[index:index + 2]
+        step = right - left
         inset = min(3., step * .10)
         height = self.owner.rows[index][4] * chart.height() / maximum
-        return QRectF(chart.left() + index * step + inset, chart.bottom() - height, step - 2 * inset, height)
+        return QRectF(left + inset, chart.bottom() - height, step - 2 * inset, height)
 
     def bar_contains(self, index, position):
         maximum = _area_ticks(max(row[4] for row in self.owner.rows))[-1]
-        bar = self._bar_rect(self.chart_rect(), index, maximum)
+        chart = self.chart_rect()
+        bar = self._bar_rect(chart, index, maximum, self._positions(chart))
         return not bar.isEmpty() and bar.contains(position)
 
     def mouseMoveEvent(self, event):
@@ -166,10 +178,7 @@ class _DistributionPlot(QWidget):
         chart = self.chart_rect()
         if chart.width() <= 0 or chart.height() <= 0:
             return
-        step_x = chart.width() / len(rows)
-
-        def x(interval):
-            return chart.left() + interval * step_x
+        positions = self._positions(chart)
 
         ticks = _area_ticks(max(row[4] for row in rows))
 
@@ -177,8 +186,8 @@ class _DistributionPlot(QWidget):
             return chart.bottom() - percent / ticks[-1] * chart.height()
 
         if self.owner.active_index is not None:
-            left = x(self.owner.active_index)
-            painter.fillRect(QRectF(left, chart.top(), step_x, chart.height()), _ROW_HIGHLIGHT)
+            left, right = positions[self.owner.active_index:self.owner.active_index + 2]
+            painter.fillRect(QRectF(left, chart.top(), right - left, chart.height()), _ROW_HIGHLIGHT)
         for value in ticks:
             ordinate = y(value)
             painter.setPen(QColor('#e1e6e9'))
@@ -187,7 +196,7 @@ class _DistributionPlot(QWidget):
             painter.drawText(QRectF(18, ordinate - 8, chart.left() - 23, 16),
                              Qt.AlignRight | Qt.AlignVCenter, format_decimal(value))
         for index, (_, _, _, _, percent) in enumerate(rows):
-            bar = self._bar_rect(chart, index, ticks[-1])
+            bar = self._bar_rect(chart, index, ticks[-1], positions)
             painter.fillRect(bar, self.owner._colors[index])
             if index == self.owner.active_index and percent > 0:
                 painter.setPen(QColor('#253342'))
@@ -195,7 +204,7 @@ class _DistributionPlot(QWidget):
         painter.setPen(QColor('#55636c'))
         painter.drawLine(chart.topLeft(), chart.bottomLeft())
         painter.drawLine(chart.bottomLeft(), chart.bottomRight())
-        self._paint_labels(painter, chart, step_x)
+        self._paint_labels(painter, chart, positions)
 
         x_title = painter.fontMetrics().elidedText(self.owner.axis_title, Qt.ElideRight, int(chart.width()))
         painter.drawText(QRectF(chart.left(), self.height() - 20, chart.width(), 17),
@@ -207,31 +216,34 @@ class _DistributionPlot(QWidget):
                          Qt.AlignCenter, _AREA_HEADERS[1])
         painter.restore()
 
-    def _paint_labels(self, painter, chart, step_x):
+    def _paint_labels(self, painter, chart, positions):
         rows = self.owner.rows
         metrics = painter.fontMetrics()
         if self.owner.categorical:
+            step_x = chart.width() / len(rows)
             for index, row in enumerate(rows):
                 label = metrics.elidedText(row[2], Qt.ElideRight, max(0, int(step_x - 4)))
                 if label:
-                    painter.drawText(QRectF(chart.left() + index * step_x, chart.bottom() + 5, step_x, 16),
+                    painter.drawText(QRectF(positions[index], chart.bottom() + 5, step_x, 16),
                                      Qt.AlignCenter, label)
             return
 
         boundaries = [row[0] for row in rows] + [rows[-1][1]]
-        labels = [format_decimal(value, '.9g') for value in boundaries]
+        labels = [self.owner.axis_tick(value, extreme=index in (0, len(rows)))
+                  for index, value in enumerate(boundaries)]
         if boundaries[0] == boundaries[-1]:
             painter.drawText(QRectF(chart.left(), chart.bottom() + 5, chart.width(), 16),
                              Qt.AlignCenter, labels[0])
             return
 
         label_width = max(metrics.horizontalAdvance(label) for label in labels) + 6
-        stride = max(1, math.ceil(label_width / step_x))
-        indices = list(range(0, len(rows), stride))
-        if len(indices) > 1 and len(rows) - indices[-1] < stride:
-            indices.pop()
+        indices = [0]
+        for index in range(1, len(rows)):
+            position = positions[index]
+            if position - positions[indices[-1]] >= label_width and positions[-1] - position >= label_width:
+                indices.append(index)
         for index in (*indices, len(rows)):
-            x = chart.left() + index * step_x
+            x = positions[index]
             painter.drawLine(QPointF(x, chart.bottom()), QPointF(x, chart.bottom() + 3))
             painter.drawText(QRectF(x - label_width / 2, chart.bottom() + 5, label_width, 16),
                              Qt.AlignCenter, labels[index])
@@ -242,6 +254,7 @@ class BasinDistributionWidget(QWidget):
 
     interval_hovered = pyqtSignal(object)
     area_alignment = Qt.AlignRight
+    table_height_limit = 210
 
     def __init__(self, parent=None, *, chart_title, axis_label, unit='', table_title='Tabla de resultados',
                  empty_text='Sin datos', palette=_STOPS, show_heading=True, show_export_button=True):
@@ -299,6 +312,9 @@ class BasinDistributionWidget(QWidget):
     def axis_title(self):
         return f'{self.axis_label} ({self.unit})' if self.unit and not self.categorical else self.axis_label
 
+    def axis_tick(self, value, *, extreme=False):
+        return format_decimal(value, '.9g')
+
     @property
     def headers(self):
         first = 'Clase' if self.categorical else (f'Intervalo ({self.unit})' if self.unit else 'Intervalo')
@@ -326,10 +342,12 @@ class BasinDistributionWidget(QWidget):
                 item.setTextAlignment((Qt.AlignLeft if column == 0 else self.area_alignment) | Qt.AlignVCenter)
                 if column == 0:
                     item.setIcon(QIcon(swatch))
+                    if value != row[2]:
+                        item.setToolTip(f'{row[2]} {self.unit}'.rstrip())
                 self.table.setItem(index, column, item)
         height = (self.table.horizontalHeader().sizeHint().height() + 2 * self.table.frameWidth()
                   + len(self.rows) * self.table.verticalHeader().defaultSectionSize())
-        self.table.setFixedHeight(min(210, height))
+        self.table.setFixedHeight(min(self.table_height_limit, height))
         self.table_button.setEnabled(bool(self.rows))
         self._toggle_table(self.table_button.isChecked())
         if self.export is not None:

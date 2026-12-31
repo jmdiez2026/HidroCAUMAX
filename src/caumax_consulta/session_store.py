@@ -49,7 +49,8 @@ _STAT_KEYS = {'area_km2', 'perimeter_km', 'kc', 'ic',
 _STATE_REQUIRED = {'original_checked', 'smooth_checked', 'degree'}
 _STATE_OPTIONAL = {'geometry_wkb', 'stats', 'map_png', 'map_caption', 'map_extent',
                    'course_visibility', 'resolution_metadata', 'drainage_state',
-                   'hypsometric_dimensionless', 'flow_quantiles', 'basin_hydrology',
+                   'hypsometric_dimensionless', 'hypsometry_outlet_minimum',
+                   'flow_quantiles', 'basin_hydrology',
                    'base_geometry_wkb', 'cell_grid_visible', 'base_drainage_state',
                    'chart_snapshots', 'course_flow_profile', 'contour_transparency', 'pd_clip_period',
                    'hypsometric_selected_index', 'hypsometric_opacity', 'hydrology_clips',
@@ -1780,6 +1781,11 @@ def _decode_single(document):
             state[key] = _drainage_state(state[key], budget=budget)
     state['hypsometric_dimensionless'] = _bool(state.get('hypsometric_dimensionless', False),
                                               'curva hipsométrica adimensional')
+    if free:
+        state['hypsometry_outlet_minimum'] = _bool(
+            state.get('hypsometry_outlet_minimum', True), 'cota del cierre como mínimo hipsométrico')
+    elif 'hypsometry_outlet_minimum' in state:
+        _fail('cota del cierre como mínimo hipsométrico', 'origen incompatible')
     if 'hypsometric_opacity' in state:
         state['hypsometric_opacity'] = _int(
             state['hypsometric_opacity'], 'opacidad de selección hipsométrica',

@@ -26,7 +26,8 @@ from .analysis_pin import AnalysisPinButton
 from .boundary_layers import DEFAULT_BOUNDARY_TRANSPARENCY, boundary_fill_alpha
 from .course_terrain import CENTRAL_SLOPE, MEAN_SLOPE, PROFILE_HEIGHTS
 from .parameter_schema import (
-    FREE_MORPHOLOGY_TABLE_METRICS, MORPHOLOGY_TABLE_METRICS, format_value, free_morphometry_values,
+    FREE_MORPHOLOGY_TABLE_METRICS, MORPHOLOGY_TABLE_METRICS, format_value,
+    free_morphometry_metrics, free_morphometry_values,
     interpret_value, interpretation_reference, morphology_table_label, morphology_table_value,
 )
 from .drainage_threshold import DENSITY_PFAFSTETTER, DENSITY_RECOMMENDED, manual_step, recommended_threshold
@@ -578,6 +579,7 @@ class BasinDialog(QDialog):
             self.hypsometry_widget.distribution.view_requested.connect(lambda: self._open_morphology(altitude=True))
             self.course_terrain_widget.view_3d_button.clicked.connect(lambda: self._open_morphology(profile=True))
             self.hypsometry_widget.preview_elevation_changed.connect(self._preview_hypsometry_3d)
+            self.hypsometry_widget.outlet_minimum_changed.connect(self._change_altimetry_reference)
             from .hypsometry_interpretation import HypsometryInterpretation
             self.hypsometry_interpretation = HypsometryInterpretation(self.hypsometry_widget)
             self.hypsometry_widget.layout().addWidget(self.hypsometry_interpretation)
@@ -2298,8 +2300,7 @@ class BasinDialog(QDialog):
         self.progress.hide()
         self._update_morphometry_values()
         self._sync_density_controls()
-        for panel in self._morphometry_interpretations:
-            panel.reset(None if self._delineation_cleared else self.analysis)
+        self._reset_morphometry_readings()
         self._recover_outlet_hypsometry()
         self._recover_free_drainage_density()
         self._render_interpretations()
@@ -4577,6 +4578,8 @@ class BasinDialog(QDialog):
         from .morphology_dialog import MorphologyDialog
         if self._morphology_dialog is None:
             self._morphology_dialog = MorphologyDialog(self)
+        if is_free_basin_query(self.query):
+            self._morphology_dialog.set_outlet_minimum(self.hypsometry_widget.use_outlet_minimum)
         if hypsometry:
             self._morphology_dialog.show_hypsometry()
         elif altitude:
@@ -4596,6 +4599,23 @@ class BasinDialog(QDialog):
     def _preview_hypsometry_3d(self, elevation):
         if self._morphology_dialog is not None and self._morphology_dialog.isVisible():
             self._morphology_dialog.set_hypsometric_preview(elevation)
+
+    def _change_altimetry_reference(self, use_outlet_minimum):
+        if self._disposed:
+            return
+        if self._morphology_dialog is not None:
+            self._morphology_dialog.set_outlet_minimum(use_outlet_minimum)
+        if self.analysis is not None and not self._delineation_cleared:
+            self._update_morphometry_values()
+            self._reset_morphometry_readings()
+            self._map_data = {}
+            self._restored = False
+            self._cache_variant_state()
+
+    def _reset_morphometry_readings(self):
+        analysis = None if self._delineation_cleared else self.analysis
+        for panel in self._morphometry_interpretations:
+            panel.reset(analysis, use_outlet_minimum=self.hypsometry_widget.use_outlet_minimum)
 
     def _open_free_maximum(self):
         from .basin_maximum import MaximumDialog
@@ -4718,7 +4738,18 @@ class BasinDialog(QDialog):
 
     def _update_morphometry_values(self):
         free_basin = is_free_basin_query(self.query)
-        values = free_morphometry_values(self.analysis) if free_basin else self.analysis.values
+        values = self.analysis.values
+        if free_basin:
+            use_outlet_minimum = self.hypsometry_widget.use_outlet_minimum
+            values = free_morphometry_values(self.analysis, use_outlet_minimum=use_outlet_minimum)
+            metrics = free_morphometry_metrics(use_outlet_minimum=use_outlet_minimum)
+            if self._table_metrics is not metrics:
+                for row, (previous, metric) in enumerate(zip(self._table_metrics, metrics)):
+                    if previous != metric:
+                        self.table.item(row, 0).setText(metric.label)
+                        for column in (0, 1):
+                            self.table.item(row, column).setToolTip(metric.definition)
+                self._table_metrics = metrics
         for row, metric in enumerate(self._table_metrics):
             value = morphology_table_value(metric.key, values.get(metric.key),
                                            group_cell_count=free_basin, precision=metric.precision)
@@ -4868,13 +4899,13 @@ class BasinDialog(QDialog):
             return
         analysis = self.analysis
         current = outlet_hypsometry(analysis)
-        if current is not None and not current['approximate']:
+        if current is not None and not current['approximate'] and analysis.diagnostics.get('hypsometric_curve'):
             return
         dem_path, d8_path = self.query.dem_path, self.query.directions_path
         if not all(path and (str(path).startswith('/vsi') or Path(path).is_file())
                    for path in (dem_path, d8_path)):
             return
-        from .outlet_hypsometry import recover_outlet_hypsometry
+        from .outlet_hypsometry import recover_altimetry
 
         def complete(error, result=None):
             if self._outlet_hypsometry_task is not task:
@@ -4884,21 +4915,23 @@ class BasinDialog(QDialog):
                     or self._delineation_cleared or self.analysis is not analysis):
                 return
             diagnostics = analysis.diagnostics
-            closure = result['curve']['zmin_m']
-            existing = outlet_elevation(diagnostics)
-            if existing is not None and not math.isclose(closure, existing, rel_tol=0, abs_tol=1e-6):
-                return
-            if existing is None:
-                diagnostics['main_outlet_z_m'] = closure
-            diagnostics[OUTLET_HYPSOMETRY] = result
+            adjusted, observed = result
+            if observed is not None and (observed['zmin_m'], observed['zmax_m']) == (analysis.z_min, analysis.z_max):
+                diagnostics.setdefault('hypsometric_curve', observed)
+            if adjusted is not None:
+                closure = adjusted['curve']['zmin_m']
+                existing = outlet_elevation(diagnostics)
+                if existing is None or math.isclose(closure, existing, rel_tol=0, abs_tol=1e-6):
+                    if existing is None:
+                        diagnostics['main_outlet_z_m'] = closure
+                    diagnostics[OUTLET_HYPSOMETRY] = adjusted
             self.hypsometry_widget.refresh_distribution()
-            self.hypsometry_interpretation.reset(analysis)
-            self.runoff_interpretation.reset(analysis)
+            self._reset_morphometry_readings()
             self._update_morphometry_values()
             self._cache_variant_state()
 
         task = QgsTask.fromFunction('HidroCAUMAX · Hipsometría con referencia al cierre',
-            recover_outlet_hypsometry, on_finished=complete, analysis=analysis,
+            recover_altimetry, on_finished=complete, analysis=analysis,
             dem_path=dem_path, d8_path=d8_path)
         self._outlet_hypsometry_task = task
         if QgsApplication.taskManager().addTask(task) == 0:
@@ -4913,11 +4946,9 @@ class BasinDialog(QDialog):
         analysis.diagnostics[PROFILE_HEIGHTS] = heights
         if is_free_basin_query(self.query):
             self.hypsometry_widget.refresh_distribution()
-            self.hypsometry_interpretation.reset(analysis)
+            self._reset_morphometry_readings()
             self._recover_outlet_hypsometry()
         self._update_morphometry_values()
-        if self.runoff_interpretation is not None:
-            self.runoff_interpretation.reset(analysis)
         self._render_interpretations()
         if is_rational_query(self.query) and {'area_km2', 'tc_h'}.intersection(metrics):
             self.active_resolution_changed.emit(
@@ -5773,6 +5804,8 @@ class BasinDialog(QDialog):
                     course_visibility=self._course_layers.visibility() if self._course_layers else {'main':True,'central':False},
                     resolution_metadata=self._resolution_metadata(), **self._map_data)
         state['hypsometric_dimensionless'] = self.hypsometry_widget.is_dimensionless()
+        if is_free_basin_query(self.query):
+            state['hypsometry_outlet_minimum'] = self.hypsometry_widget.use_outlet_minimum
         hypso_selection = self.hypsometry_widget.selection_state()
         state['hypsometric_selected_index'] = (
             None if is_free_basin_query(self.query) else hypso_selection['selected_index'])
@@ -6048,7 +6081,8 @@ class BasinDialog(QDialog):
                 and not self._resolution_pending and self._surface_valid and not self._basin_hydrology_busy()):
             from .smooth_export import choose_export_destination
             choose_export_destination(self, self.analysis, self.query, self.preview_geometries,
-                                      self.smoothing_degree.value())
+                                      self.smoothing_degree.value(),
+                                      use_outlet_minimum=self.hypsometry_widget.use_outlet_minimum)
 
     def _state_for_output(self):
         self._close_outlet_selection()
@@ -6090,6 +6124,7 @@ class BasinDialog(QDialog):
                            ('original_checked','smooth_checked','degree','geometry_wkb','course_visibility','resolution_metadata','cell_grid_visible','contour_transparency'))
                     or current.get('drainage_state') != snapshot.get('drainage_state')
                     or current.get('hypsometric_dimensionless') != snapshot.get('hypsometric_dimensionless')
+                    or current.get('hypsometry_outlet_minimum') != snapshot.get('hypsometry_outlet_minimum')
                     or current.get('hypsometric_selected_index') != snapshot.get('hypsometric_selected_index')
                     or current.get('hypsometric_opacity') != snapshot.get('hypsometric_opacity')):
                 raise ValueError('La consulta ha cambiado durante la captura. Vuelve a generar el informe o guardar el proyecto.')
@@ -6230,6 +6265,12 @@ class BasinDialog(QDialog):
             self._native_query = self.query
         self._delineation_cleared = False
         state = saved.smoothing_state
+        if is_free_basin_query(self.query):
+            use_outlet_minimum = state.get('hypsometry_outlet_minimum', True)
+            with QSignalBlocker(self.hypsometry_widget):
+                self.hypsometry_widget.set_outlet_minimum(use_outlet_minimum)
+            if self._morphology_dialog is not None:
+                self._morphology_dialog.set_outlet_minimum(use_outlet_minimum)
         self._free_maximum = deepcopy(state.get('free_maximum'))
         self._saved_hidromet = deepcopy(state.get('hidromet'))
         if is_rational_query(self.query):
@@ -6369,7 +6410,8 @@ class BasinDialog(QDialog):
                 errors.append('Guardar Divisoria: ya existe ' + ', '.join(existing))
             else:
                 export_previewed(analysis, query, geometries, destination,
-                                 self.smoothing_degree.value(), add_to_project=False)
+                                 self.smoothing_degree.value(), add_to_project=False,
+                                 use_outlet_minimum=self.hypsometry_widget.use_outlet_minimum)
                 saved.extend(path.name for path in targets.values())
         except Exception as error:
             errors.append('Guardar Divisoria: ' + str(error))

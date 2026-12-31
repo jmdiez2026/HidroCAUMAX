@@ -50,6 +50,9 @@ class MorphologyLinkTests(unittest.TestCase):
         self.addCleanup(f.tearDown)
         f.query = replace(f.query,source_kind='rational')
         self.dialogs = (f.dialog,f.make_dialog())
+        # Load both lazy subclasses before mocking their base, and keep the panel requests offline.
+        self.enterContext(patch('caumax_consulta.basin_runoff_interpretation.BasinRunoffRequest', _MorphologyReply))
+        self.enterContext(patch('caumax_consulta.hypsometry_interpretation.HypsometryRequest', _MorphologyReply))
         reply = patch('caumax_consulta.morphology_ai.MorphologyRequest', side_effect=_MorphologyReply)
         self.ai_request = reply.start()
         self.addCleanup(reply.stop)
@@ -331,6 +334,64 @@ class MorphologyLinkTests(unittest.TestCase):
                 self.assertEqual(layer.id(),d.link.layer_id)
                 d.close()
                 basin.close()
+
+    def test_free_altitude_reference_changes_classes_and_curve_but_not_terrain(self):
+        from caumax_consulta.morphology_export_data import workbook_dataset
+        from caumax_consulta.morphology_threshold import threshold_result
+
+        f = self.fixture
+        f.query = replace(f.query, flow=None, period=None, source_kind='free_basin')
+        basin = f.make_dialog()
+        d = self.open_viewer(basin)
+        preference = basin.hypsometry_widget.distribution.outlet_minimum_check
+        self.assertTrue(preference.isChecked())
+        d.interval.setValue(5.)
+        self.wait(d)
+        original = d.data
+        self.assertEqual(d.field.edges.tolist(), [112., 117., 118.])
+        self.assertEqual(d.field.area.tolist(), [7*625., 2*625.])
+        self.assertEqual(threshold_result(original, 'Altitud', 112).percent, 100.)
+        self.assertEqual(original.origin, original.outlet)
+        self.assertAlmostEqual(original.dimensions[2][2], original.dimensions[3][2])
+        d.mode.setCurrentText('Dimensiones')
+        self.assertIn('eje desde el cierre', d.legend.text())
+        self.assertIn('112.00 m', d.status.text())
+        self.assertIn('coinciden', d.table.item(2, 0).toolTip())
+        d.mode.setCurrentText('Hipsometría')
+        self.assertEqual(workbook_dataset(d)[1][-1][1], 112.)
+        self.show_map(d, '3d', 'basin')
+        self.assertFalse(d.map.grab().isNull())
+        preference.click()
+        self.wait(d)
+        self.assertIsNone(d.data.outlet_hypsometry)
+        self.assertEqual(d.mode.currentText(), 'Hipsometría')
+        self.assertEqual(workbook_dataset(d)[1][-1][1], 106.)
+        self.assertEqual(threshold_result(d.data, 'Hipsometría', 112).area_m2, 5*625.)
+        self.assertFalse(d.map.grab().isNull())
+        self.assertEqual(d.data.origin, (500037.5, 4699962.5))
+        self.assertNotAlmostEqual(d.data.dimensions[2][2], d.data.dimensions[3][2])
+        d.mode.setCurrentText('Dimensiones')
+        self.assertIn('eje desde el mínimo', d.legend.text())
+        self.assertIn('106.00 m', d.status.text())
+        d.mode.setCurrentText('Altitud')
+        self.assertEqual(d.field.edges.tolist(), [106., 111., 116., 118.])
+        self.assertEqual(d.field.area.tolist(), [3*625.] * 3)
+        np.testing.assert_array_equal(d.data.elevations, original.elevations)
+        np.testing.assert_array_equal(d.data.terrain.heights, original.terrain.heights)
+        for field, before in zip(d.data.distributions[1:], original.distributions[1:]):
+            self.assertEqual(field.statistics, before.statistics)
+            np.testing.assert_array_equal(field.image, before.image)
+        self.assertEqual(d.data.course, original.course)
+        d.interval.setValue(3.)
+        self.wait(d)
+        self.assertEqual(d.field.edges.tolist(), [106., 109., 112., 115., 118.])
+        d.hide()
+        preference.click()
+        self.assertIsNone(d.task)
+        d.show()
+        d.sync()
+        self.wait(d)
+        self.assertEqual(d.field.edges.tolist(), [112., 115., 118.])
 
     def test_automatic_interpretation_statistics_and_independent_widths(self):
         f = self.fixture

@@ -1,4 +1,5 @@
 """End-to-end tests through both IC-5.2 dialogs with local 5 m terrain."""
+import csv
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -47,7 +48,7 @@ class View3DTests(unittest.TestCase):
 
     def click(self, dialog):
         button = dialog.view3d_button
-        self.assertEqual(button.text(), 'Vista 3D')
+        self.assertEqual(button.text(), 'Escena 3D' if dialog.query.source_kind == 'free_basin' else 'Vista 3D')
         self.assertFalse(button.icon().isNull())
         self.assertTrue(button.isEnabled())
         self.assertEqual(button.styleSheet(), dialog.flow_animation_button.styleSheet())
@@ -89,6 +90,7 @@ class View3DTests(unittest.TestCase):
                 self.assertIn('<option value="2">2×</option>', html)
                 info = json.loads(path.with_suffix('.json').read_text(encoding='utf-8'))
                 self.assertEqual(info['originalResolution'], 25)
+                self.assertFalse(info['outletMinimum'])
                 self.assertTrue(info['originalNetwork'])
                 self.assertAlmostEqual(info['area'], analysis.area_m2/1e6)
                 self.assertEqual(info['dates'], [])
@@ -114,6 +116,47 @@ class View3DTests(unittest.TestCase):
                 self.assertEqual(set(self.holder.fixture.project.mapLayers()), ids)
         self.assertEqual(len(set(paths)), 2)
         self.assertTrue(all(path.is_file() for path in paths))
+
+    def test_free_basin_scene_uses_its_native_outlet_for_altimetry_only(self):
+        self.variants = {key: (analysis, replace(query, flow=None, period=None))
+                         for key, (analysis, query) in self.variants.items()}
+        dialog = self.make_dialog('free_basin')
+        results = []
+        for use_outlet_minimum in (False, True):
+            dialog.hypsometry_widget.set_outlet_minimum(use_outlet_minimum)
+            task = self.click(dialog)
+            self.assertEqual(task.request.use_outlet_minimum, use_outlet_minimum)
+            self.assertTrue(task.run(), task.error)
+            task.finished(True)
+            self.warnings.assert_not_called()
+            self.browser.assert_called_once()
+            path = Path(self.browser.call_args.args[0].toLocalFile())
+            self.browser.reset_mock()
+            html = path.read_text(encoding='utf-8')
+            scene = json.loads(html.split('<script type="application/json" id="sceneData">', 1)[1]
+                               .split('</script>', 1)[0])
+            metrics = json.loads(path.with_suffix('.json').read_text(encoding='utf-8'))
+            self.assertEqual(metrics['outletMinimum'], use_outlet_minimum)
+            self.assertEqual(metrics['originalResolution'], 25)
+            self.assertEqual(metrics['pixelSizeMetres'], 5)
+            with (path.parent / 'Hidrologia' / 'Indicadores.csv').open(encoding='utf-8-sig', newline='') as f:
+                indicators = {row['Indicador']: row['Valor'] for row in csv.DictReader(f, delimiter=';')}
+            self.assertEqual(float(indicators['Cota mínima']), scene['minZ'])
+            self.assertEqual(float(indicators['Cota media']), scene['meanZ'])
+            self.assertEqual(float(indicators['Cota de cierre']), scene['closingZ'])
+            with (path.parent / 'Hidrologia' / 'Curva_hipsometrica.csv').open(encoding='utf-8-sig', newline='') as f:
+                hypsometry = list(csv.DictReader(f, delimiter=';'))
+            self.assertEqual(float(hypsometry[-1]['Cota (m)']), scene['minZ'])
+            self.assertEqual(scene['hypso'][-1][1], scene['minZ'])
+            results.append(scene)
+
+        raw, projected = results
+        self.assertLess(raw['minZ'], raw['closingZ'])
+        self.assertEqual(projected['minZ'], projected['closingZ'])
+        self.assertLess(raw['meanZ'], projected['meanZ'])
+        self.assertNotEqual(raw['integral'], projected['integral'])
+        for key in ('loZ', 'hiZ', 'maxZ', 'closingZ', 'elevations', 'directions', 'relief', 'path', 'meanSlope'):
+            self.assertEqual(raw[key], projected[key], key)
 
     def test_cannot_use_an_old_or_empty_drainage_snapshot(self):
         dialog = self.make_dialog('rational')

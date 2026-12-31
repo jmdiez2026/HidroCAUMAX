@@ -63,7 +63,7 @@ def _source(analysis, query, step, existing, directory, cancelled, publish):
 
 
 def refine_export(analysis, query, resolution, mode, widths, drainage_threshold, buffer_m,
-                  cancelled, publish, *, existing=None, wide=False):
+                  cancelled, publish, *, existing=None, wide=False, outlet_adjusted=True):
     """Return in-memory export data and release any private DEM and D8 files."""
     if resolution not in (25, 5):
         raise ValueError('Elige 25 o 5 m para recalcular la cuenca de exportación.')
@@ -75,7 +75,7 @@ def refine_export(analysis, query, resolution, mode, widths, drainage_threshold,
         _check_cancel(cancelled)
         data = calculate(target, dem, directions, drainage_threshold, cancelled,
                          lambda p: publish(f'Calculando la morfología a {step} m…', 60 + .20 * p),
-                         widths=widths, with_thresholds=True, outlet_adjusted=True)
+                         widths=widths, with_thresholds=True, outlet_adjusted=outlet_adjusted)
         _check_cancel(cancelled)
         if mode == GEOMORPHONS:
             publish('Calculando las formas del relieve…', 81)

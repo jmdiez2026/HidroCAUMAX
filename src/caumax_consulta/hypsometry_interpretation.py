@@ -92,11 +92,11 @@ class HypsometryInterpretation(BasinInterpretationPanel):
                                  'Pollinations recibe solo un resumen numérico de las elevaciones.',
                          waiting_text='Esperando la distribución de altitudes…')
 
-    def reset(self, analysis):
+    def reset(self, analysis, *, use_outlet_minimum=True):
         if analysis is None:
             self._set_reading()
             return
-        curve = curve_plot_data(analysis, free_basin=True)
+        curve = curve_plot_data(analysis, free_basin=True, use_outlet_minimum=use_outlet_minimum)
         stats = _altitudes(analysis, curve)
         header = ' · '.join(f'{label} {_altitude(stats[key])}' for key, label in STATISTICS)
         minimum, maximum = stats['minimo'], stats['maximo']
@@ -111,13 +111,16 @@ class HypsometryInterpretation(BasinInterpretationPanel):
             overview.append(f'La integral hipsométrica{qualifier} es {format_decimal(hi, ".3f")}.')
         if curve['outlet_reference']:
             overview.append('Las cotas inferiores al cierre se contabilizan en la cota del cierre.')
+        elif not use_outlet_minimum:
+            overview.append('Se incluyen las cotas originales de las depresiones del MDT.')
         if stats['p90'] is not None:
             span = stats['p90'] - stats['p25']
             fraction = f', el {fmt(100 * span / relief, 1)} % del desnivel' if relief else ''
             overview.append(f'El intervalo entre los percentiles 25 y 90 abarca {_altitude(span)}{fraction}.')
         before = '\n'.join(filter(None, (header, ' '.join(overview))))
 
-        normalized = curve_plot_data(analysis, dimensionless=True, free_basin=True)
+        normalized = curve_plot_data(analysis, dimensionless=True, free_basin=True,
+                                     use_outlet_minimum=use_outlet_minimum)
         if not normalized['available']:
             shape = ('El desnivel es cero y la forma adimensional queda indefinida.' if relief == 0 else
                      'La distribución adimensional está pendiente de cálculo.')

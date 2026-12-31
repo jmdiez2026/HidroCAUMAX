@@ -1,5 +1,9 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.381** añade **Altitud mínima en cierre** junto a **Amplitud** en **Cuenca delineado**. Marcada por defecto, contabiliza las celdas situadas por debajo a la cota del cierre. Al desmarcarla se usan las cotas originales del MDT. Los parámetros morfométricos, el histograma, la curva, el visor 3D y el informe PDF comparten el mínimo. El proyecto guarda la elección.
+  La primera clase empieza en el mínimo y la última termina en el máximo, aunque resulte más estrecha. El eje del histograma y la **Tabla hipsometría** muestran los extremos con un decimal y los límites interiores como enteros. La altura máxima de la tabla desplegada baja al 90 % de la anterior.
+  **Escena 3D** aplica la misma elección al generar el resumen y la curva en la malla de la escena.
+
 - La revisión **1.0.380** coloca el encabezado **Altimetría** antes de **Amplitud** y retira el título dentro del histograma. Las flechas de **Amplitud** cambian 1 m por paso. El campo admite decimales y se sincroniza con **Intervalo**. **Exportar XLS** queda en el menú contextual del histograma. **Vista 3D**, en su esquina superior derecha, abre **Altitud**. El **Visor 3D** de la curva sigue abriendo **Hipsometría**. El modo automático de densidad de drenaje se identifica como **Automático coherente con Pafstetter MITECO**.
   La **Tabla hipsometría** muestra las cotas mínima y máxima con un decimal, los límites interiores como enteros y las dos columnas de área centradas. La **Interpretación IA** de Altimetría queda debajo de la **Curva Hipsométrica** y la morfométrica, después del perfil longitudinal.
   La selección HYSOGs se limita a **Umbral Po** y señala el grupo con un contorno. Se retira al salir de la pestaña. La curva retoma la vista previa si se retira su capa de QGIS.

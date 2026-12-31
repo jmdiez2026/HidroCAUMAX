@@ -11,6 +11,7 @@ from qgis.PyQt.QtGui import (QColor, QFont, QImage, QPainter, QPdfWriter, QPen, 
 from .basin_morphology import hypsometric_curve
 from .hypsometry import curve_plot_data
 from .morphology_geomorphons import GEOMORPHONS, LANDFORMS, LANDFORM_COLORS, scale_description
+from .native_decimal import format_decimal
 from .pfafstetter import MODE, METRICS
 
 
@@ -283,14 +284,17 @@ def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle
 
 class PlotHit:
     """Retain the exact coordinates last painted, also for the nonlinear curves."""
-    def __init__(self,rect,points,bars):
+    def __init__(self,rect,points,bars,bar_edges=None):
         self.rect,self.points,self.bars = rect,points,bars
+        self.bar_edges = bar_edges
 
     def index(self,pos):
         if not self.rect.adjusted(-3,-4,3,4).contains(QPointF(pos)):
             return None
         if self.bars:
             n = len(self.points)
+            if self.bar_edges is not None:
+                return max(0, min(n-1, int(self.bar_edges.searchsorted(pos.x(), side='right')) - 1))
             return max(0,min(n-1,int((pos.x()-self.rect.left())*n/self.rect.width())))
         return min(range(len(self.points)),key=lambda i:
                    (self.points[i].x()-pos.x())**2+(self.points[i].y()-pos.y())**2)
@@ -319,7 +323,16 @@ def axis_ticks(low,high,target):
     return ticks,suffix,step
 
 
-def _axes(p,box,x_range,y_range,x_title,y_title,categorical,count,*,label_y_minimum=False):
+def _altitude_ticks(edges):
+    """Keep class limits exact and reserve the decimal for the two end labels."""
+    if edges[0] == edges[-1]:
+        return [(edges[0], format_decimal(edges[0], '.1f'))]
+    return [(v, format_decimal(v, '.1f' if i in (0, len(edges)-1) else '.0f'))
+            for i, v in enumerate(edges)]
+
+
+def _axes(p,box,x_range,y_range,x_title,y_title,categorical,count,*,label_y_minimum=False,
+          altitude_edges=None):
     left,right = x_range
     bottom,top = y_range
     _font(p,12,True)
@@ -343,7 +356,11 @@ def _axes(p,box,x_range,y_range,x_title,y_title,categorical,count,*,label_y_mini
         return rect.left()+rect.width()*(v-left)/(right-left)
     def y(v):
         return rect.bottom()-rect.height()*(v-bottom)/(top-bottom)
-    if categorical:
+    if altitude_edges is not None:
+        xticks,xunit,xstep = _altitude_ticks(altitude_edges),'',None
+        end_width = metrics.horizontalAdvance(xticks[-1][1])
+        end_left = min(box.right()-end_width-2, x(xticks[-1][0])-end_width/2)
+    elif categorical:
         width = metrics.horizontalAdvance(str(count))+10
         xstep = max(1,math.ceil(count*width/rect.width()))
         xticks,xunit = [(i,str(i)) for i in range(1,count+1,xstep)],''
@@ -356,13 +373,18 @@ def _axes(p,box,x_range,y_range,x_title,y_title,categorical,count,*,label_y_mini
     for ticks,step,low,high,horizontal in ((xticks,xstep,left,right,True),
                                             (yticks,ystep,bottom,top,False)):
         last_right = box.left()-4
+        last_label = None
         for value,label in ticks:
             if horizontal:
                 w = metrics.horizontalAdvance(label)
                 cx = min(box.right()-w/2-2,x(value))
-                if cx-w/2 < last_right+4:
+                if (altitude_edges is not None and value not in (left, right)
+                        and (cx+w/2+4 > end_left or label == last_label)):
+                    continue
+                if cx-w/2 < last_right+4 and not (altitude_edges is not None and value == left):
                     continue
                 last_right = cx+w/2
+                last_label = label
             p.setPen(QPen(QColor('#dce7ea'),.8))
             if horizontal:
                 p.drawLine(QPointF(x(value),rect.top()),QPointF(x(value),rect.bottom()))
@@ -375,7 +397,7 @@ def _axes(p,box,x_range,y_range,x_title,y_title,categorical,count,*,label_y_mini
                 p.drawText(QRectF(rect.left()-y_width-6,y(value)-tick_height/2,y_width,tick_height),
                            Qt.AlignVCenter|Qt.AlignRight,label)
         p.setPen(QPen(QColor('#668291'),1))
-        if horizontal and categorical:
+        if horizontal and (categorical or altitude_edges is not None):
             for value,_ in ticks:
                 p.drawLine(QPointF(x(value),rect.bottom()),QPointF(x(value),rect.bottom()+5))
             continue
@@ -419,6 +441,7 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
         error = 'No hay subcuencas disponibles.' if data.official else 'Abre Pfafstetter para consultar el MITECO.'
         lower = 0.
         outlet_reference = False
+        altitude_edges = bar_edges = None
         if mode=='Hipsometría':
             curve = curve_plot_data(analysis,relative,outlet_data=getattr(data,'outlet_hypsometry',None))
             outlet_reference = curve['outlet_reference']
@@ -466,6 +489,8 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
             if metric in ('Área (ha)','Área (m²)'):
                 values = field.area/(1e4 if metric=='Área (ha)' else 1.)
             left,right = field.edges[0],field.edges[-1]
+            if mode == 'Altitud' and getattr(field, 'samples', None) is not None:
+                altitude_edges = field.edges
             x_title = field.name+' ('+field.unit+')'
             y_title = 'Área válida (%)' if metric in ('','% válido') else metric
         if not len(values) or box.width()<100 or box.height()<65:
@@ -485,7 +510,7 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
         else:
             top += (top-lower)*.04
         rect,x,y = _axes(p,box,(left,right),(lower,top),x_title,y_title,network or forms,len(values),
-                        label_y_minimum=outlet_reference)
+                        label_y_minimum=outlet_reference, altitude_edges=altitude_edges)
         marked = set(threshold.indices) if threshold else set()
         if 0 <= selected < len(values):
             marked.add(selected)
@@ -510,20 +535,26 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
         else:
             step = rect.width()/len(values)
             colors = ([QColor(c) for c in LANDFORM_COLORS] if forms else _ramp(len(values),network))
-            gap = max(1.,(step-95)/2) if network and step>95 else min(1.,step*.12)
-            points = [QPointF(rect.left()+(i+.5)*step,y(v)) for i,v in enumerate(values)]
-            for i,pt in enumerate(points):
-                p.fillRect(QRectF(rect.left()+i*step+gap,pt.y(),max(1.,step-2*gap),rect.bottom()-pt.y()),
-                           colors[i])
+            if altitude_edges is not None and altitude_edges[0] < altitude_edges[-1]:
+                bar_edges = x(altitude_edges)
+            points, bars_drawn = [], []
+            for i,v in enumerate(values):
+                start = bar_edges[i] if bar_edges is not None else rect.left()+i*step
+                span = bar_edges[i+1]-start if bar_edges is not None else step
+                gap = max(1.,(span-95)/2) if network and span>95 else min(1.,span*.12)
+                pt = QPointF(start+span/2,y(v))
+                points.append(pt)
+                bar = QRectF(start+gap, pt.y(), max(1.,span-2*gap), rect.bottom()-pt.y())
+                bars_drawn.append(bar)
+                p.fillRect(bar, colors[i])
             if show_selection:
                 # Keep the existing one-pixel marker legible for narrow bins.
                 if step < 1.:
                     p.setRenderHint(QPainter.Antialiasing,False)
                 for index in marked:
-                    pt = points[index]
-                    h = max(2.,rect.bottom()-pt.y())
-                    width = max(1.,step-2*gap)
-                    p.fillRect(QRectF(rect.left()+index*step+gap,rect.bottom()-h,width,h),highlight)
+                    bar = bars_drawn[index]
+                    bar.setTop(min(bar.top(),rect.bottom()-2.))
+                    p.fillRect(bar,highlight)
         if threshold and show_selection:
             value = threshold.value
             guide = QColor('#846816')
@@ -536,7 +567,7 @@ def draw_plot(p, box, data, analysis, mode, field, selected=-1, relative=False, 
                     p.drawLine(QPointF(rect.left(),y(value)),QPointF(rect.right(),y(value)))
             elif left <= value <= right:
                 p.drawLine(QPointF(x(value),rect.top()),QPointF(x(value),rect.bottom()))
-        return PlotHit(rect,points,bars)
+        return PlotHit(rect,points,bars,bar_edges)
     finally:
         p.restore()
 

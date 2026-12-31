@@ -5,7 +5,7 @@ import re
 from .ai_analysis import _number
 from .basin_interpretation_panel import BasinInterpretationPanel
 from .morphology_ai import MorphologyRequest
-from .parameter_schema import BY_KEY, FREE_MORPHOLOGY_TABLE_METRICS, format_value, free_morphometry_values
+from .parameter_schema import BY_KEY, format_value, free_morphometry_metrics, free_morphometry_values
 
 
 def _local_reading(values):
@@ -80,15 +80,16 @@ class BasinRunoffInterpretation(BasinInterpretationPanel):
             'QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top center; }')
         self.layout().setContentsMargins(0, 2, 0, 0)
 
-    def reset(self, analysis):
+    def reset(self, analysis, *, use_outlet_minimum=True):
         if analysis is None:
             self._set_reading()
             return
-        measurements = free_morphometry_values(analysis)
-        values = {metric.key: _number(measurements.get(metric.key)) for metric in FREE_MORPHOLOGY_TABLE_METRICS}
+        measurements = free_morphometry_values(analysis, use_outlet_minimum=use_outlet_minimum)
+        metrics = free_morphometry_metrics(use_outlet_minimum=use_outlet_minimum)
+        values = {metric.key: _number(measurements.get(metric.key)) for metric in metrics}
         values['cell_resolution'] = [_number(analysis.cell_width), _number(analysis.cell_height)]
         parameters = [dict(parameter=metric.label, value=values[metric.key],
                            unit='m' if metric.key == 'cell_resolution' else metric.unit)
-                      for metric in FREE_MORPHOLOGY_TABLE_METRICS]
+                      for metric in metrics]
         summary = json.dumps(dict(parameters=parameters), ensure_ascii=False, allow_nan=False)
         self._set_reading(dict(purpose='basin_morphometry', summary=summary), _local_reading(values))

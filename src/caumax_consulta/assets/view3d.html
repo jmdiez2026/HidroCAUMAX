@@ -412,7 +412,10 @@ const dateNames=[];
 document.title=title+' · Vista 3D · HidroCAUMAX';
 $('title').textContent=title;
 $('area').textContent='Cuenca de '+fmt(area,3)+' km²';
-$('basinDesc').textContent='Cotas de '+fmt(minZ)+' a '+fmt(maxZ)+' m. Cierre en la malla de '+cell+' m, X '+fmt(data3D.outlet[0],1)+' m, Y '+fmt(data3D.outlet[1],1)+' m, ETRS89 / UTM 30N (EPSG:25830).';
+const altitudeRange=fmt(minZ)+' a '+fmt(maxZ)+' m';
+$('basinDesc').textContent=(data3D.outletMinimum
+ ?'Rango hipsométrico de '+altitudeRange+'. Mínimo en el cierre de la malla de '
+ :'Cotas de '+altitudeRange+'. Cierre en la malla de ')+cell+' m, X '+fmt(data3D.outlet[0],1)+' m, Y '+fmt(data3D.outlet[1],1)+' m, ETRS89 / UTM 30N (EPSG:25830).';
 $('drainDesc').textContent=method+' La red de '+streams+' tramos se calcula para esta vista. Puede diferir de los cauces observados y de la red original. Curvas de nivel cada 10 m. Pendiente en porcentaje.';
 $('waterDesc').textContent='Integral hipsométrica '+(integral===null?'sin definir':fmt(integral,3))+'. Umbral de inicio de cauce de '+fmt(thresholdM2,0)+' m². Superficie sobre la malla de '+cell+' m. Divisoria vectorial de '+fmt(data3D.vectorArea,4)+' km².';
 let sentinelCredit='Contains modified Copernicus Sentinel data ('+years+')';

@@ -59,14 +59,24 @@ class FreeBasinExport(unittest.TestCase):
         self.assertIsNone(self.query.cell)
 
     def test_project_save_sidecars(self):
-        dialog = SimpleNamespace(analysis=self.analysis, query=self.query, preview_geometries={},
-                                 smoothing_degree=SimpleNamespace(value=lambda: 1))
-        with patch('caumax_consulta.improved_storage.generated_layers_directory', return_value=self.root):
-            saved, errors = BasinDialog._export_consultation_layers(dialog)
-        self.assertEqual(errors, [])
-        self.assertEqual(len(saved), 2)
-        path = next(self.root.glob('Divisoria_libre_*_MDT5.shp'))
-        self.check_fields(QgsVectorLayer(str(path), 'Divisoria', 'ogr'))
+        dem = gdal.Open(self.query.dem_path, gdal.GA_Update)
+        dem.GetRasterBand(1).WriteArray(np.array([[95.]], dtype=np.float32), 1, 3)
+        dem = None
+        analysis = analyze_basin(self.query.directions_path, self.query.dem_path, self.query.x, self.query.y)
+        for enabled, minimum in ((True, 96.), (False, 95.)):
+            dialog = SimpleNamespace(analysis=analysis, query=self.query, preview_geometries={},
+                                     hypsometry_widget=SimpleNamespace(use_outlet_minimum=enabled),
+                                     smoothing_degree=SimpleNamespace(value=lambda: 1))
+            directory = self.root / str(enabled)
+            directory.mkdir()
+            with patch('caumax_consulta.improved_storage.generated_layers_directory', return_value=directory):
+                saved, errors = BasinDialog._export_consultation_layers(dialog)
+            self.assertEqual(errors, [])
+            self.assertEqual(len(saved), 2)
+            path = next(directory.glob('Divisoria_libre_*_MDT5.shp'))
+            layer = QgsVectorLayer(str(path), 'Divisoria', 'ogr')
+            self.check_fields(layer)
+            self.assertEqual(next(layer.getFeatures())['ZMIN_M'], minimum)
 
     def test_original_and_smoothed_geopackage(self):
         geometries = {'original': self.original, 'suavizada': smoothed_geometry(self.original, 2)}

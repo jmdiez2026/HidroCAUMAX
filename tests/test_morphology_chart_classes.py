@@ -117,6 +117,26 @@ class MorphologyChartClasses(unittest.TestCase):
                                widths={'Altitud':altitude_width,'TRI de Riley':.25,'Pendiente D8':.5})
         return data,s.analysis,f.directory
 
+    def test_free_altitude_axis_and_click_follow_the_narrow_last_interval(self):
+        values = np.array([[740.31, 745.31, 750.31, 751.28]])
+        field = morph._distribution('Altitud', 'm', values, np.isfinite(values), None, 1., 1, 5.,
+                                    with_thresholds=True)
+        self.assertEqual(charts._altitude_ticks(field.edges),
+                         [(740.31, '740,3'), (745.31, '745'), (750.31, '750'), (751.28, '751,3')])
+        image = QImage(450, 180, QImage.Format_ARGB32)
+        painter = QPainter(image)
+        try:
+            hit = charts.draw_plot(painter, QRectF(image.rect()), SimpleNamespace(official=None),
+                                   None, 'Altitud', field, selected=2)
+        finally:
+            painter.end()
+        self.assertAlmostEqual(hit.bar_edges[-1]-hit.bar_edges[-2], hit.rect.width()*.97/10.97)
+        before = QPointF(hit.rect.left()+.85*hit.rect.width(), hit.rect.center().y())
+        after = QPointF(hit.points[2].x(), hit.rect.center().y())
+        self.assertEqual(hit.index(before), 1)
+        self.assertEqual(hit.index(after), 2)
+        self.assertEqual(image.pixelColor(after.toPoint()), QColor(charts.HIGHLIGHT))
+
     def test_plot_highlights_a_subpixel_bar(self):
         data,analysis,_ = self.basin()
         altitude = data.distributions[0]

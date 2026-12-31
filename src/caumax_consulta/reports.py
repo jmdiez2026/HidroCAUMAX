@@ -277,7 +277,9 @@ def _hypsometric_report_html(analysis, state, *, free_basin=False):
     from .hypsometry import curve_plot_data, render_hypsometric_png
 
     dimensionless = bool((state or {}).get('hypsometric_dimensionless', False))
-    data = curve_plot_data(analysis, dimensionless, free_basin=free_basin)
+    use_outlet_minimum = (state or {}).get('hypsometry_outlet_minimum', True)
+    data = curve_plot_data(analysis, dimensionless, free_basin=free_basin,
+                           use_outlet_minimum=use_outlet_minimum)
     mode = 'adimensional' if dimensionless else 'dimensional'
     index_label = 'HI estimado' if data['approximate'] else 'HI exacto'
     hi = _text('No disponible' if data['hi'] is None else
@@ -286,12 +288,15 @@ def _hypsometric_report_html(analysis, state, *, free_basin=False):
         return ('<h2>Curva hipsométrica</h2><p class="small">Modo ' + mode
                 + '. ' + index_label + ': ' + hi + '. ' + _text(data['reason']) + '</p>')
     png = render_hypsometric_png(analysis, dimensionless, font_family=_pdf_font_family(),
-                                free_basin=free_basin)
+                                free_basin=free_basin, use_outlet_minimum=use_outlet_minimum)
     source = 'data:image/png;base64,' + base64.b64encode(png).decode('ascii')
     axes = ('Área relativa a/A; altitud relativa (h−Hmín)/(Hmáx−Hmín).'
             if dimensionless else data['x_label'] + '; altitud (m).')
-    reference = (' La cota del cierre fija Hmín. Las cotas inferiores se contabilizan en Hmín.'
-                 if data['outlet_reference'] else '')
+    reference = ''
+    if data['outlet_reference']:
+        reference = ' La cota del cierre fija Hmín. Las cotas inferiores se contabilizan en Hmín.'
+    elif free_basin:
+        reference = ' Hmín corresponde a la cota mínima del MDT dentro de la cuenca.'
     if data['approximate']:
         index_basis = 'estimado a partir de los cuantiles guardados'
     elif data['outlet_reference']:
@@ -799,19 +804,22 @@ def _longitudinal_coverage_report_html(state, analysis=None):
 def build_report_html(analysis, query, smoothing_state=None):
     """Build the same metrics/units used by the on-screen parameter schema."""
     from .parameter_schema import (
-        FREE_MORPHOLOGY_TABLE_METRICS, METRICS, format_value, free_morphometry_values,
+        METRICS, format_value, free_morphometry_metrics, free_morphometry_values,
         interpret_value, interpretation_reference,
     )
 
     free = getattr(query, 'source_kind', '') == 'free_basin'
+    use_outlet_minimum = (smoothing_state or {}).get('hypsometry_outlet_minimum', True)
     values = dict(analysis.values, cell_resolution=(analysis.cell_width, analysis.cell_height))
     free_metrics = {}
     labels = {}
     if free:
-        values.update(free_morphometry_values(analysis))
-        free_metrics = {metric.key: metric for metric in FREE_MORPHOLOGY_TABLE_METRICS}
+        values.update(free_morphometry_values(analysis, use_outlet_minimum=use_outlet_minimum))
+        free_metrics = {
+            metric.key: metric for metric in free_morphometry_metrics(use_outlet_minimum=use_outlet_minimum)
+        }
         labels = {
-            'zmin_m': 'Altitud del cierre (Hmín)',
+            'zmin_m': ('Altitud del cierre (Hmín)' if use_outlet_minimum else 'Altitud mínima del MDT (Hmín)'),
             'main_course_mean_slope': 'Pendiente promedio del curso principal D8 (JL)',
             'main_course_mean_slope_10_85': 'Pendiente promedio del curso principal D8 (J10-85)',
         }
@@ -881,7 +889,8 @@ def build_report_html(analysis, query, smoothing_state=None):
         rendered = format_value(metric.key, values.get(metric.key))
         scoped_metric = free_metrics.get(metric.key, metric)
         label = labels.get(metric.key, metric.label)
-        interpretation = interpret_value(metric.key, values.get(metric.key), values, free_basin=free)
+        interpretation = interpret_value(metric.key, values.get(metric.key), values,
+                                         free_basin=free and use_outlet_minimum)
         result_rows.append(
             '<tr bgcolor="#ffffff"><td width="29%">' + _text(label)
             + '</td><td width="11%" align="right"><b>' + _text(rendered)

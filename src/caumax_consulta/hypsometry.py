@@ -129,11 +129,12 @@ def _altitude_axis(minimum, maximum, *, detailed=False):
     return (minimum, maximum), (minimum, *range(first, last, step), maximum)
 
 
-def curve_plot_data(analysis, dimensionless=False, *, free_basin=False, outlet_data=None):
+def curve_plot_data(analysis, dimensionless=False, *, free_basin=False, outlet_data=None,
+                    use_outlet_minimum=True):
     """Map the active altitude distribution to the curve's axes."""
     values = getattr(analysis, 'values', {}) or {}
-    adjusted = outlet_data
-    if adjusted is None and free_basin and analysis is not None:
+    adjusted = outlet_data if use_outlet_minimum else None
+    if adjusted is None and use_outlet_minimum and free_basin and analysis is not None:
         adjusted = outlet_hypsometry(analysis)
     curve = (getattr(analysis, 'diagnostics', {}) or {}).get('hypsometric_curve') or {}
     if adjusted is not None:
@@ -461,9 +462,10 @@ def _png_bytes(image):
 
 
 def render_hypsometric_png(analysis, dimensionless=False, width=1280, height=600, font_family=None,
-                           *, free_basin=False):
+                           *, free_basin=False, use_outlet_minimum=True):
     """Render a self-contained PNG without an interactive widget or new library."""
-    data = curve_plot_data(analysis, dimensionless, free_basin=free_basin)
+    data = curve_plot_data(analysis, dimensionless, free_basin=free_basin,
+                           use_outlet_minimum=use_outlet_minimum)
     return _png_bytes(_curve_image(data, width, height, font_family))
 
 
@@ -635,6 +637,7 @@ class HypsometricWidget(QWidget):
     elevation_selection_changed = pyqtSignal()
     preview_elevation_changed = pyqtSignal(object)
     selection_reset_requested = pyqtSignal()
+    outlet_minimum_changed = pyqtSignal(bool)
 
     def __init__(self, parent=None, *, free_basin=False, course_profile=None):
         super().__init__(parent)
@@ -786,6 +789,7 @@ class HypsometricWidget(QWidget):
             self.distribution.interval_hovered.connect(self._hover_interval)
             self.distribution.interval_clicked.connect(self._pin_interval)
             self.distribution.amplitude_changed.connect(self.contour_interval.setValue)
+            self.distribution.outlet_minimum_check.toggled.connect(self._change_outlet_minimum)
             self.distribution.set_amplitude(self.contour_interval.value())
             self.distribution.set_amplitude_enabled(False)
             layout.insertWidget(0, self.distribution)
@@ -853,7 +857,7 @@ class HypsometricWidget(QWidget):
         self._map_selection.bind(canvas)
 
     def _contour_range(self):
-        data = curve_plot_data(self.analysis, free_basin=self._free_basin)
+        data = self.plot_data(dimensionless=False)
         if data['available']:
             return data['zmin_m'], data['zmax_m']
         values = getattr(self.analysis, 'values', {}) or {}
@@ -889,6 +893,20 @@ class HypsometricWidget(QWidget):
         self._schedule_contours()
         self._queue_distribution()
 
+    @property
+    def use_outlet_minimum(self):
+        return self.distribution is not None and self.distribution.outlet_minimum_check.isChecked()
+
+    def set_outlet_minimum(self, enabled):
+        if self.distribution is not None:
+            self.distribution.outlet_minimum_check.setChecked(enabled)
+
+    def _change_outlet_minimum(self, enabled):
+        self.clear_selection()
+        self._update_contour_context()
+        self._refresh()
+        self.outlet_minimum_changed.emit(enabled)
+
     def _cancel_distribution(self):
         self._distribution_timer.stop()
         task, self._distribution_task = self._distribution_task, None
@@ -899,7 +917,7 @@ class HypsometricWidget(QWidget):
         if self.distribution is None:
             return
         analysis = self.analysis
-        data = curve_plot_data(analysis, free_basin=True)
+        data = self.plot_data(dimensionless=False)
         floor = data.get('zmin_m') if data['outlet_reference'] else None
         ready = bool(self._iface is not None and analysis is not None and data['available']
                      and self._dem_path and self._d8_path and getattr(analysis, 'geometry_wkb', None))
@@ -909,6 +927,8 @@ class HypsometricWidget(QWidget):
             return
         self._cancel_distribution()
         self._clear_intervals()
+        if self._distribution_key is not None and self._distribution_key[-1] != floor:
+            self._band_hover.reset()
         self._distribution_key = key
         self._distribution_rows = ()
         self.distribution.set_distribution(())
@@ -931,9 +951,7 @@ class HypsometricWidget(QWidget):
             if key != self._distribution_key:
                 return
             self._distribution_rows = tuple(rows or ()) if error is None else ()
-            data = self.plot_data()
-            limits = (data['zmin_m'], data['zmax_m']) if self._distribution_rows else None
-            self.distribution.set_distribution(self._distribution_rows, limits)
+            self.distribution.set_distribution(self._distribution_rows)
             self.distribution.setToolTip(str(error) if error is not None else '')
             self._sync_distribution_highlight()
 
@@ -1158,8 +1176,11 @@ class HypsometricWidget(QWidget):
     def is_dimensionless(self):
         return self.dimensionless_check.isChecked()
 
-    def plot_data(self):
-        return curve_plot_data(self.analysis, self.is_dimensionless(), free_basin=self._free_basin)
+    def plot_data(self, *, dimensionless=None):
+        if dimensionless is None:
+            dimensionless = self.is_dimensionless()
+        return curve_plot_data(self.analysis, dimensionless, free_basin=self._free_basin,
+                               use_outlet_minimum=self.use_outlet_minimum)
 
     def refresh_distribution(self):
         if self._selected_index is not None:
@@ -1181,10 +1202,10 @@ class HypsometricWidget(QWidget):
         return self._curve_dataset(data) if data['available'] else None
 
     def _workbook_sheets(self):
-        absolute = curve_plot_data(self.analysis, free_basin=self._free_basin)
+        absolute = self.plot_data(dimensionless=False)
         if not absolute['available']:
             return None
-        relative = curve_plot_data(self.analysis, dimensionless=True, free_basin=self._free_basin)
+        relative = self.plot_data(dimensionless=True)
         if not relative['available']:
             # Zero relief leaves normalized elevations undefined, while the
             # cumulative fractions of area are still valid for this sheet.
@@ -1197,7 +1218,7 @@ class HypsometricWidget(QWidget):
     def _chart_extra_actions(self, menu):
         self._hover.clear('curve')
         menu.addAction('Tabla de resultados', self._show_chart_results).setEnabled(
-            curve_plot_data(self.analysis, free_basin=self._free_basin)['available'])
+            self.plot_data(dimensionless=False)['available'])
 
     def _show_chart_results(self):
         from .hypsometry_results import HypsometryResultsDialog

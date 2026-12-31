@@ -10,6 +10,7 @@ from qgis.PyQt.QtWidgets import QMessageBox, QProgressDialog
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsGeometry, QgsPointXY, QgsProject, QgsRasterLayer, QgsTask)
 
+from .flow_quantiles import is_free_basin_query
 from .storage_layout import results_directory
 
 
@@ -49,9 +50,11 @@ def snapshot(dialog):
                 or 'sentinel2' in path.parent.name.lower()):
             images.append(str(path))
     name = getattr(dialog.query, 'river_name', None) or 'Cuenca de estudio'
+    use_outlet_minimum = (is_free_basin_query(dialog.query)
+                          and dialog.hypsometry_widget.use_outlet_minimum)
     return Request(str(name), bytes(shape.asWkb()), (point.x(), point.y()), float(a.cell_width),
                    str(getattr(dialog.query, 'dem_path', '') or ''), candidates,
-                   deepcopy(dialog._drainage_state), tuple(images))
+                   deepcopy(dialog._drainage_state), tuple(images), use_outlet_minimum=use_outlet_minimum)
 
 
 class ViewTask(QgsTask):

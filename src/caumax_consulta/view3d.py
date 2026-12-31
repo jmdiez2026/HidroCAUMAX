@@ -23,6 +23,7 @@ class Request:
     images: tuple = ()
     online: bool = True
     view_resolution: float = 5.
+    use_outlet_minimum: bool = False
 
 
 def _feature(layer, shape, values):
@@ -150,7 +151,8 @@ def generate(request, root, cancel=lambda: False, progress=lambda value, text: N
             raise ValueError('La divisoria no tiene vértices para encuadrar la cuenca.')
         metrics = view3d_scene.write_scene(
             folder / 'Vista_3D.html', dem, hydro, imagery, request.title, outline, polygon.GetArea(),
-            cancel, stage(80, 19, 'Generando el visor 3D sin conexión…'))
+            cancel, stage(80, 19, 'Generando el visor 3D sin conexión…'),
+            use_outlet_minimum=request.use_outlet_minimum)
         metrics.update(originalResolution=request.resolution, originalNetwork=copied,
                        originalOutlet=request.outlet, crs='EPSG:25830', pixelSizeMetres=request.view_resolution)
         (folder / 'Vista_3D.json').write_text(

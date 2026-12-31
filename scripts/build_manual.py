@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.380'
+REVISION = '1.0.381'
 REVIEW_DATE = '31/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -287,11 +287,12 @@ CHAPTERS = [
    ('Sombreado multi-d','Sombreado del MDT con cuatro direcciones de iluminación.'),
  ]),
  ('Hipsometría y curvas de nivel', [
-   ('Altimetría', 'Bajo el encabezado <b>Altimetría</b>, ajusta <b>Amplitud</b> y lee el área válida (%) de cada intervalo. Abre <b>Tabla hipsometría</b> para copiar clases y áreas. Las cotas mínima y máxima se muestran con un decimal. Los límites interiores aparecen como enteros y las columnas de área en km² y % están centradas.'),
-   ('Amplitud y curvas de nivel', 'La amplitud inicial depende del desnivel. Las flechas de <b>Amplitud</b> cambian el valor de metro en metro y puedes escribir un valor decimal. <b>Amplitud</b> e <b>Intervalo</b>, junto a <b>Curvas de Nivel</b>, se sincronizan. Marca <b>Etiquetas</b> para rotular cada quinta curva o una intermedia.'),
+   ('Altimetría', 'En <b>Cuenca delineado</b>, <b>Altitud mínima en cierre</b> aparece junto a <b>Amplitud</b> y empieza marcada. Agrupa las cotas inferiores en la cota del cierre. Desmárcala para usar las cotas originales del MDT. El mínimo elegido se aplica a los parámetros morfométricos, al histograma, a la curva, al visor y al informe PDF. El proyecto guarda la elección.'),
+   ('Amplitud y curvas de nivel', 'Ajusta <b>Amplitud</b> con pasos de 1 m o escribe un decimal. Se sincroniza con <b>Intervalo</b> de <b>Curvas de Nivel</b>. <b>Etiquetas</b> rotula cada quinta curva o una intermedia. La primera clase empieza en el mínimo. La última termina en el máximo y puede ser más estrecha.'),
+   ('Tabla hipsometría', 'Abre la tabla para copiar clases y áreas en km² y %. En la tabla y en el eje del histograma, los extremos visibles llevan un decimal y los límites interiores se muestran como enteros. Las áreas se centran. La tabla desplegada tiene una altura máxima de 189 px, el 90 % de la anterior.'),
    ('Seleccionar una franja', 'Pasa el puntero por una barra o una fila para señalar su franja exacta en la curva y en QGIS. El mapa usa el color de la barra. Un clic fija el intervalo y otro clic en la misma barra lo libera. La selección de la franja y la mancha amarilla de la curva son independientes.'),
-   ('Curva Hipsométrica', 'La curva relaciona la cota con el área acumulada por encima. Pulsa una cota para ver altitud, área por encima y abscisado. En <b>Cuenca delineado</b>, la cota del cierre es <b>Hmín</b> y recibe el área de las celdas que quedan por debajo. La <b>Interpretación IA</b> de Altimetría va debajo de la curva.'),
-   ('Accesos 3D y transparencia', 'En la esquina superior derecha del histograma, <b>Vista 3D</b> abre el modo <b>Altitud</b>. El <b>Visor 3D</b> de la curva abre <b>Hipsometría</b>. Puedes ajustar el fondo, la transparencia, el giro y el zoom en el visor.'),
+   ('Curva Hipsométrica', 'La curva relaciona la cota con el área acumulada por encima. Pulsa una cota para ver altitud, área por encima y abscisado. La <b>Interpretación IA</b> de Altimetría va debajo de la curva.'),
+   ('Accesos 3D', '<b>Vista 3D</b> del histograma abre <b>Altitud</b>. El <b>Visor 3D</b> de la curva abre <b>Hipsometría</b>. <b>Escena 3D</b> aplica el criterio de mínimo en la malla que usa para generar la escena.'),
    ('Exportar las gráficas', 'Haz clic con el botón derecho sobre el histograma para acceder a <b>Exportar XLS</b>. En la curva, el menú contextual permite guardar, copiar, exportar o ampliar. <b>Tabla de resultados</b> muestra las dos escalas y permite copiar las columnas. <b>Exportar XLS</b> guarda las hojas Absoluta y Adimensional con sus gráficas vinculadas.'),
  ]),
  ('Perfil longitudinal y selecciones en el mapa', [
@@ -880,7 +881,7 @@ closing_analysis_view.setStyle(TableStyle([
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('<b>Resolución MDT</b> recalcula la divisoria y el curso principal. <b>Edición de la Divisoria</b> usa la misma tipografía y adapta sus filas al ancho. <b>Contorno</b> y <b>Malla</b> empiezan marcados. Al 100 %, <b>Transparencia</b> oculta el relleno. El cierre y su EPSG siguen a <b>Suavizado</b>, con <b>Grado</b> debajo. <b>Cancelar delineado</b> recupera el MDT anterior. <b>Visor 3D</b> abre la exploración morfológica de la cuenca.'),
-    para('La tabla de <b>Morfología</b> reúne 23 parámetros. Área, perímetro, L y L10-85 tienen cuatro decimales. <b>H</b> resta la cota del cierre a la máxima. <b>J</b> es H/L en m/m. <b>J<sub>L</sub></b> y <b>J10-85</b> promedian las pendientes del cauce completo y central. <b>S</b> promedia los máximos descensos D8 en %. Las depresiones aportan cero y solo entran celdas con ocho vecinas válidas. <b>Densidad de Drenaje</b> muestra entre corchetes la fuente oficial o el umbral aplicado.'),
+    para('La tabla de <b>Morfología</b> reúne 23 parámetros. Área, perímetro, L y L10-85 tienen cuatro decimales. <b>H</b> es Hmáx menos el Hmín elegido en <b>Altimetría</b>. <b>J</b> es H/L en m/m. <b>J<sub>L</sub></b> y <b>J10-85</b> promedian las pendientes del cauce completo y central. <b>S</b> promedia los máximos descensos D8 en %. Las depresiones aportan cero y solo entran celdas con ocho vecinas válidas. <b>Densidad de Drenaje</b> muestra entre corchetes la fuente oficial o el umbral aplicado.'),
     closing_analysis_view,
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
@@ -897,7 +898,7 @@ ADDITIONS.append(('Visor 3D', [
     para('<b>Cuenca delineado</b> enlaza QGIS al abrir. En SNCZI e IC-5.2 pulsa <b>Ver en QGIS</b> y <b>Seleccionar en QGIS</b>. El clic conserva la vista. <b>Esc</b> quita los recuadros y recupera la herramienta anterior.'),
     para('En <b>Geomorphons</b>, compara las diez formas del relieve en ha, m² o porcentaje. El cálculo usa ocho direcciones, un radio de cinco celdas y 1° de planitud.'),
     para('En <b>Pfafstetter · MITECO</b>, <b>Entorno WMS</b> muestra los ríos cercanos. Las geometrías WFS se recortan a la divisoria para medir el tramo interior.'),
-    para('<b>Estadísticos</b> resume media, mediana, extremos, P90 y P25. En Cuenca delineado, Altitud e Hipsometría usan la cota del cierre como mínimo. Dimensiones resume anchuras.'),
+    para('<b>Estadísticos</b> resume media, mediana, extremos, P90 y P25. En Cuenca delineado, Altitud e Hipsometría usan el mínimo elegido en <b>Altimetría</b>. Dimensiones resume anchuras.'),
     para('<b>Interpretación IA</b> usa los resultados de la vista. Se actualiza al cambiar los intervalos o el MDT. Pollinations recibe automáticamente un resumen numérico, sin mapas, coordenadas ni archivos.'),
 ]))
 ADDITIONS.append(('Umbrales y exportaciones de morfología', [

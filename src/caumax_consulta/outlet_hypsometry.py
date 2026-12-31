@@ -126,10 +126,11 @@ def outlet_hypsometry(analysis):
     return _projected(curve, fractions, sampled, closure, mean, median, approximate)
 
 
-def recover_outlet_hypsometry(task, analysis, dem_path, d8_path):
-    """Recover exact legacy statistics in a worker using the active footprint."""
+def recover_altimetry(task, analysis, dem_path, d8_path):
+    """Recover the outlet statistics and any missing observed curve from the active MDT."""
     from . import basin as b
     from .basin_morphology import _grid, _terrain_window
+    from .hypsometry_data import build_hypsometric_curve
 
     cancelled = task.isCanceled
     d8 = b._open_raster(d8_path, 'direcciones D8')
@@ -140,7 +141,12 @@ def recover_outlet_hypsometry(task, analysis, dem_path, d8_path):
     row, col = divmod(outlet, inside.shape[1])
     closure = float(elevations[row, col])
     b._check_cancel(cancelled)
-    result = build_outlet_hypsometry(elevations[valid], analysis.area_m2 / 1e6, closure,
-                                     weights[valid] if weights is not None else None)
+    elevations = elevations[valid]
+    weights = weights[valid] if weights is not None else None
+    area = analysis.area_m2 / 1e6
+    adjusted = build_outlet_hypsometry(elevations, area, closure, weights)
+    observed = None
+    if not analysis.diagnostics.get('hypsometric_curve'):
+        observed = build_hypsometric_curve(elevations, area, analysis.values.get('hypsometric'), weights)
     b._check_cancel(cancelled)
-    return result
+    return adjusted, observed

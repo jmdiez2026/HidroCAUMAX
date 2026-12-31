@@ -1,8 +1,12 @@
-"""Area by elevation class on the same vertical grid as the contours."""
+"""Area by elevation class between the observed or outlet-referenced limits."""
 
+from decimal import Decimal
 import math
 
 import numpy as np
+
+
+_MAX_INTERVALS = 4096
 
 
 def initial_interval(minimum, maximum):
@@ -15,9 +19,34 @@ def initial_interval(minimum, maximum):
     return min(2000., max(.1, round(step, 1)))
 
 
-def interval_areas(elevation, interval, *, weights=None, cell_area=1., altitude_floor=None):
-    from .basin_morphology import distribution_edges
+def altitude_edges(minimum, maximum, interval):
+    """Use full-width classes from the minimum and end exactly at the maximum.
 
+    Interior limits are decimal to keep observations on class boundaries.
+    The last class includes its upper limit and may be narrower.
+    """
+    if not (math.isfinite(minimum) and math.isfinite(maximum) and minimum <= maximum):
+        raise ValueError('El rango de la distribución no es válido.')
+    if not math.isfinite(interval) or interval < 0:
+        raise ValueError('La amplitud debe ser positiva o cero para usar el modo automático.')
+    if minimum == maximum:
+        return (minimum, maximum)
+    if interval == 0:
+        return tuple(np.unique(np.linspace(minimum, maximum, 13)))
+    start = Decimal(str(minimum))
+    step = Decimal(str(interval))
+    count = math.ceil((Decimal(str(maximum)) - start) / step)
+    if count > _MAX_INTERVALS:
+        raise ValueError(f'La amplitud genera más de {_MAX_INTERVALS} intervalos. '
+                         'Elige una amplitud mayor o usa el modo automático.')
+    interior = (float(start + index * step) for index in range(1, count))
+    edges = (minimum, *interior, maximum)
+    if any(left >= right for left, right in zip(edges, edges[1:])):
+        raise ValueError('No se pueden representar los límites con esa amplitud.')
+    return edges
+
+
+def interval_areas(elevation, interval, *, weights=None, cell_area=1., altitude_floor=None):
     values = np.asarray(elevation, dtype=np.float64).ravel()
     valid = np.isfinite(values)
     if weights is not None:
@@ -29,7 +58,8 @@ def interval_areas(elevation, interval, *, weights=None, cell_area=1., altitude_
         return ()
     if altitude_floor is not None:
         np.maximum(values, altitude_floor, out=values)
-    edges = distribution_edges(float(values.min()), float(values.max()), interval)
+    minimum = float(values.min()) if altitude_floor is None else float(altitude_floor)
+    edges = altitude_edges(minimum, float(values.max()), interval)
     area = np.histogram(values, bins=edges, weights=weights)[0].astype(float)
     if weights is None:
         area *= cell_area

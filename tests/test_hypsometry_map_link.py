@@ -574,13 +574,14 @@ class HypsometryMapLinkTests(unittest.TestCase):
 
         def position(index, inside_bar=False):
             chart = plot.chart_rect()
-            x = chart.left() + (index + .5) * chart.width() / len(widget._distribution_rows)
+            left, right = plot._positions(chart)[index:index + 2]
+            x = (left + right) / 2
             y = chart.bottom() - 3 if inside_bar else chart.center().y()
             return QPoint(round(x), round(y))
 
         for index, interval, count in ((0, (112., 114., False), 5),
                                        (1, (114., 116., False), 0),
-                                       (2, (116., 118., True), 3)):
+                                       (2, (116., data['zmax_m'], True), 3)):
             self.mouse_move(plot, position(index))
             self.wait_for(widget, lambda: preview.interval == interval and preview.count == count)
             self.assertEqual(widget._display_interval(), interval)
@@ -597,7 +598,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
 
         QTest.mouseClick(plot, Qt.LeftButton, pos=position(2, inside_bar=True))
         QCoreApplication.sendEvent(plot, QEvent(QEvent.Leave))
-        self.assertEqual(widget._display_interval(), (116., 118., True))
+        self.assertEqual(widget._display_interval(), (116., data['zmax_m'], True))
         self.assertTrue(fixed.isVisible())
         self.assertEqual(preview.count, 3)
         widget.opacity_slider.setValue(65)
@@ -606,11 +607,59 @@ class HypsometryMapLinkTests(unittest.TestCase):
 
         QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
         self.assertIsNone(project.mapLayer(fixed_id))
-        self.assertEqual(widget._display_interval(), (116., 118., True))
+        self.assertEqual(widget._display_interval(), (116., data['zmax_m'], True))
         QTest.mouseClick(plot, Qt.LeftButton, pos=position(2, inside_bar=True))
         self.assertIsNone(widget._display_interval())
         self.assertIsNone(preview._layer_id)
         self.assertEqual((self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()), canvas_state)
+
+    def test_outlet_minimum_switch_updates_all_altimetry_without_changing_catchment_area(self):
+        widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        dialog = self.fixture.dialogs[-1]
+        distribution = widget.distribution
+        check = distribution.outlet_minimum_check
+        self.assertTrue(check.isChecked())
+        self.assertEqual(check.text(), 'Altitud mínima en cierre')
+        self.wait_for(widget, lambda: dialog._outlet_hypsometry_task is None and bool(distribution.rows))
+        closure = self.analysis.diagnostics['main_outlet_z_m']
+        observed_minimum = self.analysis.values['zmin_m']
+        self.assertLess(observed_minimum, closure)
+        area = sum(row[2] for row in widget._distribution_rows)
+        view = (self.canvas.extent(), self.canvas.scale(), self.canvas.rotation())
+
+        for enabled, minimum in ((True, closure), (False, observed_minimum), (True, closure)):
+            if check.isChecked() != enabled:
+                check.click()
+            self.wait_for(widget, lambda: bool(distribution.rows) and distribution.rows[0][0] == minimum)
+            self.assertEqual(widget.plot_data()['zmin_m'], minimum)
+            self.assertEqual(widget._workbook_sheets()[0].rows[-1][1], minimum)
+            self.assertEqual(dialog.get_smoothing_state()['hypsometry_outlet_minimum'], enabled)
+            self.assertAlmostEqual(sum(row[2] for row in widget._distribution_rows), area)
+            self.assertAlmostEqual(sum(row[3] for row in widget._distribution_rows), 100.)
+            self.assertTrue(distribution.table.item(0, 0).text().startswith(distribution.axis_tick(minimum, extreme=True)))
+            self.assertEqual(dialog.table.item(5, 1).text(), f'{minimum:.2f}'.replace('.', ','))
+            minimum_label = 'Altitud del cierre · Hmín (m)' if enabled else 'Altitud mínima del MDT · Hmín (m)'
+            self.assertEqual(dialog.table.item(5, 0).text(), minimum_label)
+            self.assertIn(f'Mínimo {minimum:g} m'.replace('.', ','), dialog.hypsometry_interpretation.answer.text())
+            widget._pin_interval(0)
+            self.wait_for(widget, lambda: widget._band_hover._layer_id is not None)
+            self.assertEqual(widget._band_hover.interval[0], minimum)
+
+        distribution.amplitude_spin.setValue(.1)
+        self.wait_for(widget, lambda: len(distribution.rows) > 30)
+        self.assertEqual(distribution.table.height(), 189)
+        self.assertEqual(distribution.axis_tick(653.8), '654')
+        self.assertEqual(distribution.axis_tick(620.88928, extreme=True), '620,9')
+        self.assertEqual((self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()), view)
+
+    def test_outlet_minimum_switch_recovers_the_observed_curve_from_an_older_project(self):
+        measured_minimum = self.analysis.diagnostics.pop('hypsometric_curve')['zmin_m']
+        widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        widget.distribution.outlet_minimum_check.click()
+        self.wait_for(widget, lambda: bool(widget._distribution_rows))
+        self.assertEqual(widget.plot_data()['zmin_m'], measured_minimum)
+        self.assertEqual(widget._distribution_rows[0][0], measured_minimum)
+        self.assertEqual(self.analysis.diagnostics['hypsometric_curve']['zmin_m'], measured_minimum)
 
     def test_free_basin_profile_hover_links_map_and_restores_fixed_selection(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')

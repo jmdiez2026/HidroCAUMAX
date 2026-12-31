@@ -679,6 +679,32 @@ class SessionStoreTests(unittest.TestCase):
         self.assertNotIn('drainage_state', legacy.smoothing_state)
         self.assertNotIn('flow_quantiles', legacy.smoothing_state)
 
+    def test_outlet_minimum_round_trips_in_free_basin_json_and_portable_projects(self):
+        from caumax_consulta import portable_project
+
+        key = 'hypsometry_outlet_minimum'
+        query = replace(self.query, source_kind='free_basin', flow=None, period=None,
+                        cell=None, flow_layer_path='', layer_id='')
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                self.save(query=query, state={**self.state, key: enabled})
+                saved = session_store.load_session(self.path)
+                self.assertIs(saved.smoothing_state[key], enabled)
+                project = self.folder / f'cuenca-{enabled}.hidrocuenca'
+                portable_project.save_saved_basin(saved, project)
+                with patch.object(portable_project, 'results_directory', return_value=self.folder):
+                    restored = session_store.load_session(project)
+                self.assertIs(restored.smoothing_state[key], enabled)
+
+        document = json.loads(self.path.read_text(encoding='utf-8'))
+        document['smoothing_state'].pop(key)
+        self.path.write_text(json.dumps(document), encoding='utf-8')
+        self.assertIs(session_store.load_session(self.path).smoothing_state[key], True)
+        with self.assertRaisesRegex(ValueError, 'mínimo hipsométrico'):
+            self.save(query=query, state={**self.state, key: 'false'})
+        with self.assertRaisesRegex(ValueError, 'origen incompatible'):
+            self.save(state={**self.state, key: False})
+
     def snapped_fixture(self, moved=True):
         x = self.query.x + (self.analysis.cell_width if moved else 0)
         y = self.query.y
