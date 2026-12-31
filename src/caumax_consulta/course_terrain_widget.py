@@ -21,6 +21,7 @@ from .course_terrain import (CENTRAL_SLOPE, MEAN_SLOPE, PROFILE_HEIGHTS, cell_sl
                              mean_slopes, read_course_heights)
 from .course_terrain_table import ProfileTables
 from .delineation_cleanup import register_overlay, remove_overlay
+from .morphology_viewer import MORPHOLOGY_VIEWER_NAME
 from .native_decimal import format_decimal
 
 
@@ -442,7 +443,7 @@ class CourseTerrainWidget(QWidget):
                                   'Perfil longitudinal curso principal', self._controls)
         if free_basin:
             self.export.button.hide()
-            self.view_3d_button = QPushButton('Vista 3D', self.header)
+            self.view_3d_button = QPushButton(MORPHOLOGY_VIEWER_NAME, self.header)
             self.view_3d_button.setToolTip('Mostrar el curso principal y el tramo L10–85 sobre el relieve.')
             self.view_3d_button.setEnabled(False)
             self._controls.addWidget(self.view_3d_button)

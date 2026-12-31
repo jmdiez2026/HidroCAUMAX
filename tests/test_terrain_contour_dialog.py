@@ -73,7 +73,8 @@ class TerrainContourDialogTests(unittest.TestCase):
             QTest.qWait(20)
             spin = panel.contour_interval
             self.assertEqual(spin.height(), round(.9 * spin.sizeHint().height()))
-            self.assertEqual(spin.text(), '10 m')
+            self.assertEqual(spin.value(), .5)
+            self.assertEqual(spin.text(), '0,5 m')
             controls = (panel.contours_check, panel.interval_label, spin, panel.contour_labels_check,
                         panel.opacity_slider, panel.dimensionless_check)
             rectangles = [control.rect().translated(control.mapTo(panel.canvas, QPoint()))
@@ -84,7 +85,7 @@ class TerrainContourDialogTests(unittest.TestCase):
                                 for left, right in zip(rectangles, rectangles[1:])))
             self.assertTrue(all(panel.canvas.rect().contains(rect) for rect in rectangles))
             button = panel.view_3d_button
-            self.assertEqual(button.text(), 'Vista 3D')
+            self.assertEqual(button.text(), 'Visor 3D')
             self.assertIs(button.parentWidget(), panel.canvas)
             chart = curve_chart_rect(panel.canvas.plot_bounds(), compact=panel.canvas.compact,
                                      data=panel.plot_data(), font_family=panel.canvas.font().family())

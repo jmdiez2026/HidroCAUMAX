@@ -30,6 +30,7 @@ from .morphology_raster_view import RASTER_MODE, legend_colors
 from .morphology_sentinel import SentinelSearchRow
 from .morphology_table import MorphologyResultsTable
 from .morphology_threshold_ui import MorphologyThreshold
+from .morphology_viewer import MORPHOLOGY_VIEWER_NAME
 from .morphology_geomorphons import (
     GEOMORPHONS, Geomorphons, LANDFORMS, LANDFORM_COLORS, calculate_forms, scale_description,
 )
@@ -46,7 +47,7 @@ _BACKGROUNDS = (('Relieve de la cuenca', 'basin'), ('Relieve de la zona', 'area'
 class _Compute(QgsTask):
     def __init__(self, analysis, dem, directions, threshold, callback, widths, variable=None, *,
                  previous=None, with_thresholds=False, outlet_adjusted=False):
-        super().__init__('Morfología de la cuenca',QgsTask.CanCancel)
+        super().__init__(f'HidroCAUMAX · {MORPHOLOGY_VIEWER_NAME}', QgsTask.CanCancel)
         self.args = (analysis,dem,directions,threshold)
         self.callback = callback
         self.widths = widths
@@ -179,7 +180,7 @@ class _Chart(QWidget):
 class MorphologyDialog(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
-        self.setWindowTitle('HidroCAUMAX · Morfología de la cuenca')
+        self.setWindowTitle(f'HidroCAUMAX · {MORPHOLOGY_VIEWER_NAME}')
         self.resize(1060,790)
         self.data = self.analysis = self.task = self.field = None
         self._display_terrain = self._terrain_resolution = self._terrain_task = None
@@ -1571,4 +1572,4 @@ class MorphologyDialog(QDialog):
         try:
             export(target,self.data,self.analysis,self.contours)
         except (ValueError,RuntimeError,OSError) as exc:
-            QMessageBox.warning(self,'Morfología de la cuenca',str(exc))
+            QMessageBox.warning(self, MORPHOLOGY_VIEWER_NAME, str(exc))

@@ -413,6 +413,10 @@ class FreeBasinChain(unittest.TestCase):
         button.click()
         advanced = dialog._morphology_dialog
         self.assertTrue(advanced.isVisible())
+        self.assertEqual(advanced.windowTitle(), 'HidroCAUMAX · Visor 3D')
+        self.assertTrue(all(entry.text() == 'Visor 3D' for entry in (
+            dialog.morphology_button, button, dialog.course_terrain_widget.view_3d_button,
+            dialog.terrain_raster_panel.view_3d_button)))
         for _ in range(150):
             if advanced.data is not None:
                 break
@@ -587,7 +591,7 @@ class FreeBasinChain(unittest.TestCase):
 
     def _check_free_tabs(self, dialog):
         tabs = dialog.analysis_tabs
-        self.assertEqual(dialog.morphology_button.text(), 'Morfología de la cuenca Avanzada')
+        self.assertEqual(dialog.morphology_button.text(), 'Visor 3D')
         interpretation = dialog.runoff_interpretation
         layout = dialog.table.parentWidget().layout()
         self.assertEqual(interpretation.title(), 'Interpretación IA')

@@ -181,7 +181,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
 
     def _assert_morphology_page(self, dialog):
         self.assertTrue(dialog.morphology_button.isVisible())
-        self.assertEqual(dialog.morphology_button.text(), 'Morfología avanzada de la cuenca')
+        self.assertEqual(dialog.morphology_button.text(), 'Visor 3D')
         self.assertTrue(dialog.table.isVisible())
         self.assertGreater(dialog.table.rowCount(), 0)
         self.assertNotEqual(dialog.table.item(0, 1).text(), 'Calculando…')

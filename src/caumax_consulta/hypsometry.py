@@ -13,6 +13,7 @@ from qgis.PyQt.QtWidgets import (QApplication, QCheckBox, QDoubleSpinBox, QHBoxL
 from .chart_export import ChartContextMenu, ChartExport, WorkbookExport
 from .chart_workbook import Chart, Series, Worksheet
 from .map_canvas import preserve_view, register_layer
+from .morphology_viewer import MORPHOLOGY_VIEWER_NAME
 from .native_decimal import format_decimal
 from .outlet_hypsometry import outlet_hypsometry
 
@@ -719,11 +720,11 @@ class HypsometricWidget(QWidget):
         layout.addWidget(self.curve_title)
         self.view_3d_button = None
         if free_basin:
-            self.view_3d_button = self._chart_button = QPushButton('Vista 3D', self.canvas)
+            self.view_3d_button = self._chart_button = QPushButton(MORPHOLOGY_VIEWER_NAME, self.canvas)
             self.view_3d_button.setAutoDefault(False)
             self.view_3d_button.setEnabled(False)
             self.view_3d_button.setStyleSheet('QPushButton { padding: 0px 5px; min-height: 0px; }')
-            self.view_3d_button.setToolTip('Abrir Morfología de la cuenca en Hipsometría y en 3D.')
+            self.view_3d_button.setToolTip(f'Abrir {MORPHOLOGY_VIEWER_NAME} en el modo Hipsometría.')
             self._workbook_export = WorkbookExport(self, self._workbook_sheets, 'Curva hipsométrica', prefer_xls=True)
             layout.addWidget(self.canvas)
         else:

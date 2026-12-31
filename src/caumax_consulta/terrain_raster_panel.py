@@ -14,6 +14,7 @@ from qgis.core import (QgsApplication, QgsColorRampShader, QgsPalettedRasterRend
 
 from .delineation_cleanup import TERRAIN_RASTER_OWNER
 from .layer_order import create_result_group, ensure_results_above_official, retire_other_result_groups
+from .morphology_viewer import MORPHOLOGY_VIEWER_NAME
 from .po_clip import export_clipped_raster
 from .storage_layout import results_directory
 from .terrain_raster_interpretation import interpret_terrain_rasters
@@ -239,7 +240,7 @@ class TerrainRasterPanel(QGroupBox):
         self.export_button.setEnabled(False)
         self.export_button.clicked.connect(self._export)
         if interactive:
-            self.view_3d_button = QPushButton('Vista 3D', self._row)
+            self.view_3d_button = QPushButton(MORPHOLOGY_VIEWER_NAME, self._row)
             self.view_3d_button.setToolTip('Mostrar en el relieve 3D la variable activa del gráfico.')
             self.view_3d_button.setEnabled(False)
             self.view_3d_button.setFixedHeight(24)
@@ -262,7 +263,7 @@ class TerrainRasterPanel(QGroupBox):
             diagram.setContentsMargins(0, 3, 0, 0)
             diagram.setSpacing(3)
             self.active_raster = QComboBox(self._distribution_area)
-            self.active_raster.setAccessibleName('Variable del gráfico y de la Vista 3D')
+            self.active_raster.setAccessibleName(f'Variable del gráfico y del {MORPHOLOGY_VIEWER_NAME}')
             self.active_raster.setToolTip('Elige cuál de los rásteres marcados se analiza.')
             self.active_raster.currentIndexChanged.connect(self._raster_chosen)
             diagram.addWidget(self.active_raster)

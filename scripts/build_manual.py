@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.376'
+REVISION = '1.0.377'
 REVIEW_DATE = '31/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -274,7 +274,7 @@ CHAPTERS = [
  ('Rásteres Morfología y Drenaje', [
    ('Generar y mostrar capas', 'Marca la casilla de un ráster para generarlo y mostrarlo en QGIS. Desmárcala para ocultarlo. El deslizador ajusta la transparencia de las capas marcadas y <b>Exportar rásteres</b> guarda sus GeoTIFF.'),
    ('Distribución y tabla de áreas', 'En <b>Cuenca delineado</b>, el gráfico muestra la variable en horizontal y el área válida (%) en vertical. Con varios rásteres marcados, elige la variable en el selector. Desmarca <b>Automática</b> para fijar la amplitud numérica. Despliega <b>Tabla de resultados</b> para copiar las clases y las áreas en km² y %.'),
-   ('Vista 3D vinculada', 'Pulsa <b>Vista 3D</b> bajo <b>Pendiente</b>. Pasa el puntero por las columnas, las filas, QGIS o el relieve para resaltar el mismo intervalo o clase en todas las vistas. El resumen de la cuenca queda debajo del gráfico y la tabla.'),
+   ('Visor 3D vinculada', 'Pulsa <b>Visor 3D</b> bajo <b>Pendiente</b>. Pasa el puntero por las columnas, las filas, QGIS o el relieve para resaltar el mismo intervalo o clase en todas las vistas. El resumen de la cuenca queda debajo del gráfico y la tabla.'),
    ('Casillas, de izquierda a derecha', None),
    ('Malla y divisoria activas', 'Al cambiar la malla, el cierre o el suavizado se recalculan las capas marcadas y la interpretación. Los GeoTIFF de trabajo se guardan en <b>C:\\HidroCAUMAX\\Morfologia_Drenaje</b> en Windows.'),
  ], [
@@ -291,7 +291,7 @@ CHAPTERS = [
    ('Curvas de Nivel, Intervalo y Etiquetas', 'Marca <b>Curvas de Nivel</b> para dibujar las líneas del MDT activo dentro de la divisoria. En <b>Cuenca delineado</b> se activan también las etiquetas y la equidistancia inicial se calcula a partir del desnivel. Cambia <b>Intervalo</b> con las flechas o escribe otro valor. Se rotula cada quinta curva o una intermedia si ninguna de ellas cruza la cuenca.'),
    ('Histograma y tabla de hipsometría', 'El gráfico <b>Hipsometría</b> muestra el área en porcentaje por intervalo de altitud, con la misma amplitud que las curvas de nivel. Despliega <b>Tabla hipsometría</b> para leer los mismos intervalos y colores, y las áreas en km² y %. Selecciona las celdas que necesites y pulsa <b>Ctrl+C</b>.'),
    ('Resaltado al pasar el ratón', 'Mueve el puntero por la curva, las barras o las filas de la tabla. Las vistas señalan el intervalo activo y QGIS resalta el terreno desde la cota del cierre hasta la altitud señalada. Pulsa una cota para fijar la selección. Con <b>Desplazar</b> en QGIS, el puntero sobre la cuenca actualiza la vista previa de la selección fijada.'),
-   ('Vista 3D y transparencia', '<b>Vista 3D</b> abre Morfología de la cuenca en <b>Hipsometría</b>. Conforme recorres la curva o el histograma, el visor señala el terreno a esa altitud o por debajo. Ajusta el fondo, la transparencia, el giro y el zoom desde los controles del visor. <b>Ver en QGIS</b> muestra la capa de Morfología en el mapa.'),
+   ('Visor 3D y transparencia', 'El <b>Visor 3D</b> se abre en el modo <b>Hipsometría</b>. Conforme recorres la curva o el histograma, el visor señala el terreno a esa altitud o por debajo. Ajusta el fondo, la transparencia, el giro y el zoom desde los controles del visor. <b>Ver en QGIS</b> muestra la capa de Morfología en el mapa.'),
    ('Interpretación IA', 'Debajo de la tabla plegable se muestran los recuadros de interpretación. La lectura hipsométrica incluye la media, la mediana, los extremos y los percentiles 90 y 25 del MDT activo, y describe su desnivel, integral hipsométrica y reparto altitudinal.'),
    ('Menú de la curva', 'Haz clic con el botón derecho dentro de la curva. <b>Tabla de resultados</b> muestra las dos escalas y permite copiar las columnas. <b>Exportar XLS</b> guarda las hojas Absoluta y Adimensional, cada una con su tabla y gráfica vinculada.'),
  ]),
@@ -300,7 +300,7 @@ CHAPTERS = [
    ('Capas del curso en QGIS', 'En el mapa, el curso total <b>L</b> se muestra en cian y el tramo <b>10–85 %</b> en verde oscuro, con círculos amarillos en los extremos. Ambas líneas tienen el mismo grosor. Activa cada capa en el árbol de QGIS para mostrarla.'),
    ('Pendiente por celda y medias', 'Marca <b>Pendiente</b> para mostrar valores en m/m. En <b>Cuenca delineado</b>, el cálculo inicial divide el desnivel entre vecinas aguas arriba y abajo por la suma de los dos pasos D8. Con un MDT de 5 m, cada paso mide 5 m en ortogonal o 7,07 m en diagonal. En los extremos se usa el vecino disponible. <b>J<sub>L</sub></b> y <b>J10-85</b> promedian las pendientes válidas de todo L o las de los centros dentro del tramo, respectivamente. El tiempo de concentración usa el desnivel entre los extremos del recorrido.'),
    ('Tramo seleccionado y doble clic', 'En <b>Cuenca delineado</b>, pasa el puntero por el perfil o sobre el curso principal en el mapa con la herramienta <b>Desplazar</b>. El punto y el tramo hasta el cierre se resaltan en ambas vistas. Haz clic para fijar la selección. Al apartar el puntero se recupera el tramo fijado. El doble clic en cualquiera de las dos gráficas retira el tramo, los marcadores y el sombreado amarillo de la selección hipsométrica.'),
-   ('Tabla y Vista 3D', 'En <b>Cuenca delineado</b>, abre <b>Tabla perfil longitudinal</b> bajo la gráfica. Las pestañas <b>Longitud total (L)</b> y <b>L10–85</b> muestran el abscisado, la altitud y la pendiente. Selecciona las celdas que quieras copiar con <b>Ctrl+C</b>. Al pasar el puntero o hacer clic en una fila se señala la posición en el perfil y el mapa. <b>Vista 3D</b> muestra el cauce en azul, el tramo L10–85 en verde y sus extremos con círculos amarillos. El círculo naranja sigue el punto indicado en la gráfica o en la tabla. El menú del botón derecho de la gráfica incluye <b>Exportar XLS</b>.'),
+   ('Tabla y Visor 3D', 'En <b>Cuenca delineado</b>, abre <b>Tabla perfil longitudinal</b> bajo la gráfica. Las pestañas <b>Longitud total (L)</b> y <b>L10–85</b> muestran el abscisado, la altitud y la pendiente. Selecciona las celdas que quieras copiar con <b>Ctrl+C</b>. Al pasar el puntero o hacer clic en una fila se señala la posición en el perfil y el mapa. <b>Visor 3D</b> muestra el cauce en azul, el tramo L10–85 en verde y sus extremos con círculos amarillos. El círculo naranja sigue el punto indicado en la gráfica o en la tabla. El menú del botón derecho de la gráfica incluye <b>Exportar XLS</b>.'),
  ]),
  ('Generar capas Esri-D8 y configurar el cálculo', [
    ('Abrir Generación capas resolución mejorada', 'En <b>Método Racional</b>, pulsa <b>Generar capas D8</b> en la fila inferior GEA, a la izquierda de <b>Guardar Divisoria</b>. Este botón azul oscuro abre el mismo panel que el acceso de la cabecera del análisis. Elige la resolución en el panel que se abre. En <b>SNCZI-Análisis Cuenca</b>, selecciona el MDT y abre el panel con <b>Generar capas D8</b>. En el panel, pulsa <b>Generar capas D8</b> para obtener terreno, direcciones y red. <b>Mostrar red</b> controla la visibilidad de los cauces en QGIS.'),
@@ -675,7 +675,7 @@ GUIDES = {
         ('Leer la distribución de alturas',
          'Abre <b>Curva Hipsométrica</b>. El eje horizontal indica cuánto terreno queda por encima de cada cota. El extremo izquierdo corresponde a las cotas altas.',
          [('hipsometria-resaltado-vinculado', 'En <b>Cuenca delineado</b>, activa el vínculo con un clic en la curva. El área y el tramo del curso principal siguen al puntero. Al salir se retira la vista previa.'),
-          ('hipsometria-vista-3d', 'Pulsa <b>Vista 3D</b> en la esquina superior derecha de la gráfica. El visor de Morfología se abre en el modo <b>Hipsometría</b> y con el relieve en 3D.')],
+          ('hipsometria-vista-3d', 'Pulsa <b>Visor 3D</b> en la esquina superior derecha de la gráfica. El visor se abre en el modo <b>Hipsometría</b> y con el relieve en 3D.')],
          'La forma convexa de meseta apunta a una cuenca joven. La forma en S indica madurez. Una forma cóncava puede indicar transición con tendencia aluvial. En mallas muy grandes, el mapa usa una resolución reducida para la vista previa.'),
     ],
     'Perfil longitudinal y selecciones en el mapa': [
@@ -867,7 +867,7 @@ closing_analysis_note_style = ParagraphStyle(
 closing_analysis_notes = [para(text, closing_analysis_note_style) for text in (
     'El análisis se abre a la derecha junto al mapa. Recorre la tabla con la rueda. <b>Ctrl+C</b> copia la selección y <b>Copiar tabla</b> incluye encabezados.',
     '<b>DD [Pafstetter MITECO]</b> suma los tramos D8 desde las cabeceras oficiales, cuenta una vez los tramos comunes y divide por el área. <b>Umbral de inicio de cauce</b> fija un área en km² con dos decimales. El cálculo automático usa el umbral recomendado si falla el ajuste.',
-    'Bajo <b>Tabla perfil longitudinal</b>, marca un ráster para ver su distribución de área. El gráfico, <b>Tabla de resultados</b>, <b>Vista 3D</b> y QGIS señalan la misma clase al pasar el puntero.',
+    'Bajo <b>Tabla perfil longitudinal</b>, marca un ráster para ver su distribución de área. El gráfico, <b>Tabla de resultados</b>, <b>Visor 3D</b> y QGIS señalan la misma clase al pasar el puntero.',
     '<b>Nuevo cierre</b> retira el delineado y abre el selector. Conserva exportaciones y capas compartidas. <b>Escena 3D</b> está junto a <b>2x2m</b>.',
     'En la red negra (10–50 km²), <b>Método racional</b> se habilita con menos de 50 km² delineados. <b>Capas de máximos</b> abre SNCZI y perfil en la red violeta (>50 km²). Fuera de la red, ambos quedan desactivados.',
 )]
@@ -880,13 +880,13 @@ closing_analysis_view.setStyle(TableStyle([
     ('LEFTPADDING', (0, 0), (0, 0), 0),
 ]))
 ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
-    para('<b>Resolución MDT</b> recalcula la divisoria y el curso principal. <b>Edición de la Divisoria</b> usa la misma tipografía y adapta sus filas al ancho. <b>Contorno</b> y <b>Malla</b> empiezan marcados. Al 100 %, <b>Transparencia</b> oculta el relleno. El cierre y su EPSG siguen a <b>Suavizado</b>, con <b>Grado</b> debajo. <b>Cancelar delineado</b> recupera el MDT anterior. <b>Morfología de la cuenca Avanzada</b> abre el visor.'),
+    para('<b>Resolución MDT</b> recalcula la divisoria y el curso principal. <b>Edición de la Divisoria</b> usa la misma tipografía y adapta sus filas al ancho. <b>Contorno</b> y <b>Malla</b> empiezan marcados. Al 100 %, <b>Transparencia</b> oculta el relleno. El cierre y su EPSG siguen a <b>Suavizado</b>, con <b>Grado</b> debajo. <b>Cancelar delineado</b> recupera el MDT anterior. <b>Visor 3D</b> abre la exploración morfológica de la cuenca.'),
     para('La tabla de <b>Morfología</b> reúne 23 parámetros. Área, perímetro, L y L10-85 tienen cuatro decimales. <b>H</b> resta la cota del cierre a la máxima. <b>J</b> es H/L en m/m. <b>J<sub>L</sub></b> y <b>J10-85</b> promedian las pendientes del cauce completo y central. <b>S</b> promedia los máximos descensos D8 en %. Las depresiones aportan cero y solo entran celdas con ocho vecinas válidas. <b>Densidad de Drenaje</b> muestra entre corchetes la fuente oficial o el umbral aplicado.'),
     closing_analysis_view,
     para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
 ]))
-ADDITIONS.append(('Morfología avanzada de la cuenca', [
+ADDITIONS.append(('Visor 3D', [
     para('Pulsa el mapa, la gráfica o la tabla. El amarillo de <b>Cuenca delineado</b> empieza al <b>85 % de transparencia</b>. Ajusta del 0 al 100 % con <b>Transparencia</b>. En SNCZI e IC-5.2 el rosa empieza al <b>15 %</b>. Arrastra los bordes o el separador para ampliar el visor o la gráfica.'),
     Image(str(FIGURES / 'morfologia-avanzada.png'), width=275, height=275 * 900 / 1430),
     para('<para align="center">Palencia · 54,85875 km². Entre <b>1100 y 1150 m</b> hay <b>1391,250 ha</b>, el <b>25,36 %</b> de la superficie válida.<br/>En <b>Cuenca delineado</b> se centran los encabezados y valores de las dos columnas derechas.<br/>Área con tres decimales y porcentaje con dos. Análisis MDT25, relieve 3D MDT5 y margen de 1 km.</para>', 'small'),
@@ -902,7 +902,7 @@ ADDITIONS.append(('Morfología avanzada de la cuenca', [
     para('<b>Interpretación IA</b> usa los resultados de la vista. Se actualiza al cambiar los intervalos o el MDT. Pollinations recibe automáticamente un resumen numérico, sin mapas, coordenadas ni archivos.'),
 ]))
 ADDITIONS.append(('Umbrales y exportaciones de morfología', [
-    para('En <b>Cuenca delineado → Morfología de la cuenca Avanzada</b>, <b>Panel de resultados</b> pliega la tabla, los estadísticos y la interpretación IA. Al abrirlo se recuperan el ancho y la selección.'),
+    para('En <b>Cuenca delineado → Visor 3D</b>, <b>Panel de resultados</b> pliega la tabla, los estadísticos y la interpretación IA. Al abrirlo se recuperan el ancho y la selección.'),
     Image(str(FIGURES / 'morfologia-umbrales.png'), width=415, height=415 * 900 / 1430),
     para('<para align="center">Palencia · desde 1150 m se resaltan en amarillo claro 3364,375 ha, el 61,33 % de la superficie válida.</para>', 'small'),
     para('1. Consulta una superficie o un elemento', 'h2'),
@@ -1010,7 +1010,7 @@ for num, (name, entries, *tables) in enumerate(CHAPTERS, 1):
         for target, label in [
             ('Cuenca hidrográfica con cierre libre', 'Delimitar la cuenca desde el mapa de QGIS'),
             ('Del cierre libre al caudal y al hidrograma', 'Usar la misma divisoria en los demás cálculos'),
-            ('Morfología avanzada de la cuenca', 'Explorar anchuras, altitud, pendiente, TRI y cuencas Pfafstetter'),
+            ('Visor 3D', 'Explorar anchuras, altitud, pendiente, TRI y cuencas Pfafstetter'),
             ('Lluvias y cambio climático en cierre libre', 'Comparar escenarios del CEDEX en la divisoria activa'),
             ('Método Racional IC-5.2 en modo normal', 'Calcular una cuenca pequeña fuera de la red negra con MDT25'),
             ('Resolución MDT y hojas nativas de 2 m', 'Obtener una malla de 100 m a partir del MDT25'),

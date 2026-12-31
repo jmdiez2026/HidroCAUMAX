@@ -33,6 +33,7 @@ from .drainage_threshold import DENSITY_PFAFSTETTER, DENSITY_RECOMMENDED, manual
 from .metrics import shape_metrics
 from .morphology_table import (InterpretationDelegate, InterpretationHeader, MorphologyTable, SubscriptDelegate,
                                compact_parameter_width, fit_morphology_rows)
+from .morphology_viewer import MORPHOLOGY_VIEWER_NAME
 from .outlet_hypsometry import OUTLET_HYPSOMETRY, outlet_elevation, outlet_hypsometry
 from .drainage_panel import DrainageControls, DrainageStatusLabel, suggested_drainage_export_filename
 from .flow_quantiles import is_rational_query, is_free_basin_query
@@ -450,9 +451,7 @@ class BasinDialog(QDialog):
         # The analysis tab already names the section: present the live
         # table directly, without a redundant group frame or title row.
         self._morphology_dialog = self._maximum_dialog = None
-        morphology_label = ('Morfología de la cuenca Avanzada' if free_basin
-                            else 'Morfología avanzada de la cuenca')
-        self.morphology_button = QPushButton(morphology_label, body)
+        self.morphology_button = QPushButton(MORPHOLOGY_VIEWER_NAME, body)
         self.morphology_button.setToolTip('Dimensiones, histogramas, hipsometría, TRI, pendientes y clasificación Pfafstetter del MITECO.')
         self.morphology_button.setAutoDefault(False)
         self.morphology_button.setEnabled(False)

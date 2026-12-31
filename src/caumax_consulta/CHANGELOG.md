@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.377** unifica el nombre **Visor 3D** en la ventana de morfología y sus accesos desde el análisis, la curva hipsométrica, el perfil longitudinal y los rásteres.
+
 - En **Cuenca delineado**, el perfil longitudinal y el mapa resaltan el mismo punto y el tramo hasta el cierre al mover el puntero. Un clic fija el tramo.
 
 - **Flujo D8** encuadra la cuenca activa en QGIS al abrir. Los ajustes automáticos adaptan el tamaño y la separación de los rastros al zoom para agilizar el dibujo de cada fotograma. **Encuadrar** tiene la misma altura que los botones **−** y **+**.
