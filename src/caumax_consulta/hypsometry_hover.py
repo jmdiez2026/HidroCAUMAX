@@ -37,16 +37,43 @@ def _preview_project():
             project.setDirty(False)
 
 
+def _highlight_ramp(minimum, maximum, elevation, interval, interval_color=None):
+    ramp = QgsColorRampShader(minimum, maximum)
+    ramp.setColorRampType(QgsColorRampShader.Discrete)
+    item = QgsColorRampShader.ColorRampItem
+    transparent = QColor(0, 0, 0, 0)
+    color = QColor(HYPSOMETRY_HIGHLIGHT_COLOR)
+    items = []
+    if interval is not None:
+        lower, upper, include_upper = interval
+        if interval_color is not None:
+            color = interval_color
+        # QGIS discrete thresholds include their upper bound. Use the previous
+        # representable double at a boundary that must not be included.
+        elevation = upper if include_upper else math.nextafter(upper, -math.inf)
+        if lower <= elevation:
+            items.append(item(math.nextafter(lower, -math.inf), transparent))
+        else:
+            elevation = None
+    if elevation is not None:
+        items.append(item(elevation, color))
+    items.append(item(math.inf, transparent))
+    ramp.setColorRampItemList(items)
+    return ramp
+
+
 class HypsometryHover(QObject):
     def __init__(self, owner):
         super().__init__(owner)
         self.owner = owner
         self.active = False
-        self.selection = self.station = self.count = None
+        self.selection = self.interval = self.station = self.count = None
+        self._interval_color = None
         self._source = self._cursor = None
-        self._dem = self._task = self._path = self._elevations = None
+        self._dem = self._task = None
         self._layer_id = self._previous_layer = self._previous_course = self._previous_marker = None
-        self._failed = False
+        self._rasters = {}
+        self._failed = set()
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(32)
@@ -61,6 +88,16 @@ class HypsometryHover(QObject):
         if not self._timer.isActive():
             self._timer.start()
 
+    def schedule_interval(self, lower, upper, include_upper, color=None):
+        lower, upper = float(lower), float(upper)
+        if not (math.isfinite(lower) and math.isfinite(upper) and lower <= upper):
+            self.clear('histogram')
+            return
+        color = QColor(color) if color is not None else QColor()
+        if not color.isValid():
+            color = QColor(HYPSOMETRY_HIGHLIGHT_COLOR)
+        self.schedule('histogram', ((lower, upper, bool(include_upper)), color))
+
     @property
     def preparing(self):
         return self._task is not None
@@ -71,7 +108,11 @@ class HypsometryHover(QObject):
                 or not owner.isVisible() or not owner.isEnabled()):
             self.clear()
             return
-        if self._source == 'map':
+        if self._source == 'histogram':
+            if self._cursor == (self.interval, self._interval_color):
+                return
+            self.interval, self._interval_color = self._cursor
+        elif self._source == 'map':
             if self._dem is None and owner._dem_path:
                 try:
                     self._dem = gdal.Open(owner._dem_path, gdal.GA_ReadOnly)
@@ -84,26 +125,21 @@ class HypsometryHover(QObject):
                 return
             _, selection, _ = sample
         else:
-            data = (curve_plot_data(owner.analysis, free_basin=True) if self._source == 'histogram'
-                    else owner.plot_data())
+            data = owner.plot_data()
             if not data['available']:
                 self.clear()
                 return
-            if self._source == 'histogram':
-                elevation = min(data['zmax_m'], max(data['zmin_m'], self._cursor))
-                fraction = float(np.interp(elevation, data['elevations'][::-1], data['fractions'][::-1]))
-                selection = elevation, fraction
-            else:
-                fraction = self._cursor
-                selection = float(np.interp(fraction, data['fractions'], data['elevations'])), fraction
-        if selection == self.selection:
-            return
-        self.selection = selection
-        marker = owner._map_selection.marker
-        if marker is not None and not sip.isdeleted(marker) and self._previous_marker is None:
-            self._previous_marker = marker, marker.isVisible()
-            marker.hide()
-        self.refresh_course()
+            fraction = self._cursor
+            selection = float(np.interp(fraction, data['fractions'], data['elevations'])), fraction
+        if self._source != 'histogram':
+            if selection == self.selection:
+                return
+            self.selection = selection
+            marker = owner._map_selection.marker
+            if marker is not None and not sip.isdeleted(marker) and self._previous_marker is None:
+                self._previous_marker = marker, marker.isVisible()
+                marker.hide()
+            self.refresh_course()
         self._prepare()
         self._render()
 
@@ -117,11 +153,21 @@ class HypsometryHover(QObject):
 
     def _prepare(self):
         owner = self.owner
-        if (self._failed or self._path or self._task is not None or owner._map_selection.canvas is None
+        is_interval = self.interval is not None
+        if (is_interval in self._failed or is_interval in self._rasters
+                or self._task is not None or owner._map_selection.canvas is None
                 or not owner._dem_path or not owner.analysis.geometry_wkb):
             return
+        interval_grid = None
+        if is_interval:
+            if not owner._d8_path:
+                return
+            data = curve_plot_data(owner.analysis, free_basin=True)
+            floor = data['zmin_m'] if data.get('outlet_reference') else None
+            interval_grid = owner.analysis, owner._d8_path, floor
         self._task = task = AltitudePreviewTask(owner._dem_path, owner.analysis.geometry_wkb,
-                                                owner.analysis.crs_wkt, self._prepared)
+                                                owner.analysis.crs_wkt, self._prepared,
+                                                interval_grid=interval_grid)
         if not QgsApplication.taskManager().addTask(task):
             self._prepared(task, False)
 
@@ -130,52 +176,70 @@ class HypsometryHover(QObject):
             _delete_raster(task.path)
             return
         self._task = None
-        self._failed = not success
-        if not success:
+        is_interval = task.interval_grid is not None
+        if success:
+            self._rasters[is_interval] = task.path, task.sorted_elevations
+        else:
+            self._failed.add(is_interval)
             _delete_raster(task.path)
-            if self.selection is not None:
-                self.owner._refresh_hover_display()
-            return
-        self._path, self._elevations = task.path, task.sorted_elevations
-        if self.selection is not None:
+        if self.selection is not None or self.interval is not None:
+            self._prepare()
             self._render()
 
     def _render(self):
-        elevation = self.selection[0]
-        if self._path:
+        selection, interval = self.selection, self.interval
+        is_interval = interval is not None
+        path, values = self._rasters.get(is_interval, (None, None))
+        if path:
             with _preview_project() as project:
-                self._paint_layer(project, elevation)
-        self.count = (int(self._elevations.searchsorted(elevation, side='right'))
-                      if self._elevations is not None else None)
+                self._paint_layer(project, path)
+        if (selection, interval) != (self.selection, self.interval):
+            return
+        self.count = None
+        if values is not None:
+            if interval is None:
+                self.count = int(values.searchsorted(selection[0], side='right'))
+            else:
+                lower, upper, includes_upper = interval
+                before = values.searchsorted(lower, side='left')
+                through = values.searchsorted(upper, side='right' if includes_upper else 'left')
+                self.count = int(through - before)
         self.owner._refresh_hover_display()
 
-    def _paint_layer(self, project, elevation):
+    def _paint_layer(self, project, path):
+        is_interval = self.interval is not None
         layer = project.mapLayer(self._layer_id) if self._layer_id else None
         opening = layer is None
         if opening:
-            layer = QgsRasterLayer(self._path, 'HidroCAUMAX · Vista previa hipsométrica', 'gdal')
+            name = ('HidroCAUMAX · Distribución altitudinal · Franja activa' if is_interval
+                    else 'HidroCAUMAX · Vista previa hipsométrica')
+            layer = QgsRasterLayer(path, name, 'gdal')
             if not layer.isValid():
-                self._failed = True
-                _delete_raster(self._path)
-                self._path = self._elevations = None
+                self._failed.add(is_interval)
+                self._rasters.pop(is_interval, None)
+                _delete_raster(path)
                 return
-        data = self.owner.plot_data()
-        minimum, maximum = data['zmin_m'], data['zmax_m']
-        ramp = QgsColorRampShader(minimum, maximum)
-        ramp.setColorRampType(QgsColorRampShader.Discrete)
-        ramp.setColorRampItemList([QgsColorRampShader.ColorRampItem(elevation, QColor(HYPSOMETRY_HIGHLIGHT_COLOR)),
-                                  QgsColorRampShader.ColorRampItem(math.inf, QColor(0, 0, 0, 0))])
+        elevation = self.selection[0] if self.selection is not None else None
+        if self.interval is None:
+            data = self.owner.plot_data()
+            minimum, maximum = data['zmin_m'], data['zmax_m']
+        else:
+            minimum, maximum, _ = self.interval
         shader = QgsRasterShader(minimum, maximum)
-        shader.setRasterShaderFunction(ramp)
+        shader.setRasterShaderFunction(_highlight_ramp(minimum, maximum, elevation, self.interval,
+                                                       self._interval_color))
         renderer = QgsSingleBandPseudoColorRenderer(layer.dataProvider(), 1, shader)
-        renderer.setOpacity(1. - self.owner.opacity_slider.value() / 100.)
+        if not is_interval:
+            renderer.setOpacity(1. - self.owner.opacity_slider.value() / 100.)
         layer.setRenderer(renderer)
         if opening:
             layer.setCustomProperty(HYPSOMETRIC_SELECTION_OWNER, 'true')
             layer_id = layer.id()
-            if not self.owner._add_map_overlay(layer, below_layer_id=self.owner._contour_layer_id):
+            anchor = (self.owner._contour_layer_id if self.interval is not None
+                      else self.owner._point_overlay_anchor())
+            if not self.owner._add_map_overlay(layer, below_layer_id=anchor):
                 return
-            if self.selection is None:
+            if self.selection is None and self.interval is None:
                 from .hypsometry import _remove_map_overlay
 
                 _remove_map_overlay(project, layer_id)
@@ -187,13 +251,13 @@ class HypsometryHover(QObject):
 
     def hide_fixed_layer(self):
         layer = self.owner._selection_layer
-        if self._layer_id is None or layer is None:
+        if self._layer_id is None or self.interval is not None or layer is None:
             return
         layer_id = layer.id()
         node = QgsProject.instance().layerTreeRoot().findLayer(layer_id)
         if node is not None and (self._previous_layer is None or self._previous_layer[0] != layer_id):
             self._previous_layer = layer_id, node.itemVisibilityChecked()
-            with preserve_view(self.owner._iface):
+            with _preview_project(), preserve_view(self.owner._iface):
                 node.setItemVisibilityChecked(False)
 
     def set_opacity(self, value):
@@ -208,9 +272,10 @@ class HypsometryHover(QObject):
             return
         self._timer.stop()
         self._source = self._cursor = None
-        if self.selection is None:
+        if self.selection is None and self.interval is None:
             return
-        self.selection = self.station = self.count = None
+        self.selection = self.interval = self.station = self.count = None
+        self._interval_color = None
         if self._layer_id or self._previous_layer is not None:
             from .hypsometry import _remove_map_overlay
 
@@ -245,6 +310,8 @@ class HypsometryHover(QObject):
         task, self._task = self._task, None
         if task is not None:
             task.cancel()
-        _delete_raster(self._path)
-        self._dem = self._path = self._elevations = None
-        self._failed = False
+        for path, _ in self._rasters.values():
+            _delete_raster(path)
+        self._rasters.clear()
+        self._dem = None
+        self._failed.clear()

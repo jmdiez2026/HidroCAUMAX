@@ -222,21 +222,44 @@ def altitude_mask(dem_path, geometry_wkb, basin_crs_wkt, lower, upper,
                 anchor=anchor, anchor_crs_wkt=projection if anchor is not None else None)
 
 
+def _interval_elevations(dem_path, analysis, d8_path, altitude_floor, cancelled):
+    # Match the grid and eligible cells used by read_interval_areas.
+    from . import basin as b
+    from .basin_morphology import _grid, _terrain_window
+
+    d8 = b._open_raster(d8_path, 'direcciones D8')
+    dem = b._open_raster(dem_path, 'elevaciones')
+    inside, window, weights, _, grid = _grid(d8, dem, analysis, cancelled)
+    del weights
+    halo, valid, _ = _terrain_window(dem, inside, window, cancelled)
+    values = halo[1:-1, 1:-1]
+    if altitude_floor is not None:
+        np.maximum(values, altitude_floor, out=values)
+    x, y, dx, dy = grid
+    return values, valid, (x, dx, 0., y, 0., -dy), dem.GetProjectionRef(), True
+
+
 class AltitudePreviewTask(QgsTask):
     """Prepare one clipped elevation raster for every hover threshold."""
 
-    def __init__(self, dem_path, geometry_wkb, crs_wkt, callback):
+    def __init__(self, dem_path, geometry_wkb, crs_wkt, callback, *, interval_grid=None):
         super().__init__('HidroCAUMAX: preparar la vista hipsométrica', QgsTask.CanCancel)
         self.source = str(dem_path), bytes(geometry_wkb), str(crs_wkt)
         self.callback = callback
+        self.interval_grid = interval_grid
         self.path = self.sorted_elevations = None
 
     def run(self):
         try:
-            values, valid, transform, projection, exact = _basin_elevations(
-                *self.source, self.isCanceled, preview=True)
+            if self.interval_grid is None:
+                values, valid, transform, projection, exact = _basin_elevations(
+                    *self.source, self.isCanceled, preview=True)
+            else:
+                values, valid, transform, projection, exact = _interval_elevations(
+                    self.source[0], *self.interval_grid, self.isCanceled)
             if exact:
-                self.sorted_elevations = np.sort(values[valid])
+                self.sorted_elevations = values[valid]
+                self.sorted_elevations.sort()
             values[~valid] = np.nan
             self.path = _temporary_elevation_raster(values, transform, projection, gdal.GDT_Float64,
                                                    np.nan, 'HYPSOMETRIC_CELL_PREVIEW', self.isCanceled)

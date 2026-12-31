@@ -1023,11 +1023,18 @@ class MorphologyDialog(QDialog):
         self._show_chart_3d('Hipsometría')
 
     def set_hypsometric_preview(self, elevation):
-        """Preview an absolute elevation without changing the viewer's selection."""
+        """Preview a curve elevation or histogram band without changing the selection."""
         mode = self.mode.currentText() or self._initial_mode
         preview = None
-        if mode == 'Hipsometría' and elevation is not None and isfinite(elevation):
-            preview = float(elevation)
+        if mode == 'Hipsometría' and elevation is not None:
+            if isinstance(elevation, tuple):
+                if len(elevation) == 3:
+                    low, high, include_high = elevation
+                    # The first outlet-adjusted band also contains all lower native cells.
+                    if (isfinite(low) or low == -float('inf')) and isfinite(high) and low <= high:
+                        preview = float(low), float(high), bool(include_high)
+            elif isfinite(elevation):
+                preview = float(elevation)
         if self.hypsometric_preview != preview:
             self.hypsometric_preview = preview
             self.map.update()

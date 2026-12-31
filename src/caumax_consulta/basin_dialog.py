@@ -579,11 +579,13 @@ class BasinDialog(QDialog):
             self.hypsometry_widget.preview_elevation_changed.connect(self._preview_hypsometry_3d)
             layout.addWidget(self.runoff_interpretation)
             from .hypsometry_interpretation import HypsometryInterpretation
-            self.hypsometry_interpretation = HypsometryInterpretation(body)
-            layout.addWidget(self.hypsometry_interpretation)
+            self.hypsometry_interpretation = HypsometryInterpretation(self.hypsometry_widget)
+            hypso_layout = self.hypsometry_widget.layout()
+            hypso_layout.insertWidget(hypso_layout.indexOf(self.hypsometry_widget.distribution) + 1,
+                                     self.hypsometry_interpretation)
             self._morphometry_interpretations = (self.runoff_interpretation, self.hypsometry_interpretation)
         self.course_terrain_widget.recovered.connect(self._course_terrain_recovered)
-        self.course_terrain_widget.selection_reset_requested.connect(self.hypsometry_widget.clear_selection)
+        self.course_terrain_widget.selection_reset_requested.connect(self.hypsometry_widget.clear_point_selection)
         self.hypsometry_widget.selection_reset_requested.connect(self.course_terrain_widget.clear_selection)
         layout.addWidget(self.course_terrain_widget)
         if free_basin:
@@ -702,7 +704,7 @@ class BasinDialog(QDialog):
             self._snczi_storm_controller = SNCZIStormController(self, self._set_snczi_storm_inputs)
         terrain_sections = (self.morphology_button, self.morphology_group)
         if free_basin:
-            terrain_sections += (self.hypsometry_widget, self.runoff_interpretation, self.hypsometry_interpretation,
+            terrain_sections += (self.hypsometry_widget, self.runoff_interpretation,
                                  self.course_terrain_widget, self.terrain_raster_panel)
         else:
             terrain_sections += (self.terrain_raster_panel, self.hypsometry_widget, self.course_terrain_widget)

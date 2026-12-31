@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.379** sitúa la distribución altitudinal, su tabla legible y su interpretación antes de la curva hipsométrica. La amplitud se puede editar desde ambos gráficos. Cada barra señala una franja de su color en QGIS, por separado de la selección amarilla de la curva. El recuadro de la cota incluye el área por encima y el abscisado.
+
 - La revisión **1.0.378** completa las referencias de HidroCAUMAX al pulsar **HidroCAUMAX v.1.0**, también en proyectos que ya tienen parte del catálogo cargado.
 
 - La revisión **1.0.377** unifica el nombre **Visor 3D** en la ventana de morfología y sus accesos desde el análisis, la curva hipsométrica, el perfil longitudinal y los rásteres.

@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.378'
+REVISION = '1.0.379'
 REVIEW_DATE = '31/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -287,13 +287,12 @@ CHAPTERS = [
    ('Sombreado multi-d','Sombreado del MDT con cuatro direcciones de iluminación.'),
  ]),
  ('Hipsometría y curvas de nivel', [
-   ('Curva Hipsométrica', 'La curva relaciona cada cota con el área acumulada por encima. En <b>Cuenca delineado</b>, la curva absoluta y la <b>Adimensional</b> toman la cota del cierre como <b>Hmín</b>. Las celdas que quedan por debajo aportan toda su superficie a esa cota. El índice hipsométrico sitúa la cota media entre Hmín y Hmáx. El eje horizontal absoluto usa hasta dos decimales.'),
-   ('Curvas de Nivel, Intervalo y Etiquetas', 'Marca <b>Curvas de Nivel</b> para dibujar las líneas del MDT activo dentro de la divisoria. En <b>Cuenca delineado</b> se activan también las etiquetas y la equidistancia inicial se calcula a partir del desnivel. Cambia <b>Intervalo</b> con las flechas o escribe otro valor. Se rotula cada quinta curva o una intermedia si ninguna de ellas cruza la cuenca.'),
-   ('Histograma y tabla de hipsometría', 'El gráfico <b>Hipsometría</b> muestra el área en porcentaje por intervalo de altitud, con la misma amplitud que las curvas de nivel. Despliega <b>Tabla hipsometría</b> para leer los mismos intervalos y colores, y las áreas en km² y %. Selecciona las celdas que necesites y pulsa <b>Ctrl+C</b>.'),
-   ('Resaltado al pasar el ratón', 'Mueve el puntero por la curva, las barras o las filas de la tabla. Las vistas señalan el intervalo activo y QGIS resalta el terreno desde la cota del cierre hasta la altitud señalada. Pulsa una cota para fijar la selección. Con <b>Desplazar</b> en QGIS, el puntero sobre la cuenca actualiza la vista previa de la selección fijada.'),
-   ('Visor 3D y transparencia', 'El <b>Visor 3D</b> se abre en el modo <b>Hipsometría</b>. Conforme recorres la curva o el histograma, el visor señala el terreno a esa altitud o por debajo. Ajusta el fondo, la transparencia, el giro y el zoom desde los controles del visor. <b>Ver en QGIS</b> muestra la capa de Morfología en el mapa.'),
-   ('Interpretación IA', 'Debajo de la tabla plegable se muestran los recuadros de interpretación. La lectura hipsométrica incluye la media, la mediana, los extremos y los percentiles 90 y 25 del MDT activo, y describe su desnivel, integral hipsométrica y reparto altitudinal.'),
-   ('Menú de la curva', 'Haz clic con el botón derecho dentro de la curva. <b>Tabla de resultados</b> muestra las dos escalas y permite copiar las columnas. <b>Exportar XLS</b> guarda las hojas Absoluta y Adimensional, cada una con su tabla y gráfica vinculada.'),
+   ('Distribución altitudinal', 'Debajo de la tabla morfométrica, las barras muestran el área válida (%) de cada intervalo de altitud. Despliega <b>Tabla hipsometría</b> para copiar las clases y sus áreas en km² y %. Después aparece la interpretación de la distribución y, a continuación, la curva.'),
+   ('Amplitud y curvas de nivel', 'La amplitud inicial depende del desnivel. Edita <b>Amplitud</b> sobre el histograma o <b>Intervalo</b> junto a <b>Curvas de Nivel</b>. Los dos controles se sincronizan. Marca <b>Etiquetas</b> para rotular cada quinta curva o una intermedia.'),
+   ('Seleccionar una franja', 'Pasa el puntero por una barra o una fila para señalar su franja exacta en la curva y en QGIS. El mapa usa el color de la barra. Un clic fija el intervalo y otro clic en la misma barra lo libera. La selección de la franja y la mancha amarilla de la curva son independientes.'),
+   ('Curva Hipsométrica', 'La curva relaciona la cota con el área acumulada por encima. Un clic en la curva muestra altitud, área por encima y abscisado en el recuadro. En <b>Cuenca delineado</b> se adopta la cota del cierre como <b>Hmín</b>. Las celdas que quedan por debajo aportan su superficie a esa cota.'),
+   ('Visor 3D y transparencia', 'El <b>Visor 3D</b> abre Hipsometría. Recorre la curva para señalar el terreno a esa altitud o por debajo, o el histograma para localizar la franja. Ajusta el fondo, la transparencia, el giro y el zoom desde el visor.'),
+   ('Menú de la curva', 'Haz clic con el botón derecho dentro de la curva para guardar, copiar, exportar o ampliar. <b>Tabla de resultados</b> muestra las dos escalas y permite copiar las columnas. <b>Exportar XLS</b> guarda las hojas Absoluta y Adimensional con sus gráficas vinculadas.'),
  ]),
  ('Perfil longitudinal y selecciones en el mapa', [
    ('Perfil Longitudinal Curso Principal', 'El eje <b>Abscisado (km)</b> mantiene la escala de la longitud total L, desde el cierre hacia aguas arriba. El gráfico indica la cota del cierre y los extremos del eje vertical muestran los valores mínimo y máximo del curso completo. Marca <b>L10-85</b> para superponer el tramo del 10 al 85 % en verde, con extremos circulares amarillos.'),
@@ -673,10 +672,10 @@ GUIDES = {
     ],
     'Hipsometría y curvas de nivel': [
         ('Leer la distribución de alturas',
-         'Abre <b>Curva Hipsométrica</b>. El eje horizontal indica cuánto terreno queda por encima de cada cota. El extremo izquierdo corresponde a las cotas altas.',
-         [('hipsometria-resaltado-vinculado', 'En <b>Cuenca delineado</b>, activa el vínculo con un clic en la curva. El área y el tramo del curso principal siguen al puntero. Al salir se retira la vista previa.'),
+         'Bajo <b>Morfometría</b>, recorre una barra de la distribución para localizar solo esa franja. En la curva, el eje horizontal indica la superficie por encima de cada cota.',
+         [('hipsometria-resaltado-vinculado', 'Pulsa la curva para leer en su recuadro la cota, el área por encima y el abscisado. QGIS señala en amarillo el terreno hasta esa cota. El color de una franja del histograma se controla por separado.'),
           ('hipsometria-vista-3d', 'Pulsa <b>Visor 3D</b> en la esquina superior derecha de la gráfica. El visor se abre en el modo <b>Hipsometría</b> y con el relieve en 3D.')],
-         'La forma convexa de meseta apunta a una cuenca joven. La forma en S indica madurez. Una forma cóncava puede indicar transición con tendencia aluvial. En mallas muy grandes, el mapa usa una resolución reducida para la vista previa.'),
+         'La forma convexa de meseta apunta a una cuenca joven. La forma en S indica madurez. Una forma cóncava puede indicar transición con tendencia aluvial. En mallas grandes, la vista previa de la cota puede usar una malla reducida. La franja del histograma usa los píxeles nativos del MDT.'),
     ],
     'Perfil longitudinal y selecciones en el mapa': [
         ('Del cierre a la cabecera del cauce',

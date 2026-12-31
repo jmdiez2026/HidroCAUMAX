@@ -603,7 +603,10 @@ class FreeBasinChain(unittest.TestCase):
         self.assertIs(layout.itemAt(layout.indexOf(dialog.hypsometry_widget) + 1).widget(), interpretation)
         hypsometry = dialog.hypsometry_interpretation
         self.assertEqual(hypsometry.title(), 'Interpretación IA')
-        self.assertIs(layout.itemAt(layout.indexOf(interpretation) + 1).widget(), hypsometry)
+        hypso_layout = dialog.hypsometry_widget.layout()
+        self.assertIs(hypso_layout.itemAt(0).widget(), dialog.hypsometry_widget.distribution)
+        self.assertIs(hypso_layout.itemAt(1).widget(), hypsometry)
+        self.assertIs(hypso_layout.itemAt(2).widget(), dialog.hypsometry_widget.curve_title)
         self.assertIn('Percentil 90', hypsometry.answer.text())
         self.assertIn('Curva adimensional', hypsometry.answer.text())
         rasters = dialog.terrain_raster_panel

@@ -3,7 +3,7 @@
 import math
 
 from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, QSize, Qt, pyqtSignal
-from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPixmap
+from qgis.PyQt.QtGui import QBrush, QColor, QFont, QFontMetrics, QIcon, QPainter, QPalette, QPixmap
 from qgis.PyQt.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QTableWidgetItem,
                                QToolButton, QVBoxLayout, QWidget)
 
@@ -54,6 +54,12 @@ class _IntervalTable(MorphologyTable):
 
     def __init__(self, parent):
         super().__init__(0, 3, parent, copyable=True, compact_rows=True)
+        palette = self.palette()
+        for role, color in ((QPalette.Base, '#ffffff'), (QPalette.AlternateBase, '#f4f8fa'),
+                            (QPalette.Text, '#17202a'), (QPalette.Highlight, '#bfe3f7'),
+                            (QPalette.HighlightedText, '#17202a')):
+            palette.setColor(role, QColor(color))
+        self.setPalette(palette)
         self.setMouseTracking(True)
         self.viewport().setMouseTracking(True)
         self.row_chosen.connect(self.interval_hovered.emit)
@@ -100,6 +106,17 @@ class _DistributionPlot(QWidget):
             return None
         return min(count - 1, int((position.x() - chart.left()) * count / chart.width()))
 
+    def _bar_rect(self, chart, index, maximum):
+        step = chart.width() / len(self.owner.rows)
+        inset = min(3., step * .10)
+        height = self.owner.rows[index][4] * chart.height() / maximum
+        return QRectF(chart.left() + index * step + inset, chart.bottom() - height, step - 2 * inset, height)
+
+    def bar_contains(self, index, position):
+        maximum = _area_ticks(max(row[4] for row in self.owner.rows))[-1]
+        bar = self._bar_rect(self.chart_rect(), index, maximum)
+        return not bar.isEmpty() and bar.contains(position)
+
     def mouseMoveEvent(self, event):
         index = self._index_at(QPointF(event.pos()))
         if index is None:
@@ -113,7 +130,8 @@ class _DistributionPlot(QWidget):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
-            self.owner._hover_interval(self._index_at(QPointF(event.pos())))
+            position = QPointF(event.pos())
+            self.owner._click_interval(self._index_at(position), position)
         super().mousePressEvent(event)
 
     def leaveEvent(self, event):
@@ -166,8 +184,7 @@ class _DistributionPlot(QWidget):
             painter.drawText(QRectF(18, ordinate - 8, chart.left() - 23, 16),
                              Qt.AlignRight | Qt.AlignVCenter, format_decimal(value))
         for index, (_, _, _, _, percent) in enumerate(rows):
-            inset = min(3., step_x * .10)
-            bar = QRectF(x(index) + inset, y(percent), step_x - 2 * inset, chart.bottom() - y(percent))
+            bar = self._bar_rect(chart, index, ticks[-1])
             painter.fillRect(bar, self.owner._colors[index])
             if index == self.owner.active_index and percent > 0:
                 painter.setPen(QColor('#253342'))
@@ -316,10 +333,10 @@ class BasinDistributionWidget(QWidget):
         if old == index:
             return
         self.active_index = index
-        for row, color in ((old, QColor()), (index, _ROW_HIGHLIGHT)):
+        for row, brush in ((old, None), (index, QBrush(_ROW_HIGHLIGHT))):
             if row is not None:
                 for column in range(self.table.columnCount()):
-                    self.table.item(row, column).setBackground(color)
+                    self.table.item(row, column).setData(Qt.BackgroundRole, brush)
         if index is not None and self.table.isVisible():
             self.table.scrollToItem(self.table.item(index, 0))
         self.plot.update()
@@ -329,6 +346,9 @@ class BasinDistributionWidget(QWidget):
             self._hover_index = index
             self.set_active_index(index)
             self.interval_hovered.emit(self.active_index)
+
+    def _click_interval(self, index, _position):
+        self._hover_interval(index)
 
     def export_dataset(self):
         if not self.rows:

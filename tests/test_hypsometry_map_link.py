@@ -23,7 +23,7 @@ from caumax_consulta.course_terrain import PROFILE_HEIGHTS
 from caumax_consulta.crop_edit import CropEditTask
 from caumax_consulta.delineation_cleanup import register_overlay
 from caumax_consulta.hypsometric_selection import AltitudeSelectionTask
-from caumax_consulta.hypsometry import curve_plot_point
+from caumax_consulta.hypsometry import _curve_detail_lines, curve_plot_point
 from caumax_consulta.po_clip import PoClipTask
 from caumax_consulta.soil_basin_controller import SoilClipTask
 from caumax_consulta.terrain import analyze_basin
@@ -111,7 +111,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
                 return
             QTest.qWait(25)
         self.fail('La actualización de la selección hipsométrica no terminó. '
-                  + widget.selection_label.text())
+                  + widget.canvas.toolTip())
 
     def assert_clean_map(self):
         labels = [item.text() for item in self.canvas.scene().items() if isinstance(item, QGraphicsSimpleTextItem)]
@@ -125,7 +125,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertIsNone(widget._selection_task)
         self.assertIsNone(widget._selection_layer)
         self.assertIsNone(widget._map_selection.marker)
-        self.assertFalse(widget.selection_label.isVisible())
+        self.assertIsNone(widget.selection_label)
         self.assert_clean_map()
 
     def assert_chart_details(self, widget, elevation, fraction):
@@ -355,7 +355,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertEqual(widget.selected_elevation_m(), elevation)
         self.assertIsNone(widget._selection_task)
         self.assertIsNotNone(profile._highlight)
-        self.assertTrue(widget.selection_label.isVisible())
+        self.assertIsNone(widget.selection_label)
         self.assertFalse(fixed.itemVisibilityChecked())
         before = preview.count
         self.mouse_move(widget.canvas, self.chart_position(widget, 65))
@@ -371,7 +371,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertIsNone(project.mapLayer(layer_id))
         self.assertTrue(fixed.itemVisibilityChecked())
         self.assertAlmostEqual(profile._selected_sample(profile.heights), elevation)
-        self.assertTrue(widget.selection_label.isVisible())
+        self.assertIsNone(widget.selection_label)
 
         self.map_move(500087.5, 4699937.5)
         self.wait_for(widget, lambda: preview.selection is not None and preview.selection[0] == 113.)
@@ -387,7 +387,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         QCoreApplication.sendEvent(self.canvas.viewport(), QEvent(QEvent.Leave))
         self.assertIsNone(preview.selection)
         self.assertTrue(fixed.itemVisibilityChecked())
-        self.assertTrue(widget.selection_label.isVisible())
+        self.assertIsNone(widget.selection_label)
         self.assertFalse(project.isDirty())
         self.assertEqual(self.canvas.extent(), bounds)
         self.assertIs(self.canvas.mapTool(), self.pan)
@@ -430,6 +430,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')
         dialog = self.fixture.dialogs[-1]
         profile = dialog.course_terrain_widget
+        self.wait_for(widget, lambda: profile._task is None and dialog._outlet_hypsometry_task is None)
         reading = dialog.hypsometry_interpretation.answer.text()
         self.assertFalse(widget.is_dimensionless())
         self.assertIn('Curva adimensional', reading)
@@ -453,16 +454,18 @@ class HypsometryMapLinkTests(unittest.TestCase):
             self.assertLess(profile._marker.center().distance(endpoint), 1e-6)
             self.assertAlmostEqual(profile._selected_sample(profile.heights), elevation)
             self.assertIsNone(widget._map_selection.marker)
-            raster = gdal.Open(widget._selection_path)
-            count = np.count_nonzero(raster.ReadAsArray() == 1)
-            raster = None
             percent = f'{100 * curve["fraction"][index]:.2f}'.replace('.', ',')
-            cells = f'{count:,}'.replace(',', '.')
+            area = f'{widget.plot_data()["area_km2"] * curve["fraction"][index]:.3f}'.replace('.', ',')
             station = f'{distance:.3f}'.replace('.', ',')
-            expected = f'%Área por encima {percent}% · Celdas {cells} · Abscisado {station} km.'
-            self.assertEqual(widget.selection_label.text(), expected)
+            altitude = f'{elevation:.2f}'.replace('.', ',')
+            expected = (f'Altitud {altitude} m', f'Área por encima {area} km² ({percent} %)',
+                        f'Abscisado {station} km')
+            self.assertIsNone(widget.selection_label)
+            self.assertEqual(_curve_detail_lines(widget.plot_data(), *widget._selected_elevation_fraction(),
+                                                widget._course_station), expected)
             widget.set_dimensionless(True)
-            self.assertEqual(widget.selection_label.text(), expected)
+            self.assertEqual(_curve_detail_lines(widget.plot_data(), *widget._selected_elevation_fraction(),
+                                                widget._course_station), expected)
             self.assertEqual(dialog.hypsometry_interpretation.answer.text(), reading)
             QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, index))
             self.assert_hypsometry_idle(widget)
@@ -474,14 +477,15 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.wait_for(widget, lambda: widget._selection_layer is not None)
         self.assertIsNone(profile.selected)
         self.assertIsNone(profile._highlight)
-        self.assertTrue(widget.selection_label.text().endswith('Abscisado —.'))
+        self.assertEqual(_curve_detail_lines(widget.plot_data(), *widget._selected_elevation_fraction(),
+                                            widget._course_station)[-1], 'Abscisado —')
         QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 0))
         QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
         self.assertIsNotNone(profile._highlight)
         QTest.mouseDClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
         self.assertIsNone(profile._highlight)
         self.assertIsNone(profile._marker)
-        self.assertFalse(widget.selection_label.isVisible())
+        self.assertIsNone(widget.selection_label)
 
     def test_free_basin_chart_links_a_recovered_legacy_course(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')
@@ -492,7 +496,70 @@ class HypsometryMapLinkTests(unittest.TestCase):
         QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 70))
         self.wait_for(widget, lambda: profile._highlight is not None and widget._selection_layer is not None)
         self.assertIsNone(widget._map_selection.marker)
-        self.assertTrue(widget.selection_label.text().endswith('0,023 km.'))
+        self.assertEqual(_curve_detail_lines(widget.plot_data(), *widget._selected_elevation_fraction(),
+                                            widget._course_station)[-1], 'Abscisado 0,023 km')
+
+    def test_histogram_marks_its_exact_color_band_without_clearing_the_curve_cota(self):
+        widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        widget.contour_interval.setValue(3.)
+        self.assertEqual(widget.distribution.amplitude_spin.value(), 3.)
+        widget.distribution.amplitude_spin.setValue(2.)
+        self.assertEqual(widget.contour_interval.value(), 2.)
+        self.wait_for(widget, lambda: len(widget._distribution_rows) == 3)
+        widget.distribution.table_button.click()
+        table = widget.distribution.table
+        self.assertTrue(table.isVisible())
+        self.assertEqual(table.item(0, 0).text(), '112–114')
+        plot = widget.distribution.plot
+        dialog = self.fixture.dialogs[-1]
+        dialog.body_scroll.ensureWidgetVisible(plot, 0, 0)
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
+        project = self.fixture.project
+        fixed_id = widget._selection_layer.id()
+        fixed = project.layerTreeRoot().findLayer(fixed_id)
+        canvas_state = self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()
+        preview = widget._band_hover
+
+        def position(index, inside_bar=False):
+            chart = plot.chart_rect()
+            x = chart.left() + (index + .5) * chart.width() / len(widget._distribution_rows)
+            y = chart.bottom() - 3 if inside_bar else chart.center().y()
+            return QPoint(round(x), round(y))
+
+        for index, interval, count in ((0, (112., 114., False), 5),
+                                       (1, (114., 116., False), 0),
+                                       (2, (116., 118., True), 3)):
+            self.mouse_move(plot, position(index))
+            self.wait_for(widget, lambda: preview.interval == interval and preview.count == count)
+            self.assertEqual(widget._display_interval(), interval)
+            self.assertTrue(fixed.isVisible())
+            layer = project.mapLayer(preview._layer_id)
+            image = layer.renderer().block(1, layer.extent(), layer.width(), layer.height()).image()
+            colored = [(image.pixelColor(x, y).name(), image.pixelColor(x, y).alpha())
+                       for y in range(image.height()) for x in range(image.width())
+                       if image.pixelColor(x, y).alpha() > 0]
+            self.assertEqual(colored, [(widget.distribution.color_for_index(index), 255)] * count)
+            layer_order = [node.layerId() for node in fixed.parent().findLayers()]
+            self.assertLess(layer_order.index(layer.id()), layer_order.index(fixed_id))
+        self.assertEqual(table.item(0, 0).background().style(), Qt.NoBrush)
+
+        QTest.mouseClick(plot, Qt.LeftButton, pos=position(2, inside_bar=True))
+        QCoreApplication.sendEvent(plot, QEvent(QEvent.Leave))
+        self.assertEqual(widget._display_interval(), (116., 118., True))
+        self.assertTrue(fixed.isVisible())
+        self.assertEqual(preview.count, 3)
+        widget.opacity_slider.setValue(65)
+        self.assertAlmostEqual(project.mapLayer(fixed_id).renderer().opacity(), .35)
+        self.assertEqual(project.mapLayer(preview._layer_id).renderer().opacity(), 1.)
+
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
+        self.assertIsNone(project.mapLayer(fixed_id))
+        self.assertEqual(widget._display_interval(), (116., 118., True))
+        QTest.mouseClick(plot, Qt.LeftButton, pos=position(2, inside_bar=True))
+        self.assertIsNone(widget._display_interval())
+        self.assertIsNone(preview._layer_id)
+        self.assertEqual((self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()), canvas_state)
 
     def test_free_basin_profile_hover_links_map_and_restores_fixed_selection(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')

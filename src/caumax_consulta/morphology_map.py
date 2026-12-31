@@ -15,12 +15,19 @@ from .morphology_buffer import buffer_bounds, visible_extent
 from .morphology_charts import (_draw_mask, _highlight_color, _raster, mapped_rect, map_key,
                                 map_key_rectangles, paint_layers)
 from .morphology_relief import DEFAULT_TILT, MAX_TILT, MIN_TILT, Perspective, camera_pose, image, shade
-from .morphology_raster_view import RASTER_MODE, RasterDrape, draw_raster_legend, raster_style_key
+from .morphology_raster_view import (RASTER_MODE, RasterDrape, draw_raster_legend, raster_style_key,
+                                     selection_mask)
 from .pfafstetter import MODE
 
 
 _REMOTE = frozenset(key for _, key in BACKGROUND_OPTIONS)
 PROFILE_MODE = 'Perfil longitudinal'
+
+
+def _hypsometry_mask(values, preview):
+    if isinstance(preview, tuple):
+        return selection_mask(values, preview)
+    return values <= preview
 
 
 def satellite():
@@ -647,7 +654,7 @@ class BasinMap(QWidget):
             left, top, width, height = self.mesh.clip
             rows, cols = self.mesh.dest
             pixels = np.zeros((height, width), np.uint8)
-            pixels[rows - top, cols - left] = projection[1] <= elevation
+            pixels[rows - top, cols - left] = _hypsometry_mask(projection[1], elevation)
             self._hypsometry_image = key, _raster(pixels, [QColor(self.dialog.highlight_color)])
         return self._hypsometry_image[1]
 
@@ -800,7 +807,7 @@ class BasinMap(QWidget):
                              profile=profile.relief_routes() if profile is not None else None,
                              show_classes=not raster_mode)
                 if elevation is not None and d.highlight_opacity > 0:
-                    mask = (data.distributions[0].image > 0) & (data.elevations <= elevation)
+                    mask = (data.distributions[0].image > 0) & _hypsometry_mask(data.elevations, elevation)
                     color = _highlight_color(d.highlight_opacity, d.highlight_color)
                     _draw_mask(p, place(data.extent), mask, color)
                 if raster_selection is not None and d.highlight_opacity > 0:

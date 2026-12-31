@@ -266,7 +266,8 @@ def _curve_xy(data, chart, x, y):
                    (y - ymin) / (ymax - ymin) * chart.height())
 
 
-def paint_hypsometric_curve(painter, bounds, data, font_family=None, *, compact=False, index_rect=None):
+def paint_hypsometric_curve(painter, bounds, data, font_family=None, *, compact=False, index_rect=None,
+                            interval=None, interval_color=None):
     """Paint the same scientific axes for the on-screen widget and PNG export."""
     bounds = QRectF(bounds)
     painter.save()
@@ -302,6 +303,22 @@ def paint_hypsometric_curve(painter, bounds, data, font_family=None, *, compact=
     def point(x, y):
         return QPointF(chart.left() + (x - xmin) / (xmax - xmin) * chart.width(),
                        chart.bottom() - (y - ymin) / (ymax - ymin) * chart.height())
+
+    band = None
+    color = QColor(interval_color or '#F3B538')
+    if interval is not None:
+        lower, upper, _ = interval
+        if data['dimensionless']:
+            base = data['zmin_m']
+            relief = data['zmax_m'] - base
+            lower, upper = (lower - base) / relief, (upper - base) / relief
+        lower, upper = max(ymin, lower), min(ymax, upper)
+        if lower < upper:
+            top, bottom = point(xmin, upper).y(), point(xmin, lower).y()
+            band = QRectF(chart.left(), top, chart.width(), bottom - top)
+            fill = QColor(color)
+            fill.setAlpha(55)
+            painter.fillRect(band, fill)
 
     ticks = data['x_ticks']
     labels = _abscissa_labels(data)
@@ -347,6 +364,10 @@ def paint_hypsometric_curve(painter, bounds, data, font_family=None, *, compact=
         path.lineTo(point(x*data['x_scale'], y))
     painter.setPen(QPen(QColor('#1383b5'), max(2.0, pixels / 6)))
     painter.drawPath(path)
+    if band is not None:
+        painter.setClipRect(band)
+        painter.setPen(QPen(color, max(2.5, pixels / 4)))
+        painter.drawPath(path)
     painter.restore()
     painter.setPen(QColor('#203449'))
     painter.drawText(QRectF(chart.left(), chart.bottom() + pixels * 1.9,
@@ -361,7 +382,20 @@ def paint_hypsometric_curve(painter, bounds, data, font_family=None, *, compact=
     painter.restore()
 
 
-def _paint_curve_selection(painter, bounds, data, selection, *, compact=False, avoid=None):
+def _curve_detail_lines(data, elevation, fraction, station):
+    if data['free_basin']:
+        area = format_decimal(fraction * data['area_km2'], '.3f')
+        percent = format_decimal(fraction * 100., '.2f')
+        distance = '—' if station is None else format_decimal(station, '.3f') + ' km'
+        return (f'Altitud {format_decimal(elevation, ".2f")} m',
+                f'Área por encima {area} km² ({percent} %)',
+                f'Abscisado {distance}')
+    area = fraction if data['dimensionless'] else fraction * data['area_km2']
+    unit = ' (a/A)' if data['dimensionless'] else ' km²'
+    return (f'Altitud: {elevation:.2f} m · Área: {area:.3f}'.replace('.', ',') + unit,)
+
+
+def _paint_curve_selection(painter, bounds, data, selection, *, station=None, compact=False, avoid=None):
     if not data['available'] or selection is None:
         return
     chart = curve_chart_rect(bounds, compact=compact, data=data, font_family=painter.font().family())
@@ -381,24 +415,27 @@ def _paint_curve_selection(painter, bounds, data, selection, *, compact=False, a
     painter.setPen(QPen(QColor('#C15E12'), 2))
     painter.setBrush(QColor(HYPSOMETRY_HIGHLIGHT_COLOR if data['free_basin'] else '#FDA23A'))
     painter.drawEllipse(point, 5, 5)
-    unit = ' (a/A)' if data['dimensionless'] else ' km²'
-    label = f'Altitud: {elevation:.2f} m · Área: {area:.3f}'.replace('.', ',') + unit
+    lines = _curve_detail_lines(data, elevation, fraction, station)
     metrics = painter.fontMetrics()
-    width = min(chart.width() - 8, metrics.horizontalAdvance(label) + 18)
-    height = metrics.lineSpacing() + 10
+    line_height = metrics.lineSpacing()
+    width = min(chart.width() - 8, max(map(metrics.horizontalAdvance, lines)) + 18)
+    height = len(lines) * line_height + 10
     x = min(chart.right() - width - 3, max(chart.left() + 3, point.x() + 10))
     y = max(chart.top() + 3, min(chart.bottom() - height - 3, point.y() - height - 10))
     if avoid is not None and QRectF(x, y, width, height).intersects(avoid.adjusted(-3, -3, 3, 3)):
-        y = avoid.bottom() + 4
+        y = min(chart.bottom() - height - 3, avoid.bottom() + 4)
     painter.setPen(QPen(QColor('#C15E12'), 1))
     painter.setBrush(QColor('white'))
     painter.drawRoundedRect(QRectF(x, y, width, height), 4, 4)
     painter.setPen(QColor('#203449'))
-    painter.drawText(QRectF(x + 7, y + 4, width - 14, height - 8), Qt.AlignLeft | Qt.AlignVCenter, label)
+    for line_index, line in enumerate(lines):
+        painter.drawText(QRectF(x + 7, y + 5 + line_index * line_height, width - 14, line_height),
+                         Qt.AlignLeft | Qt.AlignVCenter, line)
     painter.restore()
 
 
-def _curve_image(data, width, height, font_family=None, *, scale=1, selection=None):
+def _curve_image(data, width, height, font_family=None, *, scale=1, selection=None, station=None,
+                 interval=None, interval_color=None):
     image = QImage(int(width * scale), int(height * scale), QImage.Format_RGB32)
     image.fill(QColor('white'))
     painter = QPainter(image)
@@ -407,8 +444,9 @@ def _curve_image(data, width, height, font_family=None, *, scale=1, selection=No
         if font_family:
             painter.setFont(QFont(font_family))
         bounds = QRectF(0, 0, width, height)
-        paint_hypsometric_curve(painter, bounds, data, font_family)
-        _paint_curve_selection(painter, bounds, data, selection)
+        paint_hypsometric_curve(painter, bounds, data, font_family, interval=interval,
+                                interval_color=interval_color)
+        _paint_curve_selection(painter, bounds, data, selection, station=station)
     finally:
         painter.end()
     return image
@@ -477,12 +515,14 @@ class _CurveCanvas(QWidget):
             position = first_control.mapTo(self, first_control.rect().topLeft())
             index_rect = QRectF(5, position.y(), max(0, position.x() - 10), first_control.height())
         painter.fillRect(self.rect(), QColor('white'))
-        paint_hypsometric_curve(painter, bounds, data, compact=self.compact, index_rect=index_rect)
+        interval = self.owner._display_interval()
+        paint_hypsometric_curve(painter, bounds, data, compact=self.compact, index_rect=index_rect,
+                                interval=interval, interval_color=self.owner._interval_color())
         hover = self.owner._hover
-        selection = hover.selection if hover is not None and hover.selection is not None else (
-            self.owner._selected_elevation_fraction())
+        selection, station = ((hover.selection, hover.station) if hover is not None and hover.selection is not None
+                              else (self.owner._selected_elevation_fraction(), self.owner._course_station))
         avoid = QRectF(self.owner._chart_button.geometry()) if self.owner._free_basin else None
-        _paint_curve_selection(painter, bounds, data, selection, compact=self.compact, avoid=avoid)
+        _paint_curve_selection(painter, bounds, data, selection, station=station, compact=self.compact, avoid=avoid)
         painter.end()
 
     def mouseMoveEvent(self, event):
@@ -535,7 +575,7 @@ class _CurveCanvas(QWidget):
         # The first click can resize the plot when the status label appears.
         # Accept the whole canvas, including both endpoints and the hit margin.
         if event.button() == Qt.LeftButton and self.rect().contains(event.pos()):
-            self.owner.clear_selection()
+            self.owner.clear_point_selection()
             self.owner.selection_reset_requested.emit()
             event.accept()
         else:
@@ -600,10 +640,10 @@ class HypsometricWidget(QWidget):
         super().__init__(parent)
         self._free_basin = free_basin
         self._hover = None
+        self._band_hover = None
         self._course_profile = course_profile
         self._selection_from_curve = False
         self._course_station = None
-        self._highlighted_cells = None
         if course_profile is not None:
             course_profile.recovered.connect(self.sync_course_selection)
         self.analysis = None
@@ -615,6 +655,7 @@ class HypsometricWidget(QWidget):
         self._distribution_task = None
         self._distribution_key = None
         self._distribution_rows = ()
+        self._interval_hovered = self._interval_pinned = None
         self.distribution = None
         self._selection_generation = 0
         self._selection_task = None
@@ -702,9 +743,11 @@ class HypsometricWidget(QWidget):
         self.status_label = QLabel(self)
         self.hi_label.hide()
         self.status_label.hide()
-        self.selection_label = QLabel('', self)
-        self.selection_label.setWordWrap(True)
-        self.selection_label.hide()
+        self.selection_label = None
+        if not free_basin:
+            self.selection_label = QLabel('', self)
+            self.selection_label.setWordWrap(True)
+            self.selection_label.hide()
         self.contour_status = QLabel('', self)
         self.contour_status.setWordWrap(True)
         self.contour_status.hide()
@@ -731,15 +774,21 @@ class HypsometricWidget(QWidget):
             self.export = ChartExport(self.canvas, self._export_dataset, 'Curva hipsométrica', controls)
             self._chart_button = self.export.button
             layout.addWidget(self.export)
-        layout.addWidget(self.selection_label)
+        if self.selection_label is not None:
+            layout.addWidget(self.selection_label)
         layout.addWidget(self.contour_status)
         if free_basin:
             from .hypsometry_distribution_widget import HypsometryDistributionWidget
             from .hypsometry_hover import HypsometryHover
             self._hover = HypsometryHover(self)
+            self._band_hover = HypsometryHover(self)
             self.distribution = HypsometryDistributionWidget(self)
             self.distribution.interval_hovered.connect(self._hover_interval)
-            layout.addWidget(self.distribution)
+            self.distribution.interval_clicked.connect(self._pin_interval)
+            self.distribution.amplitude_changed.connect(self.contour_interval.setValue)
+            self.distribution.set_amplitude(self.contour_interval.value())
+            self.distribution.set_amplitude_enabled(False)
+            layout.insertWidget(0, self.distribution)
             self._chart_actions = ChartContextMenu(
                 self.canvas, 'Curva hipsométrica', workbook=self._workbook_export,
                 available=lambda: self._workbook_sheets() is not None,
@@ -775,14 +824,18 @@ class HypsometricWidget(QWidget):
 
     def set_analysis(self, analysis):
         if analysis is not self.analysis:
+            self._clear_intervals()
+            if self._band_hover is not None:
+                self._band_hover.reset()
             if self._hover is not None:
                 self._hover.reset()
             self._cancel_selection()
             self.analysis = analysis
             self._update_contour_context()
             self._set_elevation_selection(None)
-            self.selection_label.clear()
-            self.selection_label.hide()
+            if self.selection_label is not None:
+                self.selection_label.clear()
+                self.selection_label.hide()
         self._refresh()
 
     def bind_qgis_map(self, iface, dem_path, d8_path=''):
@@ -823,10 +876,13 @@ class HypsometricWidget(QWidget):
             value = initial_interval(*self._contour_range())
             with QSignalBlocker(self.contour_interval):
                 self.contour_interval.setValue(value)
+            self.distribution.set_amplitude(value)
             self.contour_interval.setSingleStep(.1 if value < 1 else 1.)
 
     def _change_contour_interval(self, value):
         self._automatic_interval = False
+        if self.distribution is not None:
+            self.distribution.set_amplitude(value)
         self.contour_interval.setSingleStep(.1 if value < 1 else 1.)
         self.contour_interval.updateGeometry()
         self.canvas.fit_controls()
@@ -847,10 +903,12 @@ class HypsometricWidget(QWidget):
         floor = data.get('zmin_m') if data['outlet_reference'] else None
         ready = bool(self._iface is not None and analysis is not None and data['available']
                      and self._dem_path and self._d8_path and getattr(analysis, 'geometry_wkb', None))
+        self.distribution.set_amplitude_enabled(ready)
         key = (id(analysis), self._dem_path, self._d8_path, self.contour_interval.value(), floor) if ready else None
         if key == self._distribution_key:
             return
         self._cancel_distribution()
+        self._clear_intervals()
         self._distribution_key = key
         self._distribution_rows = ()
         self.distribution.set_distribution(())
@@ -885,16 +943,52 @@ class HypsometricWidget(QWidget):
             finish(RuntimeError('No se pudo calcular la distribución hipsométrica.'))
 
     def _hover_interval(self, index):
-        if self._hover is None:
+        self._interval_hovered = index
+        self._update_interval()
+
+    def _pin_interval(self, index):
+        if not 0 <= index < len(self._distribution_rows):
             return
-        if index is None:
-            self._hover.clear('histogram')
-        elif 0 <= index < len(self._distribution_rows):
+        self._interval_pinned = None if index == self._interval_pinned else index
+        self._update_interval()
+
+    def _interval_index(self):
+        return self._interval_hovered if self._interval_hovered is not None else self._interval_pinned
+
+    def _interval_color(self):
+        return self.distribution.color_for_index(self._interval_index()) if self.distribution is not None else None
+
+    def _display_interval(self):
+        index = self._interval_index()
+        if index is not None and 0 <= index < len(self._distribution_rows):
             lower, upper, _, _ = self._distribution_rows[index]
-            self._hover.schedule('histogram', .5 * (lower + upper))
+            return lower, upper, index == len(self._distribution_rows) - 1
+        return None
+
+    def _update_interval(self):
+        interval = self._display_interval()
+        if interval is None:
+            self._band_hover.clear('histogram')
+        else:
+            self._band_hover.schedule_interval(*interval, color=self._interval_color())
+        self._refresh_hover_display()
+
+    def _clear_intervals(self):
+        self._interval_hovered = self._interval_pinned = None
+        if self._band_hover is not None:
+            self._band_hover.clear('histogram')
 
     def _sync_distribution_highlight(self):
         if self.distribution is None:
+            return
+        interval = self._display_interval()
+        if interval is not None:
+            self.distribution.set_active_index(self._interval_index())
+            lower, upper, include_upper = interval
+            floor = self._distribution_key[-1] if self._distribution_key is not None else None
+            if floor is not None and lower <= floor and (floor < upper or (include_upper and floor == upper)):
+                lower = -math.inf
+            self.preview_elevation_changed.emit((lower, upper, include_upper))
             return
         selection = self._hover.selection if self._hover and self._hover.selection is not None else (
             self._selected_elevation_fraction())
@@ -943,6 +1037,11 @@ class HypsometricWidget(QWidget):
     def _add_map_overlay(self, layer, *, below_layer_id=None):
         with preserve_view(self._iface):
             return self._publish_map_overlay(layer, below_layer_id)
+
+    def _point_overlay_anchor(self):
+        if self._band_hover is not None and self._band_hover._layer_id:
+            return self._band_hover._layer_id
+        return self._contour_layer_id
 
     def _publish_map_overlay(self, layer, below_layer_id):
         from qgis.core import QgsProject
@@ -1094,7 +1193,7 @@ class HypsometricWidget(QWidget):
                 Worksheet('Adimensional', *self._curve_dataset(relative)))
 
     def _chart_extra_actions(self, menu):
-        self._hover.clear()
+        self._hover.clear('curve')
         menu.addAction('Tabla de resultados', self._show_chart_results).setEnabled(
             curve_plot_data(self.analysis, free_basin=self._free_basin)['available'])
 
@@ -1122,7 +1221,9 @@ class HypsometricWidget(QWidget):
         bounds = self.canvas.plot_bounds()
         height = max(360, min(720, round(800 * bounds.height() / max(1, bounds.width()))))
         image = _curve_image(data, 800, height, self.canvas.font().family(), scale=3,
-                             selection=self._selected_elevation_fraction())
+                             selection=self._selected_elevation_fraction(),
+                             station=self._course_station, interval=self._display_interval(),
+                             interval_color=self._interval_color())
         image.setDotsPerMeterX(11811)
         image.setDotsPerMeterY(11811)
         return image
@@ -1174,6 +1275,12 @@ class HypsometricWidget(QWidget):
         self.select_quantile(selected_index)
 
     def clear_selection(self):
+        self._clear_intervals()
+        if self._band_hover is not None:
+            self._band_hover.reset()
+        self.clear_point_selection()
+
+    def clear_point_selection(self):
         if self._hover is not None:
             self._hover.reset()
         self._cancel_selection()
@@ -1181,9 +1288,12 @@ class HypsometricWidget(QWidget):
         if canvas is not None and not sip.isdeleted(canvas):
             canvas.refresh()
         self._set_elevation_selection(None)
-        self.selection_label.clear()
-        self.selection_label.setToolTip('')
-        self.selection_label.hide()
+        if self.selection_label is not None:
+            self.selection_label.clear()
+            self.selection_label.setToolTip('')
+            self.selection_label.hide()
+        self.canvas.setToolTip('')
+        self._sync_distribution_highlight()
         self.canvas.update()
 
     def sync_course_selection(self):
@@ -1198,10 +1308,10 @@ class HypsometricWidget(QWidget):
         self._course_station = profile.station_at_elevation(elevation, select=self._selection_from_curve)
         if self._selection_from_curve and self._course_station is not None:
             self._map_selection.clear()
-        self.selection_label.setText(self._selection_summary())
+        self.canvas.update()
 
-    def _selection_summary(self, preview=None):
-        selection = preview.selection if preview is not None else self._selected_elevation_fraction()
+    def _selection_summary(self):
+        selection = self._selected_elevation_fraction()
         data = self.plot_data()
         if selection is None or not data['available']:
             return ''
@@ -1210,39 +1320,25 @@ class HypsometricWidget(QWidget):
         total = _finite((getattr(self.analysis, 'values', {}) or {}).get('area_km2'))
         if total is None or total <= 0:
             total = data['area_km2']
-        if self._free_basin:
-            percent = format_decimal(100 * area / total, '.2f')
-            count = preview.count if preview is not None else self._highlighted_cells
-            pending = preview.preparing if preview is not None else self._selection_task is not None
-            cells = '…' if pending else '—'
-            if count is not None:
-                cells = f'{count:,}'.replace(',', '.')
-            distance = preview.station if preview is not None else self._course_station
-            station = '—' if distance is None else format_decimal(distance, '.3f') + ' km'
-            return f'%Área por encima {percent}% · Celdas {cells} · Abscisado {station}.'
         relative = f' · {fraction:.3f} (a/A)' if data['dimensionless'] else ''
         return (f'Altitud: {elevation:.2f} m · Área sobre la cota: {area:.3f} km²'
                 f' · {100 * area / total:.2f} % de la cuenca{relative}').replace('.', ',') + '.'
 
     def _refresh_hover_display(self):
-        preview = self._hover if self._hover.selection is not None else None
-        summary = self._selection_summary(preview)
-        self.selection_label.setText(summary)
-        self.selection_label.setVisible(bool(summary))
         self.canvas.update()
         self._sync_distribution_highlight()
 
     def _selection_feedback(self, detail):
         if self._free_basin:
             self._refresh_hover_display()
-            self.selection_label.setToolTip(detail)
+            self.canvas.setToolTip(detail)
         else:
             self.selection_label.setText(f'{self._selection_summary()} {detail}')
 
     def _select_from_curve(self, index):
         if self._hover is not None:
             if self._hover.active:
-                self.clear_selection()
+                self.clear_point_selection()
                 self.selection_reset_requested.emit()
                 return
             self._hover.active = True
@@ -1304,7 +1400,8 @@ class HypsometricWidget(QWidget):
         if map_point is not None:
             self._map_selection.set_point(map_point, self.analysis.crs_wkt)
         self.canvas.update()
-        self.selection_label.show()
+        if self.selection_label is not None:
+            self.selection_label.show()
         if self._iface is None or not self._dem_path or not Path(self._dem_path).is_file():
             self._selection_feedback('MDT no disponible para señalar celdas.')
             return
@@ -1345,7 +1442,6 @@ class HypsometricWidget(QWidget):
                 Path(path).unlink(missing_ok=True)
             except OSError:
                 pass
-            self._highlighted_cells = 0
             self._selection_feedback('No hay celdas bajo esta cota.')
             return
         try:
@@ -1360,7 +1456,7 @@ class HypsometricWidget(QWidget):
                         1, QColor(HYPSOMETRY_HIGHLIGHT_COLOR), 'Celdas bajo la altitud seleccionada')]))
             qlayer.renderer().setOpacity(1.0 - self.opacity_slider.value() / 100.0)
             qlayer.setCustomProperty(HYPSOMETRIC_SELECTION_OWNER, 'true')
-            if not self._add_map_overlay(qlayer, below_layer_id=self._contour_layer_id):
+            if not self._add_map_overlay(qlayer, below_layer_id=self._point_overlay_anchor()):
                 raise ValueError('QGIS no ha podido mostrar las celdas resaltadas en el mapa.')
             # Project insertion emits synchronous signals. A reset or a new
             # selection during those signals must win over the old callback.
@@ -1370,7 +1466,6 @@ class HypsometricWidget(QWidget):
                 return
             self._selection_layer = qlayer
             self._selection_path = path
-            self._highlighted_cells = count
             if self._hover is not None:
                 self._hover.hide_fixed_layer()
             self._selection_feedback(f'{count} celdas resaltadas en QGIS.')
@@ -1429,29 +1524,41 @@ class HypsometricWidget(QWidget):
             self._course_profile.clear_selection()
         self._selection_from_curve = False
         self._course_station = None
-        self._highlighted_cells = None
 
     def _refresh(self, *unused):
         data = self.plot_data()
         if self._free_basin:
-            self._hover.clear()
+            self._hover.clear('curve')
+            self._hover.clear('map')
             self.canvas.place_chart_button()
         else:
             self.export.set_available(data['available'])
         self.hi_label.setText(_title(data['hi'], data['approximate']))
         self.status_label.setText('' if data['available'] else data['reason'])
-        if self._selected_index is not None:
+        if self.selection_label is not None and self._selected_index is not None:
             self.selection_label.setText(self._selection_summary())
         self.canvas.update()
 
     def hideEvent(self, event):
         if self._hover is not None:
+            self._interval_hovered = None
             self._hover.clear()
+            self._band_hover.clear()
         super().hideEvent(event)
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._interval_pinned is not None:
+            self._update_interval()
+
     def changeEvent(self, event):
-        if event.type() == QEvent.EnabledChange and self._hover is not None and not self.isEnabled():
-            self._hover.clear()
+        if event.type() == QEvent.EnabledChange and self._hover is not None:
+            if not self.isEnabled():
+                self._interval_hovered = None
+                self._hover.clear()
+                self._band_hover.clear()
+            elif self._interval_pinned is not None:
+                self._update_interval()
         super().changeEvent(event)
 
     def closeEvent(self, event):
@@ -1460,6 +1567,9 @@ class HypsometricWidget(QWidget):
 
     def dispose(self, *, preserve_generated_files=False):
         self._cancel_distribution()
+        self._clear_intervals()
+        if self._band_hover is not None:
+            self._band_hover.reset()
         if self._hover is not None:
             self._hover.reset()
         self._cancel_selection(preserve_generated_files=preserve_generated_files)
