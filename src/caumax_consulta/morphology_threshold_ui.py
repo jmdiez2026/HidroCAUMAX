@@ -179,8 +179,10 @@ class MorphologyThreshold(QWidget):
         self._repaint()
 
     def _show_summary(self):
-        # The map-only entry keeps progress and errors, then shows just the highlight.
-        self.summary.setVisible(self.active and (not self.dialog._map_only or self.overlay is None))
+        d = self.dialog
+        # Keep the threshold readout beside the relief in the hypsometry view.
+        show_result = not d._map_only or d.linked_chart_mode == 'Hipsometría'
+        self.summary.setVisible(self.active and (show_result or self.overlay is None))
 
     def _repaint(self):
         d = self.dialog

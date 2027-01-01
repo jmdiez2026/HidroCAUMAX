@@ -89,6 +89,8 @@ class QgisChartViewerLinkTests(unittest.TestCase):
     def test_hypsometric_curve_selects_the_cota_and_ignores_nodata(self):
         widget = self.hypsometry
         viewer = self.open_from_chart(widget.view_3d_button, 'Hipsometría')
+        self.assertFalse(viewer.chart.isVisible())
+        self.assertFalse(viewer.results_pane.isVisible())
         viewer.view.setCurrentIndex(viewer.view.findData('2d'))
         viewer.highlight_transparency.setValue(35)
         preview = viewer.map.grab().toImage()
@@ -116,6 +118,14 @@ class QgisChartViewerLinkTests(unittest.TestCase):
         self.assertIsNone(widget._interval_pinned)
         self.assertEqual(self.canvas_view(), self.original_view)
 
+        data = widget.plot_data()
+        index = min(range(len(data['elevations'])), key=lambda i: abs(data['elevations'][i] - 115.))
+        self.basin.mouse_move(widget.canvas, self.basin.chart_position(widget, index))
+        self.basin.wait_for(widget, lambda: widget.viewer_curve_elevation() != 113.)
+        self.assertEqual(viewer.chart_highlight()[0], widget.viewer_curve_elevation())
+        QCoreApplication.sendEvent(widget.canvas, QEvent(QEvent.Leave))
+        self.basin.wait_for(widget, lambda: viewer.chart_highlight()[0] == 113.)
+
         other_tool = QgsMapToolEmitPoint(self.canvas)
         self.canvas.setMapTool(other_tool)
         self.basin.map_move(*upper)
@@ -136,6 +146,16 @@ class QgisChartViewerLinkTests(unittest.TestCase):
         self.assertIs(self.canvas.mapTool(), self.basin.pan)
         self.basin.map_move(*upper)
         self.basin.wait_for(widget, lambda: widget.viewer_curve_elevation() == 116.)
+
+        threshold = viewer.threshold_filter
+        threshold.check.click()
+        threshold.spin.setValue(113.)
+        self.basin.wait_for(widget, lambda: threshold.overlay is not None and threshold.overlay.value == 113.)
+        self.assertTrue(threshold.summary.isVisible())
+        for value in ('≥ 113 m', '0,25 ha', '50 %'):
+            self.assertIn(value, threshold.summary.text())
+        self.assertFalse(viewer.chart.isVisible())
+        self.assertFalse(viewer.results_pane.isVisible())
 
     def test_longitudinal_profile_interpolates_the_qgis_position_in_both_tables(self):
         profile = self.dialog.course_terrain_widget

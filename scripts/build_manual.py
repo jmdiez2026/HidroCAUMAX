@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.386'
+REVISION = '1.0.387'
 REVIEW_DATE = '01/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -292,7 +292,7 @@ CHAPTERS = [
    ('Tabla hipsometría', 'Abre la tabla con el botón compacto para copiar clases y áreas en km² y %. Los extremos se muestran con un decimal y los límites interiores como enteros. Las áreas se centran. La tabla desplegada tiene una altura máxima de 189 px.'),
    ('Seleccionar una franja', 'Pasa el puntero por una barra o una fila para señalar su franja exacta en la curva y en QGIS. El mapa usa el color de la barra. Un clic fija el intervalo y otro clic en la misma barra lo libera. La selección de la franja y la mancha amarilla de la curva son independientes.'),
    ('Curva Hipsométrica', 'La curva relaciona la cota con el área acumulada por encima. Pulsa una cota para ver altitud, área por encima y abscisado. Debajo, <b>Interpretación IA</b> resume las cotas, los percentiles, el índice y la forma de la cuenca.'),
-   ('Accesos 3D', 'El <b>Visor 3D</b> de <b>Altimetría</b> usa la amplitud y la rampa del histograma. El de la curva señala en amarillo la superficie bajo la cota. Con <b>Desplazar mapa</b> en QGIS, pasa el puntero o haz clic en la cuenca para previsualizar o fijar la misma selección en QGIS, el visor y el gráfico. <b>Seleccionar en QGIS</b> pausa o reanuda el enlace.'),
+   ('Accesos 3D', 'Desde <b>Altimetría</b> o <b>Curva Hipsométrica</b>, el visor dedica toda la zona de resultados al mapa y ofrece controles 2D/3D. El histograma conserva su rampa y la curva resalta el terreno bajo la cota. Usa <b>Desplazar mapa</b> en QGIS para previsualizar o fijar la misma selección en las tres vistas. <b>Seleccionar en QGIS</b> pausa el enlace.'),
    ('Exportar las gráficas', 'Haz clic con el botón derecho sobre el histograma para acceder a <b>Exportar XLS</b>. En la curva, el menú contextual permite guardar, copiar, exportar o ampliar. <b>Tabla de resultados</b> muestra las dos escalas y permite copiar las columnas. <b>Exportar XLS</b> guarda las hojas Absoluta y Adimensional con sus gráficas vinculadas.'),
  ]),
  ('Perfil longitudinal y selecciones en el mapa', [
@@ -675,7 +675,7 @@ GUIDES = {
         ('Leer la distribución de alturas',
          'En <b>Altimetría</b>, recorre una barra del histograma para localizar esa franja. En la curva, el eje horizontal indica la superficie por encima de cada cota.',
         [('hipsometria-resaltado-vinculado', 'Pulsa la curva para leer la cota, el área por encima y el abscisado. El visor y QGIS señalan en amarillo el terreno hasta esa cota. La franja del histograma conserva su propio color y selección.'),
-          ('hipsometria-vista-3d', 'Abre <b>Visor 3D</b> desde la curva. Con <b>Desplazar mapa</b> en QGIS, señala una cota de la cuenca y pulsa para fijarla también en la curva y el visor.')],
+          ('hipsometria-vista-3d', 'El <b>Visor 3D</b> de la curva abre el relieve a ancho completo. En Basturs, <b>Umbral ≥ 903,784 m</b> resalta 155,435 ha, el 50 % de la superficie válida.')],
          'La forma convexa de meseta apunta a una cuenca joven. La forma en S indica madurez. Una forma cóncava puede indicar transición con tendencia aluvial. En mallas grandes, la vista previa de la cota puede usar una malla reducida. La franja del histograma usa los píxeles nativos del MDT.'),
     ],
     'Perfil longitudinal y selecciones en el mapa': [

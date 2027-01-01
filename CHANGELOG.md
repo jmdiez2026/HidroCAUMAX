@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.387** abre el **Visor 3D** de la **Curva Hipsométrica** de **Cuenca delineado** con el mapa a ancho completo y sus controles. Se ocultan la gráfica inferior, la tabla, los estadísticos y la interpretación. La selección sigue enlazada con la curva y QGIS. El filtro **Umbral ≥** indica la superficie resaltada junto al mapa.
+
 - La revisión **1.0.386** enlaza el mapa de QGIS con **Altimetría**, **Curva Hipsométrica** o **Perfil longitudinal** al abrir el visor desde el gráfico. Con **Desplazar mapa**, el puntero previsualiza la selección y el clic la fija sin cambiar el encuadre. **Seleccionar en QGIS** permite pausar el enlace. Los botones de **Tabla hipsometría** y **Tabla perfil longitudinal** quedan al 90 % de su altura. El eje de altitud del perfil empieza en la cota del cierre y se elimina el rótulo repetido. La interpretación hipsométrica conserva los percentiles y omite la explicación de las cotas inferiores al cierre y de la amplitud entre P25 y P90.
 
 - La revisión **1.0.385** vincula en ambos sentidos **Altimetría**, **Curva Hipsométrica** y **Perfil longitudinal** con sus accesos al **Visor 3D** en **Cuenca delineado**. El puntero previsualiza la selección y el clic la fija en el gráfico, el relieve 2D o 3D y QGIS. Altimetría comparte amplitud y rampa de colores para la franja seleccionada. La curva señala en amarillo la superficie bajo la cota y el perfil localiza el abscisado en el cauce y en su tabla.

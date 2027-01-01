@@ -1092,7 +1092,7 @@ class MorphologyDialog(QDialog):
             self._start_free_map_link()
 
     def show_hypsometry(self):
-        self._show_chart_3d('Hipsometría', link_chart=True)
+        self._show_chart_3d('Hipsometría', map_only=True, link_chart=True)
 
     def show_altitude(self):
         self._show_chart_3d('Altitud', map_only=True, link_chart=True)
@@ -1551,7 +1551,7 @@ class MorphologyDialog(QDialog):
                 control.setVisible(not linked_chart)
             self.pick.setVisible(not linked_chart or self.qgis_chart_mode is not None)
         self._configure_chart_picker()
-        self.relative.setVisible(not self._map_only and mode == 'Hipsometría')
+        self.relative.setVisible(mode == 'Hipsometría' and (not self._map_only or chart_mode == mode))
         self.plot_metric.setVisible(not self._map_only and not linked_chart and mode != 'Hipsometría')
         data = self.data
         if data is None:
@@ -1647,7 +1647,7 @@ class MorphologyDialog(QDialog):
             self._rows(['Superficie superior (%)','Cota (m)'],
                 [(self._table_number(100*x,2),fmt(h,2))
                  for x,h in zip(curve.get('fraction',[]),curve.get('elevation_m',[]))])
-            self.legend.setText('Amarillo · Superficie bajo la cota. Pulsa en QGIS, el relieve o la curva para fijarla.'
+            self.legend.setText('Amarillo · Superficie bajo la cota. Fíjala en QGIS, el relieve o la curva de Análisis de cuenca.'
                                 if chart_mode else
                                 'Pulsa el mapa, una fila o la curva para marcar el terreno desde esa cota hacia arriba.')
             reference = (' La cota del cierre fija el mínimo de la distribución.'

@@ -427,7 +427,30 @@ class FreeBasinChain(unittest.TestCase):
         self.assertIsNone(advanced.link)
         self.assertEqual(set(self.project.mapLayers()), layer_ids)
 
+        def verify_map_only():
+            self.app.processEvents()
+            for control in (advanced.map, advanced.view, advanced.background, advanced.rotate,
+                            advanced.mode, advanced.threshold_filter, advanced.show_contours,
+                            advanced.show_buffer, advanced.qgis, advanced.pick, advanced.save_image):
+                self.assertTrue(control.isVisible())
+            hipsometry = advanced.mode.currentText() == 'Hipsometría'
+            self.assertEqual(advanced.relative.isVisible(), hipsometry)
+            self.assertEqual(advanced.interval.isVisible(), not hipsometry)
+            for panel in (advanced.results_pane, advanced.results_toggle, advanced.table,
+                          advanced.statistics_box, advanced.chart, advanced.interpretation.panel,
+                          advanced.plot_metric, advanced.status):
+                self.assertFalse(panel.isVisible())
+            self.assertEqual(advanced.map.width(), advanced.split.width())
+            self.assertGreater(advanced.map.height(), .85 * advanced.split.height())
+            self.assertNotIn('barra', advanced.legend.text())
+            self.assertNotIn('fila', advanced.legend.text())
+            self.assertFalse(advanced.interpretation._debounce.isActive())
+            self.assertIsNone(advanced.interpretation.request)
+
+        verify_map_only()
         advanced.view.setCurrentIndex(0)
+        self.assertEqual(advanced.view.currentData(), '2d')
+        verify_map_only()
         advanced.hide()
         histogram = dialog.hypsometry_widget.distribution.view_3d_button
         self.assertEqual(histogram.text(), 'Vista 3D')
@@ -438,22 +461,6 @@ class FreeBasinChain(unittest.TestCase):
         self.assertEqual(advanced.mode.currentText(), 'Altitud')
         self.assertEqual(advanced.view.currentData(), '3d')
         self.assertEqual(set(self.project.mapLayers()), layer_ids)
-
-        def verify_map_only():
-            self.app.processEvents()
-            for control in (advanced.map, advanced.view, advanced.background, advanced.rotate,
-                            advanced.mode, advanced.interval, advanced.threshold_filter,
-                            advanced.show_contours, advanced.show_buffer, advanced.qgis):
-                self.assertTrue(control.isVisible())
-            for panel in (advanced.results_pane, advanced.results_toggle, advanced.table,
-                          advanced.statistics_box, advanced.chart, advanced.interpretation.panel,
-                          advanced.plot_metric, advanced.status):
-                self.assertFalse(panel.isVisible())
-            self.assertEqual(advanced.map.width(), advanced.split.width())
-            self.assertNotIn('barra', advanced.legend.text())
-            self.assertNotIn('fila', advanced.legend.text())
-            self.assertFalse(advanced.interpretation._debounce.isActive())
-            self.assertIsNone(advanced.interpretation.request)
 
         verify_map_only()
         advanced.view.setCurrentIndex(0)
@@ -470,8 +477,7 @@ class FreeBasinChain(unittest.TestCase):
         self.assertIs(dialog._morphology_dialog, advanced)
         self.assertEqual(advanced.mode.currentText(), 'Hipsometría')
         self.assertEqual(advanced.view.currentData(), '3d')
-        self.assertTrue(all(w.isVisible() for w in (advanced.chart, advanced.table, advanced.results_toggle,
-                        advanced.statistics_box, advanced.interpretation.panel, advanced.status)))
+        verify_map_only()
         self.assertEqual(set(self.project.mapLayers()), layer_ids)
 
         # The general advanced entry still links the viewer. Changing the
@@ -498,11 +504,15 @@ class FreeBasinChain(unittest.TestCase):
             self.assertEqual(layer.name(), name, advanced.status.text())
 
         button.click()
+        verify_map_only()
         self.assertFalse(link.visible)
         self.assertIs(advanced.link, link)
         advanced.hide()
         dialog.morphology_button.click()
         self.assertTrue(link.visible)
+        self.assertEqual(advanced.mode.currentText(), 'Hipsometría')
+        self.assertTrue(all(w.isVisible() for w in (advanced.chart, advanced.table, advanced.results_toggle,
+                        advanced.statistics_box, advanced.interpretation.panel, advanced.status)))
         self.assertIs(advanced.link, link)
 
         # An explicit link survives a new visit through the chart.
