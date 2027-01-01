@@ -9,23 +9,22 @@ from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGroupBox, Q
                                 QLabel, QPushButton, QSizePolicy, QSlider,
                                 QStyle, QStyleOptionButton, QStyleOptionFocusRect, QStylePainter,
                                 QVBoxLayout, QWidget)
-from qgis.core import (QgsApplication, QgsColorRampShader, QgsPalettedRasterRenderer,
+from qgis.core import (QgsApplication, QgsColorRampShader, QgsLayerTreeLayer, QgsPalettedRasterRenderer,
                        QgsProject, QgsRasterLayer, QgsRasterShader, QgsSingleBandPseudoColorRenderer, QgsTask)
 
 from .delineation_cleanup import TERRAIN_RASTER_OWNER
-from .layer_order import create_result_group, ensure_results_above_official, retire_other_result_groups
+from .layer_order import (create_result_group, ensure_results_above_official, move_root_node_before,
+                          retire_other_result_groups)
 from .morphology_viewer import MORPHOLOGY_VIEWER_NAME
 from .po_clip import export_clipped_raster
 from .storage_layout import results_directory
 from .terrain_raster_interpretation import interpret_terrain_rasters
-from .terrain_raster_products import (FLOW_DIRECTIONS, LANDFORMS, LANDFORM_COLORS, PANEL_PRODUCTS, PRODUCTS,
-                                      write_basin_product)
+from .terrain_raster_products import PANEL_PRODUCTS, PRODUCTS, write_basin_product
+from .terrain_raster_style import (apply_raster_style, category_palette, provisional_raster_gradient,
+                                   raster_class_colors)
 from .map_canvas import register_layer
 
 
-_DIRECTION_CLASSES = (
-    '#aaaaaa', '#d43529', '#e78c2e', '#e9c83a', '#5e9f4d', '#178d91', '#3f6ea7', '#6957a2', '#b45088',
-)
 _DIVERGING = {'tpi', 'profile_curvature', 'plan_curvature'}
 
 
@@ -55,21 +54,17 @@ def _read_distribution(task, key, path, analysis, data, amplitude):
     return distribution(data, amplitude, cancelled=task.isCanceled)
 
 
-def _style(layer, key, low, high, maximum, *, slope_unit=None):
+def _style(layer, key, low, high, maximum, *, interactive_unit=None):
     provider = layer.dataProvider()
     if key in ('direction', 'geomorphons'):
-        labels, colors = ((FLOW_DIRECTIONS.items(), _DIRECTION_CLASSES) if key == 'direction'
-                          else (enumerate(LANDFORMS, 1), LANDFORM_COLORS))
         layer.setRenderer(QgsPalettedRasterRenderer(provider, 1, [
             QgsPalettedRasterRenderer.Class(value, QColor(color), label)
-            for (value, label), color in zip(labels, colors)]))
+            for value, label, color in category_palette(key)]))
         return
     if key == 'hillshade':
         return  # QGIS's default grey-band renderer displays the relief values.
-    if key == 'slope' and slope_unit is not None:
-        from .terrain_slope_style import slope_gradient
-
-        stops = slope_gradient(maximum, unit=slope_unit)
+    if interactive_unit is not None:
+        stops = provisional_raster_gradient(key, low, high, maximum, unit=interactive_unit)
     elif key in _DIVERGING:
         limit = max(abs(low), abs(high), 1e-10)
         stops = [(-limit, '#2b6aa2'), (0., '#f8f6ee'), (limit, '#b84b29')]
@@ -574,6 +569,14 @@ class TerrainRasterPanel(QGroupBox):
         if layer_id != self._distribution_layer_id:
             self._cancel_distribution()
             self._reset_distribution(layer_id)
+        if node is not None and node.parent() is self._group:
+            group = self._group
+            first = next(child for child in group.children()
+                         if isinstance(child, QgsLayerTreeLayer) and child.layerId() in self._layers.values())
+            if first is not node:
+                # A checked raster above the active one would obscure its classes.
+                move_root_node_before(group, node, first)
+                ensure_results_above_official(self._project)
         if layer is None:
             self.distribution_status.hide()
             return
@@ -600,20 +603,17 @@ class TerrainRasterPanel(QGroupBox):
                 return
             self._clear_distribution_selection()
             self._distribution = result
-            self._distribution_colors = ()
-            if key == 'slope':
+            self._distribution_colors = raster_class_colors(key, result.rows, unit=result.data.unit)
+            apply_raster_style(layer, result.rows, self._distribution_colors, categorical=result.categorical)
+            if self._raster_hover.viewport is not None:
                 from .hypsometry_map import ChartMapClicks
-                from .terrain_slope_style import apply_slope_style, slope_interval_colors
 
-                self._distribution_colors = slope_interval_colors(result.rows, unit=result.data.unit)
-                apply_slope_style(layer, result.rows, self._distribution_colors)
-                if self._raster_hover.viewport is not None:
-                    ChartMapClicks.bind_raster_distribution(self._raster_hover.canvas, self._raster_hover)
+                ChartMapClicks.bind_raster_distribution(self._raster_hover.canvas, self._raster_hover)
             rows = tuple((row.low, row.high, row.label, row.area_km2, row.percent) for row in result.rows)
             self.distribution_widget.set_distribution(
                 self._raster_title(key), result.data.unit, rows,
-                categorical=result.categorical, interval=result.width, is_slope=key == 'slope',
-                colors=self._distribution_colors or None)
+                categorical=result.categorical, interval=result.width, raster_key=key,
+                colors=self._distribution_colors)
             self.distribution_widget.set_amplitude(amplitude)
             self.distribution_widget.show()
             self.distribution_status.hide()
@@ -655,7 +655,7 @@ class TerrainRasterPanel(QGroupBox):
     def _select_distribution(self, index, source, *, pin=False):
         if index is not None and (self._distribution is None or not 0 <= index < len(self._distribution.rows)):
             index = None
-        if pin and self._active_key == 'slope' and index is not None:
+        if pin and index is not None:
             self._pinned_index = index
             source = None
         elif index is None:
@@ -840,8 +840,8 @@ class TerrainRasterPanel(QGroupBox):
         layer = QgsRasterLayer(str(path), label, 'gdal')
         if not layer.isValid():
             raise ValueError('QGIS no pudo abrir el GeoTIFF generado.')
-        slope_unit = self._raster_unit(key) if key == 'slope' and self.distribution_widget is not None else None
-        _style(layer, key, low, high, maximum, slope_unit=slope_unit)
+        unit = self._raster_unit(key) if self.distribution_widget is not None else None
+        _style(layer, key, low, high, maximum, interactive_unit=unit)
         self._apply_transparency(layer)
         layer.setCustomProperty(TERRAIN_RASTER_OWNER, key)
         if self._group is None or sip.isdeleted(self._group):

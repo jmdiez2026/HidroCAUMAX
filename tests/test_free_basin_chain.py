@@ -528,6 +528,7 @@ class FreeBasinChain(unittest.TestCase):
         from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, Qt
         from qgis.PyQt.QtGui import QMouseEvent
         from qgis.PyQt.QtWidgets import QApplication
+        from qgis.core import QgsCoordinateTransform, QgsPalettedRasterRenderer
         from qgis.gui import QgsMapToolPan
 
         from caumax_consulta import terrain_raster_panel
@@ -540,15 +541,23 @@ class FreeBasinChain(unittest.TestCase):
         window.setCentralWidget(canvas)
         window.resize(590, 490)
         window.show()
-        canvas.setRotation(12)
         pan = QgsMapToolPan(canvas)
         canvas.setMapTool(pan)
         dialog = plugin._free_basin_ready(free_basin_products.build_layers(self.source, self.directory))
         self._wait(dialog)
         panel = dialog.terrain_raster_panel
         widget = panel.distribution_widget
-        dialog.body_scroll.ensureWidgetVisible(panel)
-        bounds = canvas.extent(), canvas.scale(), canvas.rotation(), canvas.mapSettings().destinationCrs()
+        map_crs = QgsCoordinateReferenceSystem('EPSG:3857')
+        to_map = QgsCoordinateTransform(self.crs, map_crs, self.project)
+        basin = QgsGeometry()
+        basin.fromWkb(bytes(dialog.analysis.geometry_wkb))
+        extent = to_map.transformBoundingBox(basin.boundingBox())
+        extent.scale(1.3)
+        canvas.setDestinationCrs(map_crs)
+        canvas.setExtent(extent)
+        canvas.setRotation(12)
+        self.app.processEvents()
+        bounds = QgsRectangle(canvas.extent()), canvas.scale(), canvas.rotation(), map_crs
 
         def wait_for(predicate):
             for _ in range(250):
@@ -556,6 +565,72 @@ class FreeBasinChain(unittest.TestCase):
                     return
                 QTest.qWait(20)
             self.fail(f'Tiempo agotado: {panel.status.text()} {panel.distribution_status.text()}')
+
+        def move_mouse(surface, pixel):
+            event = QMouseEvent(QEvent.MouseMove, QPointF(pixel),
+                                Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+            QApplication.sendEvent(surface, event)
+
+        def renderer_colors(renderer):
+            entries = (renderer.classes() if isinstance(renderer, QgsPalettedRasterRenderer)
+                       else renderer.shader().rasterShaderFunction().colorRampItemList())
+            return [entry.color for entry in entries if entry.color.alpha()]
+
+        def cell_centres(result, index):
+            data = result.data
+            west, south, east, north = data.extent
+            height, width = data.valid.shape
+            rows, cols = np.nonzero(result.class_indices() == index + 1)
+            for row, col in zip(rows, cols):
+                yield QgsPointXY(west + (east - west) * (col + .5) / width,
+                                 north - (north - south) * (row + .5) / height)
+
+        def relief_pixel(result, index):
+            renderer = viewer.map
+            box = QRectF(renderer.rect())
+            scale, center = renderer.frame()
+            for point in cell_centres(result, index):
+                xy = point.x(), point.y()
+                if viewer.view.currentData() == '3d':
+                    projected = renderer._profile_point(xy, require_visible=True)
+                    if projected is None:
+                        continue
+                else:
+                    offset = QPointF(scale * (xy[0] - center[0]), scale * (center[1] - xy[1]))
+                    projected = renderer._plan_rotation(box).map(box.center() + offset)
+                pixel = projected.toPoint()
+                ground = renderer._ground_at(pixel)
+                if ground is not None and result.class_at(*ground[:2]) == index:
+                    return pixel
+            return None
+
+        def assert_highlight(result, index, colors):
+            row = result.rows[index]
+            selection = ((row.code, row.code, True) if row.code is not None
+                         else (row.low, row.high, index == len(result.rows) - 1))
+            self.assertEqual(widget.active_index, index)
+            state = viewer.current_terrain_raster()
+            self.assertEqual(state['selection'], selection)
+            self.assertEqual(state['selection_color'], colors[index])
+            self.assertTrue(viewer.legend.isHidden())
+            self.assertTrue(viewer.status.isHidden())
+            if row.code is not None:
+                self.assertIn(row.label.partition(' · ')[2], viewer.legend.text())
+            overlay = self.project.mapLayer(panel._raster_hover._overlay_id)
+            self.assertIsNotNone(overlay)
+            self.assertEqual(renderer_colors(overlay.renderer()), [colors[index]])
+
+        def verify_raster_layout():
+            self.app.processEvents()
+            self.assertEqual(viewer.mode.currentText(), RASTER_MODE)
+            for control in (viewer.map, viewer.view, viewer.mode, viewer.background, viewer.rotate,
+                            viewer.highlight_transparency, viewer.show_contours, viewer.show_buffer):
+                self.assertTrue(control.isVisible())
+            for panel_widget in (viewer.results_toggle, viewer.results_pane, viewer.chart, viewer.table,
+                                 viewer.statistics_box, viewer.interpretation.panel, viewer.status,
+                                 viewer.legend):
+                self.assertFalse(panel_widget.isVisible())
+            self.assertEqual(viewer.map.width(), viewer.split.width())
 
         with patch.object(terrain_raster_panel, 'results_directory', return_value=self.directory):
             for key, check in panel.checkboxes.items():
@@ -579,98 +654,129 @@ class FreeBasinChain(unittest.TestCase):
         panel.view_3d_button.click()
         viewer = dialog._morphology_dialog
         wait_for(lambda: viewer.data is not None)
-        self.assertEqual(viewer.mode.currentText(), RASTER_MODE)
+        verify_raster_layout()
         self.assertEqual(viewer.view.currentData(), '3d')
-        self.assertEqual(viewer.current_terrain_raster()['key'], 'slope')
-
-        result = panel._distribution
-        renderer = panel.active_raster_node().layer().renderer()
-        colors = [item.color for item in renderer.shader().rasterShaderFunction().colorRampItemList()
-                  if item.color.alpha()]
-        self.assertEqual([color.name() for color in colors],
-                         [widget.color_for_index(index) for index in range(len(result.rows))])
-        self.assertEqual(widget.chart_title, 'Distribución · Pendiente (D8)')
-        self.assertEqual(widget.axis_label, 'Pendiente')
-
-        plot = widget.plot
-        box = plot.chart_rect()
-        edges = plot._positions(box)
-        chart_index = next(i for i, row in enumerate(result.rows) if row.percent > 0)
-        chart_pos = QPointF((edges[chart_index] + edges[chart_index + 1]) / 2, box.center().y()).toPoint()
-        QTest.mouseClick(plot, Qt.LeftButton, pos=chart_pos)
-        self.assertEqual(panel._pinned_index, chart_index)
-        self.assertEqual(viewer.current_terrain_raster()['selection_color'], colors[chart_index])
-
+        viewer.resize(830, 620)
+        viewer.background.setCurrentIndex(viewer.background.findData('basin'))
         widget.table_button.setChecked(True)
-        dialog.body_scroll.ensureWidgetVisible(widget.table)
-        table_index = len(result.rows) - 1
-        cell = widget.table.item(table_index, 0)
-        widget.table.scrollToItem(cell)
-        self.app.processEvents()
-        QTest.mouseClick(widget.table.viewport(), Qt.LeftButton, pos=widget.table.visualItemRect(cell).center())
-        self.assertEqual(panel._pinned_index, table_index)
-        self.assertEqual(viewer.current_terrain_raster()['selection_color'], colors[table_index])
+        checked = {key: panel._node(key).itemVisibilityChecked() for key in panel.checkboxes}
 
-        data = result.data
-        row, col = np.array(data.valid.shape) // 2
-        west, south, east, north = data.extent
-        point = QgsPointXY(west + (east - west) * (col + .5) / data.valid.shape[1],
-                           north - (north - south) * (row + .5) / data.valid.shape[0])
-        expected = result.class_at(point.x(), point.y())
-        self.assertGreaterEqual(expected, 0)
-        panel._clear_distribution_selection()
-        pixel = canvas.mapSettings().mapToPixel().transform(point)
-        QTest.mouseClick(canvas.viewport(), Qt.LeftButton, pos=QPointF(pixel.x(), pixel.y()).toPoint())
-        self.assertEqual(panel._pinned_index, expected)
-        self.assertEqual(widget.active_index, expected)
-        overlay = self.project.mapLayer(panel._raster_hover._overlay_id)
-        self.assertIsNotNone(overlay)
+        for key in panel.checkboxes:
+            with self.subTest(product=key):
+                previous_overlay = panel._raster_hover._overlay_id
+                panel.active_raster.setCurrentIndex(panel.active_raster.findData(key))
+                wait_for(lambda: panel._distribution is not None and panel._distribution.data.key == key)
+                self.assertEqual(viewer.current_terrain_raster()['key'], key)
+                self.assertIsNone(panel._pinned_index)
+                self.assertIsNone(widget.active_index)
+                self.assertIsNone(panel._raster_hover._overlay_id)
+                if previous_overlay:
+                    self.assertIsNone(self.project.mapLayer(previous_overlay))
+                self.assertEqual({name: panel._node(name).itemVisibilityChecked()
+                                  for name in panel.checkboxes}, checked)
+                self.assertTrue(all(check.isChecked() for check in panel.checkboxes.values()))
 
-        viewer.view.setCurrentIndex(viewer.view.findData('2d'))
-        self.app.processEvents()
-        panel._clear_distribution_selection()
-        scale, center = viewer.map.frame()
-        origin = QRectF(viewer.map.rect()).center()
-        view_pos = origin + QPointF(scale * (point.x() - center[0]), scale * (center[1] - point.y()))
-        QTest.mouseClick(viewer.map, Qt.LeftButton, pos=view_pos.toPoint())
-        self.assertEqual(panel._pinned_index, expected)
-        self.assertEqual(widget.active_index, expected)
-        self.assertEqual(viewer.current_terrain_raster()['selection_color'], colors[expected])
-        QApplication.sendEvent(viewer.map, QEvent(QEvent.Leave))
-        self.assertEqual(widget.active_index, expected)
-        viewer.view.setCurrentIndex(viewer.view.findData('3d'))
+                result = panel._distribution
+                node = panel.active_raster_node()
+                self.assertIs(node.parent().children()[0], node)
+                renderer = node.layer().renderer()
+                colors = renderer_colors(renderer)
+                self.assertEqual([color.name() for color in colors],
+                                 [widget.color_for_index(index) for index in range(len(result.rows))])
+                if key == 'slope':
+                    self.assertEqual(widget.chart_title, 'Distribución · Pendiente (D8)')
+                    self.assertEqual(widget.axis_label, 'Pendiente')
+                if result.categorical:
+                    self.assertEqual([entry.value for entry in renderer.classes()],
+                                     [row.code for row in result.rows])
+                    for index, row in enumerate(result.rows):
+                        self.assertEqual(widget.table.item(index, 0).text(), row.label)
 
-        panel.active_raster.setCurrentIndex(panel.active_raster.findData('direction'))
-        wait_for(lambda: panel._distribution is not None and panel._distribution.data.key == 'direction')
-        self.assertEqual(viewer.current_terrain_raster()['key'], 'direction')
-        chart_row = panel._distribution.rows[0]
-        widget._hover_interval(0)
-        self.assertEqual(viewer.current_terrain_raster()['selection'], (chart_row.code, chart_row.code, True))
-        self.assertIsNotNone(panel._raster_hover._overlay_id)
-        widget._hover_interval(None)
-        self.assertIsNone(panel._raster_hover._overlay_id)
+                plot = widget.plot
+                dialog.body_scroll.ensureWidgetVisible(plot)
+                self.app.processEvents()
+                box = plot.chart_rect()
+                edges = plot._positions(box)
+                occupied = [index for index, row in enumerate(result.rows) if row.percent > 0]
+                chart_index = max(occupied, key=lambda index: edges[index + 1] - edges[index])
+                chart_pos = QPointF((edges[chart_index] + edges[chart_index + 1]) / 2,
+                                    box.center().y()).toPoint()
+                move_mouse(plot, chart_pos)
+                assert_highlight(result, chart_index, colors)
+                self.assertIsNone(panel._pinned_index)
+                QTest.mouseClick(plot, Qt.LeftButton, pos=chart_pos)
+                self.assertEqual(panel._pinned_index, chart_index)
 
-        result = panel._distribution
-        data = result.data
-        row, col = np.argwhere(data.valid & (data.values != chart_row.code))[0]
-        xmin, _, _, ymax = data.extent
-        point = QgsPointXY(xmin + (col + .5) * 25, ymax - (row + .5) * 25)
-        pixel = canvas.mapSettings().mapToPixel().transform(point)
-        event = QMouseEvent(QEvent.MouseMove, QPointF(pixel.x(), pixel.y()),
-                            Qt.NoButton, Qt.NoButton, Qt.NoModifier)
-        QApplication.sendEvent(canvas.viewport(), event)
-        wait_for(lambda: widget.active_index == result.class_at(point.x(), point.y()))
-        self.assertEqual(viewer.current_terrain_raster()['selection'][0], data.value_at(point.x(), point.y()))
-        QApplication.sendEvent(canvas.viewport(), QEvent(QEvent.Leave))
-        self.assertIsNone(widget.active_index)
+                table_index = next((index for index in occupied if index != chart_index), chart_index)
+                cell = widget.table.item(table_index, 0)
+                dialog.body_scroll.ensureWidgetVisible(widget.table)
+                widget.table.scrollToItem(cell)
+                self.app.processEvents()
+                QTest.mouseClick(widget.table.viewport(), Qt.LeftButton,
+                                 pos=widget.table.visualItemRect(cell).center())
+                self.assertEqual(panel._pinned_index, table_index)
+                assert_highlight(result, table_index, colors)
+                QTest.keyClick(widget.table, Qt.Key_C, Qt.ControlModifier)
+                self.assertEqual(QApplication.clipboard().text(),
+                                 '	'.join(widget.table.item(table_index, col).text() for col in range(3)))
 
-        viewer.terrain_raster_panel.set_raster_3d_hover(point)
-        self.assertEqual(widget.active_index, result.class_at(point.x(), point.y()))
-        self.assertFalse(viewer.map.grab().isNull())
-        self.assertIsNotNone(viewer.map.mesh)
-        viewer.terrain_raster_panel.set_raster_3d_hover(None)
-        self.assertEqual((canvas.extent(), canvas.scale(), canvas.rotation(), canvas.mapSettings().destinationCrs()),
-                         bounds)
+                point = next(cell_centres(result, chart_index))
+                projected = canvas.mapSettings().mapToPixel().transform(to_map.transform(point))
+                pixel = QPointF(projected.x(), projected.y()).toPoint()
+                self.assertTrue(canvas.viewport().rect().contains(pixel))
+                move_mouse(canvas.viewport(), pixel)
+                wait_for(lambda: panel._selection_source == 'map' and widget.active_index == chart_index)
+                self.assertEqual(panel._pinned_index, table_index)
+                assert_highlight(result, chart_index, colors)
+                QApplication.sendEvent(canvas.viewport(), QEvent(QEvent.Leave))
+                assert_highlight(result, table_index, colors)
+                if chart_index == table_index:
+                    panel._clear_distribution_selection()
+                QTest.mouseClick(canvas.viewport(), Qt.LeftButton, pos=pixel)
+                self.assertEqual(panel._pinned_index, chart_index)
+
+                pinned = chart_index
+                for camera in ('2d', '3d'):
+                    viewer.view.setCurrentIndex(viewer.view.findData(camera))
+                    self.app.processEvents()
+                    self.assertFalse(viewer.map.grab().isNull())
+                    if camera == '3d':
+                        self.assertIsNotNone(viewer.map.mesh)
+                    for index in (*[index for index in occupied if index != pinned], pinned):
+                        pixel = relief_pixel(result, index)
+                        if pixel is not None:
+                            break
+                    self.assertIsNotNone(pixel, (key, camera))
+                    if index == pinned:
+                        panel._clear_distribution_selection()
+                        pinned = None
+                    move_mouse(viewer.map, pixel)
+                    assert_highlight(result, index, colors)
+                    self.assertEqual(panel._pinned_index, pinned)
+                    QApplication.sendEvent(viewer.map, QEvent(QEvent.Leave))
+                    if pinned is None:
+                        self.assertIsNone(widget.active_index)
+                    else:
+                        assert_highlight(result, pinned, colors)
+                    QTest.mouseClick(viewer.map, Qt.LeftButton, pos=pixel)
+                    self.assertEqual(panel._pinned_index, index)
+                    assert_highlight(result, index, colors)
+                    pinned = index
+
+                self.assertEqual((canvas.extent(), canvas.scale(), canvas.rotation(),
+                                  canvas.mapSettings().destinationCrs()), bounds)
+                self.assertIs(canvas.mapTool(), pan)
+
+        dialog.morphology_button.click()
+        self.assertIs(dialog._morphology_dialog, viewer)
+        self.assertEqual(viewer.mode.currentText(), 'Altitud')
+        self.assertTrue(all(control.isVisible() for control in (viewer.results_toggle, viewer.chart,
+                                                                viewer.table, viewer.statistics_box)))
+        panel.view_3d_button.click()
+        self.assertIs(dialog._morphology_dialog, viewer)
+        verify_raster_layout()
+        self.assertEqual((canvas.extent(), canvas.scale(), canvas.rotation(),
+                          canvas.mapSettings().destinationCrs()), bounds)
 
     def test_free_scene_opens_the_html_without_loading_morphology_layers(self):
         from caumax_consulta import view3d_controller

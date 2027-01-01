@@ -27,7 +27,7 @@ class TerrainRasterControlsTests(unittest.TestCase):
     def show_distribution(self):
         self.widget.set_distribution(
             'Pendiente D8', '%', ((0., 10., None, .2, 60.), (10., 20., None, .1, 40.)),
-            interval=10., is_slope=True)
+            interval=10., raster_key='slope')
         self.panel._distribution_area.show()
         self.widget.show()
 

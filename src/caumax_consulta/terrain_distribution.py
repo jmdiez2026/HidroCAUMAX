@@ -160,9 +160,9 @@ def _edges(data, width):
     if low == high or high - low < width:
         return (low, high), width
     if integer and float(width).is_integer():
-        # Counts start at one. With unit width even the largest value gets
-        # its own class instead of sharing the last closed interval.
-        start = 1 + math.floor((low - 1) / width) * width
+        # The accumulation includes the cell itself, whereas shade can be zero.
+        origin = 1 if data.key == 'accumulation' else 0
+        start = origin + math.floor((low - origin) / width) * width
         count = int((high - start) // width) + 1
         if count > MAX_INTERVALS:
             raise ValueError(f'La amplitud genera más de {MAX_INTERVALS} intervalos. '

@@ -9,7 +9,7 @@ from qgis.core import (QgsColorRampShader, QgsPalettedRasterRenderer, QgsRectang
                        QgsSingleBandGrayRenderer, QgsSingleBandPseudoColorRenderer)
 
 from .morphology_charts import _raster, fmt
-from .terrain_slope_style import SLOPE_STYLE_REVISION
+from .terrain_raster_style import RASTER_STYLE_REVISION
 
 
 RASTER_MODE = 'Ráster de morfología y drenaje'
@@ -19,7 +19,7 @@ def raster_style_key(layer):
     renderer = layer.renderer()
     if renderer is None:
         return None
-    revision = layer.customProperty(SLOPE_STYLE_REVISION, 0)
+    revision = layer.customProperty(RASTER_STYLE_REVISION, 0)
     return layer.id(), renderer.opacity(), revision
 
 
@@ -48,26 +48,32 @@ def legend_colors(renderer):
 def draw_raster_legend(painter, box, raster):
     if raster is None:
         return
-    title = raster.get('title', '')
+    title = str(raster.get('title') or '')
     unit = str(raster.get('unit') or '')
     layer = raster['layer']
     renderer = layer.renderer()
     categorical, colors = legend_colors(renderer)
+    metrics = painter.fontMetrics()
+    bounds = box.adjusted(8, 0, -8, 0)
     if not colors:
-        painter.drawText(box.adjusted(6, 0, -6, 0), Qt.AlignRight | Qt.AlignVCenter, title)
+        painter.drawText(bounds, Qt.AlignLeft | Qt.AlignVCenter,
+                         metrics.elidedText(title, Qt.ElideRight, int(bounds.width())))
         return
-    bar = box.adjusted(8, 6, -8, -24)
-    labels = QRectF(bar.left(), bar.bottom() + 2, bar.width(), 17)
+    if categorical and raster.get('selection') is not None:
+        selected = raster['selection'][0]
+        label = next((name for value, _, name in colors if value == selected), '')
+        if label:
+            title = f'{title} · {label}' if title else label
+    title_box = QRectF(bounds.left(), bounds.top() + 1, bounds.width(), 14)
+    bar = QRectF(bounds.left(), bounds.top() + 16, bounds.width(), 7)
+    labels = QRectF(bounds.left(), bar.bottom() + 1, bounds.width(), 15)
     painter.save()
     painter.setRenderHint(painter.Antialiasing, False)
+    painter.drawText(title_box, Qt.AlignLeft | Qt.AlignVCenter,
+                     metrics.elidedText(title, Qt.ElideRight, int(title_box.width())))
     if categorical:
-        width = bar.width() / len(colors)
-        for i, (value, color, _) in enumerate(colors):
-            x = bar.left() + i * width
-            painter.fillRect(QRectF(x, bar.top(), width + .15, bar.height()), color)
-            painter.drawText(QRectF(x, labels.top(), width, labels.height()), Qt.AlignCenter, fmt(value))
-    elif (layer.customProperty(SLOPE_STYLE_REVISION, 0)
-          and isinstance(renderer, QgsSingleBandPseudoColorRenderer)
+        _draw_categories(painter, bar, labels, colors)
+    elif (isinstance(renderer, QgsSingleBandPseudoColorRenderer)
           and renderer.shader().rasterShaderFunction().colorRampType() == QgsColorRampShader.Discrete):
         low, high = renderer.classificationMin(), renderer.classificationMax()
         if high > low:
@@ -76,13 +82,14 @@ def draw_raster_legend(painter, box, raster):
                 last = index == len(colors) - 1
                 upper = high if last else math.nextafter(edge, math.inf)
                 end = bar.left() + bar.width() * (upper - low) / (high - low)
+                if last and end <= start:
+                    # The last integer class can contain only the exact maximum.
+                    start = max(bar.left(), end - 2.)
                 painter.fillRect(QRectF(start, bar.top(), end - start + (0. if last else .15), bar.height()),
                                  color)
                 start = end
-            painter.drawText(labels, Qt.AlignLeft | Qt.AlignVCenter, fmt(low))
         else:
             painter.fillRect(bar, colors[-1][1])
-        painter.drawText(labels, Qt.AlignRight | Qt.AlignVCenter, f'{fmt(high)} {unit}'.rstrip())
     else:
         low, high = colors[0][0], colors[-1][0]
         if high > low:
@@ -90,11 +97,38 @@ def draw_raster_legend(painter, box, raster):
             for value, color, _ in colors:
                 gradient.setColorAt((value - low) / (high - low), color)
             painter.fillRect(bar, gradient)
-            painter.drawText(labels, Qt.AlignLeft | Qt.AlignVCenter, fmt(low))
         else:
             painter.fillRect(bar, colors[-1][1])
-        painter.drawText(labels, Qt.AlignRight | Qt.AlignVCenter, f'{fmt(high)} {unit}'.rstrip())
+    if not categorical:
+        half_width = int(labels.width() / 2)
+        if high > low:
+            painter.drawText(labels, Qt.AlignLeft | Qt.AlignVCenter,
+                             metrics.elidedText(fmt(low), Qt.ElideRight, half_width))
+        painter.drawText(labels, Qt.AlignRight | Qt.AlignVCenter,
+                         metrics.elidedText(f'{fmt(high)} {unit}'.rstrip(), Qt.ElideLeft, half_width))
     painter.restore()
+
+
+def _draw_categories(painter, bar, labels, colors):
+    """Keep all swatches and leave room for their first and last readable codes."""
+    width = bar.width() / len(colors)
+    metrics = painter.fontMetrics()
+    codes = []
+    for index, (value, color, _) in enumerate(colors):
+        x = bar.left() + index * width
+        painter.fillRect(QRectF(x, bar.top(), width + .15, bar.height()), color)
+        text = fmt(value)
+        text_width = metrics.horizontalAdvance(text) + 2
+        left = min(max(labels.left(), x + (width - text_width) / 2), labels.right() - text_width)
+        codes.append((QRectF(left, labels.top(), text_width, labels.height()), text))
+    right_limit = codes[-1][0].left() - 2
+    previous_right = labels.left() - 2
+    for rect, text in codes[:-1]:
+        if rect.left() >= previous_right + 2 and rect.right() <= right_limit:
+            painter.drawText(rect, Qt.AlignCenter, text)
+            previous_right = rect.right()
+    rect, text = codes[-1]
+    painter.drawText(rect, Qt.AlignCenter, text)
 
 
 def native_values(data, extent, u, v):

@@ -94,16 +94,17 @@ class TerrainDistributionWidget(BasinDistributionWidget):
         if index is not None:
             self.interval_clicked.emit(index)
 
-    def set_distribution(self, title, unit, rows, *, categorical=False, interval=None, is_slope=False, colors=None):
+    def set_distribution(self, title, unit, rows, *, categorical=False, interval=None, raster_key=None, colors=None):
         """Replace graph data with (lower, upper, label, km², percent) rows."""
-        self.axis_label = 'Pendiente' if is_slope else title or 'Valor'
-        heading = 'Pendiente (D8)' if is_slope else title
+        d8_name = {'slope': 'Pendiente', 'direction': 'Dirección de flujo'}.get(raster_key)
+        self.axis_label = d8_name or title or 'Valor'
+        heading = f'{d8_name} (D8)' if d8_name else title
         self.chart_title = f'Distribución · {heading}' if heading else 'Distribución del ráster'
         self.unit = unit or ''
         if self.unit in ('-', '—'):
             self.unit = ''
         self.categorical = categorical
-        self.adaptive_integer_axis = is_slope
+        self.raster_key = raster_key
         self.plot.setAccessibleName(self.chart_title)
         self._calculated_amplitude = (float(interval)
                                       if interval is not None and math.isfinite(interval) and interval > 0 else 0.)

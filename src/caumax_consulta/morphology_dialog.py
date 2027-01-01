@@ -1262,7 +1262,7 @@ class MorphologyDialog(QDialog):
         if self.mode.count() and self.mode.findText(RASTER_MODE) == -1:
             self.mode.addItem(RASTER_MODE)
         self.threshold_filter.check.setChecked(False)
-        self._show_chart_3d(RASTER_MODE)
+        self._show_chart_3d(RASTER_MODE, map_only=True)
         self._update_terrain_raster()
 
     def current_terrain_raster(self):
@@ -1596,6 +1596,7 @@ class MorphologyDialog(QDialog):
             self.results_pane.setVisible(show_results and self.results_toggle.isChecked())
             self.chart.setVisible(not self._map_only and not linked_chart)
             self.interpretation.panel.setVisible(not self._map_only and not linked_chart)
+            self.legend.setVisible(not (self._map_only and raster_mode))
             for control in (self.qgis, self.threshold_filter):
                 control.setVisible(not linked_chart)
             self.pick.setVisible(not linked_chart or self.qgis_chart_mode is not None)
@@ -1682,7 +1683,8 @@ class MorphologyDialog(QDialog):
         elif raster_mode:
             self._rows(['Indicador','Valor','Unidad'], [])
             self.legend.setText(self._terrain_raster_legend())
-            self.status.setText('Pasa el ratón sobre el relieve para localizar la clase o el intervalo del ráster.')
+            self.status.setText('' if self._map_only else
+                                'Pasa el ratón sobre el relieve para localizar la clase o el intervalo del ráster.')
         elif profile_mode:
             profile = self.course_profile
             rows = []

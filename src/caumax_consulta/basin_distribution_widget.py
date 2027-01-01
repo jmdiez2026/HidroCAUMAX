@@ -50,60 +50,114 @@ def _area_ticks(maximum):
     return [index * step for index in range(math.ceil(maximum / step) + 1)] if maximum > 0 else [0., 1.]
 
 
-def _integer_step(spacing):
-    spacing = max(1., spacing)
+def _axis_step(spacing, whole_numbers):
+    if whole_numbers or not spacing:
+        spacing = max(1., spacing)
     decade = 10 ** math.floor(math.log10(spacing))
-    return math.ceil(next(multiplier * decade for multiplier in (1, 2, 2.5, 5, 10)
-                          if multiplier * decade >= spacing))
+    step = next(multiplier * decade for multiplier in (1, 2, 2.5, 5, 10)
+                if multiplier * decade >= spacing)
+    return math.ceil(step) if whole_numbers else step
 
 
-class _SlopeAxis:
-    """Keep the full slope range, with more room for the bulk of a skewed distribution."""
+def _area_percentile(rows, fraction):
+    """Approximate a percentile between a bin's limits using its surface share."""
+    remaining = fraction * math.fsum(row[4] for row in rows)
+    for lower, upper, _, _, percent in rows:
+        if percent > 0 and remaining <= percent:
+            return lower + (upper - lower) * remaining / percent
+        remaining -= percent
+    return rows[-1][1]
 
-    def __init__(self, rows):
-        self.minimum, self.maximum = rows[0][0], rows[-1][1]
-        span = self.maximum - self.minimum
-        # Approximate the 90th percentile within the bin that contains it.
-        remaining = .9 * math.fsum(row[4] for row in rows)
-        bulk_span = span
-        for lower, upper, _, _, percent in rows:
-            if percent > 0 and remaining <= percent:
-                bulk_span = lower - self.minimum + (upper - lower) * remaining / percent
-                break
-            remaining -= percent
-        self.softness = bulk_span / 10. if 0 < 3 * bulk_span < span else 0.
-        if math.ceil(self.minimum) > math.floor(self.maximum):
-            # A sub-unit range entirely between integers needs enclosing ticks.
+
+class _RasterAxis:
+    """Give the common raster values room while retaining all original classes."""
+
+    def __init__(self, rows, key):
+        boundaries = tuple(row[0] for row in rows) + (rows[-1][1],)
+        lower, upper = boundaries[0], boundaries[-1]
+        self.centered = key == 'tpi' and lower < 0 < upper
+        whole_only = key in ('slope', 'accumulation', 'hillshade')
+        # A discrete class represents whole cells or shade levels: place each
+        # integer in the middle of its unit band, including a one-value last bin.
+        if key in ('accumulation', 'hillshade') and all(float(v).is_integer() for v in boundaries):
+            boundaries = tuple(v - .5 for v in boundaries[:-1]) + (upper + .5,)
+        self.boundaries = boundaries
+        self.minimum, self.maximum = boundaries[0], boundaries[-1]
+        if self.centered:
+            radius = max(-lower, upper)
+            self.minimum, self.maximum = -radius, radius
+            bulk = max(-_area_percentile(rows, .05), _area_percentile(rows, .95))
+            self._anchor = 0.
+            span = radius
+        else:
+            span = upper - lower
+            self._anchor, bulk = self._body(rows, key, lower, upper)
+        self.softness = bulk / 10. if 0 < 3 * bulk < span else 0.
+        self.whole_numbers = whole_only or (
+            math.floor(self.maximum) - math.ceil(self.minimum) >= 3 and bulk >= 3.)
+        if self.whole_numbers and math.ceil(self.minimum) > math.floor(self.maximum):
             self.minimum, self.maximum = math.floor(self.minimum), math.ceil(self.maximum)
-        self._extent = self._transform(self.maximum)
+            if key == 'slope':
+                self._anchor = self.minimum
+        self._start = self._transform(self.minimum)
+        self._extent = self._transform(self.maximum) - self._start
+
+    @staticmethod
+    def _body(rows, key, lower, upper):
+        span = upper - lower
+        from_left = _area_percentile(rows, .9) - lower
+        if 0 < 3 * from_left < span or key == 'slope':
+            return lower, from_left
+        from_right = upper - _area_percentile(rows, .1)
+        if 0 < 3 * from_right < span:
+            return upper, from_right
+        middle = _area_percentile(rows, .95) - _area_percentile(rows, .05)
+        if 0 < 3 * middle < span:
+            return _area_percentile(rows, .5), middle
+        return lower, span
 
     def _transform(self, value):
-        distance = value - self.minimum
+        distance = value - self._anchor
         return math.asinh(distance / self.softness) if self.softness else distance
 
     def position(self, value, chart):
-        if self._extent == 0:
+        if self._extent == 0 or (self.centered and value == 0):
             return chart.center().x()
-        return chart.left() + chart.width() * self._transform(value) / self._extent
+        return chart.left() + chart.width() * (self._transform(value) - self._start) / self._extent
 
     def _value_at(self, fraction):
-        distance = fraction * self._extent
-        return self.minimum + (self.softness * math.sinh(distance) if self.softness else distance)
+        distance = self._start + fraction * self._extent
+        return self._anchor + (self.softness * math.sinh(distance) if self.softness else distance)
+
+    @property
+    def note(self):
+        if self.softness:
+            return 'escala no lineal, centro 0' if self.centered else 'escala no lineal'
+        return 'centro 0' if self.centered else ''
+
+    @staticmethod
+    def label(value):
+        return str(int(value)) if float(value).is_integer() else format_decimal(value, '.12g')
 
     def ticks(self, count):
-        low, high = math.ceil(self.minimum), math.floor(self.maximum)
+        low, high = self.minimum, self.maximum
+        if self.whole_numbers:
+            low, high = math.ceil(low), math.floor(high)
         if low == high:
             return (low,)
         if not self.softness:
-            step = _integer_step((high - low) / (count - 1))
-            return (low, *range((low // step + 1) * step, high, step), high)
+            step = _axis_step((high - low) / (count - 1), self.whole_numbers)
+            values = (i * step for i in range(math.floor(low / step) + 1, math.ceil(high / step)))
+            return (low, *(value for value in values if low < value < high), high)
         ticks = {low, high}
+        if self.centered:
+            ticks.add(0)
         spacing = 1. / (count - 1)
         for i in range(1, count - 1):
             fraction = i * spacing
             previous = self._value_at(fraction - spacing / 2)
             following = self._value_at(fraction + spacing / 2)
-            step = _integer_step((following - previous) / 3)
+            step = _axis_step((following - previous) / 3, self.whole_numbers)
             value = self._value_at(fraction)
             ticks.add(min(high, max(low, round(value / step) * step)))
         return tuple(sorted(ticks))
@@ -157,8 +211,8 @@ class _DistributionPlot(QWidget):
         margin = 0
         if self.owner.rows and not self.owner.categorical:
             bounds = self.owner.rows[0][0], self.owner.rows[-1][1]
-            axis = self.owner._slope_axis
-            names = map(str, axis.ticks(2)) if axis is not None else (
+            axis = self.owner._raster_axis
+            names = map(axis.label, axis.ticks(2)) if axis is not None else (
                 self.owner.axis_tick(value, extreme=True) for value in bounds)
             margin = max(metrics.horizontalAdvance(name) for name in names)
         controls = self.layout()
@@ -180,9 +234,9 @@ class _DistributionPlot(QWidget):
         if self.owner.categorical or rows[0][0] == rows[-1][1]:
             step = chart.width() / len(rows)
             return tuple(chart.left() + index * step for index in range(len(rows))) + (chart.right(),)
-        axis = self.owner._slope_axis
+        axis = self.owner._raster_axis
         if axis is not None:
-            return tuple(axis.position(row[0], chart) for row in rows) + (axis.position(rows[-1][1], chart),)
+            return tuple(axis.position(value, chart) for value in axis.boundaries)
         minimum, maximum = rows[0][0], rows[-1][1]
         scale = chart.width() / (maximum - minimum)
         return tuple(chart.left() + (row[0] - minimum) * scale for row in rows) + (chart.right(),)
@@ -195,7 +249,7 @@ class _DistributionPlot(QWidget):
         step = right - left
         inset = min(3., step * .10)
         height = self.owner.rows[index][4] * self._value_height(chart) / maximum
-        if self.owner._slope_axis is not None and height > 0.:
+        if self.owner._raster_axis is not None and height > 0.:
             height = max(1., height)
         return QRectF(left + inset, chart.bottom() - height, step - 2 * inset, height)
 
@@ -270,6 +324,11 @@ class _DistributionPlot(QWidget):
             painter.setPen(QColor('#55636c'))
             painter.drawText(QRectF(18, ordinate - 8, chart.left() - 23, 16),
                              Qt.AlignRight | Qt.AlignVCenter, format_decimal(value))
+        axis = self.owner._raster_axis
+        if axis is not None and axis.centered:
+            zero = axis.position(0, chart)
+            painter.setPen(QColor('#9aadb8'))
+            painter.drawLine(QPointF(zero, y(ticks[-1])), QPointF(zero, chart.bottom()))
         for index, (_, _, _, _, percent) in enumerate(rows):
             bar = self._bar_rect(chart, index, ticks[-1], positions)
             painter.fillRect(bar, self.owner._colors[index])
@@ -281,8 +340,7 @@ class _DistributionPlot(QWidget):
         painter.drawLine(chart.bottomLeft(), chart.bottomRight())
         self._paint_labels(painter, chart, positions)
 
-        axis = self.owner._slope_axis
-        suffix = ' · escala no lineal' if axis is not None and axis.softness else ''
+        suffix = f' · {axis.note}' if axis is not None and axis.note else ''
         available = max(0, int(chart.width()) - painter.fontMetrics().horizontalAdvance(suffix))
         x_title = painter.fontMetrics().elidedText(self.owner.axis_title, Qt.ElideRight, available) + suffix
         painter.drawText(QRectF(chart.left(), self.height() - 20, chart.width(), 17),
@@ -300,19 +358,27 @@ class _DistributionPlot(QWidget):
         if self.owner.categorical:
             step_x = chart.width() / len(rows)
             for index, row in enumerate(rows):
-                label = metrics.elidedText(row[2], Qt.ElideRight, max(0, int(step_x - 4)))
+                available = max(0, int(step_x - 4))
+                label = row[2]
+                if self.owner.raster_key and metrics.horizontalAdvance(label) > available:
+                    label = format_decimal(row[0])
+                    if metrics.horizontalAdvance(label) > step_x:
+                        continue
+                else:
+                    label = metrics.elidedText(label, Qt.ElideRight, available)
                 if label:
                     painter.drawText(QRectF(positions[index], chart.bottom() + 5, step_x, 16),
                                      Qt.AlignCenter, label)
             return
 
-        axis = self.owner._slope_axis
+        axis = self.owner._raster_axis
         if axis is not None:
-            label_width = max(metrics.horizontalAdvance(str(value)) for value in axis.ticks(2)) + 6
+            label_width = max(metrics.horizontalAdvance(axis.label(value)) for value in axis.ticks(2)) + 6
             count = max(2, min(12, int(chart.width() / label_width) + 1))
             values = axis.ticks(count)
+            center = values.index(0) if axis.centered else None
             self._paint_x_ticks(painter, chart, [axis.position(value, chart) for value in values],
-                                [str(value) for value in values])
+                                [axis.label(value) for value in values], center=center)
             return
 
         boundaries = [row[0] for row in rows] + [rows[-1][1]]
@@ -326,16 +392,18 @@ class _DistributionPlot(QWidget):
         self._paint_x_ticks(painter, chart, positions, labels)
 
     @staticmethod
-    def _paint_x_ticks(painter, chart, positions, labels):
+    def _paint_x_ticks(painter, chart, positions, labels, *, center=None):
         metrics = painter.fontMetrics()
         label_width = max(metrics.horizontalAdvance(label) for label in labels) + 6
         indices = [0]
-        for index in range(1, len(labels) - 1):
-            position = positions[index]
-            if position - positions[indices[-1]] >= label_width and positions[-1] - position >= label_width:
-                indices.append(index)
-        if len(labels) > 1:
-            indices.append(len(labels) - 1)
+        ends = (len(labels) - 1,) if center is None else (center, len(labels) - 1)
+        for end in ends:
+            for index in range(indices[-1] + 1, end):
+                position = positions[index]
+                if position - positions[indices[-1]] >= label_width and positions[end] - position >= label_width:
+                    indices.append(index)
+            if end > indices[-1]:
+                indices.append(end)
         for index in indices:
             x = positions[index]
             painter.drawLine(QPointF(x, chart.bottom()), QPointF(x, chart.bottom() + 3))
@@ -361,9 +429,9 @@ class BasinDistributionWidget(QWidget):
         self.unit = unit
         self.empty_text = empty_text
         self.categorical = False
-        self.adaptive_integer_axis = False
+        self.raster_key = None
         self.viewer_clearance = 0.
-        self._slope_axis = None
+        self._raster_axis = None
         self._palette_stops = tuple(palette)
         self.rows = ()
         self._colors = ()
@@ -439,7 +507,8 @@ class BasinDistributionWidget(QWidget):
         self.set_active_index(None)
         self.rows, self._colors = rows, colors
         self._tint_selected_row = tint_selected_row
-        self._slope_axis = _SlopeAxis(rows) if rows and self.adaptive_integer_axis and not self.categorical else None
+        self._raster_axis = _RasterAxis(rows, self.raster_key) if (
+            rows and self.raster_key and not self.categorical) else None
         self.table.setHorizontalHeaderLabels(self.headers)
         self.table.setRowCount(len(self.rows))
         self.table.clearSelection()

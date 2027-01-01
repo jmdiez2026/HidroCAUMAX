@@ -86,21 +86,21 @@ class ChartMapClicks(QObject):
             return viewer
         return None
 
-    def _slope(self):
+    def _raster(self):
         hover = self._raster_distribution() if self._raster_distribution is not None else None
-        if hover is not None and not sip.isdeleted(hover) and hover.has_visible_slope():
+        if hover is not None and not sip.isdeleted(hover) and hover.has_visible_distribution():
             return hover
         return None
 
     def _active(self):
         reader = self._terrain()
-        slope = self._slope()
-        if slope is not None:
-            yield slope.pin_at
+        raster = self._raster()
+        if raster is not None:
+            yield raster.pin_at
         if reader is not None:
             yield reader.read_terrain_cell
             return
-        if slope is not None:
+        if raster is not None:
             return
         viewer = self._viewer()
         if viewer is not None:

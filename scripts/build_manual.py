@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.389'
+REVISION = '1.0.390'
 REVIEW_DATE = '01/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -273,8 +273,8 @@ CHAPTERS = [
  ]),
  ('Rásteres Morfología y Drenaje', [
    ('Generar y mostrar capas', 'Marca un ráster para generarlo y mostrarlo en QGIS. En <b>Cuenca delineado</b>, la fila de controles reúne la unidad de pendiente, <b>Amplitud</b>, <b>Automática</b>, transparencia y <b>Exportar ráster</b> (GeoTIFF).'),
-   ('Distribución y tabla de áreas', 'Desmarca <b>Automática</b> para fijar la amplitud. Con varios rásteres marcados, elige una variable. La <b>Tabla de resultados</b> permite copiar los intervalos y áreas. <b>Pendiente (D8)</b> usa marcas enteras y adapta la escala horizontal a las pendientes observadas. Si hay una cola extrema, el gráfico indica que la escala es no lineal.'),
-   ('Visor 3D vinculado', 'Pulsa <b>Visor 3D</b> arriba a la derecha del gráfico. En Pendiente, los colores van del verde al rojo y coinciden en el gráfico, la tabla, QGIS y el relieve. Pasa el ratón para previsualizar y haz clic para fijar el intervalo.'),
+   ('Distribución y tabla de áreas', 'Elige una variable entre las casillas marcadas. Desmarca <b>Automática</b> para fijar la amplitud de un ráster numérico. El eje se ajusta al rango e indica si la escala es no lineal. Copia las clases y áreas desde <b>Tabla de resultados</b>.'),
+   ('Visor 3D vinculado', 'Pulsa <b>Visor 3D</b> para ver el relieve 2D/3D y sus controles. Todas las variables comparten su rampa entre gráfico, tabla, QGIS y visor. Con <b>Desplazar mapa</b>, el puntero previsualiza la clase y el clic la fija en las cuatro vistas.'),
    ('Casillas, de izquierda a derecha', None),
    ('Malla y divisoria activas', 'Al cambiar la malla, el cierre o el suavizado se recalculan las capas marcadas y la interpretación. Los GeoTIFF de trabajo se guardan en <b>C:\\HidroCAUMAX\\Morfologia_Drenaje</b> en Windows.'),
  ], [
@@ -867,7 +867,7 @@ closing_analysis_note_style = ParagraphStyle(
 closing_analysis_notes = [para(text, closing_analysis_note_style) for text in (
     'El análisis se abre a la derecha junto al mapa. Recorre la tabla con la rueda. <b>Ctrl+C</b> copia la selección y <b>Copiar tabla</b> incluye encabezados.',
     '<b>Automático Pfastetter MITECO</b> suma los tramos D8 desde las cabeceras oficiales, cuenta una vez los comunes y divide por el área. Si falla el ajuste, usa el umbral recomendado. Con <b>Umbral inicio de cauce</b> puedes fijar un área en km² con dos decimales.',
-    'Bajo <b>Tabla perfil longitudinal</b>, marca un ráster para ver su distribución. La rampa de <b>Pendiente (D8)</b> se comparte entre el gráfico, la tabla, QGIS y el <b>Visor 3D</b>. El clic fija el intervalo.',
+    'Bajo <b>Tabla perfil longitudinal</b>, marca un ráster para ver su distribución. Su rampa se comparte entre el gráfico, la tabla, QGIS y el <b>Visor 3D</b>. El clic fija la clase en las cuatro vistas.',
     '<b>Nuevo cierre</b> retira el delineado y abre el selector. Conserva exportaciones y capas compartidas. <b>Escena 3D</b> está junto a <b>2x2m</b>.',
     'En la red negra (10–50 km²), <b>Método racional</b> se habilita con menos de 50 km² delineados. <b>Capas de máximos</b> abre SNCZI y perfil en la red violeta (>50 km²). Fuera de la red, ambos quedan desactivados.',
 )]

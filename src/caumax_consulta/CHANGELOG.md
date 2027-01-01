@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.390** extiende el formato de **Pendiente (D8)** a los siete **Rásteres Morfología y Drenaje** de **Cuenca delineado**. Cada variable tiene su rampa, gráfico y tabla copiable. El puntero previsualiza la clase y el clic la fija en el gráfico, la tabla, QGIS y el **Visor 3D**. El visor abierto desde estos gráficos dedica el espacio al dibujo 2D/3D y sus controles.
+
 - La revisión **1.0.389** compacta los controles de **Rásteres Morfología y Drenaje** y sitúa **Visor 3D** en la esquina superior derecha del gráfico. **Pendiente (D8)** comparte una rampa verde–roja en la tabla, el gráfico, QGIS y el visor. El eje horizontal usa marcas enteras y amplía el tramo más frecuente cuando hay pendientes extremas. El clic fija el intervalo en las cuatro vistas.
 
 - La revisión **1.0.388** reorganiza el **Visor 3D** de **Cuenca delineado**. **MDT de la vista**, curvas de nivel y buffer comparten la primera fila. Vista, variable, fondo, transparencia, giro, zoom y encuadre ocupan la segunda. Se retiran el encabezado de morfometría, los indicadores de relieve activo y porcentaje, y las dos líneas de ayuda del perfil. La leyenda muestra la cota mínima con dos decimales. Los botones inferiores se reducen al 80 % de su altura, se retiran **Mostrar todo**, **Exportar CSV** y **Cerrar**, y el informe se identifica como **Informe PDF**.

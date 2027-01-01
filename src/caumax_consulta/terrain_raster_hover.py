@@ -15,9 +15,6 @@ from .layer_hover import SUPPRESS_LAYER_HOVER
 from .map_canvas import preserve_view, register_layer
 
 
-_HIGHLIGHT = QColor('#ffd75a')
-
-
 def _selection_renderer(provider, selection, categorical, color):
     low, high, include_high = selection
     if categorical or (include_high and low == high):
@@ -49,7 +46,6 @@ class TerrainRasterHover(QObject):
         self._source_id = None
         self._source_node = None
         self._visibility_node = None
-        self._use_slope_color = False
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(32)
@@ -81,16 +77,17 @@ class TerrainRasterHover(QObject):
         position, self._position = self._position, None
         self.owner._distribution_point(self._native_point(position, self._visible_layer()), 'map')
 
-    def _visible_layer(self, *, slope_only=False):
+    def _visible_layer(self):
         if (self.viewport is None or sip.isdeleted(self.viewport)
-                or not self.owner.isVisible() or not self.owner.isEnabled()):
+                or not self.owner.isVisible() or not self.owner.isEnabled()
+                or self.owner._disposed or self.owner._distribution is None):
             return None
         tool = self.canvas.mapTool()
         node = self.owner.active_raster_node()
         if node is None or not node.isVisible() or (tool and tool.property(SUPPRESS_LAYER_HOVER)):
             return None
         layer = node.layer()
-        if layer is None or (slope_only and layer.customProperty(TERRAIN_RASTER_OWNER) != 'slope'):
+        if layer is None or layer.id() != self.owner._distribution_layer_id:
             return None
         renderer = layer.renderer()
         if renderer is not None and renderer.opacity() > 0 and layer.isInScaleRange(self.canvas.scale()):
@@ -107,18 +104,18 @@ class TerrainRasterHover(QObject):
         except QgsCsException:
             return None
 
-    def has_visible_slope(self):
-        return self.owner._distribution is not None and self._visible_layer(slope_only=True) is not None
+    def has_visible_distribution(self):
+        return self._visible_layer() is not None
 
     def pin_at(self, pos):
         self.cancel_sample()
-        layer = self._visible_layer(slope_only=True)
+        layer = self._visible_layer()
         if layer is not None:
             self.owner._distribution_point(self._native_point(pos, layer), 'map', pin=True)
 
-    def show(self, node, selection, categorical, *, color=None):
+    def show(self, node, selection, categorical, *, color):
         if (self.viewport is None or sip.isdeleted(self.viewport) or node is None
-                or not node.isVisible() or selection is None):
+                or not node.isVisible() or selection is None or color is None):
             self.clear()
             return
         layer = node.layer()
@@ -132,15 +129,12 @@ class TerrainRasterHover(QObject):
             overlay = layer.clone()
             overlay.setName('HidroCAUMAX · Clase de terreno señalada')
             overlay.setCustomProperty(TERRAIN_RASTER_OWNER, 'preview')
-        self._use_slope_color = color is not None and layer.customProperty(TERRAIN_RASTER_OWNER) == 'slope'
-        renderer = _selection_renderer(overlay.dataProvider(), selection, categorical,
-                                       QColor(color) if color is not None else _HIGHLIGHT)
-        renderer.setOpacity(.64 * layer.renderer().opacity() if self._use_slope_color else .64)
+        renderer = _selection_renderer(overlay.dataProvider(), selection, categorical, color)
+        renderer.setOpacity(.64 * layer.renderer().opacity())
         overlay.setRenderer(renderer)
         # The class already has this color in the opaque source raster. Blend
         # the same color for contrast without changing the source symbology.
-        overlay.setBlendMode(QPainter.CompositionMode_HardLight if self._use_slope_color
-                             else QPainter.CompositionMode_SourceOver)
+        overlay.setBlendMode(QPainter.CompositionMode_HardLight)
         if opening:
             dirty = self.project.isDirty()
             with preserve_view(self.iface):
@@ -148,7 +142,7 @@ class TerrainRasterHover(QObject):
                 node.parent().insertLayer(0, overlay).setExpanded(False)
             self._source_id, self._overlay_id = layer.id(), overlay.id()
             self._source_node = node
-            self._visibility_node = self.project.layerTreeRoot() if self._use_slope_color else node
+            self._visibility_node = self.project.layerTreeRoot()
             self._visibility_node.visibilityChanged.connect(self._visibility_changed)
             if not dirty:
                 self.project.setDirty(False)
@@ -164,7 +158,7 @@ class TerrainRasterHover(QObject):
             self.owner._clear_distribution_selection()
 
     def sync_source_opacity(self):
-        if not self._use_slope_color or self._source_id is None:
+        if self._source_id is None:
             return
         source = self.project.mapLayer(self._source_id)
         overlay = self.project.mapLayer(self._overlay_id)
@@ -179,7 +173,6 @@ class TerrainRasterHover(QObject):
     def clear(self):
         layer_id, self._overlay_id = self._overlay_id, None
         self._source_id = None
-        self._use_slope_color = False
         self._source_node = None
         self._visibility_timer.stop()
         node, self._visibility_node = self._visibility_node, None

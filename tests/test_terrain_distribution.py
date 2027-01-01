@@ -95,3 +95,9 @@ class TerrainDistributionTest(unittest.TestCase):
         large = self.read('accumulation', [[1, 17000001]], datatype=gdal.GDT_UInt32, nodata=0)
         self.assertEqual(large.value_at(350015, 4699990), 17000001)
         self.assertLessEqual(len(distribution(large).rows), 12)
+
+    def test_hillshade_classes_start_at_zero_and_keep_the_final_level(self):
+        data = self.read('hillshade', [[0, 1, 5, 10, 255]], datatype=gdal.GDT_Byte, nodata=255)
+        result = distribution(data, 5)
+        self.assertEqual([row.label for row in result.rows], ['0 – 4', '5 – 9', '10'])
+        np.testing.assert_array_equal(result.class_indices(), [[1, 1, 2, 3, 0]])
