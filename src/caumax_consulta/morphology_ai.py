@@ -276,7 +276,7 @@ class MorphologyAI(QGroupBox):
         self.status.setText('Esperando los resultados de la vista actual…')
 
     def schedule(self):
-        if not self.dialog.isVisible():
+        if self.isHidden() or not self.dialog.isVisible():
             self.stop()
             return
         text = summary(self.dialog, include_selection=False)

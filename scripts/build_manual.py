@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.382'
+REVISION = '1.0.383'
 REVIEW_DATE = '01/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -292,7 +292,7 @@ CHAPTERS = [
    ('Tabla hipsometría', 'Abre la tabla para copiar clases y áreas en km² y %. En la tabla y en el eje del histograma, los extremos visibles llevan un decimal y los límites interiores se muestran como enteros. Las áreas se centran. La tabla desplegada tiene una altura máxima de 189 px, el 90 % de la anterior.'),
    ('Seleccionar una franja', 'Pasa el puntero por una barra o una fila para señalar su franja exacta en la curva y en QGIS. El mapa usa el color de la barra. Un clic fija el intervalo y otro clic en la misma barra lo libera. La selección de la franja y la mancha amarilla de la curva son independientes.'),
    ('Curva Hipsométrica', 'La curva relaciona la cota con el área acumulada por encima. Pulsa una cota para ver altitud, área por encima y abscisado. La <b>Interpretación IA</b> de Altimetría va debajo de la curva.'),
-   ('Accesos 3D', '<b>Vista 3D</b> del histograma abre <b>Altitud</b>. El <b>Visor 3D</b> de la curva abre <b>Hipsometría</b>. <b>Escena 3D</b> aplica el criterio de mínimo en la malla que usa para generar la escena.'),
+   ('Accesos 3D', 'En <b>Cuenca delineado</b>, <b>Vista 3D</b> del histograma abre <b>Altitud</b> con el mapa 2D o 3D y sus controles. La tabla, la gráfica inferior, los estadísticos y <b>Interpretación IA</b> quedan ocultos. El <b>Visor 3D</b> de la curva abre <b>Hipsometría</b>. <b>Escena 3D</b> aplica el criterio de mínimo en su malla.'),
    ('Exportar las gráficas', 'Haz clic con el botón derecho sobre el histograma para acceder a <b>Exportar XLS</b>. En la curva, el menú contextual permite guardar, copiar, exportar o ampliar. <b>Tabla de resultados</b> muestra las dos escalas y permite copiar las columnas. <b>Exportar XLS</b> guarda las hojas Absoluta y Adimensional con sus gráficas vinculadas.'),
  ]),
  ('Perfil longitudinal y selecciones en el mapa', [

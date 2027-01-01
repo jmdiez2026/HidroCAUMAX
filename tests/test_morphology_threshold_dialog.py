@@ -47,6 +47,48 @@ class MorphologyThresholdDialogTests(unittest.TestCase):
                       controls.summary.text)
         return controls.overlay
 
+    def test_histogram_first_open_shows_map_and_errors_without_hidden_panel_requests(self):
+        from caumax_consulta.pfafstetter import MODE
+
+        f = self.viewer.fixture
+        f.query = replace(f.query, flow=None, period=None, source_kind='free_basin')
+        basin = f.make_dialog()
+        basin.show()
+        basin._auto_hydrology_timer.stop()
+        basin._refresh_flow_animation_button()
+        basin.hypsometry_widget.distribution.view_3d_button.click()
+        d = basin._morphology_dialog
+        self.addCleanup(d.close)
+        self.assertTrue(d.status.isVisible())
+        self.assertFalse(d.results_pane.isVisible())
+        self.assertFalse(d.chart.isVisible())
+        self.viewer.wait(d)
+        self.assertTrue(d.map.isVisible())
+        self.assertFalse(d.status.isVisible())
+        self.assertGreater(d.map.height(), .8*d.split.height())
+        self.viewer.show_map(d, '2d', 'plain')
+        d.interval.setValue(.001)
+        self.assertTrue(d.status.isVisible())
+        self.assertIn('4096', d.status.text())
+        d.interval.setValue(2.)
+        self.viewer.wait(d)
+        self.assertFalse(d.status.isVisible())
+        overlay = self.threshold_at(d, 113.)
+        self.assertTrue(overlay.mask.any())
+        self.assertFalse(d.threshold_filter.summary.isVisible())
+        d.threshold_filter.check.click()
+        self.viewer.sample_classification(d)
+        d.mode.setCurrentText(MODE)
+        self.assertFalse(d.status.isVisible())
+        self.assertNotIn('barra', d.legend.text())
+        self.viewer.ai_request.assert_not_called()
+        d.mode.setCurrentText('Altitud')
+        basin.morphology_button.click()
+        self.assertTrue(d.results_pane.isVisible())
+        self.assertTrue(d.chart.isVisible())
+        self.threshold_at(d, 113.)
+        self.assertTrue(d.threshold_filter.summary.isVisible())
+
     def map_color(self, dialog, row, col):
         point = self.viewer.position(dialog, row, col)
         rendered = dialog.map.grab().toImage()

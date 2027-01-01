@@ -439,18 +439,50 @@ class FreeBasinChain(unittest.TestCase):
         self.assertEqual(advanced.view.currentData(), '3d')
         self.assertEqual(set(self.project.mapLayers()), layer_ids)
 
+        def verify_map_only():
+            self.app.processEvents()
+            for control in (advanced.map, advanced.view, advanced.background, advanced.rotate,
+                            advanced.mode, advanced.interval, advanced.threshold_filter,
+                            advanced.show_contours, advanced.show_buffer, advanced.qgis):
+                self.assertTrue(control.isVisible())
+            for panel in (advanced.results_pane, advanced.results_toggle, advanced.table,
+                          advanced.statistics_box, advanced.chart, advanced.interpretation.panel,
+                          advanced.plot_metric, advanced.status):
+                self.assertFalse(panel.isVisible())
+            self.assertEqual(advanced.map.width(), advanced.split.width())
+            self.assertNotIn('barra', advanced.legend.text())
+            self.assertNotIn('fila', advanced.legend.text())
+            self.assertFalse(advanced.interpretation._debounce.isActive())
+            self.assertIsNone(advanced.interpretation.request)
+
+        verify_map_only()
+        advanced.view.setCurrentIndex(0)
+        self.assertEqual(advanced.view.currentData(), '2d')
+        verify_map_only()
+        advanced.mode.setCurrentText('Pendiente D8')
+        verify_map_only()
+        advanced.view.setCurrentIndex(1)
+        verify_map_only()
+        advanced.mode.setCurrentText('Altitud')
         advanced.view.setCurrentIndex(0)
         advanced.hide()
         button.click()
         self.assertIs(dialog._morphology_dialog, advanced)
         self.assertEqual(advanced.mode.currentText(), 'Hipsometría')
         self.assertEqual(advanced.view.currentData(), '3d')
+        self.assertTrue(all(w.isVisible() for w in (advanced.chart, advanced.table, advanced.results_toggle,
+                        advanced.statistics_box, advanced.interpretation.panel, advanced.status)))
         self.assertEqual(set(self.project.mapLayers()), layer_ids)
 
         # The general advanced entry still links the viewer. Changing the
         # displayed analysis within that viewer updates its automatic layer.
+        histogram.click()
+        verify_map_only()
         advanced.hide()
         dialog.morphology_button.click()
+        self.assertEqual(advanced.mode.currentText(), 'Altitud')
+        self.assertTrue(all(w.isVisible() for w in (advanced.chart, advanced.table, advanced.results_toggle,
+                        advanced.statistics_box, advanced.interpretation.panel, advanced.plot_metric, advanced.status)))
         link = advanced.link
         self.assertIsNotNone(link)
         layer = self.project.mapLayer(link.layer_id)

@@ -130,6 +130,13 @@ class _Interval(QDoubleSpinBox):
         return fmt(value)
 
 
+class _ViewerStatus(QLabel):
+    """Reserve space for progress and errors only while they are displayed."""
+    def setText(self, text):
+        super().setText(text)
+        self.setVisible(bool(text))
+
+
 class _Chart(QWidget):
     def __init__(self,dialog):
         super().__init__(dialog)
@@ -206,6 +213,7 @@ class MorphologyDialog(QDialog):
         self.use_outlet_minimum = self._free_basin
         self._outlet_changed = False
         self._link_on_show = True
+        self._map_only = False
         self._automatic_link = self._paused_automatic_link = None
         self.highlight_color = FREE_BASIN_HIGHLIGHT if self._free_basin else HIGHLIGHT
         root = QVBoxLayout(self)
@@ -488,7 +496,7 @@ class MorphologyDialog(QDialog):
         self.interpretation = MorphologyAI(self)
         results.addWidget(self.interpretation.panel)
         root.addWidget(self.split,1)
-        self.status = QLabel(self)
+        self.status = _ViewerStatus(self)
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.PlainText)
         self.legend.setTextFormat(Qt.PlainText)
@@ -841,7 +849,8 @@ class MorphologyDialog(QDialog):
                 font.setBold(True)
                 item.setFont(font)
         self.context.setEnabled(bool(result and result.picture))
-        self.legend.setText('Cada barra corresponde a una fila. Las áreas y longitudes se recortan a la divisoria.')
+        self.legend.setText('Pulsa el mapa para identificar una subcuenca.' if self._map_only else
+                            'Cada barra corresponde a una fila. Las áreas y longitudes se recortan a la divisoria.')
         if result is None:
             self.legend.setText('Consultando la cartografía oficial del MITECO…')
             self.status.setText('Consultando la cartografía oficial del MITECO…')
@@ -866,7 +875,10 @@ class MorphologyDialog(QDialog):
                 self.legend.setText('Ningún tramo oficial cruza la divisoria. Pulsa Entorno WMS para ver los ríos cercanos.')
         if result.notice:
             parts.append(result.notice)
-        self.status.setText('    |    '.join(parts) or 'Sin clasificación oficial para esta zona.')
+        if self._map_only and rows:
+            self.status.setText(result.notice or '')
+        else:
+            self.status.setText('    |    '.join(parts) or 'Sin clasificación oficial para esta zona.')
 
     def select_row(self,row):
         if row is not None and 0 <= row < self.table.rowCount():
@@ -1015,6 +1027,9 @@ class MorphologyDialog(QDialog):
         self.compute()
 
     def prepare_general_open(self):
+        if self._map_only:
+            self._map_only = False
+            self.render_data()
         if self._initial_mode in (PROFILE_MODE, RASTER_MODE):
             self._initial_mode = 'Altitud'
             if self.mode.currentText() in (PROFILE_MODE, RASTER_MODE):
@@ -1029,7 +1044,7 @@ class MorphologyDialog(QDialog):
         self._show_chart_3d('Hipsometría')
 
     def show_altitude(self):
-        self._show_chart_3d('Altitud')
+        self._show_chart_3d('Altitud', map_only=True)
 
     def set_outlet_minimum(self, enabled):
         """Apply the analysis window's altitude reference without changing its physical MDT."""
@@ -1129,14 +1144,21 @@ class MorphologyDialog(QDialog):
             self._previous_highlight_transparency = None
             slider.setValue(previous)
 
-    def _show_chart_3d(self, mode):
+    def _show_chart_3d(self, mode, *, map_only=False):
         if self._free_basin:
             self._link_on_show = False
             if self.link is not None and self.link is self._automatic_link and self.link.visible:
                 self.link.hide()
                 self._paused_automatic_link = self.link
+        # The entry point selects the layout, independently of the variable.
+        previous = self._map_only
+        self._map_only = self._free_basin and map_only
         self._initial_mode = mode
+        current = self.mode.currentText()
         self.mode.setCurrentText(self._initial_mode)
+        if previous != self._map_only and current == self.mode.currentText():
+            # No index signal on a first open or a return to the same variable.
+            self.render_data()
         self.view.setCurrentIndex(self.view.findData('3d'))
 
     def _busy(self,message):
@@ -1368,6 +1390,20 @@ class MorphologyDialog(QDialog):
                 table.setItem(i,j,item)
 
     def render_data(self,*_):
+        mode = self.mode.currentText() or self._initial_mode
+        profile_mode = mode == PROFILE_MODE
+        raster_mode = mode == RASTER_MODE
+        linked_chart = profile_mode or raster_mode
+        if self._free_basin:
+            show_results = not self._map_only and not raster_mode
+            self.results_toggle.setVisible(show_results)
+            self.results_pane.setVisible(show_results and self.results_toggle.isChecked())
+            self.chart.setVisible(not self._map_only and not linked_chart)
+            self.interpretation.panel.setVisible(not self._map_only and not linked_chart)
+            for control in (self.qgis, self.pick, self.threshold_filter):
+                control.setVisible(not linked_chart)
+        self.relative.setVisible(not self._map_only and mode == 'Hipsometría')
+        self.plot_metric.setVisible(not self._map_only and not linked_chart and mode != 'Hipsometría')
         data = self.data
         if data is None:
             return
@@ -1375,18 +1411,9 @@ class MorphologyDialog(QDialog):
         self.hovered = None
         self.selected = self.dimension_row = -1
         self.chart.hit = None
-        mode=self.mode.currentText()
         if mode != 'Hipsometría':
             self.set_hypsometric_preview(None)
-        profile_mode = mode == PROFILE_MODE
-        raster_mode = mode == RASTER_MODE
         self._set_raster_transparency(raster_mode)
-        linked_chart = profile_mode or raster_mode
-        if self._free_basin:
-            for control in (self.chart, self.qgis, self.pick, self.threshold_filter, self.interpretation.panel):
-                control.setVisible(not linked_chart)
-            self.results_toggle.setVisible(not raster_mode)
-            self.results_pane.setVisible(not raster_mode and self.results_toggle.isChecked())
         if not raster_mode:
             self.map.clear_raster_hover()
         self.field=next((f for f in data.distributions if f.name==mode),None)
@@ -1401,8 +1428,6 @@ class MorphologyDialog(QDialog):
         self.table.setWordWrap(True)
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(26)
-        self.relative.setVisible(mode=='Hipsometría')
-        self.plot_metric.setVisible(not linked_chart and mode != 'Hipsometría')
         self.plot_metric.blockSignals(True)
         self.plot_metric.clear()
         self.plot_metric.addItems({'Dimensiones':['Anchura (m)','Anchura (km)'],
@@ -1474,7 +1499,9 @@ class MorphologyDialog(QDialog):
             self._rows(['Superficie superior (%)','Cota (m)'],
                 [(self._table_number(100*x,2),fmt(h,2))
                  for x,h in zip(curve.get('fraction',[]),curve.get('elevation_m',[]))])
-            self.legend.setText('Pulsa el mapa, una fila o la curva para marcar el terreno desde esa cota hacia arriba.')
+            self.legend.setText('Pulsa el mapa para marcar el terreno desde la cota elegida hacia arriba.'
+                                if self._map_only else
+                                'Pulsa el mapa, una fila o la curva para marcar el terreno desde esa cota hacia arriba.')
             reference = (' La cota del cierre fija el mínimo de la distribución.'
                          if getattr(data, 'outlet_hypsometry', None) is not None else '')
             self.status.setText('La curva indica qué parte de la superficie válida se encuentra a partir de cada cota. '
@@ -1489,7 +1516,9 @@ class MorphologyDialog(QDialog):
             for i,color in enumerate(colors):
                 self.table.item(i,0).setData(Qt.DecorationRole,color)
             count = str(len(f.area))+' intervalos' if len(f.area)>1 else '1 intervalo'
-            self.legend.setText(count+' · Pulsa el mapa, una barra o una fila para resaltar la zona.')
+            prompt = ('Pulsa el mapa para resaltar una zona.' if self._map_only else
+                      'Pulsa el mapa, una barra o una fila para resaltar la zona.')
+            self.legend.setText(count+' · '+prompt)
             definition={'TRI de Riley':'Raíz de la suma de las diferencias cuadráticas con las ocho celdas vecinas.',
                         'Pendiente D8':'Máximo descenso local entre ocho vecinos. Las depresiones aportan pendiente cero.',
                         'Altitud':'Distribución de cotas ponderada por la superficie de cada celda.'}[mode]
@@ -1497,8 +1526,11 @@ class MorphologyDialog(QDialog):
                 definition += ' La cota del cierre fija el mínimo de la distribución.'
             self.status.setText(f'{definition} Media {fmt(f.mean)} {f.unit} · desviación típica {fmt(f.deviation)} {f.unit}'
                                 f' · cobertura válida {fmt(100*f.valid_m2/data.area,2)} %.')
+        if self._map_only and mode != MODE:
+            self.status.setText('')
         self._update_statistics()
-        self.table.fit_columns(wrap_labels=mode=='Dimensiones')
+        if not self._map_only:
+            self.table.fit_columns(wrap_labels=mode=='Dimensiones')
         self.table.blockSignals(False)
         self.export_excel.setEnabled(self._free_basin and self.table.rowCount() > 0)
         self.save_image.setEnabled(self._free_basin)

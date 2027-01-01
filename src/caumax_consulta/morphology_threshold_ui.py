@@ -100,7 +100,8 @@ class MorphologyThreshold(QWidget):
             d = self.dialog
             d.preview_row(None)
             if d.selected >= 0 or d.dimension_row >= 0:
-                d.legend.setText('Pulsa el mapa, la gráfica o la tabla para seleccionar.')
+                d.legend.setText('Pulsa el mapa para seleccionar.' if d._map_only else
+                                 'Pulsa el mapa, la gráfica o la tabla para seleccionar.')
             with QSignalBlocker(d.table):
                 d.table.clearSelection()
                 d.table.setCurrentItem(None)
@@ -119,7 +120,7 @@ class MorphologyThreshold(QWidget):
             unit = field.unit
         self.check.setEnabled(data is not None and unit is not None)
         self.spin.setEnabled(self.active)
-        self.summary.setVisible(self.active)
+        self._show_summary()
         d.legend.setVisible(not self.active)
         if not self.active:
             self.cancel()
@@ -177,8 +178,13 @@ class MorphologyThreshold(QWidget):
             self.summary.setText('No se pudo consultar este umbral.')
         self._repaint()
 
+    def _show_summary(self):
+        # The map-only entry keeps progress and errors, then shows just the highlight.
+        self.summary.setVisible(self.active and (not self.dialog._map_only or self.overlay is None))
+
     def _repaint(self):
         d = self.dialog
+        self._show_summary()
         d.map.update()
         d.chart.update()
         if d.link:
