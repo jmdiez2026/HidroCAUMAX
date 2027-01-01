@@ -2,9 +2,21 @@
 import math
 
 from qgis.PyQt.QtGui import QFont
-from qgis.PyQt.QtWidgets import QPushButton
+from qgis.PyQt.QtWidgets import QPushButton, QToolButton
 
 MORPHOLOGY_VIEWER_NAME = 'Visor 3D'
+
+
+class CompactTableToggle(QToolButton):
+    """Keep the native width and use 90% of the native button height."""
+
+    def sizeHint(self):
+        size = super().sizeHint()
+        size.setHeight(round(.9 * size.height()))
+        return size
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
 
 
 def chart_pixels(width, compact=False):

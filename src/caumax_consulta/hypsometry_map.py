@@ -31,12 +31,23 @@ class ChartMapClicks(QObject):
         clicks._terrain_reader = ref(reader)
         return clicks
 
+    @classmethod
+    def bind_viewer(cls, canvas, viewer):
+        clicks = canvas.findChild(cls) or cls(canvas)
+        previous = clicks._chart_viewer() if clicks._chart_viewer is not None else None
+        if previous is not None and previous is not viewer and not sip.isdeleted(previous):
+            previous.clear_hover()
+        clicks._chart_viewer = ref(viewer)
+        canvas.viewport().setMouseTracking(True)
+        return clicks
+
     def __init__(self, canvas):
         super().__init__(canvas)
         self.canvas = canvas
         self.listeners = WeakKeyDictionary()
         self.hovers = WeakKeyDictionary()
         self._terrain_reader = None
+        self._chart_viewer = None
         self.forwarding = False
         self.press = None
         canvas.installEventFilter(self)
@@ -62,10 +73,21 @@ class ChartMapClicks(QObject):
             return reader
         return None
 
+    def _viewer(self):
+        viewer = self._chart_viewer() if self._chart_viewer is not None else None
+        if viewer is not None and not sip.isdeleted(viewer) and viewer.mode:
+            return viewer
+        return None
+
     def _active(self):
         reader = self._terrain()
         if reader is not None:
             yield reader.read_terrain_cell
+            return
+        viewer = self._viewer()
+        if viewer is not None:
+            if viewer.active:
+                yield viewer.pin
             return
         for owner, callback in list(self.listeners.items()):
             select = callback()
@@ -78,18 +100,24 @@ class ChartMapClicks(QObject):
                 yield select
 
     def _clear_hover(self):
+        viewer = self._chart_viewer() if self._chart_viewer is not None else None
+        if viewer is not None and not sip.isdeleted(viewer):
+            viewer.clear_hover()
         for callback in list(self.hovers.values()):
             hover = callback()
             if hover is not None and not sip.isdeleted(hover):
                 hover.clear('map')
 
     def _preview_hover(self, event):
-        if not self.hovers:
-            return
         tool = self.canvas.mapTool()
         if (event.buttons() or event.modifiers() or self._terrain() is not None
                 or (tool is not None and not isinstance(tool, QgsMapToolPan))):
             self._clear_hover()
+            return
+        viewer = self._viewer()
+        if viewer is not None:
+            if viewer.active:
+                viewer.preview(event.pos())
             return
         for owner, callback in list(self.hovers.items()):
             hover = callback()
@@ -110,6 +138,12 @@ class ChartMapClicks(QObject):
         if kind == QEvent.KeyPress and event.key() == Qt.Key_Escape:
             self.press = None
             self._clear_hover()
+            viewer = self._viewer()
+            tool = self.canvas.mapTool()
+            if (viewer is not None and viewer.active and self._terrain() is None
+                    and (tool is None or isinstance(tool, QgsMapToolPan))):
+                viewer.pause()
+                return True
             return clear_selection_labels(self.canvas)
         if self.forwarding or watched is self.canvas or kind not in (
                 QEvent.MouseButtonPress, QEvent.MouseMove, QEvent.MouseButtonRelease,

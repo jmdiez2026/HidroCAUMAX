@@ -102,7 +102,8 @@ class _ProfileHover(QObject):
 
     def _apply(self):
         profile = self.profile
-        if (self._source == 'map' and not self.active) or not profile.isVisible() or not profile.isEnabled():
+        if ((self._source == 'map' and not self.active) or not profile.isEnabled()
+                or (self._source != 'linked_qgis' and not profile.isVisible())):
             self.clear()
             return
         if self._source == 'map':
@@ -196,8 +197,9 @@ class _Plot(QWidget):
         margin = interval / 3
         return (y0, *_integer_ticks(y0 + margin, y1 - margin, step), y1)
 
-    @staticmethod
-    def _vertical_label(value, slope, bounds):
+    def _vertical_label(self, value, slope, bounds):
+        if self.profile._free_basin and not slope and value == bounds[0]:
+            return format_decimal(value, '.2f')
         if value in bounds:
             def compact(number, decimals):
                 text = f'{number:.{decimals}f}'.rstrip('0').rstrip('.')
@@ -232,6 +234,8 @@ class _Plot(QWidget):
         x0, x1, y0, y1 = self.profile.limits
         box = self.chart_rect() if box is None else box
         fraction = .5 if y0 == y1 else (value - y0) / (y1 - y0)
+        if self.profile._free_basin and self.profile.values is self.profile.heights and value <= y0:
+            fraction = 0.
         y = box.bottom() - self._value_height(box) * fraction
         return QPointF(box.left() + box.width() * (station - x0) / (x1 - x0), y)
 
@@ -451,10 +455,12 @@ class CourseTerrainWidget(QWidget):
         self.summary.setTextFormat(Qt.RichText)
         self.summary.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         header_layout.addWidget(self.summary, 0, 0)
-        self.closure_label = QLabel(self.header)
-        self.closure_label.setTextFormat(Qt.RichText)
-        self.closure_label.hide()
-        header_layout.addWidget(self.closure_label, 2, 0, 1, 2)
+        self.closure_label = None
+        if not free_basin:
+            self.closure_label = QLabel(self.header)
+            self.closure_label.setTextFormat(Qt.RichText)
+            self.closure_label.hide()
+            header_layout.addWidget(self.closure_label, 2, 0, 1, 2)
         self._controls = QHBoxLayout()
         self._controls.setSpacing(5)
         header_layout.addLayout(self._controls, 0, 1)
@@ -536,7 +542,10 @@ class CourseTerrainWidget(QWidget):
         stations = self.rows[:, 0]
         self.slopes = cell_slopes(self.rows[:, 1:], heights,
                                   stations_m=1000 * stations if self._free_basin else None)
-        self.y_bounds = {False: _vertical_bounds(self.heights), True: _vertical_bounds(self.slopes)}
+        altitudes = _vertical_bounds(heights)
+        if self._free_basin and altitudes is not None and np.isfinite(heights[0]):
+            altitudes = float(heights[0]), altitudes[1]
+        self.y_bounds = {False: altitudes, True: _vertical_bounds(self.slopes)}
         self.slope_means = mean_slopes(stations, self.slopes)
         if self.profile_tables is not None:
             full = np.column_stack((stations, heights, self.slopes))
@@ -614,7 +623,8 @@ class CourseTerrainWidget(QWidget):
         if not len(self.heights):
             self.summary.clear()
             self.summary.setToolTip('')
-            self.closure_label.hide()
+            if self.closure_label is not None:
+                self.closure_label.hide()
             return
         if slope:
             total = self.slope_means[MEAN_SLOPE]
@@ -635,12 +645,15 @@ class CourseTerrainWidget(QWidget):
         values = [format_decimal(value, precision) if value is not None else 'n.d.'
                   for value in (total, central)[:count]]
         full = [f'{label} · {value} {unit}' for label, value in zip(labels, values)]
-        height = self.heights[0]
-        closure = f'{format_decimal(height, ".2f")} m' if np.isfinite(height) else 'n.d.'
-        self.summary.setToolTip('\n'.join((*full, f'Cota del cierre (0 km) · {closure}')))
-        self.closure_label.setFont(font)
-        self.closure_label.setText(f'<span style="color:#203449">Cota del cierre (0 km) · <b>{closure}</b></span>')
-        self.closure_label.show()
+        summary_lines = full
+        if self.closure_label is not None:
+            height = self.heights[0]
+            closure = f'{format_decimal(height, ".2f")} m' if np.isfinite(height) else 'n.d.'
+            summary_lines = (*full, f'Cota del cierre (0 km) · {closure}')
+            self.closure_label.setFont(font)
+            self.closure_label.setText(f'<span style="color:#203449">Cota del cierre (0 km) · <b>{closure}</b></span>')
+            self.closure_label.show()
+        self.summary.setToolTip('\n'.join(summary_lines))
         margins = self.plot.layout().contentsMargins()
         width = self.plot.width() - margins.left() - margins.right()
         if not compact:
@@ -774,6 +787,21 @@ class CourseTerrainWidget(QWidget):
         self._hover.clear(restore=False)
         index, fraction = selection
         self.select(index, fraction=fraction)
+
+    def set_linked_qgis_location(self, xy, tolerance=0., *, pin=False):
+        """Select an interpolated station within the QGIS pointer tolerance."""
+        if self._hover is None:
+            return False
+        location = self.relief_location(xy) if xy is not None else None
+        if location is None or math.dist(xy, location[2]) > tolerance:
+            self._hover.clear('linked_qgis')
+            return False
+        selection = location[:2]
+        if pin:
+            self.select_relief_location(selection)
+        else:
+            self._hover.schedule('linked_qgis', selection)
+        return True
 
     def _refresh_selection(self, *, scroll):
         self._update_marker()

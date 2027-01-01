@@ -4,6 +4,7 @@ from qgis.PyQt.QtCore import QLocale, QSignalBlocker, Qt, pyqtSignal
 from qgis.PyQt.QtWidgets import QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 from .basin_distribution_widget import BasinDistributionWidget, interval_label
+from .morphology_viewer import CompactTableToggle
 from .native_decimal import format_decimal
 
 
@@ -13,6 +14,7 @@ class HypsometryDistributionWidget(BasinDistributionWidget):
     view_requested = pyqtSignal()
     area_alignment = Qt.AlignHCenter
     table_height_limit = 189
+    table_button_type = CompactTableToggle
 
     def __init__(self, parent=None):
         super().__init__(parent, chart_title='Distribución altitudinal', axis_label='Altitud', unit='m',

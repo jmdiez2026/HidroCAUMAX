@@ -976,6 +976,12 @@ class HypsometricWidget(QWidget):
         return None
 
     def set_viewer_altitude(self, elevation, *, pin=False):
+        return self._set_altitude_from(elevation, 'viewer', pin=pin)
+
+    def set_qgis_altitude(self, elevation, *, pin=False):
+        return self._set_altitude_from(elevation, 'qgis', pin=pin)
+
+    def _set_altitude_from(self, elevation, source, *, pin):
         if self.distribution is None:
             return False
         elevation = _finite(elevation)
@@ -988,13 +994,13 @@ class HypsometricWidget(QWidget):
             self._interval_pinned = index
             self._update_interval()
         else:
-            self._set_interval_hover(index, 'viewer')
+            self._set_interval_hover(index, source)
         return index is not None
 
     def _pin_interval(self, index):
         if not 0 <= index < len(self._distribution_rows):
             return
-        if self._interval_hover_source == 'viewer':
+        if self._interval_hover_source in ('viewer', 'qgis'):
             self._interval_hovered = self._interval_hover_source = None
         self._interval_pinned = None if index == self._interval_pinned else index
         self._update_interval()
@@ -1408,32 +1414,49 @@ class HypsometricWidget(QWidget):
         data = self.plot_data()
         if not self._dem_path or self._map_selection.canvas is None or not data['available']:
             return None
-        from qgis.core import QgsCsException, QgsGeometry
+        from qgis.core import QgsCsException
+
+        try:
+            point = self._map_selection.point_at(pos, self.analysis.crs_wkt)
+        except (RuntimeError, ValueError, QgsCsException):
+            return None
+        xy = point.x(), point.y()
+        elevation = self.qgis_elevation_at(xy, dataset=dataset)
+        if elevation is None:
+            return None
+        index, selection = self._selection_at_elevation(elevation, data)
+        return index, selection, xy
+
+    def qgis_elevation_at(self, point, *, dataset=None):
+        """Return the physical MDT elevation at a point in the basin's CRS."""
+        if point is None or self.analysis is None or not self._dem_path:
+            return None
+        from qgis.core import QgsCsException, QgsGeometry, QgsPointXY
         from .hypsometric_selection import sample_dem_elevation
 
         try:
-            crs_wkt = self.analysis.crs_wkt
-            point = self._map_selection.point_at(pos, crs_wkt)
+            x, y = point
             basin = QgsGeometry()
             basin.fromWkb(bytes(self.analysis.geometry_wkb))
-            if not basin.intersects(QgsGeometry.fromPointXY(point)):
+            if not basin.intersects(QgsGeometry.fromPointXY(QgsPointXY(x, y))):
                 return None
-            elevation = sample_dem_elevation(self._dem_path, point.x(), point.y(), crs_wkt, dataset=dataset)
+            return sample_dem_elevation(self._dem_path, x, y, self.analysis.crs_wkt, dataset=dataset)
         except (OSError, RuntimeError, TypeError, ValueError, QgsCsException):
             return None
-        if elevation is None:
-            return None
-
-        index, selection = self._selection_at_elevation(elevation, data)
-        return index, selection, (point.x(), point.y())
 
     def set_viewer_hypsometry(self, elevation, *, pin=False, point=None):
+        return self._set_hypsometry_from(elevation, 'viewer', pin=pin, point=point)
+
+    def set_qgis_hypsometry(self, elevation, *, pin=False, point=None):
+        return self._set_hypsometry_from(elevation, 'qgis', pin=pin, point=point)
+
+    def _set_hypsometry_from(self, elevation, source, *, pin, point):
         if self._hover is None:
             return False
         elevation = _finite(elevation)
         data = self.plot_data()
         if elevation is None or not data['available']:
-            self._hover.clear('viewer')
+            self._hover.clear(source)
             return False
         index, selection = self._selection_at_elevation(elevation, data)
         if pin:
@@ -1442,7 +1465,7 @@ class HypsometricWidget(QWidget):
             if point is not None or self._selected_elevation_fraction() != selection:
                 self.select_quantile(index, map_point=point, elevation_and_fraction=selection)
         else:
-            self._hover.schedule('viewer', selection)
+            self._hover.schedule(source, selection)
         return True
 
     @staticmethod

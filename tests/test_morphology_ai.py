@@ -138,13 +138,16 @@ class MorphologyAITests(unittest.TestCase):
         self.assertIn('Cuenca de transición con tendencia aluvial', local_text)
         self.assertNotIn('separa las dos mitades', local_text)
         self.assertNotIn('tercio central del desnivel', local_text)
+        self.assertNotIn('El intervalo entre los percentiles', local_text)
         self.wait(lambda: len(self.manager.requests) == 1)
         payload = json.loads(self.manager.requests[0][1])
         summary = json.loads(payload['messages'][1]['content'])
         self.assertEqual(summary['altitudes_m']['p25'], 737.)
         self.assertNotIn('porcentaje_area_tercio_central', summary)
         self.assertNotIn('SECRET', json.dumps(payload))
-        for text in ('La mediana divide la distribución.', 'La superficie del tercio central predomina.'):
+        for text in ('La mediana divide la distribución.', 'La superficie del tercio central predomina.',
+                     'Las cotas inferiores al cierre se contabilizan en la cota del cierre.',
+                     'La distancia entre los percentiles es amplia.'):
             with self.assertRaises(ValueError):
                 panel._request._interpret(json.dumps({'interpretacion': text}), False)
         self.manager.reply.buffer.extend(response(json.dumps(dict(
@@ -187,6 +190,26 @@ class MorphologyAITests(unittest.TestCase):
         self.assertIn('Percentil 90 — · Percentil 25 —', panel.answer.text())
         self.assertIn('La distribución adimensional está pendiente de cálculo.', panel.answer.text())
         self.assertFalse(panel._submit_timer.isActive())
+
+    def test_outlet_hypsometry_reports_the_statistics_without_the_two_explanations(self):
+        panel = HypsometryInterpretation(self.d)
+        self.addCleanup(panel.stop)
+        elevations = [502., 737., 960., 1356., 1802.]
+        values = dict(zmin_m=502., zmax_m=1802., zmean_m=1071.4, zmedian_m=960., hypsometric=.438)
+        analysis = SimpleNamespace(values=values, diagnostics=dict(
+            main_outlet_z_m=700., hypsometric_curve=build_hypsometric_curve(elevations, .003125)))
+
+        panel.reset(analysis)
+        text = panel.answer.text()
+        for expected in ('Mínimo 700 m', 'Percentil 90', 'Percentil 25', 'El rango de elevaciones',
+                         'La integral hipsométrica', 'Curva adimensional'):
+            self.assertIn(expected, text)
+        self.assertNotIn('Las cotas inferiores al cierre se contabilizan', text)
+        self.assertNotIn('El intervalo entre los percentiles', text)
+
+        panel.reset(analysis, use_outlet_minimum=False)
+        self.assertIn('Mínimo 502 m', panel.answer.text())
+        self.assertIn('Se incluyen las cotas originales', panel.answer.text())
 
     def test_summaries_exclude_coordinates_and_private_details(self):
         d = self.d

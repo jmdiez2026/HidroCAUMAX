@@ -6,7 +6,7 @@ import numpy as np
 from qgis.PyQt.QtCore import QEvent, QItemSelectionModel, QPointF, QRectF, Qt
 from qgis.PyQt.QtGui import QFontMetrics
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QAbstractItemView, QApplication
+from qgis.PyQt.QtWidgets import QAbstractItemView, QApplication, QToolButton
 from qgis.core import QgsPointXY
 
 import test_hypsometry_map_link as fixture
@@ -59,6 +59,70 @@ class CourseTerrainTablesTest(unittest.TestCase):
         self.assertAlmostEqual(self.profile._display_selection()[1], .85)
         QApplication.sendEvent(central.viewport(), QEvent(QEvent.Leave))
         self.assertAlmostEqual(self.profile._display_selection()[1], .1)
+
+    def test_table_toggles_reduce_only_the_button_height_by_ten_percent(self):
+        distribution = self.hypso.distribution
+        profile = self.profile.profile_tables
+        self.basin.wait_for(self.hypso, lambda: bool(distribution.rows))
+        paired = ((distribution.table_button, distribution.table), (profile.toggle, profile.tabs))
+        for button, panel in paired:
+            maximum_height = panel.maximumHeight()
+            reference = QToolButton(button.parentWidget())
+            self.addCleanup(reference.deleteLater)
+            reference.setText(button.text())
+            reference.setToolButtonStyle(button.toolButtonStyle())
+            reference.setCheckable(True)
+            for pixels in (12, 19):
+                font = button.font()
+                font.setPixelSize(pixels)
+                button.setFont(font)
+                reference.setFont(font)
+                for opened in (False, True):
+                    with self.subTest(button=button.text(), font_size=pixels, opened=opened):
+                        arrow = Qt.DownArrow if opened else Qt.RightArrow
+                        button.setChecked(opened)
+                        reference.setChecked(opened)
+                        reference.setArrowType(arrow)
+                        QApplication.processEvents()
+                        self.assertEqual(button.arrowType(), arrow)
+                        self.assertEqual(button.width(), reference.sizeHint().width())
+                        self.assertEqual(button.height(), round(.9 * reference.sizeHint().height()))
+                        self.assertEqual(panel.isVisible(), opened)
+                        self.assertEqual(panel.maximumHeight(), maximum_height)
+
+    def test_linked_qgis_selection_shares_an_interpolated_station(self):
+        profile = self.profile
+        canvas = self.basin.canvas
+        canvas.setRotation(14)
+        view = (canvas.extent(), canvas.scale(), canvas.rotation(), canvas.mapSettings().destinationCrs())
+        start, end = profile.rows[:, 1:]
+        first = start + .27 * (end - start)
+        second = start + .71 * (end - start)
+        tolerance = .1
+        full, central = profile.profile_tables.tables
+
+        self.assertTrue(profile.set_linked_qgis_location(first, tolerance, pin=True))
+        self.assertAlmostEqual(profile._selected_sample(profile.rows[:, 0]), .27 * profile.rows[-1, 0])
+        self.assertEqual(full.model().highlighted, 0)
+        self.assertEqual(central.model().highlighted, 0)
+        self.assertLess(profile._marker.center().distance(
+            self.basin.to_map.transform(QgsPointXY(*first))), 1e-6)
+
+        self.assertTrue(profile.set_linked_qgis_location(second, tolerance))
+        self.basin.wait_for(self.hypso, lambda: abs(profile._display_selection()[1] - .71) < 1e-6)
+        np.testing.assert_allclose(profile.relief_point(), second)
+        self.assertEqual(full.model().highlighted, 1)
+        self.assertEqual(central.model().highlighted, 1)
+        self.assertFalse(profile.set_linked_qgis_location(second + 100., tolerance))
+        np.testing.assert_allclose(profile.relief_point(), first)
+
+        profile.preview_relief_location((0, .71))
+        self.basin.wait_for(self.hypso, lambda: abs(profile._display_selection()[1] - .71) < 1e-6)
+        profile.set_linked_qgis_location(None)
+        np.testing.assert_allclose(profile.relief_point(), second)
+        profile.preview_relief_location(None)
+        np.testing.assert_allclose(profile.relief_point(), first)
+        self.assertEqual((canvas.extent(), canvas.scale(), canvas.rotation(), canvas.mapSettings().destinationCrs()), view)
 
     def test_row_click_keeps_the_highlight_visible_in_the_table_chart_and_map(self):
         profile = self.profile
@@ -113,6 +177,7 @@ class CourseTerrainTablesTest(unittest.TestCase):
         self.assertEqual(button.text(), reference.text())
         self.assertEqual(button.styleSheet(), reference.styleSheet())
         self.assertFalse(button.autoDefault())
+        self.assertIsNone(profile.closure_label)
         for width in (390, 770, 1260, 420):
             self.dialog.resize(width, 800)
             QTest.qWait(100)
@@ -134,8 +199,7 @@ class CourseTerrainTablesTest(unittest.TestCase):
                     for first, second in zip(labels, labels[1:]):
                         distance = profile.plot.xy(x0, first).y() - profile.plot.xy(x0, second).y()
                         self.assertGreaterEqual(distance, line_height)
-                    for control in (profile.central_check, profile.slope_check, profile.summary,
-                                    profile.closure_label):
+                    for control in (profile.central_check, profile.slope_check, profile.summary):
                         self.assertTrue(control.isVisible())
                         self.assertTrue(profile.header.rect().contains(control.geometry()))
                     curve_box = curve_chart_rect(curve.canvas.plot_bounds(), compact=curve.canvas.compact,
@@ -144,6 +208,37 @@ class CourseTerrainTablesTest(unittest.TestCase):
                         self.assertEqual(action.x() + action.width(), math.floor(box.right()) - 3)
                         self.assertEqual(action.y(), math.ceil(box.top()) + 3)
                         self.assertLessEqual(action.y() + action.height(), box.bottom())
+
+    def test_profile_altitude_axis_starts_at_outlet_and_keeps_native_samples(self):
+        profile = self.profile
+        plot = profile.plot
+        profile.rows = np.linspace(profile.rows[0], profile.rows[-1], 3)
+        profile._set_heights(np.array([620.89, 620.83, 930.]))
+        self.dialog.body_scroll.ensureWidgetVisible(plot)
+        QApplication.processEvents()
+        self.assertIsNone(profile.closure_label)
+        self.assertNotIn('Cota del cierre', profile.summary.toolTip())
+        bounds = 620.89, 930.
+        ticks = plot.vertical_ticks()
+        self.assertEqual(profile.limits[2:], bounds)
+        self.assertEqual((ticks[0], ticks[-1]), bounds)
+        self.assertEqual(plot._vertical_label(620.89, False, bounds), '620,89')
+        self.assertEqual(plot._vertical_label(620.9, False, (620.9, 930.)), '620,90')
+
+        station = profile.rows[1, 0]
+        self.assertEqual(plot.xy(station, 620.83).y(), plot.chart_rect().bottom())
+        point = plot.xy(station, 620.83).toPoint()
+        QTest.mouseClick(plot, Qt.LeftButton, pos=point)
+        self.assertEqual(profile.selected, 1)
+        self.assertEqual(plot.grab().toImage().pixelColor(point).name(), '#ffa145')
+        self.assertIn('Altitud 620,83 m', profile.details(1))
+        full = profile.profile_tables.tables[0].model()
+        self.assertEqual(full.data(full.index(1, 1)), '620,83')
+        _, rows, charts = profile._export_dataset()
+        self.assertEqual(rows[1][1], 620.83)
+        self.assertEqual(charts[0].y_range, bounds)
+        profile.slope_check.setChecked(True)
+        self.assertEqual(profile.limits[2:], (np.nanmin(profile.slopes), np.nanmax(profile.slopes)))
 
     def test_open_profile_3d_without_changing_qgis_view(self):
         canvas = self.basin.canvas

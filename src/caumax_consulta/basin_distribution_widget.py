@@ -255,6 +255,7 @@ class BasinDistributionWidget(QWidget):
     interval_hovered = pyqtSignal(object)
     area_alignment = Qt.AlignRight
     table_height_limit = 210
+    table_button_type = QToolButton
 
     def __init__(self, parent=None, *, chart_title, axis_label, unit='', table_title='Tabla de resultados',
                  empty_text='Sin datos', palette=_STOPS, show_heading=True, show_export_button=True):
@@ -281,7 +282,7 @@ class BasinDistributionWidget(QWidget):
         self.table.setAlternatingRowColors(True)
         self.table.interval_hovered.connect(self._hover_interval)
 
-        self.table_button = QToolButton(self)
+        self.table_button = self.table_button_type(self)
         self.table_button.setText(table_title)
         self.table_button.setCheckable(True)
         self.table_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)

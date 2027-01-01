@@ -124,7 +124,7 @@ class HypsometryHover(QObject):
                 self.clear()
                 return
             _, selection, _ = sample
-        elif self._source == 'viewer':
+        elif self._source in ('viewer', 'qgis'):
             selection = self._cursor
         else:
             data = owner.plot_data()

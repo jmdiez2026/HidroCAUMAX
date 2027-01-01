@@ -14,6 +14,7 @@ from .basin_morphology import (
     calculate, distribution_edges, hypsometric_curve, hypsometric_statistics, reclassify,
 )
 from .chart_export import ChartContextMenu
+from .chart_viewer_map import ChartViewerMap
 from .contour_levels import suggest_contour_interval
 from .dialog_edge_resize import install_dialog_edge_resize
 from .morphology_ai import MorphologyAI
@@ -40,6 +41,8 @@ from .pfafstetter import MODE, METRICS, Official, OfficialTask
 
 _STATISTICS = (('Media', 'mean'), ('Mediana', 'median'), ('Mínimo', 'minimum'),
                ('Máximo', 'maximum'), ('Percentil 90', 'p90'), ('Percentil 25', 'p25'))
+_QGIS_PICK_TOOLTIP = 'Activa o pausa la selección con clic en QGIS. Esc devuelve la herramienta anterior.'
+_CHART_PICK_TOOLTIP = 'Con Desplazar mapa, pasa el ratón por QGIS o haz clic para fijar la selección. Esc pausa el enlace.'
 _BACKGROUNDS = (('Relieve de la cuenca', 'basin'), ('Relieve de la zona', 'area'),
                 ('Relieve sombreado multidireccional', 'multidirectional'),
                 ('Sin fondo', 'plain')) + BACKGROUND_OPTIONS
@@ -212,6 +215,8 @@ class MorphologyDialog(QDialog):
         self._free_basin = is_free_basin_query(parent.query)
         self._chart_source = getattr(parent, 'hypsometry_widget', None) if self._free_basin else None
         self._chart_entry = self._chart_hover = None
+        self._chart_map = ChartViewerMap(self)
+        self._chart_picking = False
         self.use_outlet_minimum = self._free_basin
         self._outlet_changed = False
         self._link_on_show = True
@@ -518,7 +523,7 @@ class MorphologyDialog(QDialog):
         self.pick = QPushButton('Seleccionar en QGIS',self)
         self.pick.setCheckable(True)
         self.pick.setEnabled(False)
-        self.pick.setToolTip('Activa o pausa la selección con clic en QGIS. Esc devuelve la herramienta anterior.')
+        self.pick.setToolTip(_QGIS_PICK_TOOLTIP)
         self.pick.clicked.connect(self.pick_qgis)
         actions.addWidget(self.pick)
         actions.addStretch()
@@ -916,6 +921,11 @@ class MorphologyDialog(QDialog):
             self._pin_result_row(row, 0)
 
     def pick_qgis(self,checked):
+        if self.qgis_chart_mode:
+            self._chart_picking = checked
+            if not checked:
+                self._chart_map.clear_hover()
+            return
         if self.link:
             if checked:
                 self.link.start_picking()
@@ -928,8 +938,10 @@ class MorphologyDialog(QDialog):
             self.link.hide()
         else:
             self._show_qgis()
-            if self.link and self.link.resume_picking:
+            if self.link and self.link.resume_picking and not self.qgis_chart_mode:
                 self.link.start_picking()
+        if self.qgis_chart_mode:
+            self._configure_chart_picker()
 
     def _show_qgis(self):
         if not self.data:
@@ -960,6 +972,7 @@ class MorphologyDialog(QDialog):
 
     def showEvent(self,event):
         super().showEvent(event)
+        self._configure_chart_picker()
         if self.data and self.analysis is self.basin.analysis:
             self._update_chart_link()
             self._start_free_map_link()
@@ -968,6 +981,7 @@ class MorphologyDialog(QDialog):
             self.threshold_filter.refresh()
 
     def hideEvent(self,event):
+        self._chart_map.release()
         self.clear_chart_hover()
         self._cancel_display_terrain()
         self._cancel_buffer()
@@ -983,6 +997,10 @@ class MorphologyDialog(QDialog):
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
+            if self.qgis_chart_mode and self.pick.isChecked():
+                self._chart_map.pause()
+                event.accept()
+                return
             if self.link:
                 handled = self.link.escape_picking()
             else:
@@ -994,6 +1012,7 @@ class MorphologyDialog(QDialog):
         super().keyPressEvent(event)
 
     def stop(self,*_,keep_picker=False):
+        self._chart_map.release()
         self.clear_chart_hover()
         self.map.clear_profile_hover()
         self._cancel_display_terrain()
@@ -1057,7 +1076,7 @@ class MorphologyDialog(QDialog):
         self.compute()
 
     def prepare_general_open(self):
-        previous_link = self.linked_chart_mode
+        previous_link = self.qgis_chart_mode
         self._set_chart_entry(None)
         if self._map_only or previous_link:
             self._map_only = False
@@ -1091,13 +1110,35 @@ class MorphologyDialog(QDialog):
 
     @property
     def linked_chart_mode(self):
+        mode = self.qgis_chart_mode
+        return mode if mode != PROFILE_MODE else None
+
+    @property
+    def qgis_chart_mode(self):
         mode = self.mode.currentText() or self._initial_mode
         return mode if self._chart_source is not None and mode == self._chart_entry else None
 
     def _set_chart_entry(self, mode):
         if mode != self._chart_entry:
+            self._chart_map.release()
             self.clear_chart_hover()
             self._chart_entry = mode
+
+    def _configure_chart_picker(self):
+        if self.qgis_chart_mode:
+            ready = self.isVisible() and self._chart_map.bind()
+            self.pick.setToolTip(_CHART_PICK_TOOLTIP)
+            self.pick.setEnabled(ready and self.data is not None)
+            self.pick.setChecked(ready and self._chart_picking)
+        else:
+            self._chart_map.release()
+            self.pick.setToolTip(_QGIS_PICK_TOOLTIP)
+            visible_layer = self.link is not None and self.link.visible
+            self.pick.setEnabled(visible_layer)
+            canvas = self._chart_map.canvas
+            if canvas is not None and not sip.isdeleted(canvas):
+                picker = self.link.picker if visible_layer else None
+                self.pick.setChecked(picker is not None and canvas.mapTool() is picker)
 
     def linked_altimetry(self):
         if self.linked_chart_mode == 'Altitud':
@@ -1160,7 +1201,7 @@ class MorphologyDialog(QDialog):
         if self.mode.count() and self.mode.findText(PROFILE_MODE) == -1:
             self.mode.addItem(PROFILE_MODE)
         self.threshold_filter.check.setChecked(False)
-        self._show_chart_3d(PROFILE_MODE)
+        self._show_chart_3d(PROFILE_MODE, link_chart=True)
 
     def _update_course_profile(self):
         if self.mode.currentText() == PROFILE_MODE:
@@ -1229,17 +1270,22 @@ class MorphologyDialog(QDialog):
             if self.link is not None and self.link is self._automatic_link and self.link.visible:
                 self.link.hide()
                 self._paused_automatic_link = self.link
+            elif link_chart and self.link is not None:
+                self.link.stop_picking()
         # The entry point selects the layout, independently of the variable.
         previous = self._map_only
-        previous_link = self.linked_chart_mode
+        previous_link = self.qgis_chart_mode
         self._set_chart_entry(mode if link_chart else None)
+        self._chart_picking = link_chart
         self._map_only = self._free_basin and map_only
         self._initial_mode = mode
         current = self.mode.currentText()
         self.mode.setCurrentText(self._initial_mode)
         if current == self.mode.currentText() and (previous != self._map_only
-                                                   or previous_link != self.linked_chart_mode):
+                                                   or previous_link != self.qgis_chart_mode):
             self.render_data()
+        if self.isVisible():
+            self._configure_chart_picker()
         self.view.setCurrentIndex(self.view.findData('3d'))
 
     def _busy(self,message):
@@ -1501,8 +1547,10 @@ class MorphologyDialog(QDialog):
             self.results_pane.setVisible(show_results and self.results_toggle.isChecked())
             self.chart.setVisible(not self._map_only and not linked_chart)
             self.interpretation.panel.setVisible(not self._map_only and not linked_chart)
-            for control in (self.qgis, self.pick, self.threshold_filter):
+            for control in (self.qgis, self.threshold_filter):
                 control.setVisible(not linked_chart)
+            self.pick.setVisible(not linked_chart or self.qgis_chart_mode is not None)
+        self._configure_chart_picker()
         self.relative.setVisible(not self._map_only and mode == 'Hipsometría')
         self.plot_metric.setVisible(not self._map_only and not linked_chart and mode != 'Hipsometría')
         data = self.data
@@ -1593,13 +1641,13 @@ class MorphologyDialog(QDialog):
             self._rows(['Indicador','Valor','Unidad'], rows)
             self.legend.setText('Azul · curso principal    Verde y círculos amarillos · L10–85    '
                                 'Círculo naranja · punto del perfil')
-            self.status.setText('Pasa el ratón por el cauce, el perfil o su tabla. Pulsa para fijar el punto.')
+            self.status.setText('Señala el cauce en QGIS, el relieve, el perfil o su tabla. Pulsa para fijar el punto.')
         elif mode=='Hipsometría':
             curve=hypsometric_curve(data,self.analysis)
             self._rows(['Superficie superior (%)','Cota (m)'],
                 [(self._table_number(100*x,2),fmt(h,2))
                  for x,h in zip(curve.get('fraction',[]),curve.get('elevation_m',[]))])
-            self.legend.setText('Amarillo · Superficie bajo la cota. Pulsa el relieve o la curva para fijarla.'
+            self.legend.setText('Amarillo · Superficie bajo la cota. Pulsa en QGIS, el relieve o la curva para fijarla.'
                                 if chart_mode else
                                 'Pulsa el mapa, una fila o la curva para marcar el terreno desde esa cota hacia arriba.')
             reference = (' La cota del cierre fija el mínimo de la distribución.'
@@ -1629,7 +1677,7 @@ class MorphologyDialog(QDialog):
         if self._map_only and mode != MODE:
             self.status.setText('')
         if chart_mode == 'Altitud':
-            self.legend.setText('Pasa el ratón por el relieve o el histograma. Pulsa para fijar la franja de altitud.')
+            self.legend.setText('Explora la altitud en QGIS, el relieve o el histograma. Pulsa para fijar la franja.')
         self._update_statistics()
         if not self._map_only:
             self.table.fit_columns(wrap_labels=mode=='Dimensiones')

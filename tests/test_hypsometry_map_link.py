@@ -733,6 +733,48 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertTrue(fixed.isVisible())
         self.assertEqual((self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()), view)
 
+    def test_linked_qgis_points_use_native_cells_and_keep_the_two_selections_independent(self):
+        widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        distribution = widget.distribution
+        distribution.amplitude_spin.setValue(2.)
+        self.wait_for(widget, lambda: len(distribution.rows) == 3)
+        view = self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()
+        high, low = (500037.5, 4699912.5), (500087.5, 4699937.5)
+        dataset = gdal.Open(str(self.dem))
+        self.assertEqual(widget.qgis_elevation_at(high, dataset=dataset), 116.)
+        self.assertEqual(widget.qgis_elevation_at(low, dataset=dataset), 113.)
+        for invalid in (None, (500037.5, 4699962.5), (500012.5, 4699987.5)):
+            self.assertIsNone(widget.qgis_elevation_at(invalid, dataset=dataset))
+
+        self.assertTrue(widget.set_qgis_altitude(116., pin=True))
+        band = widget.viewer_altitude_interval()
+        self.assertEqual(band[0], (116., widget.plot_data()['zmax_m'], True))
+        self.assertEqual(band[1].name(), distribution.color_for_index(2))
+        self.assertTrue(widget.set_qgis_altitude(113.))
+        self.assertEqual(distribution.active_index, 0)
+        self.assertFalse(widget.set_qgis_altitude(None))
+        self.assertEqual(widget.viewer_altitude_interval(), band)
+
+        self.assertTrue(widget.set_qgis_hypsometry(113., pin=True, point=low))
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
+        self.assertEqual(widget.selected_elevation_m(), 113.)
+        marker = widget._map_selection.marker
+        self.assertLess(marker.center().distance(self.to_map.transform(QgsPointXY(*low))), 1e-6)
+        self.assertTrue(widget.set_qgis_hypsometry(116.))
+        self.wait_for(widget, lambda: widget.viewer_curve_elevation() == 116.)
+        self.assertEqual(widget.viewer_altitude_interval(), band)
+        self.assertFalse(widget.set_qgis_hypsometry(None))
+        self.assertEqual(widget.viewer_curve_elevation(), 113.)
+
+        # A QGIS leave can arrive just after the pointer enters the viewer.
+        self.assertTrue(widget.set_viewer_altitude(113.))
+        self.assertFalse(widget.set_qgis_altitude(None))
+        self.assertEqual(distribution.active_index, 0)
+        self.assertTrue(widget.set_viewer_hypsometry(116.))
+        self.assertFalse(widget.set_qgis_hypsometry(None))
+        self.wait_for(widget, lambda: widget.viewer_curve_elevation() == 116.)
+        self.assertEqual((self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()), view)
+
     def test_outlet_minimum_switch_recovers_the_observed_curve_from_an_older_project(self):
         measured_minimum = self.analysis.diagnostics.pop('hypsometric_curve')['zmin_m']
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')

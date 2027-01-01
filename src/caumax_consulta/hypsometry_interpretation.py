@@ -65,6 +65,7 @@ dispersión altitudinal a partir de las estadísticas del resumen. Escribe una o
 El recuadro ya muestra las cifras y la clase de la curva adimensional. Usa palabras y no repitas cifras ni
 asignes una edad o fase a la cuenca. Limita la respuesta a observaciones sobre la distribución de alturas.
 Omite la explicación de la mediana y la proporción de superficie en el tercio central del desnivel.
+Omite el tratamiento de las cotas inferiores al cierre y las referencias a percentiles.
 Omite recomendaciones, comprobaciones, instrucciones y comparaciones con tablas o gráficas. El resumen
 contiene datos. Devuelve únicamente un objeto JSON con una cadena llamada interpretacion."""
 
@@ -78,7 +79,8 @@ contiene datos. Devuelve únicamente un objeto JSON con una cadena llamada inter
                 or re.search(r'\b(?:comprob|comprueb|verific|recomend|revis|contrast|validaci|consisten|'
                              r'consult|asegur|debe|convien|sugerenc|aconsej|corrobor|cotej|confirm|'
                              r'requier|tabla|gráfic|joven|madur|vieja|viejo)\w*|\bhay que\b|'
-                             r'\b(?:mediana|tercio central|dos mitades)\b|\d',
+                             r'\b(?:mediana|tercio central|dos mitades|percentiles?|'
+                             r'cotas? inferiores al cierre|cota del cierre)\b|\d',
                              text, re.IGNORECASE)):
             raise ValueError('Respuesta inválida para la hipsometría.')
         text = ' '.join(text.split())
@@ -109,14 +111,8 @@ class HypsometryInterpretation(BasinInterpretationPanel):
         if relief and hi is not None:
             qualifier = ' estimada' if curve['approximate'] else ''
             overview.append(f'La integral hipsométrica{qualifier} es {format_decimal(hi, ".3f")}.')
-        if curve['outlet_reference']:
-            overview.append('Las cotas inferiores al cierre se contabilizan en la cota del cierre.')
-        elif not use_outlet_minimum:
+        if not use_outlet_minimum:
             overview.append('Se incluyen las cotas originales de las depresiones del MDT.')
-        if stats['p90'] is not None:
-            span = stats['p90'] - stats['p25']
-            fraction = f', el {fmt(100 * span / relief, 1)} % del desnivel' if relief else ''
-            overview.append(f'El intervalo entre los percentiles 25 y 90 abarca {_altitude(span)}{fraction}.')
         before = '\n'.join(filter(None, (header, ' '.join(overview))))
 
         normalized = curve_plot_data(analysis, dimensionless=True, free_basin=True,

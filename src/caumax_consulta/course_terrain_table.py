@@ -4,8 +4,9 @@ import numpy as np
 from qgis.PyQt.QtCore import QAbstractTableModel, QEvent, QModelIndex, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QKeySequence
 from qgis.PyQt.QtWidgets import (QAbstractItemView, QAction, QApplication, QHeaderView, QTabWidget,
-                                  QTableView, QToolButton, QVBoxLayout, QWidget)
+                                QTableView, QVBoxLayout, QWidget)
 
+from .morphology_viewer import CompactTableToggle
 from .native_decimal import format_decimal
 
 
@@ -140,7 +141,7 @@ class ProfileTables(QWidget):
         self.station = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.toggle = QToolButton(self)
+        self.toggle = CompactTableToggle(self)
         self.toggle.setText('Tabla perfil longitudinal')
         self.toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.toggle.setCheckable(True)
