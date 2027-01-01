@@ -121,7 +121,7 @@ class MorphologyThreshold(QWidget):
         self.check.setEnabled(data is not None and unit is not None)
         self.spin.setEnabled(self.active)
         self._show_summary()
-        d.legend.setVisible(not self.active)
+        d.legend.setVisible(not self.active and bool(d.legend.text()))
         if not self.active:
             self.cancel()
             if self.overlay is not None:

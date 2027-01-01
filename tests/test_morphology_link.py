@@ -538,7 +538,6 @@ class MorphologyLinkTests(unittest.TestCase):
         self.assertEqual(QColor(d.highlight_color), yellow)
         slider = d.highlight_transparency
         self.assertEqual((slider.minimum(), slider.maximum(), slider.value()), (0, 100, 85))
-        self.assertEqual(d.highlight_percentage.text(),'85 %')
         self.assertAlmostEqual(d.highlight_opacity,.15)
         for column, values in ((1, d.field.area/1e4), (2, 100*d.field.area/d.field.valid_m2)):
             self.assertEqual(int(d.table.horizontalHeaderItem(column).textAlignment()),int(Qt.AlignCenter))
@@ -603,7 +602,7 @@ class MorphologyLinkTests(unittest.TestCase):
             with self.subTest(camera=camera):
                 self.show_map(d, camera, background)
                 if camera == '3d':
-                    d.reset.click()
+                    d.clear_highlight()
                     self.wait(d)
                     original = colors_at(*cell)
                 self.click_cell(d, *cell)
@@ -652,7 +651,7 @@ class MorphologyLinkTests(unittest.TestCase):
         QTest.mouseRelease(canvas.viewport(), Qt.LeftButton, pos=pixel)
         assert_linked(2, 1)
 
-        d.reset.click()
+        d.clear_highlight()
         self.wait(d)
         self.assertEqual(d.selected, -1)
         self.assertFalse(d.table.selectedItems())

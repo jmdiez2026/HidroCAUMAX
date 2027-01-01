@@ -160,6 +160,8 @@ class QgisChartViewerLinkTests(unittest.TestCase):
     def test_longitudinal_profile_interpolates_the_qgis_position_in_both_tables(self):
         profile = self.dialog.course_terrain_widget
         viewer = self.open_from_chart(profile.view_3d_button, PROFILE_MODE)
+        self.assertFalse(viewer.legend.isVisible())
+        self.assertFalse(viewer.status.isVisible())
         start, end = profile.relief_routes()[0]
         target = start + .65 * (end - start)
         length = profile.rows[-1, 0]

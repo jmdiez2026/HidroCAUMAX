@@ -21,6 +21,32 @@ class MorphologyChartClasses(unittest.TestCase):
     def setUpClass(cls):
         fixture.FreeBasinChain.setUpClass()
 
+    def test_map_legend_formats_only_the_lower_elevation_to_two_decimals(self):
+        labels = []
+
+        class CapturePainter(QPainter):
+            def drawText(self, rect, flags, text):
+                labels.append(text)
+                return super().drawText(rect, flags, text)
+
+        low, high = 620.8892822265625, 1350.946044921875
+        altitude = SimpleNamespace(name='Altitud', area=[1.], edges=(low, high), unit='m')
+        relief = SimpleNamespace(distributions=[altitude])
+        image = QImage(450, 210, QImage.Format_ARGB32)
+        frame = QRectF(image.rect())
+        with CapturePainter(image) as painter:
+            charts.map_key(painter, frame, relief, None, False, 1.)
+            self.assertEqual(labels[-2:], ['620,889', '1350,946 m'])
+            charts.map_key(painter, frame, relief, None, False, 1., free_basin=True)
+            self.assertEqual(labels[-2:], ['620,89', '1350,946 m'])
+            self.assertEqual(altitude.edges, (low, high))
+            classes = ([QColor('blue')], 620.9, high)
+            charts.map_key(painter, frame, relief, altitude, False, 1., 1.96, class_key=classes, free_basin=True)
+            self.assertEqual(labels[-2:], ['620,90', '1350,946 m'])
+            tri = SimpleNamespace(name='TRI de Riley', area=[1.], edges=(.12345, 28.6781), unit='m')
+            charts.map_key(painter, frame, relief, tri, False, 1., free_basin=True)
+            self.assertEqual(labels[-2:], ['0,123', '28,678 m'])
+
     def test_large_class_indices_preserve_color_transparency_and_selection(self):
         grid = np.array([[0,1,255,256,257,4096]],np.uint16)
         colors = charts._ramp(4096,False)

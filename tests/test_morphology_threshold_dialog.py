@@ -196,7 +196,7 @@ class MorphologyThresholdDialogTests(unittest.TestCase):
         raster = None
         self.assertEqual(f.canvas.extent(), original_extent)
 
-        dialog.reset.click()
+        dialog.clear_highlight()
         self.assertFalse(controls.check.isChecked())
         self.assertIsNone(controls.overlay)
         self.assertFalse(controls.summary.isVisible())

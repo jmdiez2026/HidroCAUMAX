@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.387'
+REVISION = '1.0.388'
 REVIEW_DATE = '01/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -889,10 +889,10 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
 ADDITIONS.append(('Visor 3D', [
     para('Pulsa el mapa, la gráfica o la tabla. El amarillo de <b>Cuenca delineado</b> empieza al <b>85 % de transparencia</b>. Ajusta del 0 al 100 % con <b>Transparencia</b>. En SNCZI e IC-5.2 el rosa empieza al <b>15 %</b>. Arrastra los bordes o el separador para ampliar el visor o la gráfica.'),
     Image(str(FIGURES / 'morfologia-avanzada.png'), width=275, height=275 * 900 / 1430),
-    para('<para align="center">Palencia · 54,85875 km². Entre <b>1100 y 1150 m</b> hay <b>1391,250 ha</b>, el <b>25,36 %</b> de la superficie válida.<br/>En <b>Cuenca delineado</b> se centran los encabezados y valores de las dos columnas derechas.<br/>Área con tres decimales y porcentaje con dos. Análisis MDT25, relieve 3D MDT5 y margen de 1 km.</para>', 'small'),
+    para('<para align="center">Palencia · 54,85875 km². Entre <b>1085 y 1135 m</b> hay <b>1199,875 ha</b>, el <b>21,87 %</b> de la superficie válida.<br/>En <b>Cuenca delineado</b> se centran los encabezados y valores de las dos columnas derechas.<br/>Área con tres decimales y porcentaje con dos. Análisis MDT25, relieve 3D MDT5 y margen de 1 km.</para>', 'small'),
     para('Define las franjas y las curvas de nivel', 'h2'),
     para('Elige <b>Amplitud</b> o <b>Auto</b> en Altitud, Pendiente D8 y TRI de Riley. Las depresiones se incluyen con pendiente D8 de 0 %. Activa <b>Curvas de nivel</b> en cualquier variable y ajusta su intervalo.'),
-    para('Elige <b>Vista</b>, <b>Fondo</b> y <b>MDT del dibujo</b> (25, 5 o 2 m). Con fondo, las clases de <b>Cuenca delineado</b> tienen un <b>75 % de transparencia en 2D</b> y un <b>83 % en 3D</b>. El amarillo se dibuja sobre el fondo. Al 100 % reaparece la rampa de clases.'),
+    para('En <b>Cuenca delineado</b>, la fila <b>MDT de la vista</b> reúne la resolución, <b>Curvas de nivel</b> y <b>Buffer</b>. La siguiente fila reúne <b>Vista</b>, variable, <b>Fondo</b>, <b>Transparencia</b>, <b>Girar</b>, <b>+</b>, <b>−</b> y <b>Encajar</b>. Al 100 % de transparencia reaparece la rampa de clases.'),
     para('Gira con el botón derecho o activa <b>Girar</b> y arrastra con el izquierdo. En 3D, el arrastre vertical inclina el modelo. Mantén <b>Mayús</b> y arrastra horizontalmente para girarlo sobre el eje de la vista.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),
     para('Abre el visor desde el gráfico y usa <b>Desplazar mapa</b> en QGIS para enlazar el resaltado en 2D y 3D. El clic fija el punto y conserva el encuadre. <b>Esc</b> pausa el enlace.'),
@@ -908,10 +908,10 @@ ADDITIONS.append(('Umbrales y exportaciones de morfología', [
     para('1. Consulta una superficie o un elemento', 'h2'),
     para('Marca <b>Umbral ≥</b> e indica el valor. Al activarlo se limpia la selección de un intervalo. En <b>Altitud</b>, <b>Pendiente D8</b>, <b>TRI de Riley</b> e <b>Hipsometría</b> se comparan las celdas del MDT de análisis. El resumen da hectáreas y porcentaje de superficie válida. La amplitud de clase es independiente.'),
     para('En <b>Dimensiones</b>, el umbral compara anchuras. En <b>Geomorphons</b>, elige la superficie o el porcentaje válido por forma. En <b>Pfafstetter · MITECO</b>, elige el área de subcuenca o la longitud de cauce dentro de la divisoria.'),
-    para('La gráfica marca el umbral y las vistas 2D y 3D resaltan la selección, también en el GeoTIFF vinculado. QGIS conserva el encuadre. Pulsa <b>Mostrar todo</b> para desactivar el umbral.'),
+    para('La gráfica marca el umbral y las vistas 2D y 3D resaltan la selección, también en el GeoTIFF vinculado. Desmarca <b>Umbral ≥</b> para retirar el resaltado. QGIS conserva el encuadre.'),
     para('<b>Buffer</b> empieza en 1 km. En <b>Fondo → Sentinel-2</b>, <b>Antes</b> y <b>Después</b> empiezan en 15 y 0 días. <b>Imagen</b> lista las fechas UTC de la zona visible y conserva la selección mientras siga disponible. El límite es de 90 días, incluida la fecha elegida.'),
     para('2. Guarda la vista y los datos', 'h2'),
-    para('<b>Exportar Excel</b> reúne la tabla, la gráfica editable y la imagen de la cuenca en una hoja <b>.xlsx</b>. <b>Guardar imagen</b> exporta el mapa en PNG con el triple de píxeles por lado.'),
+    para('<b>Exportar Excel</b> reúne datos, gráfica editable y mapa en un archivo <b>.xlsx</b>. <b>Guardar imagen</b> exporta el mapa PNG al triple de resolución. <b>Informe PDF</b> guarda el informe de morfología.'),
     para('Si eliges un <b>MDT de exportación</b> más fino de 25 o 5 m, se recalcula la morfología, tabla, gráfica e imagen a la resolución seleccionada antes de guardar.'),
 ]))
 ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [

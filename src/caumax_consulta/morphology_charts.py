@@ -235,7 +235,7 @@ def map_key_rectangles(box):
 
 
 def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle=0,*,draw_legend=None,
-            class_key=None):
+            class_key=None, free_basin=False):
     field = field or data.distributions[0]
     if backdrop:
         compass, ruler, legend = map_key_rectangles(box)
@@ -286,7 +286,8 @@ def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle
         for i,col in enumerate(colors):
             p.fillRect(QRectF(start+i*step,y-10,step+.2,8),col)
         _font(p,11)
-        p.drawText(QRectF(start,y,84,17),Qt.AlignLeft,fmt(minimum))
+        minimum_label = format_decimal(minimum, '.2f') if free_basin and field.name == 'Altitud' else fmt(minimum)
+        p.drawText(QRectF(start,y,84,17),Qt.AlignLeft,minimum_label)
         p.drawText(QRectF(start,y,step*len(colors),17),Qt.AlignRight,fmt(maximum)+' '+field.unit)
 
 

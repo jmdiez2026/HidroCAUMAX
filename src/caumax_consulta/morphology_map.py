@@ -920,7 +920,8 @@ class BasinMap(QWidget):
                         box.center().y() - scale * (xy[1] - center[1])))
             p.restore()
             legend = (lambda painter, rect: draw_raster_legend(painter, rect, raster)) if raster_mode else None
-            map_key(p,box,data,d.field,args[2],scale,gain,True,north,draw_legend=legend,class_key=class_key)
+            map_key(p,box,data,d.field,args[2],scale,gain,True,north,draw_legend=legend,class_key=class_key,
+                    free_basin=d._free_basin)
             label = self.message or (self.photo.attribution if self.photo else '')
             if mode in _REMOTE and label:
                 p.fillRect(QRectF(0,0,min(self.width()-38,p.fontMetrics().horizontalAdvance(label)+16),21),
