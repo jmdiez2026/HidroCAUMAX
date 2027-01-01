@@ -43,7 +43,7 @@ class _Stations(QAbstractTableModel):
             value = self.samples[index.row(), index.column()]
             return format_decimal(value, _PRECISION[index.column()]) if np.isfinite(value) else 'n.d.'
         if role == Qt.TextAlignmentRole:
-            return int(Qt.AlignRight | Qt.AlignVCenter)
+            return int(Qt.AlignCenter)
         if role == Qt.BackgroundRole and index.row() == self.highlighted:
             return _STATION_COLOR
 
@@ -51,7 +51,9 @@ class _Stations(QAbstractTableModel):
         stations = self.samples[:, 0]
         previous = self.highlighted
         row = -1
-        if len(stations) and station is not None and stations[0] <= station <= stations[-1]:
+        # A station reconstructed from a fractional segment can round one ULP past an endpoint.
+        if (len(stations) and station is not None
+                and np.nextafter(stations[0], -np.inf) <= station <= np.nextafter(stations[-1], np.inf)):
             right = min(np.searchsorted(stations, station), len(stations) - 1)
             left = max(0, right - 1)
             row = left if station - stations[left] < stations[right] - station else right

@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.383",
+  "revision": "1.0.384",
   "titles": [
     "Portada",
     "Índice",
@@ -2203,9 +2203,9 @@
       }
     ]
   ],
-  "pdf_sha256": "1b8bff97d98166415218a38af9c199089d77348acb74cd305f216bc9af830ad0",
+  "pdf_sha256": "395697ffe996d3bd51606b2330ca652df4474eeb1cafccb3a9cf3bdc59204a81",
   "sources_sha256": {
-    "scripts/build_manual.py": "40278bf980a3e25fed40c529b5c1641aea774890768601a47b3051c250a7e22d",
+    "scripts/build_manual.py": "d6fba2749eaa97878f4b46b54212689be0bc6142ea2e6ccbff28f899b9a3623c",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",
@@ -2237,9 +2237,9 @@
     "scripts/manual_assets/mdt-01-morfometria.png": "887b4ff05a98d74f0a01aae6222c6b0301cc95fab0f4138cb984dd673ef77459",
     "scripts/manual_assets/mdt-02-curva-hipsometrica.png": "094a88fd1bd0deb608039f053b5cce319af43d1291cca32b5a61a945aeb9f381",
     "scripts/manual_assets/mdt-03-curva-adimensional.png": "77e6f3e2c44864734124d298049b3d12a5361c1eb1e5b891e62bb3e7f5bacef5",
-    "scripts/manual_assets/mdt-04-perfil-longitudinal.png": "b45ed5e8b2ba2690973356a270ec4daf4941fd18c281281860c451884545f0e1",
-    "scripts/manual_assets/mdt-05-tramo-central.png": "a216bab75bdb11acebb395a3a81aff604587154cb8db14be403e7892031e1660",
-    "scripts/manual_assets/mdt-06-pendientes.png": "b00221b70776bb9e39d279da0a0999b8ec4be35c3b6e43cf474e2a251bd6c17b",
+    "scripts/manual_assets/mdt-04-perfil-longitudinal.png": "b17fb4121a83df42fcc07d72b6993367f429e698e52851b9e3e53ee927472aef",
+    "scripts/manual_assets/mdt-05-tramo-central.png": "28b57685df9a0a03c32bab74c9bc8a7582a873b018bf6464b50a50a42aa6bf40",
+    "scripts/manual_assets/mdt-06-pendientes.png": "f6da850ea623dd5a21b0e40b11f06621a8c0eeb16a1608f5d27d9cb38a9ee59d",
     "scripts/manual_assets/mdt-07-relieve.png": "ca83d56c2398008a4954f87723fafe6c66941c23199b4788afe4c47e38abd3dd",
     "scripts/manual_assets/mdt-08-capaspord8.png": "5d79c1202b9d69aca4f97457968bd5e14b859e074a90bd77345e60c8d4a128a0",
     "scripts/manual_assets/morfologia-avanzada.png": "8583bf2bafa5b9501b22b1424962d7c9e8c38b839ed014dbf10425a59c2f0033",

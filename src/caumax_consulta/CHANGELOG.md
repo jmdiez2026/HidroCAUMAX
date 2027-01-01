@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- En la revisión **1.0.384**, la **Tabla perfil longitudinal** de **Cuenca delineado** previsualiza la posición en la gráfica y en QGIS al pasar el puntero por una fila y la fija al hacer clic. Funciona en **Longitud total (L)** y **L10–85**. Los valores numéricos están centrados y se copian con **Ctrl+C**. **Visor 3D** ocupa la esquina superior derecha del perfil y tiene el tamaño del botón de la curva hipsométrica.
+
 - En la revisión **1.0.383**, **Vista 3D** del histograma de **Altimetría** de **Cuenca delineado** abre **Altitud** con el mapa 2D o 3D y sus controles. Quedan ocultos la tabla, la gráfica inferior, los estadísticos y **Interpretación IA**.
 
 - La revisión **1.0.382** actualiza los rótulos de densidad de drenaje de **Cuenca delineado** a **Umbral inicio de cauce** y **Automático Pfastetter MITECO**.

@@ -7,7 +7,7 @@ import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QFont, QFontInfo, QFontMetrics, QPainter, QPainterPath, QPen
-from qgis.PyQt.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+from qgis.PyQt.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QSizePolicy,
                                  QStyle, QToolTip, QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsCsException, QgsGeometry, QgsPointXY, QgsProject, QgsTask, QgsWkbTypes)
@@ -21,7 +21,7 @@ from .course_terrain import (CENTRAL_SLOPE, MEAN_SLOPE, PROFILE_HEIGHTS, cell_sl
                              mean_slopes, read_course_heights)
 from .course_terrain_table import ProfileTables
 from .delineation_cleanup import register_overlay, remove_overlay
-from .morphology_viewer import MORPHOLOGY_VIEWER_NAME
+from .morphology_viewer import chart_control_font, chart_viewer_button, place_chart_button
 from .native_decimal import format_decimal
 
 
@@ -90,11 +90,15 @@ class _ProfileHover(QObject):
             if not self._timer.isActive():
                 self._timer.start()
 
-    def clear(self, source=None):
+    def clear(self, source=None, *, restore=True):
         if source is None or self._source == source:
+            scroll = self._source != 'table'
             self._timer.stop()
             self._source = self._cursor = None
-            self._show(None)
+            if self.index is not None:
+                self.index, self.fraction = None, 0.
+                if restore:
+                    self.profile._refresh_selection(scroll=scroll)
 
     def _apply(self):
         profile = self.profile
@@ -116,6 +120,8 @@ class _Plot(QWidget):
     def __init__(self, profile):
         super().__init__(profile)
         self.profile = profile
+        self.compact = False
+        self._viewer_margin = 0
         self.setMouseTracking(True)
         self.setMinimumSize(320, 260)
 
@@ -123,6 +129,20 @@ class _Plot(QWidget):
         super().resizeEvent(event)
         if hasattr(self.profile, 'export'):
             self.profile._refresh_summary(self.profile.slope_check.isChecked())
+            self.place_viewer_button()
+
+    def place_viewer_button(self):
+        button = self.profile.view_3d_button
+        if button is not None:
+            button.setFont(chart_control_font(self, self.compact))
+            box = self.chart_rect()
+            place_chart_button(button, box)
+            # The profile rises towards the viewer. Keep the highest marker
+            # (5 px radius plus its outline) below the button, even at 85 %.
+            self._viewer_margin = button.y() + button.height() + 7 - box.top()
+
+    def _value_height(self, box):
+        return max(1., box.height() - self._viewer_margin)
 
     def _axis_font(self):
         font = QFont(self.font())
@@ -140,7 +160,7 @@ class _Plot(QWidget):
 
     def vertical_ticks(self, box=None):
         box = self.chart_rect() if box is None else box
-        divisions = max(1, min(MAX_VERTICAL_DIVISIONS, int(box.height() / 9)))
+        divisions = max(1, min(MAX_VERTICAL_DIVISIONS, int(self._value_height(box) / 9)))
         return self._vertical_ticks(self.profile.limits[2:], self.profile.slope_check.isChecked(), divisions)
 
     def vertical_tick_labels(self, box, ticks):
@@ -148,7 +168,7 @@ class _Plot(QWidget):
             return ticks[:1]
         y0, y1 = self.profile.limits[2:]
         label_spacing = QFontMetrics(self._axis_font()).height() + 1
-        value_spacing = (y1 - y0) * (label_spacing - 1e-9) / box.height()
+        value_spacing = (y1 - y0) * (label_spacing - 1e-9) / self._value_height(box)
         # Both endpoints describe the axis domain. Skip interior labels near
         # either endpoint or the preceding label, including nonuniform ticks.
         labels = [ticks[0]]
@@ -211,7 +231,8 @@ class _Plot(QWidget):
     def xy(self, station, value, box=None):
         x0, x1, y0, y1 = self.profile.limits
         box = self.chart_rect() if box is None else box
-        y = box.center().y() if y0 == y1 else box.bottom() - box.height() * (value - y0) / (y1 - y0)
+        fraction = .5 if y0 == y1 else (value - y0) / (y1 - y0)
+        y = box.bottom() - self._value_height(box) * fraction
         return QPointF(box.left() + box.width() * (station - x0) / (x1 - x0), y)
 
     def _line_path(self, stations, values, box):
@@ -290,6 +311,7 @@ class _Plot(QWidget):
                                 Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             painter.drawPath(self._line_path(profile.central_stations, profile.central_values, box))
         selected, fraction = profile._display_selection()
+        selection_point = None
         if selected is not None:
             end = selected + 1
             stations, values = profile.rows[:end, 0], profile.values[:end]
@@ -302,10 +324,11 @@ class _Plot(QWidget):
                                     Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
                 painter.drawPath(self._line_path(stations, values, box))
             if np.isfinite(value):
-                point = self.xy(station, value, box)
-                painter.setPen(QPen(QColor('#b75617'), 2))
-                painter.setBrush(QColor('#ffa145'))
-                painter.drawEllipse(point, 5, 5)
+                selection_point = self.xy(station, value, box)
+            else:
+                x = self.xy(station, y0, box).x()
+                painter.setPen(QPen(QColor(HIGHLIGHT_COLOR), 1, Qt.DashLine))
+                painter.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
         painter.restore()
         if profile.central_values.size:
             painter.setPen(QPen(QColor(CENTRAL_COLOR), 2))
@@ -314,6 +337,10 @@ class _Plot(QWidget):
                 value = profile.central_values[index]
                 if np.isfinite(value):
                     painter.drawEllipse(self.xy(profile.central_stations[index], value, box), 5, 5)
+        if selection_point is not None:
+            painter.setPen(QPen(QColor('#b75617'), 2))
+            painter.setBrush(QColor('#ffa145'))
+            painter.drawEllipse(selection_point, 5, 5)
 
     def _index_at(self, pos):
         box = self.chart_rect()
@@ -443,10 +470,9 @@ class CourseTerrainWidget(QWidget):
                                   'Perfil longitudinal curso principal', self._controls)
         if free_basin:
             self.export.button.hide()
-            self.view_3d_button = QPushButton(MORPHOLOGY_VIEWER_NAME, self.header)
-            self.view_3d_button.setToolTip('Mostrar el curso principal y el tramo L10–85 sobre el relieve.')
-            self.view_3d_button.setEnabled(False)
-            self._controls.addWidget(self.view_3d_button)
+            self.view_3d_button = chart_viewer_button(
+                self.plot, 'Mostrar el curso principal y el tramo L10–85 sobre el relieve.')
+            self.view_3d_button.installEventFilter(self)
         layout.addWidget(self.export)
         if free_basin:
             self.profile_tables = ProfileTables(self)
@@ -456,12 +482,21 @@ class CourseTerrainWidget(QWidget):
             self.profile_tables.preview_ended.connect(lambda: self._hover.clear('table'))
             layout.addWidget(self.profile_tables)
 
+    def eventFilter(self, watched, event):
+        if watched is self.view_3d_button and event.type() == QEvent.Enter:
+            self._hover.clear('profile')
+            QToolTip.hideText()
+        return super().eventFilter(watched, event)
+
     def fit_width(self, width):
         height = max(190, min(260, round(width * .62)))
         compact = width < 500
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum if compact else QSizePolicy.Preferred)
         self.plot.setMinimumSize(260, height)
         self.plot.setMaximumHeight(height if compact else 16777215)
+        if self.plot.compact != compact:
+            self.plot.compact = compact
+            self.plot.place_viewer_button()
 
     @property
     def axis_title(self):
@@ -548,6 +583,7 @@ class CourseTerrainWidget(QWidget):
                 self.central_stations = self._central_abscissae(stations)
                 self.central_values = np.interp(self.central_stations, stations, self.values)
         self._refresh_summary(slope)
+        self.plot.place_viewer_button()
         self.note = ('Perfil longitudinal sin pendientes disponibles.' if slope
                      else 'Perfil longitudinal sin cotas disponibles.')
         self.export.set_available(self.limits is not None)
@@ -559,8 +595,8 @@ class CourseTerrainWidget(QWidget):
         compact = self.plot.width() <= 360
         if compact:
             font.setPixelSize(max(9, QFontInfo(font).pixelSize() - 2))
-        button = self.view_3d_button or self.export.button
-        button.setFont(font)
+        if not self._free_basin:
+            self.export.button.setFont(font)
         for check in (self.central_check, self.slope_check):
             check.setFont(font)
             style = check.style()
@@ -654,7 +690,7 @@ class CourseTerrainWidget(QWidget):
         return index, fraction
 
     def _select_table(self, station):
-        self._hover.clear()
+        self._hover.clear(restore=False)
         index, fraction = self._location(station)
         self.select(index, fraction=fraction, scroll_table=False)
 

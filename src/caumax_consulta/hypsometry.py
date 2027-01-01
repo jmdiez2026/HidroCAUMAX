@@ -8,12 +8,13 @@ from qgis.PyQt.QtCore import (QBuffer, QEvent, QIODevice, QLocale, QMimeData, QP
                             QSignalBlocker, Qt, QTimer, pyqtSignal)
 from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (QApplication, QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel,
-                               QPushButton, QSizePolicy, QSlider, QStyle, QStyleOptionSpinBox, QVBoxLayout, QWidget)
+                               QSizePolicy, QSlider, QStyle, QStyleOptionSpinBox, QVBoxLayout, QWidget)
 
 from .chart_export import ChartContextMenu, ChartExport, WorkbookExport
 from .chart_workbook import Chart, Series, Worksheet
 from .map_canvas import preserve_view, register_layer
-from .morphology_viewer import MORPHOLOGY_VIEWER_NAME
+from .morphology_viewer import (MORPHOLOGY_VIEWER_NAME, chart_control_font, chart_pixels as _curve_pixels,
+                                chart_viewer_button, place_chart_button)
 from .native_decimal import format_decimal
 from .outlet_hypsometry import outlet_hypsometry
 
@@ -208,10 +209,6 @@ def _title(hi, approximate=False):
     sign = '≈' if approximate and hi is not None else '='
     return f'Índice hipsométrico (HI) {sign} {value}'
 
-
-
-def _curve_pixels(width, compact=False):
-    return max(9 if compact else 11, min(18, round(width / 70)))
 
 
 def _abscissa_labels(data):
@@ -592,12 +589,8 @@ class _CurveCanvas(QWidget):
             return
         check = self.owner.dimensionless_check
         button = self.owner._chart_button
-        pixels = _curve_pixels(self.width(), self.compact)
-        font = QFont(self.font())
-        font.setPixelSize(pixels)
         owner = self.owner
-        if owner._free_basin and self.width() < 370:
-            font.setStretch(QFont.Condensed)
+        font = chart_control_font(self, self.compact, condense=owner._free_basin)
         for control in (check, button, owner.contours_check, owner.contour_labels_check,
                         owner.interval_label, owner.contour_interval):
             control.setFont(font)
@@ -627,8 +620,7 @@ class _CurveCanvas(QWidget):
         button = self.owner._chart_button
         chart = curve_chart_rect(self.plot_bounds(), compact=self.compact,
                                  data=self.owner.plot_data(), font_family=self.font().family())
-        button.adjustSize()
-        button.move(math.floor(chart.right() - button.width() - 3), math.ceil(chart.top()) + 3)
+        place_chart_button(button, chart)
 
 
 class HypsometricWidget(QWidget):
@@ -766,11 +758,8 @@ class HypsometricWidget(QWidget):
         layout.addWidget(self.curve_title)
         self.view_3d_button = None
         if free_basin:
-            self.view_3d_button = self._chart_button = QPushButton(MORPHOLOGY_VIEWER_NAME, self.canvas)
-            self.view_3d_button.setAutoDefault(False)
-            self.view_3d_button.setEnabled(False)
-            self.view_3d_button.setStyleSheet('QPushButton { padding: 0px 5px; min-height: 0px; }')
-            self.view_3d_button.setToolTip(f'Abrir {MORPHOLOGY_VIEWER_NAME} en el modo Hipsometría.')
+            self.view_3d_button = self._chart_button = chart_viewer_button(
+                self.canvas, f'Abrir {MORPHOLOGY_VIEWER_NAME} en el modo Hipsometría.')
             self._workbook_export = WorkbookExport(self, self._workbook_sheets, 'Curva hipsométrica', prefer_xls=True)
             layout.addWidget(self.canvas)
         else:

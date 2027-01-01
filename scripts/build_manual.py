@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.383'
+REVISION = '1.0.384'
 REVIEW_DATE = '01/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -300,7 +300,7 @@ CHAPTERS = [
    ('Capas del curso en QGIS', 'En el mapa, el curso total <b>L</b> se muestra en cian y el tramo <b>10–85 %</b> en verde oscuro, con círculos amarillos en los extremos. Ambas líneas tienen el mismo grosor. Activa cada capa en el árbol de QGIS para mostrarla.'),
    ('Pendiente por celda y medias', 'Marca <b>Pendiente</b> para mostrar valores en m/m. En <b>Cuenca delineado</b>, el cálculo inicial divide el desnivel entre vecinas aguas arriba y abajo por la suma de los dos pasos D8. Con un MDT de 5 m, cada paso mide 5 m en ortogonal o 7,07 m en diagonal. En los extremos se usa el vecino disponible. <b>J<sub>L</sub></b> y <b>J10-85</b> promedian las pendientes válidas de todo L o las de los centros dentro del tramo, respectivamente. El tiempo de concentración usa el desnivel entre los extremos del recorrido.'),
    ('Tramo seleccionado y doble clic', 'En <b>Cuenca delineado</b>, pasa el puntero por el perfil o sobre el curso principal en el mapa con la herramienta <b>Desplazar</b>. El punto y el tramo hasta el cierre se resaltan en ambas vistas. Haz clic para fijar la selección. Al apartar el puntero se recupera el tramo fijado. El doble clic en cualquiera de las dos gráficas retira el tramo, los marcadores y el sombreado amarillo de la selección hipsométrica.'),
-   ('Tabla y Visor 3D', 'En <b>Cuenca delineado</b>, abre <b>Tabla perfil longitudinal</b> y copia abscisado, altitud y pendiente con <b>Ctrl+C</b>. Las filas de <b>Longitud total (L)</b> y <b>L10–85</b> señalan el punto en el perfil y el mapa. <b>Visor 3D</b> muestra el cauce azul, L10–85 verde con extremos amarillos y el punto activo naranja. Haz clic derecho en la gráfica para <b>Exportar XLS</b>. Tras el perfil, <b>Interpretación IA</b> relaciona área, elongación, curso principal, pendientes y TRI.'),
+   ('Tabla y Visor 3D', 'En <b>Cuenca delineado</b>, abre <b>Tabla perfil longitudinal</b>. En <b>Longitud total (L)</b> y <b>L10–85</b>, pasa el puntero por una fila para previsualizar el punto en el perfil y en QGIS. Haz clic en la fila para fijar la posición. Los valores numéricos están centrados y se copian con <b>Ctrl+C</b>. <b>Visor 3D</b> ocupa la esquina superior derecha del perfil y tiene el tamaño del botón de la curva hipsométrica. Muestra el cauce azul, L10–85 verde con extremos amarillos y el punto activo naranja. Haz clic derecho en la gráfica para <b>Exportar XLS</b>. Tras el perfil, <b>Interpretación IA</b> relaciona área, elongación, curso principal, pendientes y TRI.'),
  ]),
  ('Generar capas Esri-D8 y configurar el cálculo', [
    ('Abrir Generación capas resolución mejorada', 'En <b>Método Racional</b>, pulsa <b>Generar capas D8</b> en la fila inferior GEA, a la izquierda de <b>Guardar Divisoria</b>. Este botón azul oscuro abre el mismo panel que el acceso de la cabecera del análisis. Elige la resolución en el panel que se abre. En <b>SNCZI-Análisis Cuenca</b>, selecciona el MDT y abre el panel con <b>Generar capas D8</b>. En el panel, pulsa <b>Generar capas D8</b> para obtener terreno, direcciones y red. <b>Mostrar red</b> controla la visibilidad de los cauces en QGIS.'),
@@ -681,10 +681,10 @@ GUIDES = {
     'Perfil longitudinal y selecciones en el mapa': [
         ('Del cierre a la cabecera del cauce',
          'La distancia se mide desde el cierre, situado a la izquierda. Mantén el mismo MDT y la misma divisoria al comparar las tres vistas del perfil longitudinal.',
-         [('mdt-04-perfil-longitudinal', 'El perfil del curso completo mide <b>9,93 km</b>. El cierre está a 856,40 m de altitud.'),
-          ('mdt-05-tramo-central', 'Marca <b>L10-85</b>. Los extremos amarillos delimitan el tramo central de <b>7,44 km</b>.'),
+         [('mdt-04-perfil-longitudinal', 'En Basturs, el curso completo mide <b>4,04 km</b>. El cierre está a 620,89 m de altitud.'),
+          ('mdt-05-tramo-central', 'Marca <b>L10-85</b>. Los extremos amarillos delimitan el tramo central de <b>3,03 km</b>.'),
           ('mdt-06-pendientes', 'Marca <b>Pendiente</b>. El eje vertical pasa de altitud en metros a pendiente en m/m.')],
-         'Distingue la pendiente media del cauce completo, <b>1,59 %</b>, de la del tramo central, <b>1,18 %</b>.'),
+         'La pendiente media por celda del cauce completo es del <b>17,12 %</b> y la del tramo central del <b>14,62 %</b>.'),
     ],
     'Generar capas Esri-D8 y configurar el cálculo': [
         ('Preparar el drenaje sobre el MDT de 2 m',
