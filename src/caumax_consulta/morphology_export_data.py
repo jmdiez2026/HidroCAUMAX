@@ -91,6 +91,9 @@ def _distribution(headers, rows, field, mode, metric):
 def workbook_dataset(dialog):
     """Keep the displayed labels and unrounded values, without retaining widgets."""
     data, table = dialog.data, dialog.table
+    distribution = getattr(dialog, 'linked_altimetry', lambda: None)()
+    if data is not None and distribution is not None:
+        return distribution.export_dataset()
     if data is None or not table.rowCount():
         return None
     columns = range(table.columnCount())

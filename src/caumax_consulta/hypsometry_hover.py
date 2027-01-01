@@ -105,7 +105,7 @@ class HypsometryHover(QObject):
     def _apply(self):
         owner = self.owner
         if ((self._source == 'map' and not self.active) or self._source is None
-                or not owner.isVisible() or not owner.isEnabled()):
+                or (self._source in ('curve', 'map') and not owner.isVisible()) or not owner.isEnabled()):
             self.clear()
             return
         if self._source == 'histogram':
@@ -124,6 +124,8 @@ class HypsometryHover(QObject):
                 self.clear()
                 return
             _, selection, _ = sample
+        elif self._source == 'viewer':
+            selection = self._cursor
         else:
             data = owner.plot_data()
             if not data['available']:

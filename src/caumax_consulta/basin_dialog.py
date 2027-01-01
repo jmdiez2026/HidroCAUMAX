@@ -578,7 +578,6 @@ class BasinDialog(QDialog):
             self.hypsometry_widget.view_3d_button.clicked.connect(lambda: self._open_morphology(hypsometry=True))
             self.hypsometry_widget.distribution.view_requested.connect(lambda: self._open_morphology(altitude=True))
             self.course_terrain_widget.view_3d_button.clicked.connect(lambda: self._open_morphology(profile=True))
-            self.hypsometry_widget.preview_elevation_changed.connect(self._preview_hypsometry_3d)
             self.hypsometry_widget.outlet_minimum_changed.connect(self._change_altimetry_reference)
             from .hypsometry_interpretation import HypsometryInterpretation
             self.hypsometry_interpretation = HypsometryInterpretation(self.hypsometry_widget)
@@ -4593,12 +4592,6 @@ class BasinDialog(QDialog):
         self._morphology_dialog.show()
         self._morphology_dialog.raise_()
         self._morphology_dialog.sync()
-        if hypsometry:
-            self.hypsometry_widget._sync_distribution_highlight()
-
-    def _preview_hypsometry_3d(self, elevation):
-        if self._morphology_dialog is not None and self._morphology_dialog.isVisible():
-            self._morphology_dialog.set_hypsometric_preview(elevation)
 
     def _change_altimetry_reference(self, use_outlet_minimum):
         if self._disposed:

@@ -4,6 +4,7 @@ import unittest
 
 import numpy as np
 from osgeo import gdal
+from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtTest import QTest
 from qgis.core import QgsRectangle
@@ -73,8 +74,21 @@ class MorphologyThresholdDialogTests(unittest.TestCase):
         d.interval.setValue(2.)
         self.viewer.wait(d)
         self.assertFalse(d.status.isVisible())
+        distribution = basin.hypsometry_widget.distribution
+        self.wait_for(lambda: bool(distribution.rows), distribution.toolTip)
+        self.assertEqual(distribution.amplitude_spin.value(), 2.)
+        self.assertEqual(workbook_dataset(d), distribution.export_dataset())
+        pos = self.viewer.position(d, 1, 1)
+        before = d.map.grab().toImage()
+        QTest.mouseClick(d.map, Qt.LeftButton, pos=pos)
+        band, color = d.chart_highlight()
+        index = distribution.active_index
+        self.assertEqual(color, QColor(distribution.color_for_index(index)))
+        self.assertEqual(band[1], distribution.rows[index][1])
+        self.assertNotEqual(d.map.grab().toImage(), before)
         overlay = self.threshold_at(d, 113.)
         self.assertTrue(overlay.mask.any())
+        self.assertIsNone(d.chart_highlight())
         self.assertFalse(d.threshold_filter.summary.isVisible())
         d.threshold_filter.check.click()
         self.viewer.sample_classification(d)
@@ -83,6 +97,11 @@ class MorphologyThresholdDialogTests(unittest.TestCase):
         self.assertNotIn('barra', d.legend.text())
         self.viewer.ai_request.assert_not_called()
         d.mode.setCurrentText('Altitud')
+        d.close()
+        distribution.amplitude_spin.setValue(3.)
+        distribution.view_3d_button.click()
+        self.assertEqual(d.interval.value(), 3.)
+        self.assertFalse(d.results_pane.isVisible())
         basin.morphology_button.click()
         self.assertTrue(d.results_pane.isVisible())
         self.assertTrue(d.chart.isVisible())

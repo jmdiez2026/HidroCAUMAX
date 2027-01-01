@@ -628,6 +628,8 @@ class HypsometricWidget(QWidget):
 
     elevation_selection_changed = pyqtSignal()
     preview_elevation_changed = pyqtSignal(object)
+    altitude_interval_changed = pyqtSignal(object)
+    curve_elevation_changed = pyqtSignal(object)
     selection_reset_requested = pyqtSignal()
     outlet_minimum_changed = pyqtSignal(bool)
 
@@ -651,6 +653,7 @@ class HypsometricWidget(QWidget):
         self._distribution_key = None
         self._distribution_rows = ()
         self._interval_hovered = self._interval_pinned = None
+        self._interval_hover_source = None
         self.distribution = None
         self._selection_generation = 0
         self._selection_task = None
@@ -817,7 +820,7 @@ class HypsometricWidget(QWidget):
 
     def set_analysis(self, analysis):
         if analysis is not self.analysis:
-            self._clear_intervals()
+            self.clear_viewer_altitude_selection()
             if self._band_hover is not None:
                 self._band_hover.reset()
             if self._hover is not None:
@@ -915,12 +918,13 @@ class HypsometricWidget(QWidget):
         if key == self._distribution_key:
             return
         self._cancel_distribution()
-        self._clear_intervals()
+        self.clear_viewer_altitude_selection()
         if self._distribution_key is not None and self._distribution_key[-1] != floor:
             self._band_hover.reset()
         self._distribution_key = key
         self._distribution_rows = ()
         self.distribution.set_distribution(())
+        self._sync_distribution_highlight()
         if ready:
             self._distribution_timer.start()
 
@@ -952,12 +956,46 @@ class HypsometricWidget(QWidget):
             finish(RuntimeError('No se pudo calcular la distribución hipsométrica.'))
 
     def _hover_interval(self, index):
-        self._interval_hovered = index
-        self._update_interval()
+        self._set_interval_hover(index, 'chart')
+
+    def _set_interval_hover(self, index, source):
+        if index is None and self._interval_hover_source != source:
+            # The distribution itself clears its marker on leaving the chart or table.
+            if source == 'chart':
+                self._sync_distribution_highlight()
+            return
+        if index != self._interval_hovered or source != self._interval_hover_source:
+            self._interval_hovered = index
+            self._interval_hover_source = source if index is not None else None
+            self._update_interval()
+
+    def _interval_at_elevation(self, elevation):
+        rows = self._distribution_rows
+        if rows and elevation is not None and rows[0][0] <= elevation <= rows[-1][1]:
+            return bisect_right([row[0] for row in rows], elevation) - 1
+        return None
+
+    def set_viewer_altitude(self, elevation, *, pin=False):
+        if self.distribution is None:
+            return False
+        elevation = _finite(elevation)
+        floor = self._distribution_key[-1] if self._distribution_key is not None else None
+        if floor is not None and elevation is not None:
+            elevation = max(elevation, floor)
+        index = self._interval_at_elevation(elevation)
+        if pin and index is not None:
+            self._interval_hovered = self._interval_hover_source = None
+            self._interval_pinned = index
+            self._update_interval()
+        else:
+            self._set_interval_hover(index, 'viewer')
+        return index is not None
 
     def _pin_interval(self, index):
         if not 0 <= index < len(self._distribution_rows):
             return
+        if self._interval_hover_source == 'viewer':
+            self._interval_hovered = self._interval_hover_source = None
         self._interval_pinned = None if index == self._interval_pinned else index
         self._update_interval()
 
@@ -982,34 +1020,38 @@ class HypsometricWidget(QWidget):
             self._band_hover.schedule_interval(*interval, color=self._interval_color())
         self._refresh_hover_display()
 
-    def _clear_intervals(self):
-        self._interval_hovered = self._interval_pinned = None
-        if self._band_hover is not None:
-            self._band_hover.clear('histogram')
+    def clear_viewer_altitude_selection(self):
+        had_interval = self._interval_index() is not None
+        self._interval_hovered = self._interval_pinned = self._interval_hover_source = None
+        if had_interval:
+            self._update_interval()
+
+    def viewer_altitude_interval(self):
+        interval = self._display_interval()
+        if interval is None:
+            return None
+        lower, upper, include_upper = interval
+        floor = self._distribution_key[-1] if self._distribution_key is not None else None
+        # The viewer can render the native relief, where depressions retain their original height.
+        if floor is not None and lower <= floor and (floor < upper or (include_upper and floor == upper)):
+            lower = -math.inf
+        return (lower, upper, include_upper), QColor(self._interval_color())
+
+    def viewer_curve_elevation(self):
+        selection = self._hover.selection if self._hover and self._hover.selection is not None else (
+            self._selected_elevation_fraction())
+        return selection[0] if selection is not None else None
 
     def _sync_distribution_highlight(self):
         if self.distribution is None:
             return
-        interval = self._display_interval()
-        if interval is not None:
-            self.distribution.set_active_index(self._interval_index())
-            lower, upper, include_upper = interval
-            floor = self._distribution_key[-1] if self._distribution_key is not None else None
-            if floor is not None and lower <= floor and (floor < upper or (include_upper and floor == upper)):
-                lower = -math.inf
-            self.preview_elevation_changed.emit((lower, upper, include_upper))
-            return
-        selection = self._hover.selection if self._hover and self._hover.selection is not None else (
-            self._selected_elevation_fraction())
-        elevation = selection[0] if selection is not None else None
-        index = None
-        if elevation is not None and self._distribution_rows:
-            edges = [row[0] for row in self._distribution_rows]
-            index = bisect_right(edges, elevation) - 1
-            if index < 0 or elevation > self._distribution_rows[-1][1]:
-                index = None
+        band = self.viewer_altitude_interval()
+        elevation = self.viewer_curve_elevation()
+        index = self._interval_index() if band is not None else self._interval_at_elevation(elevation)
         self.distribution.set_active_index(index)
-        self.preview_elevation_changed.emit(elevation)
+        self.altitude_interval_changed.emit(band)
+        self.curve_elevation_changed.emit(elevation)
+        self.preview_elevation_changed.emit(band[0] if band is not None else elevation)
 
     def _toggle_contour_labels(self, enabled):
         from qgis.core import QgsProject
@@ -1287,7 +1329,7 @@ class HypsometricWidget(QWidget):
         self.select_quantile(selected_index)
 
     def clear_selection(self):
-        self._clear_intervals()
+        self.clear_viewer_altitude_selection()
         if self._band_hover is not None:
             self._band_hover.reset()
         self.clear_point_selection()
@@ -1382,6 +1424,29 @@ class HypsometricWidget(QWidget):
         if elevation is None:
             return None
 
+        index, selection = self._selection_at_elevation(elevation, data)
+        return index, selection, (point.x(), point.y())
+
+    def set_viewer_hypsometry(self, elevation, *, pin=False, point=None):
+        if self._hover is None:
+            return False
+        elevation = _finite(elevation)
+        data = self.plot_data()
+        if elevation is None or not data['available']:
+            self._hover.clear('viewer')
+            return False
+        index, selection = self._selection_at_elevation(elevation, data)
+        if pin:
+            self._hover.clear()
+            self._hover.active = True
+            if point is not None or self._selected_elevation_fraction() != selection:
+                self.select_quantile(index, map_point=point, elevation_and_fraction=selection)
+        else:
+            self._hover.schedule('viewer', selection)
+        return True
+
+    @staticmethod
+    def _selection_at_elevation(elevation, data):
         if data['outlet_reference']:
             elevation = max(elevation, data['zmin_m'])
         heights = [-value for value in data['elevations']]
@@ -1397,7 +1462,7 @@ class HypsometricWidget(QWidget):
             weight = (-elevation - heights[left - 1]) / (heights[left] - heights[left - 1])
             fraction = fractions[left - 1] + weight * (fractions[left] - fractions[left - 1])
             index = left - 1 if weight <= .5 else left
-        return index, (elevation, fraction), (point.x(), point.y())
+        return index, (elevation, fraction)
 
     def select_quantile(self, index, *, map_point=None, elevation_and_fraction=None):
         if self._hover is not None and not self._hover.active:
@@ -1553,7 +1618,7 @@ class HypsometricWidget(QWidget):
 
     def hideEvent(self, event):
         if self._hover is not None:
-            self._interval_hovered = None
+            self._interval_hovered = self._interval_hover_source = None
             self._hover.clear()
             self._band_hover.clear()
         super().hideEvent(event)
@@ -1566,7 +1631,7 @@ class HypsometricWidget(QWidget):
     def changeEvent(self, event):
         if event.type() == QEvent.EnabledChange and self._hover is not None:
             if not self.isEnabled():
-                self._interval_hovered = None
+                self._interval_hovered = self._interval_hover_source = None
                 self._hover.clear()
                 self._band_hover.clear()
             elif self._interval_pinned is not None:
@@ -1579,7 +1644,7 @@ class HypsometricWidget(QWidget):
 
     def dispose(self, *, preserve_generated_files=False):
         self._cancel_distribution()
-        self._clear_intervals()
+        self.clear_viewer_altitude_selection()
         if self._band_hover is not None:
             self._band_hover.reset()
         if self._hover is not None:

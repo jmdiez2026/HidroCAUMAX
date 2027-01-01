@@ -111,7 +111,7 @@ def mapped_rect(bounds, frame, scale, center):
 def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=None,
                  backdrop=False,contours=None,perspective=False,*,highlight_opacity=1.,
                  highlight_color=HIGHLIGHT, threshold=None, emphasize_background=False,
-                 profile=None, show_classes=True):
+                 profile=None, show_classes=True, classes=None):
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     west,south,east,north = data.extent
@@ -125,8 +125,6 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
         p.setBrush(Qt.NoBrush)
         p.drawPolyline(QPolygonF([xy(a) for a in points]))
     field = field or data.distributions[0]
-    colors = ([QColor(c) for c in LANDFORM_COLORS] if field.name==GEOMORPHONS
-              else _ramp(len(field.area),False))
     highlight = _highlight_color(highlight_opacity,highlight_color)
     show_selection = highlight.alpha() > 0
     threshold_rows = set(threshold.indices) if threshold else set()
@@ -134,6 +132,8 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
         .43 if perspective else .56)
     opacity = (.18 if dimensions or network else backdrop_opacity) if backdrop else (
         .34 if network else .8 if dimensions else 1.)
+    if classes is not None and not backdrop:
+        opacity = .55
     if network:
         result = data.official
         if result and result.picture:
@@ -158,7 +158,12 @@ def paint_layers(p,rect,data,field,dimensions,network,selected,section,above=Non
                 p.strokePath(polygon,outline)
     elif show_classes:
         class_index = -1 if dimensions or above is not None else selected
-        grid = field.image
+        if classes is None:
+            grid = field.image
+            colors = ([QColor(c) for c in LANDFORM_COLORS] if field.name==GEOMORPHONS
+                      else _ramp(len(field.area),False))
+        else:
+            grid, colors = classes
         selection_mask = None
         reveal_background = backdrop and emphasize_background
         if show_selection:
@@ -229,7 +234,8 @@ def map_key_rectangles(box):
             QRectF(box.right()-legend_width,y,legend_width,40))
 
 
-def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle=0,*,draw_legend=None):
+def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle=0,*,draw_legend=None,
+            class_key=None):
     field = field or data.distributions[0]
     if backdrop:
         compass, ruler, legend = map_key_rectangles(box)
@@ -271,14 +277,17 @@ def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle
         p.drawText(QRectF(box.center().x(),y-12,box.width()*.5-10,23),
                    Qt.AlignRight|Qt.AlignVCenter,GEOMORPHONS)
     else:
-        colors = _ramp(len(field.area),False)
+        if class_key is None:
+            colors, minimum, maximum = _ramp(len(field.area), False), field.edges[0], field.edges[-1]
+        else:
+            colors, minimum, maximum = class_key
         start = box.right()-box.width()*.42
         step = box.width()*.38/len(colors)
         for i,col in enumerate(colors):
             p.fillRect(QRectF(start+i*step,y-10,step+.2,8),col)
         _font(p,11)
-        p.drawText(QRectF(start,y,84,17),Qt.AlignLeft,fmt(field.edges[0]))
-        p.drawText(QRectF(start,y,step*len(colors),17),Qt.AlignRight,fmt(field.edges[-1])+' '+field.unit)
+        p.drawText(QRectF(start,y,84,17),Qt.AlignLeft,fmt(minimum))
+        p.drawText(QRectF(start,y,step*len(colors),17),Qt.AlignRight,fmt(maximum)+' '+field.unit)
 
 
 

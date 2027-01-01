@@ -1,5 +1,4 @@
 """Shared, read-only exploration of the currently displayed basin."""
-from math import isfinite
 from pathlib import Path
 
 from qgis.core import QgsApplication, QgsTask
@@ -22,7 +21,8 @@ from .morphology_background import BACKGROUND_OPTIONS
 from .morphology_contours import build_contours
 from .drainage_threshold import recommended_threshold
 from .flow_quantiles import is_free_basin_query
-from .hypsometry_distribution import altitude_edges
+from .hypsometry import HYPSOMETRY_HIGHLIGHT_COLOR
+from .hypsometry_distribution import altitude_edges, initial_interval
 from .map_canvas import clear_selection_labels
 from .morphology_charts import FREE_BASIN_HIGHLIGHT, HIGHLIGHT, draw_plot, export, fmt, _ramp
 from .morphology_export_data import workbook_dataset
@@ -176,6 +176,7 @@ class _Chart(QWidget):
         self.dialog.hint(self,event.globalPos(),row)
 
     def leaveEvent(self,event):
+        self.dialog.clear_chart_hover('results')
         self.dialog.preview_row(None)
         super().leaveEvent(event)
 
@@ -208,8 +209,9 @@ class MorphologyDialog(QDialog):
         self.terrain_raster_panel = None
         self._raster_highlight_transparency = 25
         self._previous_highlight_transparency = None
-        self.hypsometric_preview = None
         self._free_basin = is_free_basin_query(parent.query)
+        self._chart_source = getattr(parent, 'hypsometry_widget', None) if self._free_basin else None
+        self._chart_entry = self._chart_hover = None
         self.use_outlet_minimum = self._free_basin
         self._outlet_changed = False
         self._link_on_show = True
@@ -463,8 +465,9 @@ class MorphologyDialog(QDialog):
         results.setContentsMargins(0,0,0,0)
         self.table = MorphologyResultsTable(self.split, right)
         self.table.setMouseTracking(True)
-        self.table.cellEntered.connect(lambda row,col: self.preview_row(row))
-        self.table.viewportEntered.connect(lambda: self.preview_row(None))
+        self.table.cellEntered.connect(lambda row, col: self.preview_result_row(row))
+        self.table.viewportEntered.connect(lambda: self.preview_result_row(None))
+        self.table.cellClicked.connect(self._pin_result_row)
         self.table.viewport().installEventFilter(self)
         self.table.setAlternatingRowColors(True)
         self.table.setStyleSheet(
@@ -548,10 +551,19 @@ class MorphologyDialog(QDialog):
             button.setAutoDefault(False)
         install_dialog_edge_resize(self)
         self.finished.connect(self.stop)
+        if self._chart_source is not None:
+            self._chart_source.altitude_interval_changed.connect(self._update_chart_link)
+            self._chart_source.curve_elevation_changed.connect(self._update_chart_link)
 
     @property
     def active_row(self):
         if self.threshold_filter.active:
+            return -1
+        if self.linked_chart_mode == 'Hipsometría' and self.data is not None:
+            elevation = self._chart_source.viewer_curve_elevation()
+            heights = hypsometric_curve(self.data, self.analysis).get('elevation_m', ())
+            if elevation is not None and len(heights):
+                return min(range(len(heights)), key=lambda index: abs(heights[index] - elevation))
             return -1
         if self.hovered is None:
             return self.selected
@@ -766,8 +778,22 @@ class MorphologyDialog(QDialog):
 
     def eventFilter(self,obj,event):
         if obj is self.table.viewport() and event.type()==QEvent.Leave:
-            self.preview_row(None)
+            self.preview_result_row(None)
         return super().eventFilter(obj,event)
+
+    def preview_result_row(self, row):
+        if self.linked_chart_mode == 'Hipsometría':
+            self.apply_chart_altitude(self._result_elevation(row), 'results')
+        else:
+            self.preview_row(row)
+
+    def _result_elevation(self, row):
+        heights = hypsometric_curve(self.data, self.analysis).get('elevation_m', ()) if self.data else ()
+        return float(heights[row]) if row is not None and 0 <= row < len(heights) else None
+
+    def _pin_result_row(self, row, _column):
+        if self.linked_chart_mode == 'Hipsometría':
+            self.apply_chart_altitude(self._result_elevation(row), 'results', pin=True)
 
     def preview_row(self,row):
         if row is not None and (self.mode.currentText() in (PROFILE_MODE, RASTER_MODE) or self.threshold_filter.active
@@ -887,6 +913,7 @@ class MorphologyDialog(QDialog):
             self.preview_row(None)
             self.table.selectRow(row)
             self.table.scrollToItem(self.table.item(row,0))
+            self._pin_result_row(row, 0)
 
     def pick_qgis(self,checked):
         if self.link:
@@ -934,13 +961,14 @@ class MorphologyDialog(QDialog):
     def showEvent(self,event):
         super().showEvent(event)
         if self.data and self.analysis is self.basin.analysis:
+            self._update_chart_link()
             self._start_free_map_link()
             self._change_buffer()
             self.interpretation.schedule()
             self.threshold_filter.refresh()
 
     def hideEvent(self,event):
-        self.set_hypsometric_preview(None)
+        self.clear_chart_hover()
         self._cancel_display_terrain()
         self._cancel_buffer()
         if self.sentinel_search is not None:
@@ -966,6 +994,8 @@ class MorphologyDialog(QDialog):
         super().keyPressEvent(event)
 
     def stop(self,*_,keep_picker=False):
+        self.clear_chart_hover()
+        self.map.clear_profile_hover()
         self._cancel_display_terrain()
         self._cancel_buffer()
         self.threshold_filter.cancel()
@@ -1027,7 +1057,9 @@ class MorphologyDialog(QDialog):
         self.compute()
 
     def prepare_general_open(self):
-        if self._map_only:
+        previous_link = self.linked_chart_mode
+        self._set_chart_entry(None)
+        if self._map_only or previous_link:
             self._map_only = False
             self.render_data()
         if self._initial_mode in (PROFILE_MODE, RASTER_MODE):
@@ -1041,10 +1073,10 @@ class MorphologyDialog(QDialog):
             self._start_free_map_link()
 
     def show_hypsometry(self):
-        self._show_chart_3d('Hipsometría')
+        self._show_chart_3d('Hipsometría', link_chart=True)
 
     def show_altitude(self):
-        self._show_chart_3d('Altitud', map_only=True)
+        self._show_chart_3d('Altitud', map_only=True, link_chart=True)
 
     def set_outlet_minimum(self, enabled):
         """Apply the analysis window's altitude reference without changing its physical MDT."""
@@ -1053,26 +1085,73 @@ class MorphologyDialog(QDialog):
             return
         self.use_outlet_minimum = enabled
         self._outlet_changed = True
-        self.set_hypsometric_preview(None)
+        self.clear_chart_hover()
         if self.isVisible():
             self.sync()
 
-    def set_hypsometric_preview(self, elevation):
-        """Preview a curve elevation or histogram band without changing the selection."""
+    @property
+    def linked_chart_mode(self):
         mode = self.mode.currentText() or self._initial_mode
-        preview = None
-        if mode == 'Hipsometría' and elevation is not None:
-            if isinstance(elevation, tuple):
-                if len(elevation) == 3:
-                    low, high, include_high = elevation
-                    # The first outlet-adjusted band also contains all lower native cells.
-                    if (isfinite(low) or low == -float('inf')) and isfinite(high) and low <= high:
-                        preview = float(low), float(high), bool(include_high)
-            elif isfinite(elevation):
-                preview = float(elevation)
-        if self.hypsometric_preview != preview:
-            self.hypsometric_preview = preview
-            self.map.update()
+        return mode if self._chart_source is not None and mode == self._chart_entry else None
+
+    def _set_chart_entry(self, mode):
+        if mode != self._chart_entry:
+            self.clear_chart_hover()
+            self._chart_entry = mode
+
+    def linked_altimetry(self):
+        if self.linked_chart_mode == 'Altitud':
+            return self._chart_source.distribution
+        return None
+
+    def chart_highlight(self):
+        if self.threshold_filter.active:
+            return None
+        if self.linked_chart_mode == 'Altitud':
+            return self._chart_source.viewer_altitude_interval()
+        if self.linked_chart_mode == 'Hipsometría':
+            elevation = self._chart_source.viewer_curve_elevation()
+            if elevation is not None:
+                return elevation, QColor(HYPSOMETRY_HIGHLIGHT_COLOR)
+        return None
+
+    def _update_chart_link(self, _selection=None):
+        if not self.isVisible() or not self.linked_chart_mode:
+            return
+        if self.linked_chart_mode == 'Altitud':
+            self.set_interval(self._chart_source.contour_interval.value())
+            self.export_excel.setEnabled(self.data is not None and bool(self._chart_source.distribution.rows))
+        self.map.update()
+        self.chart.update()
+
+    def apply_chart_altitude(self, elevation, origin, *, pin=False, point=None):
+        mode = self.linked_chart_mode
+        if mode is None:
+            return False
+        if elevation is None:
+            self.clear_chart_hover(origin)
+            return False
+        if self.threshold_filter.active:
+            if not pin:
+                self.clear_chart_hover(origin)
+                return False
+            self.threshold_filter.check.setChecked(False)
+        self._chart_hover = None if pin else (mode, origin)
+        if mode == 'Altitud':
+            return self._chart_source.set_viewer_altitude(elevation, pin=pin)
+        return self._chart_source.set_viewer_hypsometry(elevation, pin=pin, point=point)
+
+    def clear_chart_hover(self, origin=None):
+        if self._chart_hover is None:
+            return
+        mode, previous = self._chart_hover
+        if origin is not None and origin != previous:
+            return
+        self._chart_hover = None
+        if mode == 'Altitud':
+            self._chart_source.set_viewer_altitude(None)
+        else:
+            self._chart_source.set_viewer_hypsometry(None)
 
     def show_course_profile(self, profile):
         if self.course_profile is not profile:
@@ -1144,7 +1223,7 @@ class MorphologyDialog(QDialog):
             self._previous_highlight_transparency = None
             slider.setValue(previous)
 
-    def _show_chart_3d(self, mode, *, map_only=False):
+    def _show_chart_3d(self, mode, *, map_only=False, link_chart=False):
         if self._free_basin:
             self._link_on_show = False
             if self.link is not None and self.link is self._automatic_link and self.link.visible:
@@ -1152,12 +1231,14 @@ class MorphologyDialog(QDialog):
                 self._paused_automatic_link = self.link
         # The entry point selects the layout, independently of the variable.
         previous = self._map_only
+        previous_link = self.linked_chart_mode
+        self._set_chart_entry(mode if link_chart else None)
         self._map_only = self._free_basin and map_only
         self._initial_mode = mode
         current = self.mode.currentText()
         self.mode.setCurrentText(self._initial_mode)
-        if previous != self._map_only and current == self.mode.currentText():
-            # No index signal on a first open or a return to the same variable.
+        if current == self.mode.currentText() and (previous != self._map_only
+                                                   or previous_link != self.linked_chart_mode):
             self.render_data()
         self.view.setCurrentIndex(self.view.findData('3d'))
 
@@ -1290,6 +1371,21 @@ class MorphologyDialog(QDialog):
         self.interval.blockSignals(False)
 
     def change_interval(self,width):
+        if self.linked_chart_mode == 'Altitud':
+            source = self._chart_source
+            if self.field is None:
+                return
+            minimum, maximum = self.field.minimum, self.field.maximum
+            try:
+                altitude_edges(minimum, maximum, width)
+            except ValueError as exc:
+                self.set_interval(source.contour_interval.value())
+                self.status.setText(str(exc))
+                return
+            source.contour_interval.setValue(width or initial_interval(minimum, maximum))
+            self.set_interval(source.contour_interval.value())
+            self.status.setText('')
+            return
         field = self.field
         if not self.data or not field or field.name==GEOMORPHONS or width == field.width or self.task:
             return
@@ -1394,6 +1490,11 @@ class MorphologyDialog(QDialog):
         profile_mode = mode == PROFILE_MODE
         raster_mode = mode == RASTER_MODE
         linked_chart = profile_mode or raster_mode
+        chart_mode = self.linked_chart_mode
+        if self._chart_hover is not None and self._chart_hover[0] != chart_mode:
+            self.clear_chart_hover()
+        if not profile_mode:
+            self.map.clear_profile_hover()
         if self._free_basin:
             show_results = not self._map_only and not raster_mode
             self.results_toggle.setVisible(show_results)
@@ -1411,8 +1512,6 @@ class MorphologyDialog(QDialog):
         self.hovered = None
         self.selected = self.dimension_row = -1
         self.chart.hit = None
-        if mode != 'Hipsometría':
-            self.set_hypsometric_preview(None)
         self._set_raster_transparency(raster_mode)
         if not raster_mode:
             self.map.clear_raster_hover()
@@ -1439,7 +1538,8 @@ class MorphologyDialog(QDialog):
             control.setVisible(self.field is not None and mode!=GEOMORPHONS)
         if self.field and mode!=GEOMORPHONS:
             self.interval.setSuffix(' '+self.field.unit)
-            self.set_interval(self.field.width)
+            width = self._chart_source.contour_interval.value() if chart_mode == 'Altitud' else self.field.width
+            self.set_interval(width)
         self.table.blockSignals(True)
         self.table.clearSelection()
         self.table.scrollToTop()
@@ -1493,14 +1593,14 @@ class MorphologyDialog(QDialog):
             self._rows(['Indicador','Valor','Unidad'], rows)
             self.legend.setText('Azul · curso principal    Verde y círculos amarillos · L10–85    '
                                 'Círculo naranja · punto del perfil')
-            self.status.setText('Pasa el ratón por el gráfico o la tabla del perfil para localizar cada punto en el relieve.')
+            self.status.setText('Pasa el ratón por el cauce, el perfil o su tabla. Pulsa para fijar el punto.')
         elif mode=='Hipsometría':
             curve=hypsometric_curve(data,self.analysis)
             self._rows(['Superficie superior (%)','Cota (m)'],
                 [(self._table_number(100*x,2),fmt(h,2))
                  for x,h in zip(curve.get('fraction',[]),curve.get('elevation_m',[]))])
-            self.legend.setText('Pulsa el mapa para marcar el terreno desde la cota elegida hacia arriba.'
-                                if self._map_only else
+            self.legend.setText('Amarillo · Superficie bajo la cota. Pulsa el relieve o la curva para fijarla.'
+                                if chart_mode else
                                 'Pulsa el mapa, una fila o la curva para marcar el terreno desde esa cota hacia arriba.')
             reference = (' La cota del cierre fija el mínimo de la distribución.'
                          if getattr(data, 'outlet_hypsometry', None) is not None else '')
@@ -1528,11 +1628,15 @@ class MorphologyDialog(QDialog):
                                 f' · cobertura válida {fmt(100*f.valid_m2/data.area,2)} %.')
         if self._map_only and mode != MODE:
             self.status.setText('')
+        if chart_mode == 'Altitud':
+            self.legend.setText('Pasa el ratón por el relieve o el histograma. Pulsa para fijar la franja de altitud.')
         self._update_statistics()
         if not self._map_only:
             self.table.fit_columns(wrap_labels=mode=='Dimensiones')
         self.table.blockSignals(False)
-        self.export_excel.setEnabled(self._free_basin and self.table.rowCount() > 0)
+        distribution = self.linked_altimetry()
+        has_export = bool(distribution.rows) if distribution is not None else self.table.rowCount() > 0
+        self.export_excel.setEnabled(self._free_basin and has_export)
         self.save_image.setEnabled(self._free_basin)
         self.description = self.status.text()
         self.interpretation.schedule()
@@ -1547,11 +1651,18 @@ class MorphologyDialog(QDialog):
             self.load_forms()
 
     def clear_highlight(self):
+        self.clear_chart_hover()
+        if self.linked_chart_mode == 'Altitud':
+            self._chart_source.clear_viewer_altitude_selection()
+        elif self.linked_chart_mode == 'Hipsometría':
+            self._chart_source.clear_point_selection()
+        elif self.mode.currentText() == PROFILE_MODE and self.course_profile is not None:
+            self.course_profile.clear_selection()
         self.threshold_filter.check.setChecked(False)
         self.render_data()
 
     def hint(self,widget,pos,row):
-        self.preview_row(row)
+        self.preview_result_row(row)
         table = self.table
         if row is None or not 0 <= row < table.rowCount():
             QToolTip.hideText()
@@ -1571,6 +1682,9 @@ class MorphologyDialog(QDialog):
         if not self.data:
             return
         row = self.table.currentRow()
+        if self.linked_chart_mode == 'Hipsometría':
+            self._pin_result_row(row, 0)
+            return
         if row >= 0:
             self.threshold_filter.check.setChecked(False)
         if self.mode.currentText()=='Dimensiones':

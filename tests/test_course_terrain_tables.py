@@ -3,7 +3,7 @@ import math
 import unittest
 
 import numpy as np
-from qgis.PyQt.QtCore import QEvent, QItemSelectionModel, Qt
+from qgis.PyQt.QtCore import QEvent, QItemSelectionModel, QPointF, QRectF, Qt
 from qgis.PyQt.QtGui import QFontMetrics
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QAbstractItemView, QApplication
@@ -169,6 +169,59 @@ class CourseTerrainTablesTest(unittest.TestCase):
         self.assertIsNotNone(viewer.map.mesh)
         viewer.mode.setCurrentText('Hipsometría')
         self.assertTrue(viewer.interpretation.panel.isVisible())
+        self.assertEqual((canvas.extent(), canvas.scale(), canvas.rotation(), canvas.mapSettings().destinationCrs()),
+                         original)
+
+    def test_select_profile_from_relief_in_2d_and_3d(self):
+        profile = self.profile
+        canvas = self.basin.canvas
+        canvas.setRotation(14)
+        original = (canvas.extent(), canvas.scale(), canvas.rotation(), canvas.mapSettings().destinationCrs())
+        self.dialog._refresh_flow_animation_button()
+        profile.view_3d_button.click()
+        viewer = self.dialog._morphology_dialog
+        self.basin.wait_for(self.hypso, lambda: viewer.data is not None)
+        terrain = viewer.map
+        terrain.plan_angle = 24.
+        start, end = profile.relief_routes()[0]
+        wanted = .65
+        xy = start + wanted * (end - start)
+        length = profile.rows[-1, 0]
+        for mode in ('2d', '3d'):
+            with self.subTest(mode=mode):
+                profile.select(0)
+                viewer.view.setCurrentIndex(viewer.view.findData(mode))
+                QTest.qWait(80)
+                self.assertFalse(terrain.grab().isNull())
+                if mode == '3d':
+                    point = terrain._profile_point(xy, require_visible=True)
+                else:
+                    scale, center = terrain.frame()
+                    box = QRectF(terrain.rect())
+                    point = terrain._plan_rotation(box).map(box.center() + QPointF(
+                        scale * (xy[0] - center[0]), -scale * (xy[1] - center[1])))
+                self.assertIsNotNone(point)
+                point = point.toPoint()
+                self.basin.mouse_move(terrain, point)
+                self.basin.wait_for(self.hypso, lambda: profile._hover.index is not None)
+                station = profile._selected_sample(profile.rows[:, 0])
+                self.assertAlmostEqual(station / length, wanted, delta=.04)
+                self.assertEqual(profile.selected, 0)
+                self.assertEqual([table.model().highlighted for table in profile.profile_tables.tables], [1, 1])
+                expected = self.basin.to_map.transform(QgsPointXY(*profile.relief_point()))
+                self.assertLess(profile._marker.center().distance(expected), 1e-6)
+                plot_point = profile.plot.xy(station, profile._selected_sample(profile.heights)).toPoint()
+                self.assertEqual(profile.plot.grab().toImage().pixelColor(plot_point).name(), '#ffa145')
+
+                QApplication.sendEvent(terrain, QEvent(QEvent.Leave))
+                self.assertIsNone(profile._hover.index)
+                np.testing.assert_array_equal(profile.relief_point(), start)
+                QTest.mouseClick(terrain, Qt.LeftButton, pos=point)
+                self.assertAlmostEqual(profile._selected_sample(profile.rows[:, 0]), station)
+                self.assertIsNone(profile._hover.index)
+                viewer.mode.setCurrentText('Hipsometría')
+                self.assertAlmostEqual(profile._selected_sample(profile.rows[:, 0]), station)
+                viewer.mode.setCurrentText(PROFILE_MODE)
         self.assertEqual((canvas.extent(), canvas.scale(), canvas.rotation(), canvas.mapSettings().destinationCrs()),
                          original)
 

@@ -749,6 +749,32 @@ class CourseTerrainWidget(QWidget):
             return self._selected_sample(self.rows[:, 1:])
         return None
 
+    def relief_location(self, xy):
+        """Find the closest station on the D8 line in the basin's native CRS."""
+        if self.limits is None or len(self.rows) < 2 or not self.isEnabled():
+            return None
+        points = self.rows[:, 1:]
+        vectors = np.diff(points, axis=0)
+        offsets = xy - points[:-1]
+        fractions = np.clip(np.sum(offsets * vectors, axis=1) / np.sum(vectors ** 2, axis=1), 0., 1.)
+        residuals = offsets - fractions[:, None] * vectors
+        index = int(np.argmin(np.sum(residuals ** 2, axis=1)))
+        fraction = float(fractions[index])
+        if fraction == 1.:
+            index, fraction = index + 1, 0.
+        return index, fraction, _interpolated_sample(points, index, fraction)
+
+    def preview_relief_location(self, selection):
+        if selection is None:
+            self._hover.clear('viewer')
+        else:
+            self._hover.schedule('viewer', selection)
+
+    def select_relief_location(self, selection):
+        self._hover.clear(restore=False)
+        index, fraction = selection
+        self.select(index, fraction=fraction)
+
     def _refresh_selection(self, *, scroll):
         self._update_marker()
         if self.profile_tables is not None:

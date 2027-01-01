@@ -18,6 +18,7 @@ class HypsometryDistributionWidget(BasinDistributionWidget):
         super().__init__(parent, chart_title='Distribución altitudinal', axis_label='Altitud', unit='m',
                          table_title='Tabla hipsometría', empty_text='Sin datos de altitud',
                          show_heading=False, show_export_button=False)
+        self.table.row_chosen.connect(self.interval_clicked.emit)
         heading = QLabel('Altimetría', self)
         heading.setContentsMargins(3, 0, 3, 0)
         font = heading.font()

@@ -652,6 +652,87 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertEqual(distribution.axis_tick(620.88928, extreme=True), '620,9')
         self.assertEqual((self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()), view)
 
+    def test_viewer_altitude_tracks_exact_colored_intervals_and_restores_the_pinned_row(self):
+        widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        distribution = widget.distribution
+        distribution.amplitude_spin.setValue(2.)
+        self.wait_for(widget, lambda: len(distribution.rows) == 3)
+        distribution.table_button.click()
+        table = distribution.table
+        altitude_updates = []
+        widget.altitude_interval_changed.connect(altitude_updates.append)
+        maximum = distribution.rows[-1][1]
+        minimum = distribution.rows[0][0]
+        view = self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()
+
+        # A table click pins the matching band, including the outlet-referenced depressions.
+        QTest.mouseClick(table.viewport(), Qt.LeftButton, pos=table.visualItemRect(table.item(0, 0)).center())
+        QCoreApplication.sendEvent(table.viewport(), QEvent(QEvent.Leave))
+        self.wait_for(widget, lambda: widget._band_hover.count == 5)
+        self.assertEqual((widget._display_interval(), distribution.active_index), ((minimum, 114., False), 0))
+        self.assertEqual(altitude_updates[-1][0], (-float('inf'), 114., False))
+        self.assertEqual(altitude_updates[-1][1].name(), distribution.color_for_index(0))
+
+        # A raw elevation at an interior break belongs to the upper interval.
+        self.assertTrue(widget.set_viewer_altitude(116.))
+        self.wait_for(widget, lambda: widget._band_hover.count == 3)
+        self.assertEqual(distribution.active_index, 2)
+        self.assertEqual(altitude_updates[-1][0], (116., maximum, True))
+        self.assertEqual(altitude_updates[-1][1].name(), distribution.color_for_index(2))
+        self.assertFalse(widget.set_viewer_altitude(None))
+        self.wait_for(widget, lambda: widget._band_hover.count == 5)
+        self.assertEqual(distribution.active_index, 0)
+
+        self.assertTrue(widget.set_viewer_altitude(maximum, pin=True))
+        self.assertTrue(widget.set_viewer_altitude(minimum - .5))
+        self.assertEqual(distribution.active_index, 0)
+        self.assertFalse(widget.set_viewer_altitude(float('nan')))
+        self.assertEqual(distribution.active_index, 2)
+        self.assertEqual(widget._interval_pinned, 2)
+        self.assertTrue(widget.set_viewer_altitude(minimum))
+        widget._pin_interval(2)
+        self.assertIsNone(widget.viewer_altitude_interval())
+        self.assertIsNone(widget._band_hover._layer_id)
+        self.assertEqual((self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()), view)
+
+    def test_viewer_hypsometry_uses_exact_elevation_with_a_separate_pinned_band(self):
+        widget = self.open_dialog('free_basin', 'Análisis de cuenca')
+        widget.distribution.amplitude_spin.setValue(2.)
+        self.wait_for(widget, lambda: len(widget.distribution.rows) == 3)
+        self.assertTrue(widget.set_viewer_altitude(116., pin=True))
+        band = widget.viewer_altitude_interval()
+        view = self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()
+        data = widget.plot_data()
+        elevation = data['zmin_m'] + .31724 * (data['zmax_m'] - data['zmin_m'])
+        self.assertNotIn(elevation, data['elevations'])
+        pos = self.fixture.query.x, self.fixture.query.y
+        elevation_updates = []
+        widget.curve_elevation_changed.connect(elevation_updates.append)
+
+        self.assertTrue(widget.set_viewer_hypsometry(elevation, pin=True, point=pos))
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
+        self.assertEqual(elevation_updates[-1], elevation)
+        fraction = np.interp(elevation, data['elevations'][::-1], data['fractions'][::-1])
+        self.assertAlmostEqual(widget._selected_elevation_fraction()[1], fraction)
+        self.assertEqual(widget.viewer_altitude_interval(), band)
+        marker = widget._map_selection.marker
+        self.assertLess(marker.center().distance(self.to_map.transform(QgsPointXY(*pos))), 1e-6)
+        fixed = self.fixture.project.layerTreeRoot().findLayer(widget._selection_layer.id())
+
+        self.assertTrue(widget.set_viewer_hypsometry(data['zmax_m']))
+        self.wait_for(widget, lambda: widget._hover._layer_id is not None)
+        self.assertEqual(elevation_updates[-1], data['zmax_m'])
+        self.assertFalse(fixed.isVisible())
+        self.assertFalse(widget.set_viewer_hypsometry(None))
+        self.assertEqual(elevation_updates[-1], elevation)
+        self.assertTrue(fixed.isVisible())
+        self.assertEqual(widget.viewer_altitude_interval(), band)
+        widget.clear_viewer_altitude_selection()
+        self.assertIsNone(widget.viewer_altitude_interval())
+        self.assertEqual(widget.viewer_curve_elevation(), elevation)
+        self.assertTrue(fixed.isVisible())
+        self.assertEqual((self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()), view)
+
     def test_outlet_minimum_switch_recovers_the_observed_curve_from_an_older_project(self):
         measured_minimum = self.analysis.diagnostics.pop('hypsometric_curve')['zmin_m']
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')

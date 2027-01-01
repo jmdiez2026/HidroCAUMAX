@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.384'
+REVISION = '1.0.385'
 REVIEW_DATE = '01/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -292,7 +292,7 @@ CHAPTERS = [
    ('Tabla hipsometría', 'Abre la tabla para copiar clases y áreas en km² y %. En la tabla y en el eje del histograma, los extremos visibles llevan un decimal y los límites interiores se muestran como enteros. Las áreas se centran. La tabla desplegada tiene una altura máxima de 189 px, el 90 % de la anterior.'),
    ('Seleccionar una franja', 'Pasa el puntero por una barra o una fila para señalar su franja exacta en la curva y en QGIS. El mapa usa el color de la barra. Un clic fija el intervalo y otro clic en la misma barra lo libera. La selección de la franja y la mancha amarilla de la curva son independientes.'),
    ('Curva Hipsométrica', 'La curva relaciona la cota con el área acumulada por encima. Pulsa una cota para ver altitud, área por encima y abscisado. La <b>Interpretación IA</b> de Altimetría va debajo de la curva.'),
-   ('Accesos 3D', 'En <b>Cuenca delineado</b>, <b>Vista 3D</b> del histograma abre <b>Altitud</b> con el mapa 2D o 3D y sus controles. La tabla, la gráfica inferior, los estadísticos y <b>Interpretación IA</b> quedan ocultos. El <b>Visor 3D</b> de la curva abre <b>Hipsometría</b>. <b>Escena 3D</b> aplica el criterio de mínimo en su malla.'),
+   ('Accesos 3D', 'En <b>Cuenca delineado</b>, <b>Vista 3D</b> de <b>Altimetría</b> abre el mapa 2D/3D y sus controles. Comparte <b>Amplitud</b> y la rampa con el histograma. <b>Visor 3D</b> de la curva señala en amarillo la superficie bajo la cota. Pasa el puntero por el gráfico, la tabla o el relieve para previsualizar y pulsa para fijar la selección en el gráfico, el visor y QGIS. <b>Escena 3D</b> aplica el criterio de mínimo en su malla.'),
    ('Exportar las gráficas', 'Haz clic con el botón derecho sobre el histograma para acceder a <b>Exportar XLS</b>. En la curva, el menú contextual permite guardar, copiar, exportar o ampliar. <b>Tabla de resultados</b> muestra las dos escalas y permite copiar las columnas. <b>Exportar XLS</b> guarda las hojas Absoluta y Adimensional con sus gráficas vinculadas.'),
  ]),
  ('Perfil longitudinal y selecciones en el mapa', [
@@ -300,7 +300,7 @@ CHAPTERS = [
    ('Capas del curso en QGIS', 'En el mapa, el curso total <b>L</b> se muestra en cian y el tramo <b>10–85 %</b> en verde oscuro, con círculos amarillos en los extremos. Ambas líneas tienen el mismo grosor. Activa cada capa en el árbol de QGIS para mostrarla.'),
    ('Pendiente por celda y medias', 'Marca <b>Pendiente</b> para mostrar valores en m/m. En <b>Cuenca delineado</b>, el cálculo inicial divide el desnivel entre vecinas aguas arriba y abajo por la suma de los dos pasos D8. Con un MDT de 5 m, cada paso mide 5 m en ortogonal o 7,07 m en diagonal. En los extremos se usa el vecino disponible. <b>J<sub>L</sub></b> y <b>J10-85</b> promedian las pendientes válidas de todo L o las de los centros dentro del tramo, respectivamente. El tiempo de concentración usa el desnivel entre los extremos del recorrido.'),
    ('Tramo seleccionado y doble clic', 'En <b>Cuenca delineado</b>, pasa el puntero por el perfil o sobre el curso principal en el mapa con la herramienta <b>Desplazar</b>. El punto y el tramo hasta el cierre se resaltan en ambas vistas. Haz clic para fijar la selección. Al apartar el puntero se recupera el tramo fijado. El doble clic en cualquiera de las dos gráficas retira el tramo, los marcadores y el sombreado amarillo de la selección hipsométrica.'),
-   ('Tabla y Visor 3D', 'En <b>Cuenca delineado</b>, abre <b>Tabla perfil longitudinal</b>. En <b>Longitud total (L)</b> y <b>L10–85</b>, pasa el puntero por una fila para previsualizar el punto en el perfil y en QGIS. Haz clic en la fila para fijar la posición. Los valores numéricos están centrados y se copian con <b>Ctrl+C</b>. <b>Visor 3D</b> ocupa la esquina superior derecha del perfil y tiene el tamaño del botón de la curva hipsométrica. Muestra el cauce azul, L10–85 verde con extremos amarillos y el punto activo naranja. Haz clic derecho en la gráfica para <b>Exportar XLS</b>. Tras el perfil, <b>Interpretación IA</b> relaciona área, elongación, curso principal, pendientes y TRI.'),
+   ('Tabla y Visor 3D', 'En <b>Cuenca delineado</b>, abre <b>Tabla perfil longitudinal</b>. Pasa el puntero por el perfil, una fila de <b>Longitud total (L)</b> o <b>L10–85</b>, o por el cauce en el <b>Visor 3D</b>. Pulsa para fijar el mismo abscisado en las tres vistas y en QGIS. En el relieve, el cauce es azul, L10–85 es verde con extremos amarillos y el punto activo es naranja. Copia los valores de la tabla con <b>Ctrl+C</b>. Usa el menú del gráfico para <b>Exportar XLS</b>. Tras el perfil, <b>Interpretación IA</b> relaciona área, elongación, curso principal, pendientes y TRI.'),
  ]),
  ('Generar capas Esri-D8 y configurar el cálculo', [
    ('Abrir Generación capas resolución mejorada', 'En <b>Método Racional</b>, pulsa <b>Generar capas D8</b> en la fila inferior GEA, a la izquierda de <b>Guardar Divisoria</b>. Este botón azul oscuro abre el mismo panel que el acceso de la cabecera del análisis. Elige la resolución en el panel que se abre. En <b>SNCZI-Análisis Cuenca</b>, selecciona el MDT y abre el panel con <b>Generar capas D8</b>. En el panel, pulsa <b>Generar capas D8</b> para obtener terreno, direcciones y red. <b>Mostrar red</b> controla la visibilidad de los cauces en QGIS.'),
@@ -674,8 +674,8 @@ GUIDES = {
     'Hipsometría y curvas de nivel': [
         ('Leer la distribución de alturas',
          'En <b>Altimetría</b>, recorre una barra del histograma para localizar esa franja. En la curva, el eje horizontal indica la superficie por encima de cada cota.',
-         [('hipsometria-resaltado-vinculado', 'Pulsa la curva para leer en su recuadro la cota, el área por encima y el abscisado. QGIS señala en amarillo el terreno hasta esa cota. El color de una franja del histograma se controla por separado.'),
-          ('hipsometria-vista-3d', 'Pulsa <b>Visor 3D</b> en la esquina superior derecha de la gráfica. El visor se abre en el modo <b>Hipsometría</b> y con el relieve en 3D.')],
+        [('hipsometria-resaltado-vinculado', 'Pulsa la curva para leer la cota, el área por encima y el abscisado. El visor y QGIS señalan en amarillo el terreno hasta esa cota. La franja del histograma conserva su propio color y selección.'),
+          ('hipsometria-vista-3d', 'Pulsa <b>Visor 3D</b> en la esquina superior derecha de la curva. Explora el relieve en <b>Hipsometría</b> y pulsa el terreno para fijar la cota también en la curva y en QGIS.')],
          'La forma convexa de meseta apunta a una cuenca joven. La forma en S indica madurez. Una forma cóncava puede indicar transición con tendencia aluvial. En mallas grandes, la vista previa de la cota puede usar una malla reducida. La franja del histograma usa los píxeles nativos del MDT.'),
     ],
     'Perfil longitudinal y selecciones en el mapa': [
@@ -895,7 +895,7 @@ ADDITIONS.append(('Visor 3D', [
     para('Elige <b>Vista</b>, <b>Fondo</b> y <b>MDT del dibujo</b> (25, 5 o 2 m). Con fondo, las clases de <b>Cuenca delineado</b> tienen un <b>75 % de transparencia en 2D</b> y un <b>83 % en 3D</b>. El amarillo se dibuja sobre el fondo. Al 100 % reaparece la rampa de clases.'),
     para('Gira con el botón derecho o activa <b>Girar</b> y arrastra con el izquierdo. En 3D, el arrastre vertical inclina el modelo. Mantén <b>Mayús</b> y arrastra horizontalmente para girarlo sobre el eje de la vista.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),
-    para('<b>Cuenca delineado</b> enlaza QGIS al abrir. En SNCZI e IC-5.2 pulsa <b>Ver en QGIS</b> y <b>Seleccionar en QGIS</b>. El clic conserva la vista. <b>Esc</b> quita los recuadros y recupera la herramienta anterior.'),
+    para('Abre el visor desde el gráfico para compartir el resaltado en 2D y 3D. El clic conserva el encuadre de QGIS. En SNCZI e IC-5.2 usa <b>Ver en QGIS</b> y <b>Seleccionar en QGIS</b>.'),
     para('En <b>Geomorphons</b>, compara las diez formas del relieve en ha, m² o porcentaje. El cálculo usa ocho direcciones, un radio de cinco celdas y 1° de planitud.'),
     para('En <b>Pfafstetter · MITECO</b>, <b>Entorno WMS</b> muestra los ríos cercanos. Las geometrías WFS se recortan a la divisoria para medir el tramo interior.'),
     para('<b>Estadísticos</b> resume media, mediana, extremos, P90 y P25. En Cuenca delineado, Altitud e Hipsometría usan el mínimo elegido en <b>Altimetría</b>. Dimensiones resume anchuras.'),

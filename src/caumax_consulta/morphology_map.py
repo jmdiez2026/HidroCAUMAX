@@ -1,12 +1,12 @@
 """Interactive basin preview; the navigation state never changes the analysis."""
-from math import atan2, ceil, cos, degrees, radians, sin
+from math import atan2, ceil, cos, degrees, isfinite, radians, sin
 
 import numpy as np
 from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException,
                        QgsPointXY, QgsProject, QgsRasterLayer)
 from qgis.PyQt.QtCore import QPointF, QRectF, Qt, QTimer
 from qgis.PyQt.QtGui import QColor, QImage, QPainter, QPen, QTransform
-from qgis.PyQt.QtWidgets import QWidget
+from qgis.PyQt.QtWidgets import QToolTip, QWidget
 
 from .basin_morphology import hypsometric_curve
 from .map_services import GOOGLE_SERVICE, build_xyz_uri
@@ -82,6 +82,7 @@ class BasinMap(QWidget):
         self.roll = 0.
         self.mesh = self.prepared = self.preview_texture = None
         self._hypsometry_projection = self._hypsometry_image = None
+        self._altimetry_classes = None
         self.target_rotation = QTransform()
         self._flat_fallback = False
         self.fit()
@@ -146,6 +147,8 @@ class BasinMap(QWidget):
             catalogue = self._sentinel_catalogue
             if catalogue is not None:
                 catalogue.cancel()
+            self.dialog.clear_chart_hover('map')
+            self.clear_profile_hover()
             self.dialog.preview_row(None)
         angle = (azimuth+.9*delta.x()) % 360
         if roll is not None:
@@ -164,7 +167,11 @@ class BasinMap(QWidget):
         if self.spin is not None:
             self._rotate_at(event.localPos())
         elif self.drag is None:
-            if self.dialog.mode.currentText() == RASTER_MODE:
+            if self.dialog.linked_chart_mode:
+                self._preview_altitude(event.pos())
+            elif self.dialog.mode.currentText() == PROFILE_MODE:
+                self._preview_profile(event.pos(), event.globalPos())
+            elif self.dialog.mode.currentText() == RASTER_MODE:
                 self._preview_raster(event.pos())
             else:
                 row = self.row_at(event.pos())
@@ -173,6 +180,9 @@ class BasinMap(QWidget):
         else:
             if self.press is not None and (event.pos()-self.press).manhattanLength() <= 3:
                 return
+            if self.press is not None:
+                self.dialog.clear_chart_hover('map')
+                self.clear_profile_hover()
             self.press = None
             self.offset += QPointF(event.pos()-self.drag)
             self.drag = event.pos()
@@ -200,6 +210,12 @@ class BasinMap(QWidget):
         event.accept()
 
     def _select_at(self, pos):
+        if self.dialog.linked_chart_mode:
+            self._preview_altitude(pos, pin=True)
+            return
+        if self.dialog.mode.currentText() == PROFILE_MODE:
+            self.select_profile_at(pos)
+            return
         row = self.row_at(pos)
         if row is not None:
             self.dialog.select_row(row)
@@ -295,7 +311,28 @@ class BasinMap(QWidget):
         else:
             return index
 
+    def _altitude_at(self, pos):
+        ground = self._ground_at(pos)
+        if ground is None:
+            return None, None
+        x, y = ground[:2]
+        data = self.dialog.data
+        west, south, east, north = data.extent
+        u, v = (x - west) / (east - west), (north - y) / (north - south)
+        if not (0 <= u < 1 and 0 <= v < 1):
+            return None, None
+        heights = data.elevations
+        z = float(heights[int(v * heights.shape[0]), int(u * heights.shape[1])])
+        return (z, (x, y)) if isfinite(z) else (None, None)
+
+    def _preview_altitude(self, pos, *, pin=False):
+        elevation, point = self._altitude_at(pos)
+        found = self.dialog.apply_chart_altitude(elevation, 'map', pin=pin, point=point)
+        self.setCursor(Qt.CrossCursor if found else self._idle_cursor())
+
     def leaveEvent(self,event):
+        self.dialog.clear_chart_hover('map')
+        self.clear_profile_hover()
         self.clear_raster_hover()
         self.dialog.preview_row(None)
         super().leaveEvent(event)
@@ -304,6 +341,8 @@ class BasinMap(QWidget):
         self.refresh()
 
     def hideEvent(self,event):
+        self.dialog.clear_chart_hover('map')
+        self.clear_profile_hover()
         self.clear_raster_hover()
         self.spin = self.drag = self.press = self.preview_texture = None
         self.rotating = False
@@ -552,7 +591,7 @@ class BasinMap(QWidget):
         self.message = message
         self.update()
 
-    def scene(self, terrain, data, args, *, transient_highlight=False):
+    def scene(self, terrain, data, args, *, transient_highlight=False, classes=None):
         _,extent = self._scope()
         if self.prepared is None or self.prepared[0] is not terrain or self.prepared[1] != extent:
             self.prepared = terrain,extent,Perspective.prepare(terrain,extent)
@@ -580,19 +619,21 @@ class BasinMap(QWidget):
         profile_key = (id(profile.rows), len(profile.relief_routes()[1])) if profile is not None else None
         key = (self.dialog.mode.currentIndex(),args[3],id(contours),id(args[0]),id(data.official),
                id(self.base),id(self.photo),threshold_key,opacity if args[3]>=0 or threshold else None,
-               profile_key, raster_style_key(raster['layer']) if raster is not None else None)
+               profile_key, raster_style_key(raster['layer']) if raster is not None else None,
+               id(classes))
         if not self.cache or self.cache[0]!=key:
             if self.rotating and self.preview_texture is not None and self.preview_texture[0] == key:
                 texture = self.preview_texture[1]
             else:
                 texture = self._draped_texture(terrain, data, args, contours, opacity, threshold,
-                                               raster_mode, raster)
+                                               raster_mode, raster, classes)
                 if self.rotating:
                     self.preview_texture = key,texture
             self.cache = key,self.mesh.render(texture)
         return self.cache[1]
 
-    def _draped_texture(self, terrain, data, args, contours, opacity, threshold, raster_mode=False, raster=None):
+    def _draped_texture(self, terrain, data, args, contours, opacity, threshold, raster_mode=False, raster=None,
+                        classes=None):
         west,south,east,north = terrain.extent
         left,bottom,right,top = self.prepared[1]
         span = max(right-left,top-bottom)
@@ -624,12 +665,12 @@ class BasinMap(QWidget):
                          threshold=threshold,
                          emphasize_background=self.dialog._free_basin,
                          profile=profile.relief_routes() if profile is not None else None,
-                         show_classes=not raster_mode)
+                         show_classes=not raster_mode, classes=classes)
         finally:
             painter.end()
         return texture
 
-    def _hypsometry_overlay(self, terrain, data, elevation):
+    def _hypsometry_overlay(self, terrain, data, elevation, color):
         grid = data.distributions[0].image
         source = data, self.mesh, grid
         projection = self._hypsometry_projection
@@ -649,14 +690,34 @@ class BasinMap(QWidget):
             self._hypsometry_projection = projection = source, values
             self._hypsometry_image = None
 
-        key = elevation, self.dialog.highlight_color
+        key = elevation, color.rgba()
         if self._hypsometry_image is None or self._hypsometry_image[0] != key:
             left, top, width, height = self.mesh.clip
             rows, cols = self.mesh.dest
             pixels = np.zeros((height, width), np.uint8)
             pixels[rows - top, cols - left] = _hypsometry_mask(projection[1], elevation)
-            self._hypsometry_image = key, _raster(pixels, [QColor(self.dialog.highlight_color)])
+            self._hypsometry_image = key, _raster(pixels, [color])
         return self._hypsometry_image[1]
+
+    def _altimetry_style(self, data):
+        distribution = self.dialog.linked_altimetry()
+        if distribution is None or not distribution.rows:
+            self._altimetry_classes = None
+            return None, None
+        rows = distribution.rows
+        cached = self._altimetry_classes
+        if cached is None or cached[0] is not data or cached[1] is not rows:
+            elevations = data.elevations
+            minimum, maximum = rows[0][0], rows[-1][1]
+            grid = np.searchsorted([row[0] for row in rows], elevations, side='right')
+            valid = np.isfinite(elevations) & (elevations <= maximum)
+            if self.dialog.use_outlet_minimum:
+                # The displayed MDT retains cells below the closure elevation.
+                np.maximum(grid, 1, out=grid)
+            grid[~valid] = 0
+            colors = [QColor(distribution.color_for_index(i)) for i in range(len(rows))]
+            self._altimetry_classes = cached = data, rows, (grid, colors), (colors, minimum, maximum)
+        return cached[2], cached[3]
 
     def _local_image(self, terrain, mode):
         key = id(terrain),mode
@@ -694,6 +755,46 @@ class BasinMap(QWidget):
         direction = radians(azimuth)
         return roll+degrees(atan2(sin(direction),sin(radians(tilt))*cos(direction)))
 
+    def _profile_selection_at(self, pos):
+        profile = self._profile()
+        ground = self._ground_at(pos)
+        if profile is None or ground is None or profile.analysis is not self.dialog.analysis:
+            return None
+        location = profile.relief_location(ground[:2])
+        if location is None:
+            return None
+        index, fraction, xy = location
+        if self._is_3d() and self.target is not None and self.mesh is not None:
+            point = self._profile_point(xy, require_visible=True)
+        else:
+            scale, center = self.frame()
+            box = QRectF(self.rect())
+            delta = QPointF(scale * (xy[0] - center[0]), -scale * (xy[1] - center[1]))
+            point = self._plan_rotation(box).map(box.center() + delta)
+        if point is None or (point.x() - pos.x()) ** 2 + (point.y() - pos.y()) ** 2 > 7 ** 2:
+            return None
+        return index, fraction
+
+    def _preview_profile(self, pos, global_pos):
+        selection = self._profile_selection_at(pos)
+        self.setCursor(Qt.PointingHandCursor if selection is not None else self._idle_cursor())
+        if selection is None:
+            self.clear_profile_hover()
+            return
+        profile = self._profile()
+        profile.preview_relief_location(selection)
+        QToolTip.showText(global_pos, profile.details(*selection), self)
+
+    def select_profile_at(self, pos):
+        selection = self._profile_selection_at(pos)
+        if selection is not None:
+            self._profile().select_relief_location(selection)
+
+    def clear_profile_hover(self):
+        profile = getattr(self.dialog, 'course_profile', None)
+        if profile is not None:
+            profile.preview_relief_location(None)
+
     def _profile(self):
         if self.dialog.mode.currentText() == PROFILE_MODE:
             return getattr(self.dialog, 'course_profile', None)
@@ -704,9 +805,9 @@ class BasinMap(QWidget):
             return self.dialog.current_terrain_raster()
         return None
 
-    def _profile_point(self, xy):
-        # A station symbol locates the course even when a nearer slope hides it.
-        result = self.mesh.project_ground(*xy, require_visible=False)
+    def _profile_point(self, xy, *, require_visible=False):
+        # A station symbol can locate the course even when a nearer slope hides it.
+        result = self.mesh.project_ground(*xy, require_visible=require_visible)
         if result is None:
             return None
         x, y = result
@@ -761,11 +862,9 @@ class BasinMap(QWidget):
             raster_selection = raster.get('selection') if raster_data is not None else None
             if raster is not None and raster['layer'].renderer().opacity() <= 0.:
                 raster_selection = None
-            elevation = None
-            if (getattr(d, 'map', None) is self and self._capture_terrain is None
-                    and d.mode.currentText() == 'Hipsometría' and getattr(data, 'elevations', None) is not None):
-                elevation = getattr(d, 'hypsometric_preview', None)
-            if elevation is not None:
+            classes, class_key = self._altimetry_style(data)
+            highlight = d.chart_highlight()
+            if highlight is not None:
                 # The hover temporarily takes the place of the ordinary
                 # highlight without changing rows or filter controls.
                 args = (*args[:3], -1, None, None)
@@ -774,15 +873,16 @@ class BasinMap(QWidget):
             if terrain is not None and perspective:
                 try:
                     self._local_image(terrain,mode)
-                    photo = self.scene(terrain,data,args, transient_highlight=elevation is not None)
+                    photo = self.scene(terrain,data,args, transient_highlight=highlight is not None,
+                                       classes=classes)
                 except ValueError as exc:
                     if self._capture_terrain is None:
                         d.status.setText(str(exc)+' Se muestra el mapa en planta.')
                     self._flat_fallback = True
                 else:
                     gain = self.mesh.gain
-                    preview = (self._hypsometry_overlay(terrain, data, elevation)
-                               if elevation is not None and d.highlight_opacity > 0 else None)
+                    preview = (self._hypsometry_overlay(terrain, data, *highlight)
+                               if highlight is not None and d.highlight_opacity > 0 else None)
                     if raster_selection is not None and d.highlight_opacity > 0:
                         preview = self._raster_drape.projected_highlight(
                             self.mesh, terrain.extent, raster_data, raster_selection, d.highlight_color)
@@ -802,13 +902,14 @@ class BasinMap(QWidget):
                 backdrop = mode != 'plain' and (self.photo is not None or terrain is not None)
                 paint_layers(p,place(data.extent),data,*args,backdrop=backdrop,contours=d.contours,
                              highlight_opacity=d.highlight_opacity,highlight_color=d.highlight_color,
-                             threshold=d.threshold_filter.overlay if elevation is None and not raster_mode else None,
+                             threshold=d.threshold_filter.overlay if highlight is None and not raster_mode else None,
                              emphasize_background=d._free_basin,
                              profile=profile.relief_routes() if profile is not None else None,
-                             show_classes=not raster_mode)
-                if elevation is not None and d.highlight_opacity > 0:
+                             show_classes=not raster_mode, classes=classes)
+                if highlight is not None and d.highlight_opacity > 0:
+                    elevation, pigment = highlight
                     mask = (data.distributions[0].image > 0) & _hypsometry_mask(data.elevations, elevation)
-                    color = _highlight_color(d.highlight_opacity, d.highlight_color)
+                    color = _highlight_color(d.highlight_opacity, pigment)
                     _draw_mask(p, place(data.extent), mask, color)
                 if raster_selection is not None and d.highlight_opacity > 0:
                     self._raster_drape.flat_highlight(
@@ -819,7 +920,7 @@ class BasinMap(QWidget):
                         box.center().y() - scale * (xy[1] - center[1])))
             p.restore()
             legend = (lambda painter, rect: draw_raster_legend(painter, rect, raster)) if raster_mode else None
-            map_key(p,box,data,d.field,args[2],scale,gain,True,north,draw_legend=legend)
+            map_key(p,box,data,d.field,args[2],scale,gain,True,north,draw_legend=legend,class_key=class_key)
             label = self.message or (self.photo.attribution if self.photo else '')
             if mode in _REMOTE and label:
                 p.fillRect(QRectF(0,0,min(self.width()-38,p.fontMetrics().horizontalAdvance(label)+16),21),

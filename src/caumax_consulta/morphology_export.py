@@ -97,6 +97,8 @@ class MorphologyExport:
         analysis, query, distance = d.analysis, d.basin.query, d.buffer_distance
         mode, metric = d.mode.currentText(), d.plot_metric.currentText()
         widths, drainage_threshold = d.widths.copy(), d.data.threshold
+        if d.linked_chart_mode == 'Altitud':
+            widths['Altitud'] = d.interval.value()
         outlet_adjusted = d.use_outlet_minimum
         wide = d.background.currentData() == 'area' and not distance
         threshold = ((d.threshold_filter.spin.value(), d.threshold_filter.spin.suffix().strip())
