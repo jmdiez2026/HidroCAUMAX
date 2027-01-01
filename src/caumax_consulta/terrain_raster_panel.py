@@ -4,7 +4,7 @@ from pathlib import Path
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QRect, QSignalBlocker, QSize, Qt, pyqtSignal
-from qgis.PyQt.QtGui import QColor, QIcon, QPalette
+from qgis.PyQt.QtGui import QColor, QFontInfo, QIcon, QPalette
 from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout,
                                 QLabel, QPushButton, QSizePolicy, QSlider,
                                 QStyle, QStyleOptionButton, QStyleOptionFocusRect, QStylePainter,
@@ -55,7 +55,7 @@ def _read_distribution(task, key, path, analysis, data, amplitude):
     return distribution(data, amplitude, cancelled=task.isCanceled)
 
 
-def _style(layer, key, low, high, maximum):
+def _style(layer, key, low, high, maximum, *, slope_unit=None):
     provider = layer.dataProvider()
     if key in ('direction', 'geomorphons'):
         labels, colors = ((FLOW_DIRECTIONS.items(), _DIRECTION_CLASSES) if key == 'direction'
@@ -66,7 +66,11 @@ def _style(layer, key, low, high, maximum):
         return
     if key == 'hillshade':
         return  # QGIS's default grey-band renderer displays the relief values.
-    if key in _DIVERGING:
+    if key == 'slope' and slope_unit is not None:
+        from .terrain_slope_style import slope_gradient
+
+        stops = slope_gradient(maximum, unit=slope_unit)
+    elif key in _DIVERGING:
         limit = max(abs(low), abs(high), 1e-10)
         stops = [(-limit, '#2b6aa2'), (0., '#f8f6ee'), (limit, '#b84b29')]
     elif key == 'accumulation':
@@ -198,9 +202,11 @@ class TerrainRasterPanel(QGroupBox):
         self._distribution_request = None
         self._distribution_layer_id = None
         self._distribution = None
+        self._distribution_colors = ()
         self._amplitudes = {}
         self._selection_index = None
         self._selection_source = None
+        self._pinned_index = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(5, 3, 5, 4)
@@ -230,23 +236,17 @@ class TerrainRasterPanel(QGroupBox):
         self.transparency_slider.setFixedWidth(44)
         self.transparency_slider.valueChanged.connect(self._change_transparency)
         self._change_transparency(0)
-        self.export_button = QPushButton('Exportar rásteres', self._row)
+        self.export_button = QPushButton('Exportar ráster' if interactive else 'Exportar rásteres', self._row)
         self.export_button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'exportar_pd_modelo3.svg')))
-        self.export_button.setIconSize(QSize(16, 16))
+        icon_size = 14 if interactive else 16
+        self.export_button.setIconSize(QSize(icon_size, icon_size))
         self.export_button.setFixedHeight(24)
         self.export_button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
-        self.export_button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
+        padding = '1px 3px' if interactive else '1px 5px'
+        self.export_button.setStyleSheet(f'QPushButton {{ padding: {padding}; min-height: 0px; }}')
         self.export_button.setToolTip('Copiar los rásteres marcados a una carpeta como archivos GeoTIFF.')
         self.export_button.setEnabled(False)
         self.export_button.clicked.connect(self._export)
-        if interactive:
-            self.view_3d_button = QPushButton(MORPHOLOGY_VIEWER_NAME, self._row)
-            self.view_3d_button.setToolTip('Mostrar en el relieve 3D la variable activa del gráfico.')
-            self.view_3d_button.setEnabled(False)
-            self.view_3d_button.setFixedHeight(24)
-            self.view_3d_button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
-        self._row.installEventFilter(self)
-        self.fit_width(self._row.width())
         layout.addWidget(self._row)
         self.status = QLabel(self)
         self.status.setTextFormat(Qt.PlainText)
@@ -272,10 +272,14 @@ class TerrainRasterPanel(QGroupBox):
             self.distribution_status.setWordWrap(True)
             self.distribution_status.hide()
             diagram.addWidget(self.distribution_status)
-            self.distribution_widget = TerrainDistributionWidget(self._distribution_area)
+            self.distribution_widget = TerrainDistributionWidget(self._distribution_area, controls_parent=self._row)
+            self.view_3d_button = self.distribution_widget.view_3d_button
             self.distribution_widget.interval_hovered.connect(
                 lambda index: self._select_distribution(index, 'chart'))
+            self.distribution_widget.interval_clicked.connect(
+                lambda index: self._select_distribution(index, 'chart', pin=True))
             self.distribution_widget.amplitude_changed.connect(self._change_amplitude)
+            self.distribution_widget.amplitude_visibility_changed.connect(lambda: self.fit_width(self._row.width()))
             diagram.addWidget(self.distribution_widget)
             self._distribution_area.hide()
             layout.addWidget(self._distribution_area)
@@ -288,6 +292,8 @@ class TerrainRasterPanel(QGroupBox):
         self.interpretation.hide()
         layout.addWidget(self.interpretation)
         self.slope_units.currentIndexChanged.connect(self._change_slope_unit)
+        self._row.installEventFilter(self)
+        self.fit_width(self._row.width())
         self._project.layersRemoved.connect(self._layers_removed)
         self.setEnabled(False)
 
@@ -297,25 +303,39 @@ class TerrainRasterPanel(QGroupBox):
         return super().eventFilter(obj, event)
 
     def fit_width(self, width):
-        # Keep the unit beside Pendiente and the slider beside Exportar.
-        groups = [(check, self.slope_units) if key == 'slope' else (check,)
+        interactive = self.distribution_widget is not None
+        groups = [(check, self.slope_units) if not interactive and key == 'slope' else (check,)
                   for key, check in self.checkboxes.items()]
         actions = (self.transparency_slider, self.export_button)
-        action_row = (self.view_3d_button, *actions) if self.view_3d_button is not None else actions
-        if self.view_3d_button is None:
+        action_row = ((self.slope_units, self.distribution_widget.amplitude_controls, *actions)
+                      if interactive else actions)
+        if interactive:
+            font = self._row.font()
+            limit = 11 if width < 450 else 12
+            if width < 525 and QFontInfo(font).pixelSize() > limit:
+                font.setPixelSize(limit)
+            widget = self.distribution_widget
+            for control in (self.slope_units, widget.amplitude_label, widget.amplitude_spin,
+                            widget.automatic_check, self.export_button):
+                control.setFont(font)
+        if not interactive:
             groups.append(actions)
         gap = self._toolbar.spacing()
+
+        def needed(controls):
+            return sum(min(w.sizeHint().width(), w.maximumWidth()) + gap
+                       for w in controls if not w.isHidden())
+
         for compact in (False, True):
             for check in self.checkboxes.values():
                 check.set_compact(compact)
-            sizes = [sum(min(w.sizeHint().width(), w.maximumWidth()) + gap for w in group)
-                     for group in groups]
+            sizes = [needed(group) for group in groups]
             if sum(sizes) - gap <= width:
                 break
 
         rows = [[]]
         used = 0
-        raster_sizes = sizes[:-1] if self.view_3d_button is None else sizes
+        raster_sizes = sizes if interactive else sizes[:-1]
         drainage_width = sum(raster_sizes) - gap
         for index, (group, size) in enumerate(zip(groups, sizes)):
             # Prefer keeping the three two-line captions together on the next row.
@@ -326,8 +346,12 @@ class TerrainRasterPanel(QGroupBox):
                 used = 0
             rows[-1].extend(group)
             used += size
-        if self.view_3d_button is not None:
-            rows.append(list(action_row))
+        if interactive:
+            if needed(action_row) - gap <= width:
+                rows.append(list(action_row))
+            else:
+                split = 3 if needed(action_row[:3]) - gap <= width else 2
+                rows.extend((list(action_row[:split]), list(action_row[split:])))
         if rows == self._rows:
             return
         self._rows = rows
@@ -337,10 +361,10 @@ class TerrainRasterPanel(QGroupBox):
             line = QHBoxLayout()
             line.setSpacing(gap)
             for widget in controls:
-                if widget is self.transparency_slider:
+                if not interactive and widget is self.transparency_slider:
                     line.addStretch()
                 line.addWidget(widget, alignment=Qt.AlignVCenter if widget in action_row else Qt.AlignTop)
-            if self.export_button not in controls:
+            if interactive or self.export_button not in controls:
                 line.addStretch()
             self._toolbar.addLayout(line)
 
@@ -526,8 +550,10 @@ class TerrainRasterPanel(QGroupBox):
     def _reset_distribution(self, layer_id=None):
         self._distribution = None
         self._distribution_layer_id = layer_id
-        self._select_distribution(None, self._selection_source)
+        self._distribution_colors = ()
+        self._clear_distribution_selection()
         self.distribution_widget.hide()
+        self.distribution_widget.set_amplitude_available(False)
         self.raster_3d_changed.emit()
 
     def _amplitude_key(self):
@@ -557,7 +583,7 @@ class TerrainRasterPanel(QGroupBox):
         if self._distribution_request == request:
             return
         self._cancel_distribution()
-        self._select_distribution(None, self._selection_source)
+        self._clear_distribution_selection()
         self._distribution_request = request
         analysis = self._context[0]
         data = self._distribution.data if self._distribution is not None else None
@@ -572,12 +598,22 @@ class TerrainRasterPanel(QGroupBox):
             if error is not None or result is None:
                 self.distribution_status.setText(str(error or 'Cálculo cancelado.'))
                 return
-            self._select_distribution(None, self._selection_source)
+            self._clear_distribution_selection()
             self._distribution = result
+            self._distribution_colors = ()
+            if key == 'slope':
+                from .hypsometry_map import ChartMapClicks
+                from .terrain_slope_style import apply_slope_style, slope_interval_colors
+
+                self._distribution_colors = slope_interval_colors(result.rows, unit=result.data.unit)
+                apply_slope_style(layer, result.rows, self._distribution_colors)
+                if self._raster_hover.viewport is not None:
+                    ChartMapClicks.bind_raster_distribution(self._raster_hover.canvas, self._raster_hover)
             rows = tuple((row.low, row.high, row.label, row.area_km2, row.percent) for row in result.rows)
             self.distribution_widget.set_distribution(
                 self._raster_title(key), result.data.unit, rows,
-                categorical=result.categorical, interval=result.width)
+                categorical=result.categorical, interval=result.width, is_slope=key == 'slope',
+                colors=self._distribution_colors or None)
             self.distribution_widget.set_amplitude(amplitude)
             self.distribution_widget.show()
             self.distribution_status.hide()
@@ -590,13 +626,13 @@ class TerrainRasterPanel(QGroupBox):
         if not QgsApplication.taskManager().addTask(task):
             finish(RuntimeError('No se pudo iniciar la distribución de área.'))
 
-    def _distribution_point(self, point, source):
+    def _distribution_point(self, point, source, *, pin=False):
         result = self._distribution
         index = result.class_at(point.x(), point.y()) if result is not None and point is not None else -1
-        self._select_distribution(index if index >= 0 else None, source)
+        self._select_distribution(index if index >= 0 else None, source, pin=pin)
 
-    def set_raster_3d_hover(self, point):
-        self._distribution_point(point, 'relief')
+    def set_raster_3d_hover(self, point, *, pin=False):
+        self._distribution_point(point, 'relief', pin=pin)
 
     def _selection(self):
         result, index = self._distribution, self._selection_index
@@ -607,18 +643,33 @@ class TerrainRasterPanel(QGroupBox):
             return row.code, row.code, True
         return row.low, row.high, index == len(result.rows) - 1
 
-    def _select_distribution(self, index, source):
-        if index is None and source != self._selection_source:
-            return
-        previous = self._selection_index
+    def _selection_color(self):
+        if self._distribution_colors and self._selection_index is not None:
+            return self._distribution_colors[self._selection_index]
+        return None
+
+    def _clear_distribution_selection(self):
+        self._pinned_index = None
+        self._select_distribution(None, self._selection_source)
+
+    def _select_distribution(self, index, source, *, pin=False):
         if index is not None and (self._distribution is None or not 0 <= index < len(self._distribution.rows)):
             index = None
+        if pin and self._active_key == 'slope' and index is not None:
+            self._pinned_index = index
+            source = None
+        elif index is None:
+            if source != self._selection_source:
+                return
+            index, source = self._pinned_index, None
+        previous = self._selection_index
         self._selection_index = index
-        self._selection_source = source if index is not None else None
+        self._selection_source = source
         if previous != index:
             self.distribution_widget.set_active_index(index)
             self._raster_hover.show(self.active_raster_node(), self._selection(),
-                                    self._distribution is not None and self._distribution.categorical)
+                                    self._distribution is not None and self._distribution.categorical,
+                                    color=self._selection_color())
             self.raster_3d_changed.emit()
 
     def raster_3d_data(self):
@@ -629,13 +680,14 @@ class TerrainRasterPanel(QGroupBox):
         key = self._active_key
         result = self._distribution if layer.id() == self._distribution_layer_id else None
         return dict(key=key, layer=layer, selection=self._selection() if result is not None else None,
+                    selection_color=self._selection_color() if result is not None else None,
                     title=self._raster_title(key), unit=self._raster_unit(key),
                     data=result.data if result is not None else None)
 
     def hideEvent(self, event):
         if self.distribution_widget is not None:
             self._raster_hover.cancel_sample()
-            self._select_distribution(None, self._selection_source)
+            self._clear_distribution_selection()
         super().hideEvent(event)
 
     def _change_slope_unit(self):
@@ -661,6 +713,7 @@ class TerrainRasterPanel(QGroupBox):
             if node is not None:
                 self._apply_transparency(node.layer())
         if self.distribution_widget is not None:
+            self._raster_hover.sync_source_opacity()
             self.raster_3d_changed.emit()
 
     def _apply_transparency(self, layer):
@@ -787,7 +840,8 @@ class TerrainRasterPanel(QGroupBox):
         layer = QgsRasterLayer(str(path), label, 'gdal')
         if not layer.isValid():
             raise ValueError('QGIS no pudo abrir el GeoTIFF generado.')
-        _style(layer, key, low, high, maximum)
+        slope_unit = self._raster_unit(key) if key == 'slope' and self.distribution_widget is not None else None
+        _style(layer, key, low, high, maximum, slope_unit=slope_unit)
         self._apply_transparency(layer)
         layer.setCustomProperty(TERRAIN_RASTER_OWNER, key)
         if self._group is None or sip.isdeleted(self._group):

@@ -2,10 +2,13 @@
 
 import math
 
-from qgis.PyQt.QtCore import QLocale, QSignalBlocker, pyqtSignal
+from qgis.PyQt.QtCore import QEvent, QLocale, QSignalBlocker, pyqtSignal
 from qgis.PyQt.QtWidgets import QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QWidget
 
 from .basin_distribution_widget import BasinDistributionWidget, interval_label
+from .chart_export import chart_image
+from .morphology_viewer import (CompactTableToggle, chart_control_font, chart_viewer_button,
+                                place_chart_button)
 from .native_decimal import format_decimal
 
 
@@ -21,7 +24,7 @@ class _AmplitudeSpinBox(QDoubleSpinBox):
         self.setDecimals(12)
         self.setRange(1e-12, 1e15)
         self.setKeyboardTracking(False)
-        self.setFixedWidth(106)
+        self.setFixedWidth(62)
         self.setAccessibleName('Amplitud del intervalo')
 
     def validate(self, text, position):
@@ -38,43 +41,76 @@ class TerrainDistributionWidget(BasinDistributionWidget):
     """Present raster intervals, retaining the supplied row order on hover."""
 
     amplitude_changed = pyqtSignal(float)
+    amplitude_visibility_changed = pyqtSignal()
+    interval_clicked = pyqtSignal(object)
+    preview_table_click = False
+    table_button_type = CompactTableToggle
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, controls_parent=None):
         super().__init__(parent, chart_title='Distribución del ráster', axis_label='Valor', palette=_BLUES)
+        self.view_3d_button = chart_viewer_button(self.plot, 'Mostrar en el relieve 3D la variable activa del gráfico.')
+        self.plot.installEventFilter(self)
+        self.view_3d_button.installEventFilter(self)
+        self.chart_menu.render = lambda: chart_image(self.plot, draw_children=False)
+        self.table.row_chosen.connect(self.interval_clicked.emit)
         self._manual_amplitude = 0.
         self._calculated_amplitude = 0.
-        self._amplitude_controls = QWidget(self)
-        controls = QHBoxLayout(self._amplitude_controls)
-        controls.setContentsMargins(3, 0, 3, 0)
-        controls.setSpacing(6)
-        label = QLabel('Amplitud', self._amplitude_controls)
-        self.amplitude_spin = _AmplitudeSpinBox(self._amplitude_controls)
-        label.setBuddy(self.amplitude_spin)
-        self.automatic_check = QCheckBox('Automática', self._amplitude_controls)
+        self._amplitude_ready = False
+        self.amplitude_controls = QWidget(controls_parent if controls_parent is not None else self)
+        controls = QHBoxLayout(self.amplitude_controls)
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.setSpacing(4)
+        self.amplitude_label = QLabel('Amplitud', self.amplitude_controls)
+        self.amplitude_spin = _AmplitudeSpinBox(self.amplitude_controls)
+        self.amplitude_label.setBuddy(self.amplitude_spin)
+        self.automatic_check = QCheckBox('Automática', self.amplitude_controls)
         self.automatic_check.setToolTip('Elegir la amplitud de los intervalos automáticamente.')
-        controls.addWidget(label)
+        controls.addWidget(self.amplitude_label)
         controls.addWidget(self.amplitude_spin)
         controls.addWidget(self.automatic_check)
-        controls.addStretch()
-        self.layout().insertWidget(0, self._amplitude_controls)
+        if controls_parent is None:
+            controls.addStretch()
+            self.layout().insertWidget(0, self.amplitude_controls)
         self.automatic_check.toggled.connect(self._toggle_automatic)
         self.amplitude_spin.valueChanged.connect(self._edit_amplitude)
         self._sync_amplitude()
+        self._place_viewer_button()
 
-    def set_distribution(self, title, unit, rows, *, categorical=False, interval=None):
+    def eventFilter(self, watched, event):
+        if watched is self.plot and event.type() in (QEvent.Resize, QEvent.FontChange, QEvent.StyleChange):
+            self._place_viewer_button()
+        elif watched is self.view_3d_button and event.type() == QEvent.Enter:
+            self._hover_interval(None)
+        return super().eventFilter(watched, event)
+
+    def _place_viewer_button(self):
+        button = self.view_3d_button
+        button.setFont(chart_control_font(self.plot, self.plot.width() < 500))
+        box = self.plot.chart_rect()
+        place_chart_button(button, box)
+        self.viewer_clearance = max(0., button.geometry().bottom() + 8 - box.top())
+
+    def _click_interval(self, index, _position):
+        if index is not None:
+            self.interval_clicked.emit(index)
+
+    def set_distribution(self, title, unit, rows, *, categorical=False, interval=None, is_slope=False, colors=None):
         """Replace graph data with (lower, upper, label, km², percent) rows."""
-        self.axis_label = title or 'Valor'
-        self.chart_title = f'Distribución · {title}' if title else 'Distribución del ráster'
+        self.axis_label = 'Pendiente' if is_slope else title or 'Valor'
+        heading = 'Pendiente (D8)' if is_slope else title
+        self.chart_title = f'Distribución · {heading}' if heading else 'Distribución del ráster'
         self.unit = unit or ''
         if self.unit in ('-', '—'):
             self.unit = ''
         self.categorical = categorical
+        self.adaptive_integer_axis = is_slope
         self.plot.setAccessibleName(self.chart_title)
         self._calculated_amplitude = (float(interval)
                                       if interval is not None and math.isfinite(interval) and interval > 0 else 0.)
-        self._replace_distribution((lower, upper, self._row_label(lower, upper, label), area, percent)
-                                   for lower, upper, label, area, percent in rows)
-        self._sync_amplitude()
+        self._replace_distribution(((lower, upper, self._row_label(lower, upper, label), area, percent)
+                                    for lower, upper, label, area, percent in rows), colors=colors)
+        self.set_amplitude_available(True)
+        self._place_viewer_button()
 
     def _row_label(self, lower, upper, label):
         if label is not None:
@@ -88,11 +124,18 @@ class TerrainDistributionWidget(BasinDistributionWidget):
         self._manual_amplitude = float(value) if value is not None and math.isfinite(value) and value > 0 else 0.
         self._sync_amplitude()
 
+    def set_amplitude_available(self, ready):
+        self._amplitude_ready = ready
+        self._sync_amplitude()
+
     def _sync_amplitude(self):
-        available = bool(self.rows) and not self.categorical
+        available = self._amplitude_ready and bool(self.rows) and not self.categorical
         width = self._manual_amplitude or self._calculated_amplitude or 1.
-        self._amplitude_controls.setVisible(not self.categorical)
-        self._amplitude_controls.setEnabled(available)
+        was_hidden = self.amplitude_controls.isHidden()
+        self.amplitude_controls.setVisible(not self.categorical)
+        if self.amplitude_controls.isHidden() != was_hidden:
+            self.amplitude_visibility_changed.emit()
+        self.amplitude_controls.setEnabled(available)
         with QSignalBlocker(self.automatic_check), QSignalBlocker(self.amplitude_spin):
             self.automatic_check.setChecked(self._manual_amplitude == 0.)
             self.amplitude_spin.setSuffix(f' {self.unit}' if self.unit else '')

@@ -32,6 +32,12 @@ class ChartMapClicks(QObject):
         return clicks
 
     @classmethod
+    def bind_raster_distribution(cls, canvas, hover):
+        clicks = canvas.findChild(cls) or cls(canvas)
+        clicks._raster_distribution = ref(hover)
+        canvas.viewport().setMouseTracking(True)
+
+    @classmethod
     def bind_viewer(cls, canvas, viewer):
         clicks = canvas.findChild(cls) or cls(canvas)
         previous = clicks._chart_viewer() if clicks._chart_viewer is not None else None
@@ -47,6 +53,7 @@ class ChartMapClicks(QObject):
         self.listeners = WeakKeyDictionary()
         self.hovers = WeakKeyDictionary()
         self._terrain_reader = None
+        self._raster_distribution = None
         self._chart_viewer = None
         self.forwarding = False
         self.press = None
@@ -79,10 +86,21 @@ class ChartMapClicks(QObject):
             return viewer
         return None
 
+    def _slope(self):
+        hover = self._raster_distribution() if self._raster_distribution is not None else None
+        if hover is not None and not sip.isdeleted(hover) and hover.has_visible_slope():
+            return hover
+        return None
+
     def _active(self):
         reader = self._terrain()
+        slope = self._slope()
+        if slope is not None:
+            yield slope.pin_at
         if reader is not None:
             yield reader.read_terrain_cell
+            return
+        if slope is not None:
             return
         viewer = self._viewer()
         if viewer is not None:

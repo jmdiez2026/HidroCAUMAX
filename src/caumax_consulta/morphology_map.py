@@ -216,6 +216,9 @@ class BasinMap(QWidget):
         if self.dialog.mode.currentText() == PROFILE_MODE:
             self.select_profile_at(pos)
             return
+        if self.dialog.mode.currentText() == RASTER_MODE:
+            self._preview_raster(pos, pin=True)
+            return
         row = self.row_at(pos)
         if row is not None:
             self.dialog.select_row(row)
@@ -250,7 +253,7 @@ class BasinMap(QWidget):
             x,y = center[0]+delta.x()/scale,center[1]-delta.y()/scale
         return x, y, 3 / scale
 
-    def _preview_raster(self, pos):
+    def _preview_raster(self, pos, *, pin=False):
         raster = self._terrain_raster()
         ground = self._ground_at(pos)
         panel = getattr(self.dialog, 'terrain_raster_panel', None)
@@ -269,7 +272,7 @@ class BasinMap(QWidget):
                 self.clear_raster_hover()
                 return
         self._raster_hover_panel = panel
-        panel.set_raster_3d_hover(point)
+        panel.set_raster_3d_hover(point, pin=pin)
         self.setCursor(Qt.CrossCursor)
 
     def clear_raster_hover(self):
@@ -734,7 +737,7 @@ class BasinMap(QWidget):
             self._base_key = key
         return self.base
 
-    def _draw_perspective(self, painter, box, photo, preview=None):
+    def _draw_perspective(self, painter, box, photo, preview=None, *, emphasize=False, opacity=1.):
         azimuth,tilt,roll = camera_pose(self.angle,self.tilt,self.roll)
         theta = radians(roll)
         c,s = abs(cos(theta)),abs(sin(theta))
@@ -748,8 +751,10 @@ class BasinMap(QWidget):
         painter.setWorldTransform(self.target_rotation,True)
         painter.drawImage(target,photo)
         if preview is not None:
-            painter.setOpacity(self.dialog.highlight_opacity)
+            painter.setOpacity(opacity)
             painter.setRenderHint(QPainter.SmoothPixmapTransform, False)
+            if emphasize:
+                painter.setCompositionMode(QPainter.CompositionMode_HardLight)
             painter.drawImage(target, preview)
         painter.restore()
         direction = radians(azimuth)
@@ -860,8 +865,14 @@ class BasinMap(QWidget):
             raster = self._terrain_raster()
             raster_data = raster.get('data') if raster is not None else None
             raster_selection = raster.get('selection') if raster_data is not None else None
+            raster_color = raster.get('selection_color') if raster_selection is not None else None
+            emphasize_raster = raster_color is not None
+            raster_color = raster_color or d.highlight_color
+            preview_opacity = d.highlight_opacity
             if raster is not None and raster['layer'].renderer().opacity() <= 0.:
                 raster_selection = None
+            elif emphasize_raster:
+                preview_opacity *= raster['layer'].renderer().opacity()
             classes, class_key = self._altimetry_style(data)
             highlight = d.chart_highlight()
             if highlight is not None:
@@ -883,10 +894,11 @@ class BasinMap(QWidget):
                     gain = self.mesh.gain
                     preview = (self._hypsometry_overlay(terrain, data, *highlight)
                                if highlight is not None and d.highlight_opacity > 0 else None)
-                    if raster_selection is not None and d.highlight_opacity > 0:
+                    if raster_selection is not None and preview_opacity > 0:
                         preview = self._raster_drape.projected_highlight(
-                            self.mesh, terrain.extent, raster_data, raster_selection, d.highlight_color)
-                    north = self._draw_perspective(p,box,photo,preview)
+                            self.mesh, terrain.extent, raster_data, raster_selection, raster_color)
+                    north = self._draw_perspective(
+                        p, box, photo, preview, emphasize=emphasize_raster, opacity=preview_opacity)
                     if profile is not None:
                         self._draw_profile_points(p, profile, self._profile_point)
             if gain is None:
@@ -911,9 +923,10 @@ class BasinMap(QWidget):
                     mask = (data.distributions[0].image > 0) & _hypsometry_mask(data.elevations, elevation)
                     color = _highlight_color(d.highlight_opacity, pigment)
                     _draw_mask(p, place(data.extent), mask, color)
-                if raster_selection is not None and d.highlight_opacity > 0:
+                if raster_selection is not None and preview_opacity > 0:
                     self._raster_drape.flat_highlight(
-                        p, place(raster_data.extent), raster_data, raster_selection, d.highlight_color, d.highlight_opacity)
+                        p, place(raster_data.extent), raster_data, raster_selection, raster_color,
+                        preview_opacity, emphasize=emphasize_raster)
                 if profile is not None:
                     self._draw_profile_points(p, profile, lambda xy: QPointF(
                         box.center().x() + scale * (xy[0] - center[0]),

@@ -50,6 +50,65 @@ def _area_ticks(maximum):
     return [index * step for index in range(math.ceil(maximum / step) + 1)] if maximum > 0 else [0., 1.]
 
 
+def _integer_step(spacing):
+    spacing = max(1., spacing)
+    decade = 10 ** math.floor(math.log10(spacing))
+    return math.ceil(next(multiplier * decade for multiplier in (1, 2, 2.5, 5, 10)
+                          if multiplier * decade >= spacing))
+
+
+class _SlopeAxis:
+    """Keep the full slope range, with more room for the bulk of a skewed distribution."""
+
+    def __init__(self, rows):
+        self.minimum, self.maximum = rows[0][0], rows[-1][1]
+        span = self.maximum - self.minimum
+        # Approximate the 90th percentile within the bin that contains it.
+        remaining = .9 * math.fsum(row[4] for row in rows)
+        bulk_span = span
+        for lower, upper, _, _, percent in rows:
+            if percent > 0 and remaining <= percent:
+                bulk_span = lower - self.minimum + (upper - lower) * remaining / percent
+                break
+            remaining -= percent
+        self.softness = bulk_span / 10. if 0 < 3 * bulk_span < span else 0.
+        if math.ceil(self.minimum) > math.floor(self.maximum):
+            # A sub-unit range entirely between integers needs enclosing ticks.
+            self.minimum, self.maximum = math.floor(self.minimum), math.ceil(self.maximum)
+        self._extent = self._transform(self.maximum)
+
+    def _transform(self, value):
+        distance = value - self.minimum
+        return math.asinh(distance / self.softness) if self.softness else distance
+
+    def position(self, value, chart):
+        if self._extent == 0:
+            return chart.center().x()
+        return chart.left() + chart.width() * self._transform(value) / self._extent
+
+    def _value_at(self, fraction):
+        distance = fraction * self._extent
+        return self.minimum + (self.softness * math.sinh(distance) if self.softness else distance)
+
+    def ticks(self, count):
+        low, high = math.ceil(self.minimum), math.floor(self.maximum)
+        if low == high:
+            return (low,)
+        if not self.softness:
+            step = _integer_step((high - low) / (count - 1))
+            return (low, *range((low // step + 1) * step, high, step), high)
+        ticks = {low, high}
+        spacing = 1. / (count - 1)
+        for i in range(1, count - 1):
+            fraction = i * spacing
+            previous = self._value_at(fraction - spacing / 2)
+            following = self._value_at(fraction + spacing / 2)
+            step = _integer_step((following - previous) / 3)
+            value = self._value_at(fraction)
+            ticks.add(min(high, max(low, round(value / step) * step)))
+        return tuple(sorted(ticks))
+
+
 class _IntervalTable(MorphologyTable):
     interval_hovered = pyqtSignal(object)
 
@@ -63,7 +122,8 @@ class _IntervalTable(MorphologyTable):
         self.setPalette(palette)
         self.setMouseTracking(True)
         self.viewport().setMouseTracking(True)
-        self.row_chosen.connect(self.interval_hovered.emit)
+        if parent.preview_table_click:
+            self.row_chosen.connect(self.interval_hovered.emit)
 
     def mouseMoveEvent(self, event):
         super().mouseMoveEvent(event)
@@ -97,7 +157,10 @@ class _DistributionPlot(QWidget):
         margin = 0
         if self.owner.rows and not self.owner.categorical:
             bounds = self.owner.rows[0][0], self.owner.rows[-1][1]
-            margin = max(metrics.horizontalAdvance(self.owner.axis_tick(value, extreme=True)) for value in bounds)
+            axis = self.owner._slope_axis
+            names = map(str, axis.ticks(2)) if axis is not None else (
+                self.owner.axis_tick(value, extreme=True) for value in bounds)
+            margin = max(metrics.horizontalAdvance(name) for name in names)
         controls = self.layout()
         top = max(26, controls.minimumSize().height() + 3) if controls is not None else 26
         return QRectF(self.rect()).adjusted(51, top, -max(12, margin / 2 + 5), -40)
@@ -107,22 +170,33 @@ class _DistributionPlot(QWidget):
         count = len(self.owner.rows)
         if not count or chart.width() <= 0 or not chart.contains(position):
             return None
-        return min(count - 1, bisect_right(self._positions(chart), position.x()) - 1)
+        positions = self._positions(chart)
+        if not positions[0] <= position.x() <= positions[-1]:
+            return None
+        return min(count - 1, bisect_right(positions, position.x()) - 1)
 
     def _positions(self, chart):
         rows = self.owner.rows
         if self.owner.categorical or rows[0][0] == rows[-1][1]:
             step = chart.width() / len(rows)
             return tuple(chart.left() + index * step for index in range(len(rows))) + (chart.right(),)
+        axis = self.owner._slope_axis
+        if axis is not None:
+            return tuple(axis.position(row[0], chart) for row in rows) + (axis.position(rows[-1][1], chart),)
         minimum, maximum = rows[0][0], rows[-1][1]
         scale = chart.width() / (maximum - minimum)
         return tuple(chart.left() + (row[0] - minimum) * scale for row in rows) + (chart.right(),)
+
+    def _value_height(self, chart):
+        return max(1., chart.height() - self.owner.viewer_clearance)
 
     def _bar_rect(self, chart, index, maximum, positions):
         left, right = positions[index:index + 2]
         step = right - left
         inset = min(3., step * .10)
-        height = self.owner.rows[index][4] * chart.height() / maximum
+        height = self.owner.rows[index][4] * self._value_height(chart) / maximum
+        if self.owner._slope_axis is not None and height > 0.:
+            height = max(1., height)
         return QRectF(left + inset, chart.bottom() - height, step - 2 * inset, height)
 
     def bar_contains(self, index, position):
@@ -183,11 +257,12 @@ class _DistributionPlot(QWidget):
         ticks = _area_ticks(max(row[4] for row in rows))
 
         def y(percent):
-            return chart.bottom() - percent / ticks[-1] * chart.height()
+            return chart.bottom() - percent / ticks[-1] * self._value_height(chart)
 
         if self.owner.active_index is not None:
             left, right = positions[self.owner.active_index:self.owner.active_index + 2]
-            painter.fillRect(QRectF(left, chart.top(), right - left, chart.height()), _ROW_HIGHLIGHT)
+            painter.fillRect(QRectF(left, chart.top(), right - left, chart.height()),
+                             self.owner._row_highlight(self.owner.active_index))
         for value in ticks:
             ordinate = y(value)
             painter.setPen(QColor('#e1e6e9'))
@@ -206,7 +281,10 @@ class _DistributionPlot(QWidget):
         painter.drawLine(chart.bottomLeft(), chart.bottomRight())
         self._paint_labels(painter, chart, positions)
 
-        x_title = painter.fontMetrics().elidedText(self.owner.axis_title, Qt.ElideRight, int(chart.width()))
+        axis = self.owner._slope_axis
+        suffix = ' · escala no lineal' if axis is not None and axis.softness else ''
+        available = max(0, int(chart.width()) - painter.fontMetrics().horizontalAdvance(suffix))
+        x_title = painter.fontMetrics().elidedText(self.owner.axis_title, Qt.ElideRight, available) + suffix
         painter.drawText(QRectF(chart.left(), self.height() - 20, chart.width(), 17),
                          Qt.AlignCenter, x_title)
         painter.save()
@@ -228,6 +306,15 @@ class _DistributionPlot(QWidget):
                                      Qt.AlignCenter, label)
             return
 
+        axis = self.owner._slope_axis
+        if axis is not None:
+            label_width = max(metrics.horizontalAdvance(str(value)) for value in axis.ticks(2)) + 6
+            count = max(2, min(12, int(chart.width() / label_width) + 1))
+            values = axis.ticks(count)
+            self._paint_x_ticks(painter, chart, [axis.position(value, chart) for value in values],
+                                [str(value) for value in values])
+            return
+
         boundaries = [row[0] for row in rows] + [rows[-1][1]]
         labels = [self.owner.axis_tick(value, extreme=index in (0, len(rows)))
                   for index, value in enumerate(boundaries)]
@@ -236,13 +323,20 @@ class _DistributionPlot(QWidget):
                              Qt.AlignCenter, labels[0])
             return
 
+        self._paint_x_ticks(painter, chart, positions, labels)
+
+    @staticmethod
+    def _paint_x_ticks(painter, chart, positions, labels):
+        metrics = painter.fontMetrics()
         label_width = max(metrics.horizontalAdvance(label) for label in labels) + 6
         indices = [0]
-        for index in range(1, len(rows)):
+        for index in range(1, len(labels) - 1):
             position = positions[index]
             if position - positions[indices[-1]] >= label_width and positions[-1] - position >= label_width:
                 indices.append(index)
-        for index in (*indices, len(rows)):
+        if len(labels) > 1:
+            indices.append(len(labels) - 1)
+        for index in indices:
             x = positions[index]
             painter.drawLine(QPointF(x, chart.bottom()), QPointF(x, chart.bottom() + 3))
             painter.drawText(QRectF(x - label_width / 2, chart.bottom() + 5, label_width, 16),
@@ -256,6 +350,7 @@ class BasinDistributionWidget(QWidget):
     area_alignment = Qt.AlignRight
     table_height_limit = 210
     table_button_type = QToolButton
+    preview_table_click = True
 
     def __init__(self, parent=None, *, chart_title, axis_label, unit='', table_title='Tabla de resultados',
                  empty_text='Sin datos', palette=_STOPS, show_heading=True, show_export_button=True):
@@ -266,9 +361,13 @@ class BasinDistributionWidget(QWidget):
         self.unit = unit
         self.empty_text = empty_text
         self.categorical = False
+        self.adaptive_integer_axis = False
+        self.viewer_clearance = 0.
+        self._slope_axis = None
         self._palette_stops = tuple(palette)
         self.rows = ()
         self._colors = ()
+        self._tint_selected_row = False
         self.active_index = None
         self._hover_index = None
         self.plot = _DistributionPlot(self)
@@ -327,11 +426,20 @@ class BasinDistributionWidget(QWidget):
         if visible and self.active_index is not None:
             self.table.scrollToItem(self.table.item(self.active_index, 0))
 
-    def _replace_distribution(self, rows):
+    def _replace_distribution(self, rows, *, colors=None):
+        rows = tuple(tuple(row) for row in rows)
+        tint_selected_row = colors is not None
+        if colors is None:
+            colors = _bin_colors(len(rows), self._palette_stops)
+        else:
+            colors = tuple(QColor(color) for color in colors)
+            if len(colors) != len(rows):
+                raise ValueError('Cada intervalo debe tener un color.')
         self._hover_index = None
         self.set_active_index(None)
-        self.rows = tuple(tuple(row) for row in rows)
-        self._colors = _bin_colors(len(self.rows), self._palette_stops)
+        self.rows, self._colors = rows, colors
+        self._tint_selected_row = tint_selected_row
+        self._slope_axis = _SlopeAxis(rows) if rows and self.adaptive_integer_axis and not self.categorical else None
         self.table.setHorizontalHeaderLabels(self.headers)
         self.table.setRowCount(len(self.rows))
         self.table.clearSelection()
@@ -362,6 +470,13 @@ class BasinDistributionWidget(QWidget):
     def color_for_index(self, index):
         return self._colors[index].name() if index is not None and 0 <= index < len(self._colors) else None
 
+    def _row_highlight(self, index):
+        if not self._tint_selected_row:
+            return _ROW_HIGHLIGHT
+        color = QColor(self._colors[index])
+        color.setAlpha(45)
+        return color
+
     def set_active_index(self, index):
         if index is not None and not 0 <= index < len(self.rows):
             index = None
@@ -369,7 +484,8 @@ class BasinDistributionWidget(QWidget):
         if old == index:
             return
         self.active_index = index
-        for row, brush in ((old, None), (index, QBrush(_ROW_HIGHLIGHT))):
+        highlight = QBrush(self._row_highlight(index)) if index is not None else None
+        for row, brush in ((old, None), (index, highlight)):
             if row is not None:
                 for column in range(self.table.columnCount()):
                     self.table.item(row, column).setData(Qt.BackgroundRole, brush)

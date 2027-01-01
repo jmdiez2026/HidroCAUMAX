@@ -1,11 +1,15 @@
 """Drape a native QGIS terrain raster, legend, and highlighted cells."""
 
+import math
+
 import numpy as np
 from qgis.PyQt.QtCore import QPointF, QRectF, Qt
-from qgis.PyQt.QtGui import QColor, QLinearGradient
-from qgis.core import QgsPalettedRasterRenderer, QgsRectangle, QgsSingleBandGrayRenderer, QgsSingleBandPseudoColorRenderer
+from qgis.PyQt.QtGui import QColor, QLinearGradient, QPainter
+from qgis.core import (QgsColorRampShader, QgsPalettedRasterRenderer, QgsRectangle,
+                       QgsSingleBandGrayRenderer, QgsSingleBandPseudoColorRenderer)
 
 from .morphology_charts import _raster, fmt
+from .terrain_slope_style import SLOPE_STYLE_REVISION
 
 
 RASTER_MODE = 'Ráster de morfología y drenaje'
@@ -13,7 +17,10 @@ RASTER_MODE = 'Ráster de morfología y drenaje'
 
 def raster_style_key(layer):
     renderer = layer.renderer()
-    return (layer.id(), renderer.opacity()) if renderer is not None else None
+    if renderer is None:
+        return None
+    revision = layer.customProperty(SLOPE_STYLE_REVISION, 0)
+    return layer.id(), renderer.opacity(), revision
 
 
 def legend_colors(renderer):
@@ -24,8 +31,10 @@ def legend_colors(renderer):
         shader = renderer.shader()
         ramp = shader.rasterShaderFunction() if shader is not None else None
         if ramp is not None:
+            discrete = ramp.colorRampType() == QgsColorRampShader.Discrete
             return False, tuple((item.value, item.color, item.label)
-                                for item in ramp.colorRampItemList() if np.isfinite(item.value))
+                                for item in ramp.colorRampItemList()
+                                if np.isfinite(item.value) and (not discrete or item.color.alpha()))
     if isinstance(renderer, QgsSingleBandGrayRenderer):
         contrast = renderer.contrastEnhancement()
         low, high = ((contrast.minimumValue(), contrast.maximumValue()) if contrast is not None
@@ -41,7 +50,8 @@ def draw_raster_legend(painter, box, raster):
         return
     title = raster.get('title', '')
     unit = str(raster.get('unit') or '')
-    renderer = raster['layer'].renderer()
+    layer = raster['layer']
+    renderer = layer.renderer()
     categorical, colors = legend_colors(renderer)
     if not colors:
         painter.drawText(box.adjusted(6, 0, -6, 0), Qt.AlignRight | Qt.AlignVCenter, title)
@@ -56,6 +66,23 @@ def draw_raster_legend(painter, box, raster):
             x = bar.left() + i * width
             painter.fillRect(QRectF(x, bar.top(), width + .15, bar.height()), color)
             painter.drawText(QRectF(x, labels.top(), width, labels.height()), Qt.AlignCenter, fmt(value))
+    elif (layer.customProperty(SLOPE_STYLE_REVISION, 0)
+          and isinstance(renderer, QgsSingleBandPseudoColorRenderer)
+          and renderer.shader().rasterShaderFunction().colorRampType() == QgsColorRampShader.Discrete):
+        low, high = renderer.classificationMin(), renderer.classificationMax()
+        if high > low:
+            start = bar.left()
+            for index, (edge, color, _) in enumerate(colors):
+                last = index == len(colors) - 1
+                upper = high if last else math.nextafter(edge, math.inf)
+                end = bar.left() + bar.width() * (upper - low) / (high - low)
+                painter.fillRect(QRectF(start, bar.top(), end - start + (0. if last else .15), bar.height()),
+                                 color)
+                start = end
+            painter.drawText(labels, Qt.AlignLeft | Qt.AlignVCenter, fmt(low))
+        else:
+            painter.fillRect(bar, colors[-1][1])
+        painter.drawText(labels, Qt.AlignRight | Qt.AlignVCenter, f'{fmt(high)} {unit}'.rstrip())
     else:
         low, high = colors[0][0], colors[-1][0]
         if high > low:
@@ -131,7 +158,7 @@ class RasterDrape:
             self._highlight = key, _raster(pixels, [QColor(color)])
         return self._highlight[1]
 
-    def flat_highlight(self, painter, target, data, selection, color, opacity):
+    def flat_highlight(self, painter, target, data, selection, color, opacity, *, emphasize=False):
         if target.isEmpty():
             return
         width = min(1536, max(2, round(target.width())))
@@ -142,5 +169,7 @@ class RasterDrape:
         mask = selection_mask(values, selection).astype(np.uint8)
         painter.save()
         painter.setOpacity(opacity)
+        if emphasize:
+            painter.setCompositionMode(QPainter.CompositionMode_HardLight)
         painter.drawImage(target, _raster(mask, [QColor(color)]))
         painter.restore()
