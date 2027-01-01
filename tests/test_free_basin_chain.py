@@ -278,7 +278,7 @@ class FreeBasinChain(unittest.TestCase):
 
         def choose(manual_area, *, automatic_before):
             check, threshold = dialog._density_manual, dialog._density_threshold
-            self.assertEqual(check.text(), 'Umbral de inicio de cauce')
+            self.assertEqual(check.text(), 'Umbral inicio de cauce')
             self.assertEqual(check.isChecked(), not automatic_before)
             self.assertEqual(threshold.isEnabled(), not automatic_before)
             self.assertTrue(check.isEnabled())
@@ -610,7 +610,7 @@ class FreeBasinChain(unittest.TestCase):
         controls = layout.itemAt(table_position + 1).layout()
         self.assertIs(controls.itemAt(0).widget(), dialog._density_manual)
         self.assertIs(controls.itemAt(1).widget(), dialog._density_threshold)
-        self.assertEqual(controls.itemAt(2).widget().text(), 'Automático coherente con Pafstetter MITECO')
+        self.assertEqual(controls.itemAt(2).widget().text(), 'Automático Pfastetter MITECO')
         self.assertIs(layout.itemAt(table_position + 2).widget(), dialog.hypsometry_widget)
         self.assertIs(layout.itemAt(layout.indexOf(dialog.hypsometry_widget) + 1).widget(),
                       dialog.course_terrain_widget)

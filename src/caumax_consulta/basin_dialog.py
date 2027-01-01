@@ -537,7 +537,7 @@ class BasinDialog(QDialog):
         self._morphometry_interpretations = ()
         if free_basin:
             density_controls = QHBoxLayout()
-            self._density_manual = QCheckBox('Umbral de inicio de cauce', body)
+            self._density_manual = QCheckBox('Umbral inicio de cauce', body)
             self._density_manual.setToolTip(
                 'Marca la casilla para fijar el área de inicio de cauce en este MDT. '
                 'Al desmarcarla se sigue el D8 desde las cabeceras Pfafstetter hasta el cierre. '
@@ -548,7 +548,7 @@ class BasinDialog(QDialog):
             self._density_threshold.setGroupSeparatorShown(True)
             self._density_threshold.setKeyboardTracking(False)
             self._density_threshold.setSuffix(' km²')
-            self._density_threshold.setAccessibleName('Umbral de inicio de cauce en km²')
+            self._density_threshold.setAccessibleName('Umbral inicio de cauce en km²')
             self._density_manual.setEnabled(False)
             self._density_threshold.setEnabled(False)
             self._density_manual.toggled.connect(self._density_threshold.setEnabled)
@@ -556,7 +556,7 @@ class BasinDialog(QDialog):
             self._density_threshold.valueChanged.connect(lambda _: self._density_timer.start())
             density_controls.addWidget(self._density_manual)
             density_controls.addWidget(self._density_threshold)
-            density_source = QLabel('Automático coherente con Pafstetter MITECO', body)
+            density_source = QLabel('Automático Pfastetter MITECO', body)
             density_source.setWordWrap(True)
             density_controls.addWidget(density_source, 1)
             layout.addLayout(density_controls)
@@ -4768,7 +4768,7 @@ class BasinDialog(QDialog):
                         float(threshold) / 1e6, 'f', 2)
                     label = label.replace(' · ', f' [{area} km²] · ', 1)
                     detail = f' Umbral de área de inicio de corrientes aplicado {area} km².'
-                detail += ' Puedes cambiarlo en Umbral de inicio de cauce bajo la tabla.'
+                detail += ' Puedes cambiarlo en Umbral inicio de cauce bajo la tabla.'
                 self.table.item(row, 0).setText(label)
                 for column in (0, 1):
                     self.table.item(row, column).setToolTip(metric.definition + detail)

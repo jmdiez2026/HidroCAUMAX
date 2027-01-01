@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.382** actualiza los rótulos de densidad de drenaje de **Cuenca delineado** a **Umbral inicio de cauce** y **Automático Pfastetter MITECO**.
+
 - La revisión **1.0.381** añade **Altitud mínima en cierre** junto a **Amplitud** en **Cuenca delineado**. Marcada por defecto, contabiliza las celdas situadas por debajo a la cota del cierre. Al desmarcarla se usan las cotas originales del MDT. Los parámetros morfométricos, el histograma, la curva, el visor 3D y el informe PDF comparten el mínimo. El proyecto guarda la elección.
   La primera clase empieza en el mínimo y la última termina en el máximo, aunque resulte más estrecha. El eje del histograma y la **Tabla hipsometría** muestran los extremos con un decimal y los límites interiores como enteros. La altura máxima de la tabla desplegada baja al 90 % de la anterior.
   **Escena 3D** aplica la misma elección al generar el resumen y la curva en la malla de la escena.

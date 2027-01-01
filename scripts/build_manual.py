@@ -32,8 +32,8 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.381'
-REVIEW_DATE = '31/12/2026'
+REVISION = '1.0.382'
+REVIEW_DATE = '01/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
     (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/arialbd.ttf')),
@@ -866,7 +866,7 @@ closing_analysis_note_style = ParagraphStyle(
     'closing-analysis-note', parent=styles['body'], fontSize=10.4, leading=14, spaceAfter=6)
 closing_analysis_notes = [para(text, closing_analysis_note_style) for text in (
     'El análisis se abre a la derecha junto al mapa. Recorre la tabla con la rueda. <b>Ctrl+C</b> copia la selección y <b>Copiar tabla</b> incluye encabezados.',
-    '<b>Automático coherente con Pafstetter MITECO</b> suma los tramos D8 desde las cabeceras oficiales, cuenta una vez los comunes y divide por el área. Si falla el ajuste, usa el umbral recomendado. Con <b>Umbral de inicio de cauce</b> puedes fijar un área en km² con dos decimales.',
+    '<b>Automático Pfastetter MITECO</b> suma los tramos D8 desde las cabeceras oficiales, cuenta una vez los comunes y divide por el área. Si falla el ajuste, usa el umbral recomendado. Con <b>Umbral inicio de cauce</b> puedes fijar un área en km² con dos decimales.',
     'Bajo <b>Tabla perfil longitudinal</b>, marca un ráster para ver su distribución de área. El gráfico, <b>Tabla de resultados</b>, <b>Visor 3D</b> y QGIS señalan la misma clase al pasar el puntero.',
     '<b>Nuevo cierre</b> retira el delineado y abre el selector. Conserva exportaciones y capas compartidas. <b>Escena 3D</b> está junto a <b>2x2m</b>.',
     'En la red negra (10–50 km²), <b>Método racional</b> se habilita con menos de 50 km² delineados. <b>Capas de máximos</b> abre SNCZI y perfil en la red violeta (>50 km²). Fuera de la red, ambos quedan desactivados.',
