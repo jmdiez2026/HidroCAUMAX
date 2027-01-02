@@ -191,7 +191,7 @@ class SmallBasinController:
                 return basin
 
     def _watch_source(self, source):
-        hydrology = source.basin_hydrology_widget
+        hydrology = getattr(source, 'basin_hydrology_widget', None)
         for owner, name, slot in (
                 (hydrology, 'changed', self._source_inputs_changed),
                 (source, 'torrentiality_changed', self._source_inputs_changed),

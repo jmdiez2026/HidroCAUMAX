@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.414** conserva el enlace del **Método racional** cuando la ventana de origen carece de controles de lluvia y Po.
+
 - La revisión **1.0.413** automatiza el cálculo del **Método racional** al confirmar un periodo o las coordenadas y al cambiar los datos de la cuenca vinculada. El pluviograma sintético de **Escorrentía SCS** muestra el Po básico y el aplicado, permite elegir la humedad antecedente y abre con la serie de escorrentía visible. El panel gana anchura y la tabla de detalles se copia con encabezados.
   En **Definido por Usuario**, los controles se alinean en una fila, la tabla ocupa el ancho del gráfico y debajo se interpreta el episodio. El encabezado **P (mm)** permite pegar una columna omitiendo su rótulo de origen si es texto. Las etiquetas de las barras muestran un decimal en ambos modos.
   **Agroclimático** queda a la derecha de **Lluvias Máximas (Pd-T)** en los análisis de cuenca.
