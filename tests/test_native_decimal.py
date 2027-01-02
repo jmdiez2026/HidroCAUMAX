@@ -48,7 +48,7 @@ class NativeDecimalTests(unittest.TestCase):
 
     def test_native_fields_retain_dot_but_render_comma(self):
         self.assertEqual(self.dialog.txtX.text(), '346039.6')
-        self.assertEqual(self.editor('txtX').text(), '346039,6')
+        self.assertEqual(self.editor('txtX').text(), '346039,60')
         self.assertEqual(self.dialog.txtArea.text(), '14.750')
         self.assertEqual(self.editor('txtArea').text(), '14,75')
         self.assertTrue(self.editor('txtRainfall').isReadOnly())
@@ -59,6 +59,16 @@ class NativeDecimalTests(unittest.TestCase):
         self.assertEqual(self.editor('txtArea').text(), '16,12')
         self.assertEqual(self.native_writes, ['16.125'])
         self.assertEqual(self.editor('txtArea').text(), '16,12')
+
+    def test_committing_a_coordinate_rounds_only_its_display(self):
+        editor = self.editor('txtX')
+        editor.setFocus()
+        editor.selectAll()
+        QTest.keyClicks(editor, '402979,28558904')
+        self.assertEqual(self.dialog.txtX.text(), '402979.28558904')
+        QTest.keyClick(editor, Qt.Key_Return)
+        self.assertEqual(editor.text(), '402979,29')
+        self.assertEqual(self.dialog.txtX.text(), '402979.28558904')
 
     def test_result_flow_always_shows_two_decimals_with_comma(self):
         self.assertEqual(self.editor('txtResultFlow').text(), '10,00')

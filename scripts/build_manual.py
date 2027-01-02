@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.400'
+REVISION = '1.0.401'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -139,9 +139,9 @@ CHAPTERS = [
    ('Restauración', 'El botón <b>Abrir</b> de la barra reconoce las consultas SNCZI por el tipo del documento y abre su entorno con los resultados guardados.'),
  ]),
  ('Método Racional IC-5.2 en modo normal', [
-   ('1. Elige el periodo y el tipo de cierre', 'Elige un periodo de <b>2 a 500 años</b> permitido en la región. Fuera de la red negra, marca <b>Cuenca pequeña · MDT25</b>.'),
-   ('2. Marca la sección de cierre', 'Pulsa <b>Seleccionar en mapa</b> y haz clic en el cauce. También puedes escribir X e Y en metros (EPSG:25830) y pulsar <b>Calcular variables intermedias</b>. Comprueba que hay datos de lluvia, torrencialidad y P₀.'),
-   ('Qué hace la opción de cuenca pequeña', 'Descarga el MDT25 del IGN y delimita por D8 desde la celda marcada. Amplía la cobertura si la divisoria toca el borde. Permite calcular por debajo del mínimo de CAUMAX. Desmarca la casilla para volver al modo habitual.'),
+   ('1. Elige el periodo y el tipo de cierre', 'Elige un periodo de <b>2 a 500 años</b> permitido en la región. Si abres el formulario sin cuenca enlazada y el cierre queda fuera de la red negra, marca <b>Cuenca pequeña · MDT25</b>.'),
+   ('2. Marca la sección de cierre', 'Pulsa <b>Seleccionar en mapa</b> y marca el cauce o escribe X e Y en metros (EPSG:25830) y pulsa <b>Calcular variables intermedias</b>. <b>Punto de cálculo</b> muestra dos decimales y conserva las coordenadas exactas. Verifica lluvia, torrencialidad y P₀.'),
+   ('Qué hace la opción de cuenca pequeña', 'Descarga el MDT25 del IGN, delimita por D8 y amplía la zona si la divisoria toca el borde. Admite áreas inferiores al mínimo de CAUMAX. Desmárcala para volver al modo habitual.'),
    ('3. Comprueba el área y el tiempo de concentración', 'Se exige <b>A &lt; 50 km²</b> y pendiente positiva. Si solo aporta una celda, revisa el cierre. Con <b>Tc ≤ 0,25 h</b> se requiere un cálculo por tramos y se detiene el cálculo automático.'),
    ('Ejemplo en Artana', 'Con X = 734615, Y = 4420838 y T = 25 años, la prueba con MDT25 dio 1.226 celdas, <b>0,76625 km²</b> y Tc de unos 43 minutos. Con las capas originales de CAUMAX, FRA = 1 y Q = 17,42 m³/s.'),
    ('4. Revisa las variables y abre IC-5.2 Análisis Cuenca', 'Cada edición recalcula el caudal. Borra un valor en verde para recuperar el automático. Cambiar de punto descarta las ediciones. Para <b>HidroMET</b>, ve a la pág. 10.'),
@@ -931,6 +931,7 @@ ADDITIONS.append(('Un proyecto desde la divisoria hasta el hidrograma', [
     para('Con <b>Cuenca delineado</b>, marca un punto de cierre. Espera a que termine el cálculo. En Análisis de cuenca comprueba el área, el MDT, las pendientes, el curso principal y la lluvia. Mantén abierto este análisis mientras trabajas.'),
     para('Accesos desde la barra de QGIS', 'h2'),
     para('Desactiva <b>Suavizada</b> para usar la divisoria D8. En <b>Qp · Método Racional</b>, elige la opción verde claro, por ejemplo <b>Usar cuenca delineada · 3,11 km² · MDT25m</b>. El menú muestra dos decimales y admite hasta 50 km² antes de redondear. El cálculo de CAUMAX exige menos de 50 km². <b>Cuenca &gt; 50 km²</b> abre la consulta de máximos.'),
+    para('Al elegir <b>Usar cuenca delineada</b>, el formulario utiliza la divisoria activa y oculta la fila de delineación D8 («Cuenca delineada · 25 m» en el ejemplo). En <b>Punto de cálculo</b>, los campos X e Y muestran dos decimales. El cálculo usa las coordenadas exactas del cierre.'),
     para('Lluvia y cálculo del caudal', 'h2'),
     para('Elige el período en <b>Lluvias Máximas</b>. En <b>Método racional</b> puedes usar la lluvia de la cuenca o importar una estación de HidroMET. El proyecto conserva el ajuste y la elección. La edición manual de una lluvia de estación solo afecta a ese período. La tabla del CEDEX se mantiene independiente.'),
     para('En el formulario del Método racional, <b>Guardar</b> guarda el proyecto de origen. <b>Análisis Cuenca</b> cierra el formulario modal y te devuelve a la misma divisoria. En <b>Consulta de máximos</b>, los caudales del SNCZI corresponden a la celda del punto elegido. Se guardan aparte del caudal calculado. Puedes volver a consultar las capas.'),

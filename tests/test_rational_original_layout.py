@@ -1,13 +1,14 @@
 """The rational form keeps native values while all eight drag zones resize it."""
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from qgis.PyQt import sip, uic
-from qgis.PyQt.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt, QUrl
+from qgis.PyQt.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt, QTimer, QUrl
 from qgis.PyQt.QtGui import QFont, QMouseEvent, QPalette, QTextDocument
 from qgis.PyQt.QtTest import QSignalSpy, QTest
 from qgis.PyQt.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QWidget
@@ -17,6 +18,8 @@ from caumax_consulta.native_decimal import RationalDecimalPresentation
 from caumax_consulta.native_dialog_resize import keep_rational_dialog_native, make_native_dialog_resizable
 from caumax_consulta.rational_dialog_layout import make_rational_dialog_responsive
 from caumax_consulta.rational_precipitation_link import HIDROMET_ESP_URL
+from caumax_consulta.rational_small import SmallTerrain, terrain_for
+from caumax_consulta.rational_small_controller import SmallBasinController
 from caumax_consulta.rational_value_styles import apply_rational_value_styles
 from test_rational_dialog_layout import RationalMethodDialog, native_fixture
 
@@ -166,6 +169,59 @@ class RationalOriginalLayoutTests(unittest.TestCase):
             self.assertIn(recommended.left() - region.right(), range(1, 5))
             self.assertLessEqual(abs(region.center().y() - recommended.center().y()), 1)
         self.assertLess(self.dialog.label_20.width(), self.dialog.groupBox_5.width() * .8)
+
+    def test_linked_basin_hides_terrain_row_without_rounding_the_outlet(self):
+        self.prepare()
+        dialog = self.dialog
+        self.decimal = RationalDecimalPresentation(dialog)
+        dialog.basinCalc = None
+        dialog.rubberBand = None
+        bridge = Mock()
+        bridge._study_point.side_effect = lambda _: (float(dialog.txtX.text()), float(dialog.txtY.text()))
+        bridge.calculate_restored_flow.return_value = True
+        binding = SimpleNamespace(dialog=dialog, recalculation_timer=QTimer(dialog),
+                                  decimal_presentation=self.decimal)
+        terrain = SmallTerrain(402979.28558904, 4696700.28308305, 'mdt.tif', 'd8.tif', 576)
+        source = QWidget(dialog)
+        source.analysis = object()
+        source._disposed = source._delineation_cleared = source._resolution_pending = source._surface_pending = False
+        source._surface_valid = True
+        source._torrentiality_controller = SimpleNamespace(rational_input=lambda: None)
+
+        small = SmallBasinController(bridge, binding, dialog.groupBox_3)
+        try:
+            self.assertTrue(small.use_delineation(terrain, period=25, po=None, source=source))
+            self.flush()
+            self.assertIs(small.source_basin(), source)
+            self.assertIs(terrain_for(dialog), terrain)
+            self.assertTrue(small.check.isChecked())
+            self.assertTrue(small.check.isHidden())
+            self.assertTrue(small.status.isHidden())
+            bridge.calculate_restored_flow.assert_called_once_with(dialog)
+            fields = ((dialog.txtX, terrain.x, '402979,29'), (dialog.txtY, terrain.y, '4696700,28'))
+            original_widths = [field.width() for field, _, _ in fields]
+            for field, _, _ in fields:
+                self.assertLessEqual(field.width(), field.fontMetrics().horizontalAdvance('-9999999,99') + 24)
+
+            dialog.setFont(QFont('DejaVu Sans', 12))
+            self.flush()
+            for (field, exact, shown), original in zip(fields, original_widths):
+                editor = field.findChild(QLineEdit)
+                self.assertEqual(field.text(), repr(exact))
+                self.assertEqual(editor.text(), shown)
+                self.assertGreater(field.width(), original)
+                margins = editor.textMargins()
+                visible_width = editor.width() - margins.left() - margins.right()
+                self.assertGreaterEqual(visible_width, editor.fontMetrics().horizontalAdvance(shown))
+
+            small.clear()
+            self.flush()
+            self.assertIsNone(small.source_basin())
+            self.assertIsNone(terrain_for(dialog))
+            self.assertTrue(small.check.isVisible())
+            self.assertTrue(small.status.isVisible())
+        finally:
+            small.dispose(False)
 
     def test_result_document_actions_follow_outputs_and_keep_original_buttons_and_signals(self):
         dialog = self.dialog

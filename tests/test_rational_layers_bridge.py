@@ -1016,15 +1016,20 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.bridge.calculation_finished(self.dialog,'parameters',dict(completed=True,ready_writes=[False,True]))
 
     def test_native_decimal_presentation_keeps_native_python_inputs_unchanged(self):
+        x, y = '342324.84321', '4709533.91234'
+        self.dialog.txtX.setText(x)
+        self.dialog.txtY.setText(y)
         binding = self.attach()
-        editor = self.dialog.findChild(QLineEdit, 'hidrocaumax_decimal_txtX')
-        self.assertIsNotNone(editor)
-        self.assertEqual(editor.text(), '342324,8')
-        self.assertEqual(self.dialog.txtX.text(), '342324.8')
+        for field, value, shown in (('txtX', x, '342324,84'), ('txtY', y, '4709533,91')):
+            editor = self.dialog.findChild(QLineEdit, 'hidrocaumax_decimal_' + field)
+            self.assertIsNotNone(editor)
+            self.assertEqual(editor.text(), shown)
+            self.assertEqual(getattr(self.dialog, field).text(), value)
+        self.assertEqual(self.bridge._study_point(binding)[:2], (float(x), float(y)))
         self.assertIsNotNone(binding.decimal_presentation)
         self.bridge.stop()
         self.assertIsNone(self.dialog.findChild(QLineEdit, 'hidrocaumax_decimal_txtX'))
-        self.assertEqual(self.dialog.txtX.text(), '342324.8')
+        self.assertEqual((self.dialog.txtX.text(), self.dialog.txtY.text()), (x, y))
 
     def test_lazy_idempotent_binding_and_independent_current_query(self):
         original_items = [self.dialog.layout().itemAt(i) for i in range(self.dialog.layout().count())]

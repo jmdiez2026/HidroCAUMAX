@@ -57,6 +57,10 @@ class SmallBasinController:
         self.status.setText(self.status.fontMetrics().elidedText(
             message, Qt.ElideRight, max(120, self.status.width())))
 
+    def _show_terrain_controls(self, visible):
+        self.check.setVisible(visible)
+        self.status.setVisible(visible)
+
     def toggle(self, enabled):
         if not enabled:
             self.clear()
@@ -78,6 +82,7 @@ class SmallBasinController:
         self.cancel()
         self._source = None
         self.dialog._hidrocaumax_small_terrain = None
+        self._show_terrain_controls(True)
         self.check.setText('Cuenca pequeña · MDT25')
         self.check.setToolTip(self._default_tip)
         self.dialog.basinCalc = None
@@ -190,10 +195,7 @@ class SmallBasinController:
             raise ValueError('El formulario no conserva el cierre elegido.')
         self._activate(terrain)
         self._source = (ref(source), source.analysis, terrain) if source is not None else None
-        if source is not None:
-            self.check.setText(f'Cuenca delineada · {terrain.step:g} m'.replace('.', ','))
-            self.check.setToolTip('Se utiliza la divisoria activa de Cuenca hidrográfica. '
-                                  'Si eliges otro cierre, se desvinculará este cálculo.')
+        self._show_terrain_controls(source is None)
         if period is not None and 2 <= period <= 500 and float(period).is_integer():
             self.dialog.comboReturnPeriod.setCurrentText(str(int(period)))
         self.binding.recalculation_timer.stop()
@@ -212,6 +214,7 @@ class SmallBasinController:
         self.cancel()
         self._source = None
         self.dialog._hidrocaumax_small_terrain = None
+        self._show_terrain_controls(True)
         with QSignalBlocker(self.check):
             self.check.setChecked(bool(context.get('small_basin')))
         if self.check.isChecked():

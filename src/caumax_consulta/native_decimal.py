@@ -19,8 +19,9 @@ from .rational_frequency import interpolated_return_period_factor, estimated_run
 
 # Only the rational dialog's native numeric fields. Do not attach to plugins'
 # own widgets or to arbitrary QGIS text fields.
+_COORDINATE_FIELDS = ('txtX', 'txtY')
 DECIMAL_FIELDS = (
-    'txtX', 'txtY', 'txtArea', 'txtConcentrationTime', 'txtDistance',
+    *_COORDINATE_FIELDS, 'txtArea', 'txtConcentrationTime', 'txtDistance',
     'txtHighest', 'txtLowest', 'txtRainfall', 'txtRainfallCorrection',
     'txtCorrectedRainfall', 'txtIntensityFactor', 'txtI1Id',
     'txtIntensity', 'txtCFactor', 'txtUniformity', 'txtP0',
@@ -48,25 +49,15 @@ def canonical_numeric(text):
 
 class _FieldPresentation(QObject):
     def _display(self, text):
-        # Todas las variables intermedias usan dos decimales *solo en pantalla*.
-        # CAUMAX conserva sus números y precisión originales en el campo nativo.
-        if (self.native.objectName() in DECIMAL_FIELDS[2:-2]
-                and _NUMERIC.fullmatch(str(text))):
+        # Round the visible coordinates, variables and flow. The native fields
+        # retain their original numbers for calculation and saving.
+        if self.native.objectName() in DECIMAL_FIELDS[:-1] and _NUMERIC.fullmatch(str(text)):
             try:
                 value = float(text)
                 if math.isfinite(value):
                     if (self.native.objectName() == 'txtArea'
                             and getattr(self.native.window(), '_hidrocaumax_small_terrain', None)):
                         return f'{value:.6f}'.rstrip('0').rstrip('.').replace('.', ',')
-                    return f'{value:.2f}'.replace('.', ',')
-            except (TypeError, ValueError, OverflowError):
-                pass
-        # CAUMAX originally displays Q rounded to an integer. Maintain two
-        # decimals in the visual output, including already populated fields.
-        if self.native.objectName() == 'txtResultFlow' and _NUMERIC.fullmatch(str(text)):
-            try:
-                value = float(text)
-                if math.isfinite(value):
                     return f'{value:.2f}'.replace('.', ',')
             except (TypeError, ValueError, OverflowError):
                 pass
@@ -89,6 +80,8 @@ class _FieldPresentation(QObject):
         self.editor.setToolTip(native.toolTip())
         self.editor.setText(self._display(native.text()))
         self.editor.textChanged.connect(self._dispatch_edit)
+        if native.objectName() in _COORDINATE_FIELDS:
+            self.editor.editingFinished.connect(self._coordinate_committed)
         native.textChanged.connect(self._native_changed)
         native.installEventFilter(self)
         self._fit()
@@ -100,6 +93,9 @@ class _FieldPresentation(QObject):
         # In particular, Id is never written to CAUMAX's dimensionless Fa.
         if self.edit_hint is None:
             self._user_edited(text)
+
+    def _coordinate_committed(self):
+        self._native_changed(self.native.text())
 
     def _fit(self):
         self._fit_native()
@@ -179,6 +175,8 @@ class _FieldPresentation(QObject):
             self.native.removeEventFilter(self)
             self.native.textChanged.disconnect(self._native_changed)
             self.editor.textChanged.disconnect(self._dispatch_edit)
+            if self.native.objectName() in _COORDINATE_FIELDS:
+                self.editor.editingFinished.disconnect(self._coordinate_committed)
             self.editor.hide()
             self.editor.setParent(None)
             self.editor.deleteLater()

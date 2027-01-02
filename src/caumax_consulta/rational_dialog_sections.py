@@ -105,6 +105,7 @@ class RationalCompactSections(QObject):
         self._consulted_intensity = (False, None)
         self._calculate_style = None
         self._packed_rows = []
+        self._coordinates = ()
         self._point_style = None
         self._climate_grid_items = None
         self._climate_controls = None
@@ -270,12 +271,12 @@ class RationalCompactSections(QObject):
     def _line_width(widget, sample):
         return widget.fontMetrics().horizontalAdvance(sample) + 18
 
-    @staticmethod
-    def _coordinate_width(widget):
-        """Keep the paired coordinate editors compact without shrinking outputs."""
-        metrics = widget.fontMetrics()
-        return min(142, max(110, metrics.horizontalAdvance('9999999,99999999') + 12,
-                            metrics.horizontalAdvance(widget.text()) + 10))
+    def _fit_coordinates(self):
+        for field in self._coordinates:
+            # A signed seven-digit UTM value and its two displayed decimals.
+            width = self._line_width(field, '-9999999,99')
+            if field.minimumWidth() != width or field.maximumWidth() != width:
+                field.setFixedWidth(width)
 
     def _compact_variable_columns(self):
         """One complete caption per row; the original numeric controls stay live."""
@@ -334,6 +335,7 @@ class RationalCompactSections(QObject):
     def fit_captions(self):
         """Recheck the live rich label after HidroMet and fonts are installed."""
         self._align_river_title()
+        self._fit_coordinates()
         for label, *_ in self._label_geometry:
             if sip.isdeleted(label):
                 continue
@@ -435,12 +437,12 @@ class RationalCompactSections(QObject):
         if isinstance(combo, QComboBox):
             self._remember_size(combo)
             combo.setFixedWidth(max(65, combo.fontMetrics().horizontalAdvance('500') + 38))
-        coordinates = [getattr(self.dialog, name, None) for name in ('txtX', 'txtY')]
+        coordinates = tuple(getattr(self.dialog, name, None) for name in ('txtX', 'txtY'))
         if all(isinstance(field, QLineEdit) for field in coordinates):
-            width = max(self._coordinate_width(field) for field in coordinates)
+            self._coordinates = coordinates
             for field in coordinates:
                 self._remember_size(field)
-                field.setFixedWidth(width)
+            self._fit_coordinates()
         button = getattr(self.dialog, 'btnGetPoint', None)
         if isinstance(button, QPushButton):
             self._point_style = (button, style_point_selector(button))
