@@ -8,13 +8,19 @@ from qgis.PyQt.QtWidgets import QApplication
 _RAIN_LEGEND = (('cedex', 'Pd-CEDEX', '#147EB5'), ('external', 'Pd-Externo', '#B22263'))
 
 
-def _rainfall_legend(state, width, metrics, line, *, show_cedex_legend):
+def _rainfall_legend(state, width, metrics, line, *, show_cedex_legend, right=False):
     """Share the exact measured click targets between the plot and its painter."""
     entries = [(key, name, color, metrics.horizontalAdvance(name) + 32)
                for key, name, color in _RAIN_LEGEND
                if state.get(key) and (key != 'cedex' or show_cedex_legend)]
     if not entries:
         return ()
+    if right:
+        length = max(entry[3] for entry in entries)
+        left = width - length - 8
+        return tuple((QRectF(left, line + 12 + row * (line + 11), length, line + 8),
+                      key, name, color, key not in state.get('hidden_series', ()))
+                     for row, (key, name, color, _) in enumerate(entries))
     gap = 10
     left = (width - sum(entry[3] for entry in entries) - gap * (len(entries) - 1)) / 2
     result = []
@@ -30,8 +36,12 @@ def _diamond(painter, center, size):
                                    for dx, dy in ((0, -size), (size, 0), (0, size), (-size, 0))]))
 
 
-def _draw_rainfall_legend(painter, layout):
+def _draw_rainfall_legend(painter, layout, hovered):
     for box, key, label, color, shown in layout['legend_items']:
+        if key == hovered:
+            painter.setBrush(QColor('#E6F2F9'))
+            painter.setPen(Qt.NoPen)
+            painter.drawRoundedRect(box, 3, 3)
         ink = QColor(color if shown else '#96A0A8')
         origin = QPointF(box.left() + 13, box.center().y())
         painter.setBrush(ink if shown else Qt.NoBrush)
@@ -62,7 +72,8 @@ def integer_log_ticks(low, high, count=12):
 
 
 def geometry(state, known, forward, inverse, width, height, font_family=None, *,
-             fit_height=False, period_bounds=None, responsive_pair=False, show_cedex_legend=True):
+             fit_height=False, period_bounds=None, responsive_pair=False, show_cedex_legend=True,
+             forward_only=False):
     width = max(240 if responsive_pair else 320, int(width))
     font = QFont(font_family or QApplication.font().family())
     font.setPixelSize(max(8 if width < 340 else 9, min(18, round(width / 58))) if responsive_pair else
@@ -74,7 +85,8 @@ def geometry(state, known, forward, inverse, width, height, font_family=None, *,
     if rain:
         hidden = rain.get('hidden_series', ())
         known = [pair for key, _, _ in _RAIN_LEGEND if key not in hidden for pair in rain.get(key, ())]
-        legend_items = _rainfall_legend(rain, width, metrics, line, show_cedex_legend=show_cedex_legend)
+        legend_items = _rainfall_legend(rain, width, metrics, line,
+                                       show_cedex_legend=show_cedex_legend, right=forward_only)
     if period_bounds is None:
         # Keep Qci graph behavior unchanged, including user extrapolations.
         periods = [period for period, _ in known] or [2., 500.]
@@ -107,18 +119,26 @@ def geometry(state, known, forward, inverse, width, height, font_family=None, *,
     log_range = math.log(tmax / tmin)
     fractions = [math.log(value / tmin) / log_range for value in tticks]
     smallest = min((b - a for a, b in zip(fractions, fractions[1:])), default=1.)
-    axis_height = max((len(qticks) - 1) * (line + 3), math.ceil((line + 3) / smallest))
-    stacked = width < 580 and not responsive_pair
+    axis_height = (len(qticks) - 1) * (line + 3)
+    if not forward_only:
+        axis_height = max(axis_height, math.ceil((line + 3) / smallest))
+    stacked = width < 580 and not responsive_pair and not forward_only
     rows = 2 if stacked else 1
-    top, bottom, legend, gap = line + 12, line * 2 + 12, (line + 10 if legend_items else 0), 14
+    top, bottom, gap = line + 12, line * 2 + 12, 14
+    legend = line + 10 if legend_items and not forward_only else 0
     # Screen widgets can reduce their established height without rescaling
     # fonts or changing tick values; exported figures retain their minima.
     minimum_axis = line * 2 if fit_height else axis_height
     height = max(int(height), rows * (minimum_axis + top + bottom) + legend + (gap if stacked else 0))
-    panels = ([QRectF(0, 0, width, (height - legend - gap) / 2),
-               QRectF(0, (height - legend + gap) / 2, width, (height - legend - gap) / 2)]
-              if stacked else [QRectF(0, 0, (width - gap) / 2, height - legend),
-                               QRectF((width + gap) / 2, 0, (width - gap) / 2, height - legend)])
+    if forward_only:
+        panel_width = legend_items[0][0].left() - 3 if legend_items else width
+        panels = [QRectF(0, 0, panel_width, height)]
+    elif stacked:
+        panels = [QRectF(0, 0, width, (height - legend - gap) / 2),
+                  QRectF(0, (height - legend + gap) / 2, width, (height - legend - gap) / 2)]
+    else:
+        panels = [QRectF(0, 0, (width - gap) / 2, height - legend),
+                  QRectF((width + gap) / 2, 0, (width - gap) / 2, height - legend)]
     axes, ticks = [], []
     for index, panel in enumerate(panels):
         panel.translate(0, legend)
@@ -212,7 +232,7 @@ def pick_linked_curve(layout, known, pixel_x, pixel_y, tolerance=12.):
 
 
 def _draw_linked_selection(painter, layout, selected, quantity, unit):
-    """Mark and label the *same* selected pair on both reciprocal axes."""
+    """Mark and label the same selected pair on the displayed axes."""
     if selected is None:
         return
     try:
@@ -257,10 +277,11 @@ def _draw_linked_selection(painter, layout, selected, quantity, unit):
 
 def render(state, known, forward, inverse, width, height, font_family=None,
            quantity='Qci', unit='m³/s', *, fit_height=False, selected=None, period_bounds=None,
-           responsive_pair=False, scale=1, show_cedex_legend=True):
+           responsive_pair=False, scale=1, show_cedex_legend=True, forward_only=False,
+           hovered_legend=None):
     layout = geometry(state, known, forward, inverse, width, height, font_family,
                       fit_height=fit_height, period_bounds=period_bounds, responsive_pair=responsive_pair,
-                      show_cedex_legend=show_cedex_legend)
+                      show_cedex_legend=show_cedex_legend, forward_only=forward_only)
     rain = state.get('rainfall_series')
     hidden = rain.get('hidden_series', ()) if rain else ()
     external_queries = state.get('external_queries')
@@ -279,7 +300,7 @@ def render(state, known, forward, inverse, width, height, font_family=None,
     painter.setRenderHint(QPainter.Antialiasing, True)
     painter.setFont(layout['font'])
     metrics = QFontMetricsF(layout['font'])
-    _draw_rainfall_legend(painter, layout)
+    _draw_rainfall_legend(painter, layout, hovered_legend)
 
     def point(period, flow, index):
         rect = layout['axes'][index]
@@ -349,7 +370,7 @@ def render(state, known, forward, inverse, width, height, font_family=None,
         if flow is not None and layout['tmin'] <= period <= layout['tmax'] and 0 <= flow <= layout['qmax']:
             mark(point(period, flow, 0))
         flow = state['input_flow']
-        if flow is None or not 0 <= flow <= layout['qmax']:
+        if forward_only or flow is None or not 0 <= flow <= layout['qmax']:
             return
         for solution in inverse_estimate['solutions']:
             if layout['tmin'] <= solution['period'] <= layout['tmax']:

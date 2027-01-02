@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.412** presenta **Pd vs. T** en **Lluvias Máximas** del análisis de cierre libre. La leyenda permite mostrar y ocultar las series desde una columna a la derecha. El resultado de Pd(T) muestra la media de cada fuente disponible. **Abrir HidroMET** comparte el fondo de la columna **Pd-Externo**.
+
 - La revisión **1.0.411** sitúa **Abrir** junto a **HidroCAUMAX v.1.0** y **Satélite** junto a **Delineado Cuenca**. Cambian los rótulos del acceso al delineado y de la consulta **Qci-n · SNCZI**. El manual incorpora la barra actualizada.
 
 - La revisión **1.0.410** incorpora el pluviograma definido por el usuario a **Escorrentía SCS**. Admite duraciones por intervalo, pegado de lluvia incremental y escorrentía según la humedad antecedente. El pluviograma sintético y el definido por el usuario se pueden guardar en CSV y abrir en **ModClark**.

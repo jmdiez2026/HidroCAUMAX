@@ -438,10 +438,10 @@ def describe_precipitation_estimates(state, rich_text=False, *, rational_style=F
     if any(result['status'] == 'partial' for result in state['rainfall_results'].values()):
         note += ' Hay coberturas parciales: las medias representan únicamente el área válida indicada.'
     if statistics is not None and forward['flow'] is not None:
-        prefix = (rational_mean(statistics['mean_mm']) if rational_style or compact_queries else
-                  f"Pd({_years(state['input_period'])} años): media {highlight(_number(statistics['mean_mm']))} mm")
-        direct_text = prefix + f" · mediana {_number(statistics['median_mm'])} mm"
+        direct_text = (rational_mean(statistics['mean_mm']) if rational_style or compact_queries else
+                       f"Pd({_years(state['input_period'])} años): media {highlight(_number(statistics['mean_mm']))} mm")
         if not compact_queries:
+            direct_text += f" · mediana {_number(statistics['median_mm'])} mm"
             maximum, minimum, deviation = (('Máx', 'Mín', 'Desv. típ. espacial') if rich_text else
                                            ('Máximo', 'Mínimo', 'Desviación típica espacial'))
             deviation_separator = ' · ' if rich_text else '\n'
@@ -508,28 +508,30 @@ def _precipitation_plot_inputs(state, hidden=(), *, compare_sources=False):
 
 def render_precipitation_plots(state,width=1100,height=500,font_family=None,*,fit_height=False,
                                selected=None,responsive_pair=False,hidden=(),scale=1,show_cedex_legend=True,
-                               compare_sources=False):
+                               compare_sources=False,forward_only=False,hovered_legend=None):
     """Pd uses the same integer ticks and measured margins as the Qci plots."""
     from .quantile_graphics import render
     prepared,known,forward,inverse=_precipitation_plot_inputs(state, hidden, compare_sources=compare_sources)
     return render(prepared,known,forward,inverse,width,height,font_family,quantity='Pd',unit='mm',
                   fit_height=fit_height,selected=selected,period_bounds=(2.,500.),
                   responsive_pair=responsive_pair,scale=scale,
-                  show_cedex_legend=show_cedex_legend or 'external_queries' in prepared)
+                  show_cedex_legend=show_cedex_legend or 'external_queries' in prepared,
+                  forward_only=forward_only,hovered_legend=hovered_legend)
 
 
 class _PrecipitationPlots(QWidget):
-    # Both Pd(T) and T(Pd) share this height: 90% of the former 263 px.
     PLOT_HEIGHT = 237
     PLOT_WIDTH = 600
     MIN_PLOT_HEIGHT = 148
 
-    def __init__(self, parent, *, show_cedex_legend=True, compare_sources=False):
+    def __init__(self, parent, *, show_cedex_legend=True, compare_sources=False, forward_only=False):
         super().__init__(parent)
         self._state=None
         self.show_cedex_legend = show_cedex_legend
         self.compare_sources = compare_sources
+        self.forward_only = forward_only
         self.hidden_series = set()
+        self.hovered_legend = None
         self.selected=None
         self.setMouseTracking(True)
         policy = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
@@ -547,11 +549,17 @@ class _PrecipitationPlots(QWidget):
         if value is None or previous is None:
             self.hidden_series.clear()
             self.selected = None
+            if self.hovered_legend is not None:
+                self._set_hovered_legend(None)
         else:
             before, after = _rainfall_series(previous), _rainfall_series(value)
             if before != after:
                 self.selected = None
                 self.hidden_series.intersection_update(k for k in ('cedex', 'external') if after[k])
+                if self.forward_only and not self.show_cedex_legend and not after['external']:
+                    self.hidden_series.discard('cedex')
+                if self.hovered_legend is not None:
+                    self._set_hovered_legend(None)
             if isinstance(previous, dict) and isinstance(value, dict) and (
                     previous.get('basin_fingerprint') != value.get('basin_fingerprint')):
                 self.hidden_series.clear()
@@ -597,10 +605,10 @@ class _PrecipitationPlots(QWidget):
                                 color=color, marker=color, width=width)
                          for name, col, color, width in columns)
 
-        return headers, known, (
-            Chart('Pd vs. T', period, precipitation, series(False), x_log=True, x_range=(2, 500)),
-            Chart('T vs. Pd', precipitation, period, series(True), y_log=True, y_range=(2, 500)),
-        )
+        charts = (Chart('Pd vs. T', period, precipitation, series(False), x_log=True, x_range=(2, 500)),)
+        if not self.forward_only:
+            charts += (Chart('T vs. Pd', precipitation, period, series(True), y_log=True, y_range=(2, 500)),)
+        return headers, known, charts
 
     def plot_layout(self):
         # Hit testing never decodes raster profiles, nor changes the selected T.
@@ -608,7 +616,8 @@ class _PrecipitationPlots(QWidget):
         rain = _rainfall_series(self.state, self.hidden_series)
         return geometry(dict(rainfall_series=rain), (), {}, {}, *self._render_size(), self.font().family(),
                         fit_height=True, period_bounds=(2., 500.), responsive_pair=True,
-                        show_cedex_legend=self.show_cedex_legend or bool(self.compare_sources and rain['external']))
+                        show_cedex_legend=self.show_cedex_legend or bool(self.compare_sources and rain['external']),
+                        forward_only=self.forward_only)
 
     def legend_items(self):
         if self.state is None:
@@ -618,10 +627,31 @@ class _PrecipitationPlots(QWidget):
         return tuple((QRectF(r.x()*sx, r.y()*sy, r.width()*sx, r.height()*sy), key)
                      for r, key, *_ in layout['legend_items'])
 
+    def _set_hovered_legend(self, key):
+        self.setCursor(Qt.PointingHandCursor if key else Qt.ArrowCursor)
+        if key is None:
+            tip = ''
+        else:
+            label = 'Pd-CEDEX' if key == 'cedex' else 'Pd-Externo'
+            tip = f'Mostrar {label}' if key in self.hidden_series else f'Ocultar {label}'
+        self.setToolTip(tip)
+        if self.hovered_legend != key:
+            self.hovered_legend = key
+            self.update()
+
     def mouseMoveEvent(self, event):
-        on_legend = event.y() < 45 and any(box.contains(event.pos()) for box, _ in self.legend_items())
-        self.setCursor(Qt.PointingHandCursor if on_legend else Qt.ArrowCursor)
+        if self.forward_only:
+            key = next((key for box, key in self.legend_items() if box.contains(event.pos())), None)
+            self._set_hovered_legend(key)
+        else:
+            on_legend = event.y() < 45 and any(box.contains(event.pos()) for box, _ in self.legend_items())
+            self.setCursor(Qt.PointingHandCursor if on_legend else Qt.ArrowCursor)
         super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        if self.forward_only:
+            self._set_hovered_legend(None)
+        super().leaveEvent(event)
 
     def mousePressEvent(self,event):
         if event.button()!=Qt.LeftButton or self.state is None:
@@ -630,6 +660,8 @@ class _PrecipitationPlots(QWidget):
             if box.contains(event.pos()):
                 self.hidden_series.symmetric_difference_update({key})
                 self.selected = None
+                if self.forward_only:
+                    self._set_hovered_legend(key)
                 self.update()
                 event.accept()
                 return
@@ -639,15 +671,16 @@ class _PrecipitationPlots(QWidget):
         x = event.x()*layout['width']/max(1,self.width())
         y = event.y()*layout['height']/max(1,self.height())
         picked = None
+        panel_indices = range(len(layout['axes']))
         if self.compare_sources:
             candidates = [pick_linked_curve(layout, rain[key], x, y)
                           for key in ('cedex', 'external') if key not in self.hidden_series]
             picked = min((pair for pair in candidates if pair is not None), default=None,
                          key=lambda pair: min(math.hypot(pos.x() - x, pos.y() - y)
-                                              for pos in (plot_curve_point(layout, *pair, i) for i in (0, 1))))
+                                              for pos in (plot_curve_point(layout, *pair, i) for i in panel_indices)))
         elif 'external' not in self.hidden_series:
             distances = ((math.hypot(pos.x() - x, pos.y() - y), pair) for pair in rain['external']
-                         for pos in (plot_curve_point(layout, *pair, i) for i in (0, 1)))
+                         for pos in (plot_curve_point(layout, *pair, i) for i in panel_indices))
             distance, pair = min(distances, default=(math.inf, None))
             if distance <= 7:
                 picked = pair
@@ -659,7 +692,7 @@ class _PrecipitationPlots(QWidget):
         self.update()
         event.accept()
 
-    def _render_image(self, scale=1):
+    def _render_image(self, scale=1, *, hovered_legend=None):
         width, height = self._render_size()
         if self.state is None:
             image = QImage(max(1, width) * scale, max(1, height) * scale, QImage.Format_RGB32)
@@ -669,12 +702,13 @@ class _PrecipitationPlots(QWidget):
                                          fit_height=True, selected=self.selected, responsive_pair=True,
                                          hidden=self.hidden_series, scale=scale,
                                          show_cedex_legend=self.show_cedex_legend,
-                                         compare_sources=self.compare_sources)
+                                         compare_sources=self.compare_sources,
+                                         forward_only=self.forward_only, hovered_legend=hovered_legend)
         return QImage.fromData(png)
 
     def paintEvent(self,event):
         painter=QPainter(self)
-        painter.drawImage(self.rect(), self._render_image())
+        painter.drawImage(self.rect(), self._render_image(hovered_legend=self.hovered_legend))
         painter.end()
 
 
@@ -1034,7 +1068,8 @@ class BasinHydrologyWidget(QWidget):
             table_layout.setContentsMargins(0, 0, 0, 0)
             table_layout.setSpacing(rainfall_layout.spacing())
             table_layout.addWidget(self.rainfall_table)
-            self.hidromet_button = make_hidromet_button(table_container)
+            self.hidromet_button = make_hidromet_button(
+                table_container, background=FREE_BASIN_EXTERNAL_COLOR)
             self.hidromet_button.setText('Abrir HidroMET')
             self.hidromet_button.setAccessibleName(self.hidromet_button.text())
             self.hidromet_button.setObjectName('HidroCAUMAXBasinHidromet')
@@ -1152,7 +1187,8 @@ class BasinHydrologyWidget(QWidget):
         self.method_label.setWordWrap(True)
         rainfall_layout.addWidget(self.method_label)
         self.method_label.setVisible(not free_basin)
-        self.plots = _PrecipitationPlots(self, show_cedex_legend=not free_basin, compare_sources=free_basin)
+        self.plots = _PrecipitationPlots(self, show_cedex_legend=not free_basin, compare_sources=free_basin,
+                                         forward_only=free_basin)
         self.precipitation_export = ChartExport(self.plots, self.plots.export_dataset, 'Cuantiles Pd-T',
                                                 render=lambda: self.plots._render_image(scale=3),
                                                 show_button=not free_basin)

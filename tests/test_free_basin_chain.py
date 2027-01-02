@@ -1035,7 +1035,7 @@ class FreeBasinChain(unittest.TestCase):
         self.assertGreaterEqual(hydrology.plots.plot_layout()['qmax'], means[-1])
         _, values, charts = export.dataset()
         self.assertEqual([value for _, value in values], list(means))
-        self.assertEqual([chart.title for chart in charts], ['Pd vs. T', 'T vs. Pd'])
+        self.assertEqual([chart.title for chart in charts], ['Pd vs. T'])
         menu = export.menu.build_menu()
         self.addCleanup(menu.deleteLater)
         action = next(item for item in menu.actions() if item.text() == 'Exportar XLS')

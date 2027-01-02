@@ -1,4 +1,4 @@
-"""Both Pd/T panels compare independent sources without changing the calculation."""
+"""Pd/T plots compare independent sources without changing the calculation."""
 from copy import deepcopy
 import math
 from pathlib import Path
@@ -123,7 +123,7 @@ class RainfallComparisonTests(unittest.TestCase):
                          if source.lower() in line.lower()), '')
 
         self.assertEqual(result_line(panel.forward_label, 'CEDEX'),
-                         'Pd-CEDEX · Pd(T10) = 61,00 mm · mediana 60 mm')
+                         'Pd-CEDEX · Pd(T10) = 61,00 mm')
         self.assertEqual(result_line(panel.forward_label, 'Externo'),
                          'Pd-Externo · Pd(T10) = 66,53 mm')
         self.assertEqual(result_line(panel.inverse_label, 'CEDEX'), 'Pd-CEDEX · T = 25 años')
@@ -135,16 +135,16 @@ class RainfallComparisonTests(unittest.TestCase):
         plot.resize(640, 230)
         scale = 3
         image, layout = plot._render_image(scale), plot.plot_layout()
-        for index in (0, 1):
-            for low, high, color in ((73., 92., '#147eb5'), (95., 133., '#b22263')):
-                # Sample the interior of the log-scaled T25–T100 segment.
-                # Several samples let the dashed external line have gaps.
-                points = [(plot_curve_point(layout, 25.*math.pow(4., fraction),
-                                            low + fraction*(high-low), index)*scale).toPoint()
-                          for fraction in (.25, .375, .5, .625, .75)]
-                colors = {image.pixelColor(point.x()+dx, point.y()+dy).name() for point in points
-                          for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
-                self.assertIn(color, colors)
+        self.assertEqual(len(layout['axes']), 1)
+        for low, high, color in ((73., 92., '#147eb5'), (95., 133., '#b22263')):
+            # Sample the interior of the log-scaled T25–T100 segment.
+            # Several samples let the dashed external line have gaps.
+            points = [(plot_curve_point(layout, 25.*math.pow(4., fraction),
+                                        low + fraction*(high-low), 0)*scale).toPoint()
+                      for fraction in (.25, .375, .5, .625, .75)]
+            colors = {image.pixelColor(point.x()+dx, point.y()+dy).name() for point in points
+                      for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+            self.assertIn(color, colors)
 
         panel.period_spin.setValue(2.)
         panel.precipitation_spin.setValue(42.)
@@ -161,6 +161,7 @@ class RainfallComparisonTests(unittest.TestCase):
         self.assertIn('25 años', result_line(panel.inverse_label, 'Externo'))
         self.assertFalse(result_line(panel.forward_label, 'CEDEX'))
         self.assertFalse(result_line(panel.inverse_label, 'CEDEX'))
+        self.assertEqual([key for _, key in plot.legend_items()], ['external'])
 
     def test_reference_queries_ignore_the_low_external_pd_without_altering_model_inputs(self):
         state = saved_state((32.76, 42.76, 50.52, 61., 77.79, 99.55),

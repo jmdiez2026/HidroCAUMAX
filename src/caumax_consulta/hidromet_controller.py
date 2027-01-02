@@ -72,13 +72,13 @@ def restore_hidromet(native, state):
         controller.refresh()
 
 
-def make_hidromet_button(parent):
+def make_hidromet_button(parent, *, background='#edf8fb'):
     button = QPushButton(QIcon(str(LOGO_PATH)), 'HidroMET', parent)
     button.setAccessibleName('Importar desde HidroMET')
     button.setAutoDefault(False)
     button.setCursor(Qt.PointingHandCursor)
     button.setStyleSheet('QPushButton {padding:0px 3px; color:#064e6b; border:1px solid #80aebe;'
-                              'background:#edf8fb; border-radius:3px;}'
+                              f'background:{background}; border-radius:3px;}}'
                               'QPushButton:hover, QPushButton:focus {border:1px solid #007660;}')
     return button
 

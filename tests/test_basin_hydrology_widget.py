@@ -20,7 +20,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from osgeo import gdal
-from qgis.PyQt.QtCore import QPoint, QRect, Qt, QTimer
+from qgis.PyQt.QtCore import QEvent, QPoint, QRect, Qt, QTimer
 from qgis.PyQt.QtGui import QColor, QFont, QImage, QPalette, QTextDocument
 from qgis.PyQt.QtTest import QSignalSpy, QTest
 from qgis.PyQt.QtWidgets import (QApplication, QFileDialog, QInputDialog, QLabel, QMessageBox,
@@ -1171,6 +1171,8 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
             button_start = button.mapTo(panel, QPoint())
             table_bottom = table.mapTo(panel, QPoint(0, table.height())).y()
             self.assertTrue(button.isVisible())
+            self.assertEqual(button.palette().color(QPalette.Button),
+                             table.horizontalHeaderItem(external).background().color())
             self.assertGreaterEqual(button.width(), button.sizeHint().width())
             self.assertAlmostEqual(button_start.x() + button.width(), column_end, delta=2)
             self.assertGreaterEqual(button_start.y(), table_bottom)
@@ -1215,13 +1217,11 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
             widget.set_rational_precipitation_style(True)
             widget.restore(state)
         self.assertIn('Pd(T25) media = 96,76 mm', result_text(legacy.forward_label))
+        self.assertRegex(result_text(legacy.forward_label), r'mediana 95(?:,00)? mm')
         self.assertIn('Máx: 110 mm · Mín: 81 mm · Desv. típ. espacial: 7 mm',
                       result_text(legacy.forward_label))
         self.assertIn('T para Pd media = 99,25 mm: 29 años', result_text(legacy.inverse_label))
-        self.assertTrue(result_text(panel.forward_label).startswith('Pd(T25) = 96,76 mm'))
-        self.assertRegex(result_text(panel.forward_label), r'mediana 95(?:,00)? mm')
-        for omitted in ('Máx', 'Mín', 'Desv.', ' media '):
-            self.assertNotIn(omitted, result_text(panel.forward_label))
+        self.assertEqual(result_text(panel.forward_label), 'Pd(T25) = 96,76 mm')
         self.assertEqual(result_text(panel.inverse_label), 'T = 29 años')
         self.assertEqual(legacy.snapshot(), panel.snapshot())
         self.assertEqual([panel.rainfall_table.item(3, col).text() for col in (2, 3)], ['81', '110'])
@@ -1255,7 +1255,82 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         panel.restore(state)
         forward = result_text(panel.forward_label)
         self.assertTrue(forward.startswith('Pd(T25) = 96,76 mm'))
-        self.assertNotRegex(forward.lower(), r'extremos|desviaci[oó]n|máx\.|mín\.')
+        self.assertNotRegex(forward.lower(), r'mediana|extremos|desviaci[oó]n|máx\.|mín\.')
+
+        state['rainfall_results']['25']['statistics'] = dict(
+            median_mm=95., min_mm=81., max_mm=110., stddev_mm=7.)
+        state['rainfall_overrides'] = {'2': 31.2, '25': 84.6, '100': 104.5, '500': 182.}
+        panel.restore(state)
+        self.assertEqual(result_text(panel.forward_label).splitlines(),
+                         ['Pd-CEDEX · Pd(T25) = 96,76 mm', 'Pd-Externo · Pd(T25) = 84,60 mm'])
+        self.assertEqual(result_text(panel.inverse_label).splitlines(),
+                         ['Pd-CEDEX · T = 29 años', 'Pd-Externo · T = 69 años'])
+
+    def test_free_basin_pd_plot_has_one_axis_and_clickable_right_legend(self):
+        panel = hydrology.BasinHydrologyWidget(free_basin=True)
+        self.addCleanup(panel.deleteLater)
+        self.addCleanup(panel.close)
+        panel.set_analysis(self.analysis)
+        state = saved_state((41., 60., 74., 96.76, 120., 156.), input_period=25.,
+                            rainfall_overrides={'2': 31.2, '25': 84.6, '100': 104.5, '500': 182.})
+        panel.restore(state)
+        self.widget.restore(state)
+        for group in (panel.p0_group, panel.clc2000_widget, panel.igme_hydrogeology_widget):
+            group.hide()
+        panel.show()
+        plot = panel.plots
+
+        for width in (374, 460, 620):
+            with self.subTest(width=width):
+                panel.fit_width(width)
+                panel.setFixedWidth(width)
+                panel.resize(width, 1200)
+                QTest.qWait(70)
+                layout = plot.plot_layout()
+                self.assertEqual(len(layout['axes']), 1)
+                scale = plot.width() / layout['width']
+                graph_right = layout['axes'][0].right() * scale
+                (cedex_box, cedex), (external_box, external) = plot.legend_items()
+                self.assertEqual((cedex, external), ('cedex', 'external'))
+                self.assertGreater(cedex_box.left(), graph_right)
+                self.assertGreater(external_box.left(), graph_right)
+                self.assertAlmostEqual(cedex_box.left(), external_box.left(), delta=2)
+                self.assertLessEqual(cedex_box.bottom(), external_box.top())
+                self.assertTrue(plot.rect().contains(cedex_box.toAlignedRect()))
+                self.assertTrue(plot.rect().contains(external_box.toAlignedRect()))
+
+        for key, name in (('cedex', 'Pd-CEDEX'), ('external', 'Pd-Externo')):
+            with self.subTest(series=key):
+                box = next(box for box, series in plot.legend_items() if series == key)
+                point = box.center().toPoint()
+                QTest.mouseMove(plot, point)
+                QTest.qWait(10)
+                self.assertEqual(plot.hovered_legend, key)
+                self.assertEqual(plot.cursor().shape(), Qt.PointingHandCursor)
+                self.assertEqual(plot.toolTip(), f'Ocultar {name}')
+                self.assertEqual(plot.hidden_series, set())
+                QTest.mouseClick(plot, Qt.LeftButton, pos=point)
+                self.assertEqual(plot.hidden_series, {key})
+                self.assertEqual(plot.toolTip(), f'Mostrar {name}')
+                QTest.mouseClick(plot, Qt.LeftButton, pos=point)
+                self.assertEqual(plot.hidden_series, set())
+        QApplication.sendEvent(plot, QEvent(QEvent.Leave))
+        self.assertIsNone(plot.hovered_legend)
+        self.assertEqual(plot.toolTip(), '')
+        self.assertEqual(panel.snapshot(), self.widget.snapshot())
+        self.assertEqual(len(self.widget.plots.plot_layout()['axes']), 2)
+        self.assertEqual([chart.title for chart in plot.export_dataset()[2]], ['Pd vs. T'])
+        self.assertEqual([chart.title for chart in self.widget.plots.export_dataset()[2]],
+                         ['Pd vs. T', 'T vs. Pd'])
+
+        cedex_box = next(box for box, key in plot.legend_items() if key == 'cedex')
+        QTest.mouseClick(plot, Qt.LeftButton, pos=cedex_box.center().toPoint())
+        self.assertEqual(plot.hidden_series, {'cedex'})
+        state.pop('rainfall_overrides')
+        panel.restore(state)
+        self.assertEqual(len(plot.plot_layout()['axes']), 1)
+        self.assertEqual(plot.legend_items(), ())
+        self.assertFalse(plot.hidden_series)
 
     def test_pd_reciprocal_plot_axes_stay_within_T2_to_T500(self):
         from caumax_consulta.quantile_graphics import geometry, plot_curve_point

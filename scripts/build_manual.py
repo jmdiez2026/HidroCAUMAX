@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.411'
+REVISION = '1.0.412'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -396,8 +396,8 @@ CHAPTERS = [
    ('Ejemplo de tres periodos', None),
    ('Cómo introducir tus datos', 'En <b>Pd-Externo (mm)</b>, selecciona el primer periodo y escribe un valor o pega la columna en orden con <b>Ctrl+V</b>. Usa coma o punto decimal. Las celdas externas son de color azul claro en IC-5.2 y SNCZI y amarillo muy claro en <b>Cuenca delineado</b>. Las Pd-T del Método Racional se registran por periodo para la misma cuenca.'),
    ('Qué lluvia se utiliza', 'En el ejemplo, el cálculo de 100 años usa <b>86,90 mm</b> y conserva los 77,87 mm del CEDEX como referencia. Para 25 y 500 años se usan 61,07 y 99,67 mm. Selecciona la celda externa y pulsa <b>Supr</b> para volver a usar la lluvia del CEDEX en ese periodo.'),
-   ('Consultar la lluvia o el periodo', 'En IC-5.2 y SNCZI, las consultas usan <b>Pd-CEDEX</b> como referencia. Los estadísticos espaciales de Pd(T) se obtienen interpolando por celda en ln(T) sobre la superficie válida común. En cierre libre, las consultas y las gráficas comparan las dos series disponibles. La consulta externa se limita al intervalo entre su primer y su último cuantil.'),
-   ('Gráficas Pd vs. T y T vs. Pd', 'Ambas muestran los datos del CEDEX y los puntos externos disponibles. Pulsa el nombre de una serie en la leyenda para ocultarla o volver a verla. El cálculo sigue dando prioridad a la lluvia externa en cada periodo.'),
+   ('Consultar la lluvia o el periodo', 'En IC-5.2 y SNCZI, las consultas usan <b>Pd-CEDEX</b> como referencia. Los estadísticos espaciales de Pd(T) se obtienen interpolando por celda en ln(T) sobre la superficie válida común. En cierre libre, las consultas comparan las dos fuentes disponibles. La consulta externa se limita al intervalo entre su primer y su último cuantil.'),
+   ('Gráficas de precipitación y periodo', 'En cierre libre, <b>Pd vs. T</b> muestra las series disponibles. Pulsa una entrada de la leyenda a la derecha para mostrar u ocultar su serie. IC-5.2 y SNCZI también presentan el gráfico <b>T vs. Pd</b>.'),
    ('Factor de torrencialidad K (I1/Id)', 'En la cuenca, K es la media del ráster ponderada por superficie válida. Se excluyen las celdas sin dato o con valores no positivos. <b>Recortar capa K</b> crea una copia. <b>Buffer</b> muestra la franja exterior, excluida de la media. <b>Editar ráster</b> actualiza la media y el caudal en IC-5.2. <b>Exportar capa K</b> guarda la copia con su simbología.'),
  ]),
  ('Erosividad de la lluvia: Factor R - USLE (INES, 25x25m)', [
@@ -918,8 +918,8 @@ ADDITIONS.append(('Umbrales y exportaciones de morfología', [
 ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('Usa la divisoria activa para comparar la lluvia histórica y los escenarios de cambio climático antes de abrir el Método racional.'),
     para('1. Revisa la precipitación de la cuenca', 'h2'),
-    para('En <b>Lluvias Máximas (Pd-T)</b>, elige T para consultar la media, por ejemplo <b>Pd(T25) = 96,76 mm</b>, y la mediana del CEDEX. Introduce una lluvia para consultar T, por ejemplo <b>T = 29 años</b>. La tabla conserva los extremos. Haz clic derecho sobre el gráfico para <b>Exportar XLS</b>.'),
-    para('Guarda en HidroMET el proyecto <b>.json</b> desde <b>Ajuste F.D. Extremos</b> con los cuantiles calculados. Pulsa <b>Abrir HidroMET</b> debajo de <b>Pd-Externo (mm)</b> y elige el ajuste. Los pares guardados rellenan las celdas vacías de los periodos coincidentes. Las consultas y las gráficas comparan CEDEX y Externo por separado.'),
+    para('En <b>Lluvias Máximas (Pd-T)</b>, elige T para consultar la media, por ejemplo <b>Pd(T25) = 96,76 mm</b>. Introduce una lluvia para consultar T, por ejemplo <b>T = 29 años</b>. En <b>Pd vs. T</b>, pulsa una entrada de la leyenda a la derecha para mostrar u ocultar su serie. Usa el botón derecho del ratón para <b>Exportar XLS</b>.'),
+    para('Guarda en HidroMET el proyecto <b>.json</b> desde <b>Ajuste F.D. Extremos</b> con los cuantiles calculados. Pulsa <b>Abrir HidroMET</b> debajo de <b>Pd-Externo (mm)</b> y elige el ajuste. Los pares guardados rellenan las celdas vacías de los periodos coincidentes. Las consultas y la gráfica comparan CEDEX y Externo por separado.'),
     para('2. Compara las alternativas de cambio climático', 'h2'),
     para('Para un periodo de 10 a 500 años, compara los dos escenarios RCP y los tres horizontes Ccc. Comprueba la superficie con dato oficial y la parte estimada. Selecciona una fila y pulsa <b>Aplicar Ccc al Método Racional</b>, junto a <b>Restaurar Ccc</b>. Si cambias de periodo, elige de nuevo el escenario.'),
     para('3. Calcula y contrasta el resultado', 'h2'),
