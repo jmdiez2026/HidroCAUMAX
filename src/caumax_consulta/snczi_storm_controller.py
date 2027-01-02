@@ -1,4 +1,4 @@
-"""Read design-storm inputs from the committed SNCZI basin analyses.
+"""Read design-storm inputs from the committed SNCZI and free-basin analyses.
 
 No native rational field or raster is read here.  The shared rainfall widget
 already owns the spatial Pd(T) estimator, including edited cells, while the
@@ -13,6 +13,9 @@ from .basin_hydrology import basin_fingerprint
 from .basin_hydrology_widget import estimate_precipitation_input
 from .flow_quantiles import is_free_basin_query, is_rational_query
 from .native_decimal import format_decimal
+
+
+_PO_CLIPS = ('po', 'po500', 'po_internal', 'po_siose')
 
 
 def _number(value, *, zero=False):
@@ -31,18 +34,41 @@ def _edit_kind(item):
 
 
 def _rainfall_pending(dialog):
+    free = is_free_basin_query(dialog.query)
     controller = getattr(dialog, '_basin_hydrology_controller', None)
     if controller is not None and controller.busy:
         task = getattr(controller, '_task', None)
-        if getattr(task, 'kind', None) != 'p0':
+        po_only = ('p0', 'po500', 'po_sources') if free else ('p0',)
+        if getattr(task, 'kind', None) not in po_only:
             return True
     if getattr(dialog, '_pd_clip_task', None) is not None:
         return True
+    po_edits = _PO_CLIPS if free else ('po',)
     for name in ('_clip_edit_task', '_clip_editor'):
         item = getattr(dialog, name, None)
-        if item is not None and _edit_kind(item) != 'po':
+        if item is not None and _edit_kind(item) not in po_edits:
             return True
     return False
+
+
+def free_basin_runoff_context(dialog):
+    """Use only the basic P₀ of the selected source on the active footprint."""
+    controller = getattr(dialog, '_basin_hydrology_controller', None)
+    if (controller is not None and controller.busy
+            and getattr(getattr(controller, '_task', None), 'kind', None) != 'rainfall'):
+        return None
+    if any(_edit_kind(getattr(dialog, name, None)) in _PO_CLIPS
+           for name in ('_clip_edit_task', '_clip_editor')):
+        return None
+    # This accessor already verifies the footprint, handles soil adjustments
+    # and excludes deselected, unavailable and pending surfaces.
+    record = dialog.rational_p0_input()
+    if record is None or record[1] == 'none':
+        return None
+    if record[1] == 'internal' and dialog._internal_po_controller.busy:
+        return None
+    threshold = _number(record[2], zero=True)
+    return None if threshold is None else dict(coefficient=None, threshold_mm=threshold)
 
 
 def _read_inputs(dialog):
@@ -90,7 +116,7 @@ def _read_inputs(dialog):
     elif _rainfall_pending(dialog):
         errors.append('Esperando a Pd(T) de la cuenca activa en Lluvias Máximas.')
     else:
-        state = dialog.basin_hydrology_widget.snapshot()
+        state = quantiles if free else dialog.basin_hydrology_widget.snapshot()
         state_area = _number((state or {}).get('basin_area_m2'))
         active_area = _number(analysis.area_m2)
         if (state is None or state.get('basin_fingerprint') != fingerprint
@@ -128,7 +154,7 @@ def _read_inputs(dialog):
 
 
 class SNCZIStormController(QObject):
-    """Publish current inputs through ``publish(inputs, message='')``.
+    """Publish storm inputs plus a separate runoff context for free outlets.
 
     Construction only connects the K commit signal: BasinDialog is still being
     built then. Its existing lifecycle calls refresh after hydrology, period,
@@ -152,21 +178,24 @@ class SNCZIStormController(QObject):
         self._refreshing = True
         try:
             inputs, message, identity = _read_inputs(dialog)
+            widget = dialog.storm_blocks_widget
+            context = {}
             if is_free_basin_query(dialog.query):
                 message = message.replace('cuenca SNCZI', 'cuenca')
-            state = (inputs, message, identity)
-            widget = dialog.storm_blocks_widget
-            if is_free_basin_query(dialog.query):
+                context['runoff_context'] = free_basin_runoff_context(dialog) if not message else None
+                identity = (identity, dialog.basin_hydrology_widget.selected_po_source())
                 station = getattr(dialog, '_saved_hidromet', None)
                 origin = ('HidroMET' if station and station['choice'] != 'cedex' else 'Lluvias Máximas')
                 widget.source_label.setText('IDF genérica 5.2-IC (Fa) · Cuenca de cierre libre · Pd de ' + origin)
+            state = (inputs, message, identity, context)
             # A separate lifecycle guard may have invalidated the widget since
             # the last identical publication. Always release that guard once
             # all three committed basin data sources are current again.
-            already_displayed = (widget.inputs == inputs and widget._input_message == message)
+            already_displayed = (widget.inputs == inputs and widget._input_message == message
+                                 and (not context or widget._runoff_context == context['runoff_context']))
             if self._last == state and already_displayed:
                 return
-            self._publish(deepcopy(inputs), message=message)
+            self._publish(deepcopy(inputs), message=message, **context)
             self._last = deepcopy(state)
         finally:
             self._refreshing = False

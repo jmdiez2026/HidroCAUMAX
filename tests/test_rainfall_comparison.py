@@ -1,12 +1,13 @@
 """Both Pd/T panels compare independent sources without changing the calculation."""
 from copy import deepcopy
+import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
 from qgis.PyQt.QtCore import Qt
-from qgis.PyQt.QtGui import QImage
+from qgis.PyQt.QtGui import QImage, QTextDocument
 from qgis.PyQt.QtTest import QTest
 from qgis.core import QgsApplication
 
@@ -103,6 +104,64 @@ class RainfallComparisonTests(unittest.TestCase):
                     self.assertEqual(plot.hidden_series, {'external'})
                     self.assertEqual(plot.plot_layout()['qmax'], layout['qmax'])
 
+    def test_free_basin_queries_and_plots_use_two_independent_rainfall_series(self):
+        panel = hydro.BasinHydrologyWidget(free_basin=True)
+        self.addCleanup(panel.deleteLater)
+        self.addCleanup(panel.close)
+        reference = (42., 55., 61., 73., 92., 111.)
+        external = {'5': 45., '25': 95., '100': 133.}
+        state = saved_state(reference, rainfall_overrides=external,
+                            input_period=10., input_precipitation=73.)
+        state['rainfall_results']['10']['statistics'] = dict(
+            median_mm=60., min_mm=54., max_mm=70., stddev_mm=3.)
+        panel.restore(state)
+
+        def result_line(label, source):
+            document = QTextDocument()
+            document.setHtml(label.text())
+            return next((line for line in document.toPlainText().splitlines()
+                         if source.lower() in line.lower()), '')
+
+        self.assertEqual(result_line(panel.forward_label, 'CEDEX'),
+                         'Pd-CEDEX · Pd(T10) = 61,00 mm · mediana 60 mm')
+        self.assertEqual(result_line(panel.forward_label, 'Externo'),
+                         'Pd-Externo · Pd(T10) = 66,53 mm')
+        self.assertEqual(result_line(panel.inverse_label, 'CEDEX'), 'Pd-CEDEX · T = 25 años')
+        self.assertEqual(result_line(panel.inverse_label, 'Externo'), 'Pd-Externo · T = 12 años')
+        self.assertEqual(panel.snapshot()['rainfall_results'], state['rainfall_results'])
+        self.assertEqual(panel.snapshot()['rainfall_overrides'], external)
+
+        plot = panel.plots
+        plot.resize(640, 230)
+        scale = 3
+        image, layout = plot._render_image(scale), plot.plot_layout()
+        for index in (0, 1):
+            for low, high, color in ((73., 92., '#147eb5'), (95., 133., '#b22263')):
+                # Sample the interior of the log-scaled T25–T100 segment.
+                # Several samples let the dashed external line have gaps.
+                points = [(plot_curve_point(layout, 25.*math.pow(4., fraction),
+                                            low + fraction*(high-low), index)*scale).toPoint()
+                          for fraction in (.25, .375, .5, .625, .75)]
+                colors = {image.pixelColor(point.x()+dx, point.y()+dy).name() for point in points
+                          for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+                self.assertIn(color, colors)
+
+        panel.period_spin.setValue(2.)
+        panel.precipitation_spin.setValue(42.)
+        self.assertIn('42,00 mm', result_line(panel.forward_label, 'CEDEX'))
+        self.assertIn('2 años', result_line(panel.inverse_label, 'CEDEX'))
+        self.assertEqual(result_line(panel.forward_label, 'Externo'), 'Pd-Externo · Pd sin estimación')
+        self.assertEqual(result_line(panel.inverse_label, 'Externo'), 'Pd-Externo · T sin estimación')
+
+        panel.restore(saved_state((None,) * 6, rainfall_overrides=external,
+                                  input_period=25., input_precipitation=95.))
+        self.assertTrue(panel.period_spin.isEnabled())
+        self.assertTrue(panel.precipitation_spin.isEnabled())
+        self.assertIn('95,00 mm', result_line(panel.forward_label, 'Externo'))
+        self.assertIn('25 años', result_line(panel.inverse_label, 'Externo'))
+        self.assertFalse(result_line(panel.forward_label, 'CEDEX'))
+        self.assertFalse(result_line(panel.inverse_label, 'CEDEX'))
+
     def test_reference_queries_ignore_the_low_external_pd_without_altering_model_inputs(self):
         state = saved_state((32.76, 42.76, 50.52, 61., 77.79, 99.55),
                             input_period=20., input_precipitation=31.57, extrapolate=True)
@@ -131,7 +190,7 @@ class RainfallComparisonTests(unittest.TestCase):
                 self.assertIn('referencia', hydro.describe_precipitation_estimates(panel.snapshot())['method_note'])
                 self.assertAlmostEqual(hydro.estimate_precipitation_input(panel.snapshot(), 20.)['mean_mm'],
                                        52.23294870517708)
-                panel.extrapolate_check.setChecked(False)
+                panel.restore(dict(panel.snapshot(), extrapolate=False))
                 panel.period_spin.setValue(10)
                 panel.precipitation_spin.setValue(50.52)
                 self.assertIn('50,52', panel.forward_label.text())

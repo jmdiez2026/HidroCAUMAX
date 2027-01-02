@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.404** incorpora **Escorrentía SCS** a **Cuenca delineado** con bloques alternos, humedad antecedente y el factor de torrencialidad de **Lluvias Máximas**. **Abrir proyecto HidroMET** rellena los huecos de **Pd-Externo (mm)**. Las consultas compactas y las gráficas comparan CEDEX y Externo por separado. La columna externa se muestra en amarillo muy claro.
+
 - La revisión **1.0.403** simplifica el **Visor 3D** que se abre desde los gráficos de **Cuenca delineado**. La primera fila identifica la malla como **MDT** y la segunda incluye **Informe PDF**. El mapa gana espacio al ocultar los controles de amplitud, umbral y red, el texto de ayuda y **Ver en QGIS**. Para usar **Relieve de la zona** o **Relieve sombreado multidireccional**, abre el visor general.
 
 - La revisión **1.0.402** llama **Abrir** al botón del icono azul para importar archivos **.hidromet** en el modo normal del Método Racional.

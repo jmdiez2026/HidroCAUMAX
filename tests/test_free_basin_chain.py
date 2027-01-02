@@ -1102,13 +1102,13 @@ class FreeBasinChain(unittest.TestCase):
         self.assertNotIn('Con un tiempo de concentración L de ', interpretation.answer.text())
         self.assertNotIn('Lectura local ·', interpretation.answer.text())
         self.assertEqual([tabs.tabText(i) for i in range(tabs.count())],
-                         ['Morfología', 'Lluvias Máximas (Pd-T)', 'Umbral Po', 'Agroclimático'])
+                         ['Morfología', 'Lluvias Máximas (Pd-T)', 'Umbral Po', 'Agroclimático', 'Escorrentía SCS'])
         self.assertTrue(all(tabs.isTabVisible(i) for i in range(tabs.count())))
         hydrology = dialog.basin_hydrology_widget
         with patch.object(dialog._po_auto_preview, 'enter') as preview, \
                 patch.object(dialog._vector_map_link, 'clear') as clear, \
                 patch.object(dialog._agroclimate_controller, 'enter') as climate:
-            for index in (0, 1, 2, 3, 0):
+            for index in (0, 1, 2, 3, 4, 0):
                 tabs.setCurrentIndex(index)
                 self.assertEqual(dialog.morphology_group.isVisible(), index == 0)
                 for position in range(controls.count()):
@@ -1119,7 +1119,7 @@ class FreeBasinChain(unittest.TestCase):
                 self.assertEqual(hydrology.p0_group.isVisible(), index == 2)
                 self.assertEqual(dialog._agroclimate_controller.widget.isVisible(), index == 3)
                 self.assertFalse(dialog.rational_frequency_widget.isVisible())
-                self.assertFalse(dialog.storm_blocks_widget.isVisible())
+                self.assertEqual(dialog.storm_blocks_widget.isVisible(), index == 4)
                 for button in (dialog.free_rational_button, dialog.maximum_button,
                                dialog.satellite_button, dialog.hydrograph_button, dialog.hydraulics_button):
                     self.assertTrue(button.isVisible())
@@ -1664,13 +1664,12 @@ class FreeBasinChain(unittest.TestCase):
             self.assertEqual(d.analysis_tabs.currentIndex(), 2)
             self.assertTrue(d.basin_hydrology_widget.p0_group.isVisible())
             self._check_free_tabs(d)
-            # Old projects may have been saved on the discharge or storm page.
-            # Neither ID should accidentally open the new third or fourth tab.
+            # Section IDs retain their meaning after tabs are reordered.
             from dataclasses import replace
             with patch('caumax_consulta.portable_project.restore_map'), \
                     patch('caumax_consulta.portable_project.restore_panels'), \
                     patch.object(d._agroclimate_controller, 'enter'):
-                for code, position in ((2, 0), (4, 0), (5, 3), (0, 0)):
+                for code, position in ((2, 0), (4, 4), (5, 3), (0, 0)):
                     replace(project, tab=code, po_previews=()).restore_view(d)
                     self.assertEqual(d.analysis_tabs.currentIndex(), position)
             self.assertEqual((d.query.x, d.query.y), self.click)

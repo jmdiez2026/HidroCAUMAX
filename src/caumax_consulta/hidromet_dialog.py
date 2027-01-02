@@ -52,9 +52,10 @@ class _Option(QRadioButton):
 class HidrometDialog(QDialog):
     """Preview fits for the current T. The caller reads package and choice on accept."""
 
-    def __init__(self, package, period, choice='gumbel', parent=None):
+    def __init__(self, package, period, choice='gumbel', parent=None, *, fill_table=False):
         super().__init__(parent)
         self.period = float(period)
+        self.fill_table = fill_table
         self.package = deepcopy(package)
         self.choice = choice
         self.setWindowTitle('HidroMET · Precipitación máxima diaria')
@@ -76,10 +77,11 @@ class HidrometDialog(QDialog):
             font.setPointSizeF(font.pointSizeF() * 1.2)
         title.setFont(font)
         heading.addWidget(title, 1)
-        self.period_label = QLabel('T = ' + format_decimal(self.period) + ' años')
+        self.period_label = QLabel()
         self.period_label.setStyleSheet('background:#174d69; color:white; padding:6px 12px;'
                                        'border-radius:4px; font-weight:bold;')
-        self.period_label.setToolTip('Cambia el periodo de retorno en Método racional.')
+        self.period_label.setToolTip('Este periodo sirve para comparar los ajustes.' if fill_table else
+                                     'Cambia el periodo de retorno en Método racional.')
         heading.addWidget(self.period_label)
         root.addLayout(heading)
 
@@ -118,7 +120,9 @@ class HidrometDialog(QDialog):
         cedex = self.options['cedex'] = QRadioButton('Volver a CEDEX')
         self.group.addButton(cedex)
         root.addWidget(cedex)
-        note = QLabel('Se aplicará la Pd-T en mm antes del factor reductor de área (FRA). '
+        cedex.setVisible(not fill_table)
+        note = QLabel('El ajuste elegido rellena las celdas vacías de Pd-Externo para cada periodo de la tabla.'
+                      if fill_table else 'Se aplicará la Pd-T en mm antes del factor reductor de área (FRA). '
                       'Puedes editar el valor en la celda de Método racional.')
         note.setWordWrap(True)
         root.addWidget(note)
@@ -146,7 +150,16 @@ class HidrometDialog(QDialog):
 
     def _preview(self, package):
         # Resolve all six values before replacing the current selection.
-        values = quantiles(package, self.period)
+        period = self.period
+        try:
+            values = quantiles(package, period)
+        except ValueError:
+            if not self.fill_table:
+                raise
+            period = 10.
+            values = quantiles(package, period)
+        caption = 'Ejemplo T = ' if self.fill_table else 'T = '
+        self.period_label.setText(caption + format_decimal(period) + ' años')
         station, sample = package['station'], package['sample']
         name = station['name']
         code = str(station.get('id') or '')

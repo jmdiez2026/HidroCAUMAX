@@ -1207,7 +1207,13 @@ class StormBlocksWidget(QWidget):
     def set_runoff_context(self, values):
         """Store the basic Po-II before the rational method applies βm and FT."""
         context = None
-        if self._source_context == 'rational' and isinstance(values, dict):
+        if self._source_context == 'free_basin' and isinstance(values, dict):
+            # SCS uses the selected basin's basic P₀. Its coefficient is
+            # computed from the storm itself, independently of any IC-5.2 Qp.
+            threshold = values.get('threshold_mm')
+            if _finite(threshold, zero=True):
+                context = {'coefficient': None, 'threshold_mm': float(threshold)}
+        elif self._source_context == 'rational' and isinstance(values, dict):
             try:
                 # Manual SCS can run with basic Po while βm, FT or rational C are pending.
                 scs_only = (values.get('coefficient') is None
@@ -1225,7 +1231,7 @@ class StormBlocksWidget(QWidget):
         self._update_scs_runoff()
 
     def _scs_runoff_available(self):
-        return (self._source_context == 'rational' and isinstance(self._runoff_context, dict)
+        return (self._source_context in ('rational', 'free_basin') and isinstance(self._runoff_context, dict)
                 and _finite(self._runoff_context.get('threshold_mm'), zero=True))
 
     def _scs_runoff_values(self):
@@ -1269,7 +1275,7 @@ class StormBlocksWidget(QWidget):
         available = self._scs_runoff_available()
         tip = (self.moisture_combo.currentData(Qt.ToolTipRole)
                + '\nSCS utiliza el Po básico sin aplicar βm ni FT. El caudal racional conserva sus correcciones.')
-        self.moisture_combo.setEnabled(self._source_context == 'rational')
+        self.moisture_combo.setEnabled(self._source_context in ('rational', 'free_basin'))
         self._runoff_data = None
         if available and self.result is not None:
             try:
@@ -1279,8 +1285,13 @@ class StormBlocksWidget(QWidget):
                 tip += f'\nPo-II = {_number(base)} mm · Po de cálculo = {_number(threshold)} mm'
             except (ValueError, TypeError, ArithmeticError):
                 pass
-        if not available:
+        if not available and self._source_context == 'free_basin':
+            tip = 'Para calcular la escorrentía SCS, elige una capa con datos en Umbral Po.'
+        elif not available:
             tip = 'Se necesita el umbral básico Po del Método racional.'
+        if self._source_context == 'free_basin' and self.result is not None:
+            self.status_label.setText('' if available else tip)
+            self.status_label.setVisible(not available)
         self.moisture_combo.setToolTip(tip)
         self.moisture_label.setToolTip(tip)
         self._sync_runoff_visibility()
@@ -1343,10 +1354,10 @@ class StormBlocksWidget(QWidget):
             return
         if context not in ('rational', 'snczi', 'free_basin'):
             raise ValueError('Contexto de aguacero desconocido.')
+        if context != self._source_context:
+            self._runoff_context = None
         self._source_context = context
         self._basin_label = 'cuenca de cierre libre' if context == 'free_basin' else 'cuenca SNCZI'
-        if context != 'rational':
-            self._runoff_context = None
         self.duration_warning.setVisible(context == 'snczi')
         self._arranged_key = None
         self._arrange(self.width())
@@ -1551,6 +1562,8 @@ class StormBlocksWidget(QWidget):
         self.result = result
         self.idf_plot.set_result(result)
         self.block_plot.set_result(result)
+        self.status_label.clear()
+        self.status_label.hide()
         self._update_scs_runoff(refresh_table=False)
         self._fill_tables()
         self.summary_label.setText(
@@ -1559,8 +1572,6 @@ class StormBlocksWidget(QWidget):
             f'{_number(result.duration_minutes)} min -- '
             f'Precipitación = {_number(result.total_depth_mm)} mm.')
         self._update_runoff_comparison()
-        self.status_label.clear()
-        self.status_label.hide()
         self.export_button.setEnabled(True)
         self.block_export_button.setEnabled(True)
         self.result_changed.emit()

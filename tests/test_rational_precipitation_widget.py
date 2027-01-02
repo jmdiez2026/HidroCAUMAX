@@ -112,7 +112,7 @@ class RationalPrecipitationWidgetTests(unittest.TestCase):
         widget.restore(state)
         self.assertIn('no disponible', widget.forward_label.text())
         self.assertIsNone(hydrology.estimate_precipitation_input(state, 1000.))
-        widget.extrapolate_check.setChecked(True)
+        widget.restore(dict(state, extrapolate=True))
         self.assertIn('extrapolación', widget.forward_label.text())
         estimated = hydrology.estimate_precipitation_input(widget.snapshot(), 1000.)
         self.assertTrue(estimated['extrapolated'])

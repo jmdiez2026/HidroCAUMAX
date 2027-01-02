@@ -399,10 +399,9 @@ class BasinDialog(QDialog):
         discharge_tab = ('Caudales Máximos (Qp-T)' if self._responsive_rational else
                          'Caudales Máximos (Qci-n)')
         analysis_titles = ['Morfología' if free_basin else 'Morfometría', 'Lluvias Máximas (Pd-T)', discharge_tab,
-                           'Umbral Po', 'Aguacero Bloques', 'Agroclimático']
-        # The six section IDs are also stored in .hidrocuenca. The free
-        # outlet keeps the flow and storm models, but has no tabs for them.
-        self.analysis_tab_ids = (0, 1, 3, 5) if is_free_basin_query(query) else tuple(range(len(analysis_titles)))
+                           'Umbral Po', 'Escorrentía SCS' if free_basin else 'Aguacero Bloques', 'Agroclimático']
+        # Stable section IDs are also stored in .hidrocuenca projects.
+        self.analysis_tab_ids = (0, 1, 3, 5, 4) if free_basin else tuple(range(len(analysis_titles)))
         page_inset = 0 if free_basin else 4
         for section in self.analysis_tab_ids:
             page = QWidget(self.analysis_tabs)
@@ -702,7 +701,7 @@ class BasinDialog(QDialog):
         from .storm_blocks_widget import StormBlocksWidget
         from .storm_blocks_export import StormBlocksExportController
 
-        self.storm_blocks_widget = StormBlocksWidget(body)
+        self.storm_blocks_widget = StormBlocksWidget(body, show_scs_runoff=free_basin)
         self.storm_blocks_widget.set_source_context('rational' if is_rational_query(query)
                                                     else 'free_basin' if is_free_basin_query(query) else 'snczi')
         runoff_context = None
@@ -1301,6 +1300,8 @@ class BasinDialog(QDialog):
         self.terrain_raster_panel.set_interpretation_active(index == 0)
         if index == 5:
             self._agroclimate_controller.enter()
+        if index == 4 and is_free_basin_query(self.query):
+            self._refresh_snczi_storm_inputs()
         page_layout.activate()
         self.body_scroll.widget().layout().activate()
         self._row_timer.start(0)
@@ -1328,13 +1329,13 @@ class BasinDialog(QDialog):
         if self._responsive_rational and not self._disposed:
             self.basin_hydrology_widget.set_rational_query_defaults(period, precipitation)
 
-    def _set_snczi_storm_inputs(self, inputs, message=''):
-        """Publish the current SNCZI basin and Pd(T), preserving its own context."""
+    def _set_snczi_storm_inputs(self, inputs, message='', *, runoff_context=None):
+        """Publish the committed basin inputs outside the native rational dialog."""
         if self._disposed or is_rational_query(self.query) or self.storm_blocks_widget is None:
             return
         self._storm_inputs = deepcopy(inputs)
         self._storm_input_message = str(message)
-        self.storm_blocks_widget.set_inputs(self._storm_inputs, message=message)
+        self.storm_blocks_widget.set_inputs(self._storm_inputs, message=message, runoff_context=runoff_context)
         if not (self._smoothing_loading or self._basin_hydrology_loading or self._quantiles_loading):
             # Derived storm inputs do not change the map. Retain the saved
             # offline image when the original MDT is unavailable on reopening.
@@ -1529,6 +1530,8 @@ class BasinDialog(QDialog):
         self._fit_analysis_header()
         self._fit_drainage_controls()
         if is_free_basin_query(self.query):
+            if self._active_analysis_tab == 4:
+                self.storm_blocks_widget.fit_width(width)
             return
         width = self.table.viewport().width()
         header = self.table.horizontalHeader()

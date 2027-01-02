@@ -65,6 +65,9 @@ class CompactTableHeader(QHeaderView):
         self.style().drawControl(QStyle.CE_Header, option, painter, self)
         painter.restore()
         painter.save()
+        background = self.model().headerData(logical_index, Qt.Horizontal, Qt.BackgroundRole)
+        if background is not None:
+            painter.fillRect(rect.adjusted(1, 1, -1, -1), background)
         text = str(self.model().headerData(logical_index, Qt.Horizontal, Qt.DisplayRole) or '')
         painter.setFont(self.font())
         painter.setPen(self.palette().color(self.foregroundRole()))

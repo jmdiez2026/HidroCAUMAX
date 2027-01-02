@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.403'
+REVISION = '1.0.404'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -220,7 +220,7 @@ CHAPTERS = [
    ('SNCZI', 'A y Tc proceden de Morfometría. Pd corresponde al T consultado en Caudales Máximos. Se aplica KA y se utiliza la torrencialidad media de la cuenca.'),
  ]),
  ('Escorrentía SCS y humedad antecedente', [
-   ('Qué umbral utilizar', 'En <b>Aguacero Bloques</b>, el cálculo SCS-MOPU parte del <b>P₀ básico</b> del ráster o del valor escrito en el formulario. Selecciona <b>Humedad Antecedente</b> a la derecha de <b>Patrón temporal</b>. El cambio afecta a la escorrentía de los intervalos y deja fijos la lluvia y el caudal punta del Método Racional.'),
+   ('Qué umbral utilizar', 'El cálculo SCS-MOPU parte del <b>P₀ básico</b>. En cierre libre, abre <b>Escorrentía SCS</b> después de Agroclimático. La cabecera indica el T consultado y el factor I1/Id calculado en <b>Lluvias Máximas</b>. En IC-5.2, abre <b>Aguacero Bloques</b>. Elige la humedad antecedente junto a <b>Patrón temporal</b>.'),
    ('Umbral SCS según la humedad', None),
    ('Cómo se calcula la escorrentía acumulada', 'Llama <b>H</b> al umbral de la tabla y <b>P</b> a la lluvia acumulada hasta el final de cada intervalo, en mm. Cuando P ≤ H, la escorrentía acumulada es cero. Si P supera el umbral, aplica la expresión<br/><b>E = (P − H)² / (P + 4 × H)</b>.'),
    ('Qué representa cada columna', '<b>ΣP</b> suma la lluvia hasta el intervalo actual. <b>ΣEi</b> recoge la escorrentía acumulada E. La diferencia entre dos acumulados consecutivos da la escorrentía <b>Ei</b> del bloque. Para Pi positiva, el coeficiente <b>Ci = Ei / Pi</b> expresa qué fracción de la lluvia del intervalo se convierte en escorrentía.'),
@@ -394,9 +394,9 @@ CHAPTERS = [
  ('Consultar los cuantiles Pd y el período T', [
    ('Lluvias Máximas (Pd-T)', 'En IC-5.2 y SNCZI, <b>Pd-CEDEX (mm)</b> conserva la media del ráster para cada periodo. Las dos columnas siguientes muestran el mínimo y el máximo cuando hay datos espaciales. La última columna recoge tus lluvias externas.'),
    ('Ejemplo de tres periodos', None),
-   ('Cómo introducir tus datos', 'En <b>Pd-Externo (mm)</b> selecciona la fila del primer periodo que quieras editar. Escribe un valor o pega con <b>Ctrl+V</b> una columna de lluvias en el orden de los periodos. Se admite coma o punto decimal. Las celdas externas aparecen en azul claro. Las Pd-T que escribas en el Método Racional también quedan registradas por periodo para la misma cuenca.'),
+   ('Cómo introducir tus datos', 'En <b>Pd-Externo (mm)</b>, selecciona el primer periodo y escribe un valor o pega la columna en orden con <b>Ctrl+V</b>. Usa coma o punto decimal. Las celdas externas son de color azul claro en IC-5.2 y SNCZI y amarillo muy claro en <b>Cuenca delineado</b>. Las Pd-T del Método Racional se registran por periodo para la misma cuenca.'),
    ('Qué lluvia se utiliza', 'En el ejemplo, el cálculo de 100 años usa <b>86,90 mm</b> y conserva los 77,87 mm del CEDEX como referencia. Para 25 y 500 años se usan 61,07 y 99,67 mm. Selecciona la celda externa y pulsa <b>Supr</b> para volver a usar la lluvia del CEDEX en ese periodo.'),
-   ('Consultar la lluvia o el periodo', 'Las consultas en los dos sentidos usan exclusivamente <b>Pd-CEDEX</b>. Si hay lluvias externas, el aviso indica que los cuantiles son de referencia y no sustituyen tus entradas del Método Racional. La interpolación se hace en ln(T). <b>Permitir extrapolación</b>, cuando esté disponible, extiende la consulta fuera de ese intervalo.'),
+   ('Consultar la lluvia o el periodo', 'En IC-5.2 y SNCZI, las consultas usan <b>Pd-CEDEX</b> como referencia. En cierre libre, al disponer de datos externos, las consultas y las gráficas comparan ambas series por separado. La interpolación se hace en ln(T). Para la serie externa, el intervalo de consulta va de su primer a su último cuantil.'),
    ('Gráficas Pd vs. T y T vs. Pd', 'Ambas muestran los datos del CEDEX y los puntos externos disponibles. Pulsa el nombre de una serie en la leyenda para ocultarla o volver a verla. El cálculo sigue dando prioridad a la lluvia externa en cada periodo.'),
    ('Factor de torrencialidad K (I1/Id)', 'En la cuenca, K es la media del ráster ponderada por superficie válida. Se excluyen las celdas sin dato o con valores no positivos. <b>Recortar capa K</b> crea una copia. <b>Buffer</b> muestra la franja exterior, excluida de la media. <b>Editar ráster</b> actualiza la media y el caudal en IC-5.2. <b>Exportar capa K</b> guarda la copia con su simbología.'),
  ]),
@@ -918,7 +918,8 @@ ADDITIONS.append(('Umbrales y exportaciones de morfología', [
 ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('Usa la divisoria activa para comparar la lluvia histórica y los escenarios de cambio climático antes de abrir el Método racional.'),
     para('1. Revisa la precipitación de la cuenca', 'h2'),
-    para('En <b>Lluvias Máximas (Pd-T)</b>, elige el periodo de retorno y revisa la superficie cubierta, la precipitación media, la torrencialidad, la erosividad y el umbral P₀. Haz clic derecho sobre el gráfico para <b>Exportar XLS</b>. Si cambias el MDT o el cierre, espera a que se actualice la divisoria.'),
+    para('En <b>Lluvias Máximas (Pd-T)</b>, elige T para consultar la media, por ejemplo <b>Pd(T25) = 96,76 mm</b>, y la mediana del CEDEX. Introduce una lluvia para consultar T, por ejemplo <b>T = 29 años</b>. La tabla conserva los extremos. Haz clic derecho sobre el gráfico para <b>Exportar XLS</b>.'),
+    para('Pulsa <b>Abrir proyecto HidroMET</b> y elige el ajuste. Los cuantiles rellenan las celdas vacías de <b>Pd-Externo (mm)</b>, en amarillo claro. Las consultas y las gráficas comparan CEDEX y Externo, con una estimación independiente para cada fuente.'),
     para('2. Compara las alternativas de cambio climático', 'h2'),
     para('Para un periodo de 10 a 500 años, compara los dos escenarios RCP y los tres horizontes de la tabla Ccc. Comprueba qué superficie tiene dato oficial y en qué zonas se estima. Selecciona una fila y pulsa <b>Aplicar Ccc al Método Racional</b>. Si cambias de periodo, vuelve a elegir el escenario.'),
     para('3. Calcula y contrasta el resultado', 'h2'),
@@ -938,7 +939,7 @@ ADDITIONS.append(('Un proyecto desde la divisoria hasta el hidrograma', [
     para('En el formulario del Método racional, <b>Guardar</b> guarda el proyecto de origen. <b>Análisis Cuenca</b> cierra el formulario modal y te devuelve a la misma divisoria. En <b>Consulta de máximos</b>, los caudales del SNCZI corresponden a la celda del punto elegido. Se guardan aparte del caudal calculado. Puedes volver a consultar las capas.'),
     para('Satélite y simulación', 'h2'),
     para('Desde <b>Satélite</b>, aplica el P₀ supervisado al análisis que coincide en cierre, MDT y contorno. Abrir únicamente el archivo de cuenca en Satélite permite consultar la cuenca. Para modificarla, abre también su análisis. Guarda las imágenes y la revisión en el proyecto de satélite.'),
-    para('En cierre libre, las pestañas de caudales y bloques se omiten. El aguacero sintético sigue disponible en Hidrograma. Con HidroMET activo, el pluviograma sintético usa el cuantil de la estación. En <b>Hidrograma</b>, revisa el P₀ y guarda el episodio en el mismo <b>.hidrocuenca</b>. Al reabrir el proyecto y pulsar Hidrograma recuperas la simulación. La lluvia manual queda aparte de los bloques sintéticos.'),
+    para('Desde <b>Escorrentía SCS</b>, elige la duración, el patrón de bloques y la humedad antecedente. El cálculo usa I1/Id de <b>Lluvias Máximas</b> y el P₀ básico activo. En <b>Hidrograma</b>, revisa el P₀ y guarda el episodio en el mismo <b>.hidrocuenca</b>. Al reabrir el proyecto puedes recuperar la simulación.'),
     para('Con <b>Guardar divisoria</b> puedes exportar el contorno, el punto indicado y el cierre. Si se puede verificar la malla, se incluyen la fila y la columna del MDT.'),
 ]))
 TITLE_NAMES = ['Portada', 'Índice'] + [name for name, _, *rest in CHAPTERS + ADDITIONS]

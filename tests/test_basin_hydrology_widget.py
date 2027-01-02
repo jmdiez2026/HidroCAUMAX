@@ -19,15 +19,17 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from osgeo import gdal
-from qgis.PyQt.QtCore import QPoint, Qt
-from qgis.PyQt.QtGui import QFont, QImage, QPalette
+from qgis.PyQt.QtCore import QPoint, QRect, Qt, QTimer
+from qgis.PyQt.QtGui import QColor, QFont, QImage, QPalette, QTextDocument
 from qgis.PyQt.QtTest import QSignalSpy, QTest
-from qgis.PyQt.QtWidgets import QLabel, QStyle, QStyleOptionComboBox
+from qgis.PyQt.QtWidgets import QApplication, QFileDialog, QLabel, QMessageBox, QStyle, QStyleOptionComboBox
 from qgis.core import QgsApplication
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from caumax_consulta import basin_hydrology_widget as hydrology
+from caumax_consulta.hidromet_dialog import HidrometDialog
+from caumax_consulta.hidromet_rainfall import load_package, quantiles
 
 
 PERIODS = (2, 5, 10, 25, 100, 500)
@@ -976,6 +978,165 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
             [self.widget.rainfall_table.item(row, 1).text() for row in range(6)],
             ['29,02', '38,00', '44,04', '53,00', '67,00', '84,96'])
         self.assertEqual(self.widget.snapshot()['rainfall_results']['25']['mean_mm'], 53.)
+
+    def test_free_basin_external_pd_column_is_pale_yellow_before_and_after_editing(self):
+        legacy = self.widget
+        panel = hydrology.BasinHydrologyWidget(free_basin=True)
+        self.addCleanup(panel.deleteLater)
+        self.addCleanup(panel.close)
+        state = saved_state(rainfall_overrides={'25': 96.76})
+        for widget in (legacy, panel):
+            widget.set_analysis(self.analysis)
+            widget.restore(state)
+
+        table, original = panel.rainfall_table, legacy.rainfall_table
+        external = table.columnCount() - 1
+        self.assertEqual(table.horizontalHeaderItem(external).text(), 'Pd-Externo (mm)')
+        color = QColor('#fff9e4')
+        self.assertEqual(table.horizontalHeaderItem(external).background().color(), color)
+        self.assertEqual(original.horizontalHeaderItem(external).background().style(), Qt.NoBrush)
+        self.assertEqual(table.item(3, external).text(), '96,76')
+        self.assertEqual(table.item(0, external).text(), '')
+        for row in range(table.rowCount()):
+            self.assertEqual(table.item(row, external).background().color(), color)
+            for column in range(external):
+                self.assertEqual(table.item(row, column).background().color().name(), '#ffffff')
+        self.assertEqual(original.item(0, external).background().color().name(), '#ffffff')
+        self.assertEqual(original.item(3, external).background().color().name(), '#dceeff')
+
+        for group in (panel.p0_group, panel.clc2000_widget, panel.igme_hydrogeology_widget):
+            group.hide()
+        panel.resize(460, 1100)
+        panel.show()
+        QTest.qWait(70)
+        header = table.horizontalHeader()
+        image = header.viewport().grab().toImage()
+        ratio = image.devicePixelRatio()
+        self.assertEqual(image.pixelColor(round((header.sectionViewportPosition(external) + 5)*ratio),
+                                         round(5*ratio)), color)
+        for row in (0, 3):
+            table.setCurrentCell(row, external)
+            self.app.processEvents()
+            rect = table.visualItemRect(table.item(row, external))
+            image = table.viewport().grab(rect).toImage()
+            ratio = image.devicePixelRatio()
+            self.assertEqual(image.pixelColor(round((rect.width() - 6)*ratio), round(5*ratio)), color)
+
+        QTest.keyClick(table, Qt.Key_Delete)
+        self.assertFalse(panel.snapshot().get('rainfall_overrides'))
+        self.assertEqual(table.item(3, external).text(), '')
+        self.assertEqual(table.item(3, external).background().color(), color)
+
+    def test_free_basin_hidromet_import_fills_only_empty_external_pd_cells(self):
+        panel = hydrology.BasinHydrologyWidget(free_basin=True)
+        self.addCleanup(panel.deleteLater)
+        self.addCleanup(panel.close)
+        self.assertIsNone(self.widget.hidromet_button)
+        button = panel.hidromet_button
+        self.assertEqual(button.text(), 'Abrir proyecto HidroMET')
+        self.assertFalse(button.isEnabled())
+        panel.set_analysis(self.analysis)
+        existing = {'2': 0., '25': 96.7654321}
+        panel.restore(saved_state((32.8, None, 50.6, 61.07, 77.87, 99.67),
+                                  rainfall_overrides=existing))
+        self.assertTrue(button.isEnabled())
+        original = panel.snapshot()
+        changes = QSignalSpy(panel.changed)
+        path = Path(__file__).parent / 'fixtures' / 'hidromet.hidromet'
+
+        with patch.object(QFileDialog, 'getOpenFileName', return_value=('', '')) as choose_file:
+            button.click()
+            choose_file.assert_called_once()
+        self.assertEqual(panel.snapshot(), original)
+        self.assertEqual(len(changes), 0)
+
+        def accept_sqrt_et_max():
+            selector = QApplication.activeModalWidget()
+            if isinstance(selector, HidrometDialog):
+                selector.options['sqrt_et_max'].click()
+                selector.apply.click()
+            elif selector:
+                selector.reject()
+
+        with patch.object(QFileDialog, 'getOpenFileName', return_value=(str(path), '')) as choose_file, \
+                patch.object(QMessageBox, 'warning') as warning:
+            QTimer.singleShot(0, accept_sqrt_et_max)
+            button.click()
+            choose_file.assert_called_once()
+            warning.assert_not_called()
+        updated = panel.snapshot()
+        self.assertEqual(updated['rainfall_results'], original['rainfall_results'])
+        package = load_package(path)
+        expected = {str(period): quantiles(package, period)['sqrt_et_max'] for period in PERIODS}
+        expected.update(existing)
+        self.assertEqual(updated['rainfall_overrides'], expected)
+        self.assertEqual(len(changes), 1)
+        table = panel.rainfall_table
+        self.assertEqual([table.item(row, 4).text() for row in range(table.rowCount())],
+                         [f'{expected[str(period)]:.2f}'.replace('.', ',') for period in PERIODS])
+        self.assertFalse(button.isEnabled())
+
+    def test_free_basin_pd_queries_are_compact_fit_and_keep_reference_values(self):
+        legacy = self.widget
+        panel = hydrology.BasinHydrologyWidget(free_basin=True)
+        self.addCleanup(panel.deleteLater)
+        self.addCleanup(panel.close)
+        panel.set_analysis(self.analysis)
+        state = saved_state((41., 60., 74., 96.76, 120., 156.), input_period=25.,
+                            input_precipitation=99.25)
+        state['rainfall_results']['25']['statistics'] = dict(
+            median_mm=95., min_mm=81., max_mm=110., stddev_mm=7.)
+
+        def result_text(label):
+            document = QTextDocument()
+            document.setHtml(label.text())
+            return document.toPlainText()
+
+        for widget in (legacy, panel):
+            widget.set_rational_precipitation_style(True)
+            widget.restore(state)
+        self.assertIn('Pd(T25) media = 96,76 mm', result_text(legacy.forward_label))
+        self.assertIn('Máx: 110 mm · Mín: 81 mm · Desv. típ. espacial: 7 mm',
+                      result_text(legacy.forward_label))
+        self.assertIn('T para Pd media = 99,25 mm: 29 años', result_text(legacy.inverse_label))
+        self.assertTrue(result_text(panel.forward_label).startswith('Pd(T25) = 96,76 mm'))
+        self.assertRegex(result_text(panel.forward_label), r'mediana 95(?:,00)? mm')
+        for omitted in ('Máx', 'Mín', 'Desv.', ' media '):
+            self.assertNotIn(omitted, result_text(panel.forward_label))
+        self.assertEqual(result_text(panel.inverse_label), 'T = 29 años')
+        self.assertEqual(legacy.snapshot(), panel.snapshot())
+        self.assertEqual([panel.rainfall_table.item(3, col).text() for col in (2, 3)], ['81', '110'])
+        _, _, direct, inverse = hydrology._precipitation_plot_inputs(panel.plots.state)
+        self.assertEqual(direct['flow'], 96.76)
+        self.assertAlmostEqual(inverse['solutions'][0]['period'], 29., delta=.01)
+        self.assertEqual(hydrology.estimate_precipitation_input(panel.snapshot(), 25.)['mean_mm'], 96.76)
+
+        for group in (panel.p0_group, panel.clc2000_widget, panel.igme_hydrogeology_widget):
+            group.hide()
+        panel.show()
+        for width in (374, 460, 620, 374):
+            with self.subTest(width=width):
+                panel.fit_width(width)
+                panel.setFixedWidth(width)
+                panel.resize(width, 1200)
+                QTest.qWait(70)
+                for spin, original in ((panel.period_spin, legacy.period_spin),
+                                       (panel.precipitation_spin, legacy.precipitation_spin)):
+                    editor = spin.lineEdit()
+                    self.assertLess(spin.width(), original.width())
+                    self.assertGreaterEqual(editor.width(), editor.fontMetrics().horizontalAdvance(spin.text()) + 4)
+                    self.assertTrue(editor.isVisible())
+                for label in (panel.forward_label, panel.inverse_label):
+                    self.assertTrue(label.isVisible())
+                    self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()))
+                    bounds = QRect(label.mapTo(panel.rainfall_group, QPoint()), label.size())
+                    self.assertTrue(panel.rainfall_group.rect().contains(bounds))
+
+        state['rainfall_results']['25'].pop('statistics')
+        panel.restore(state)
+        forward = result_text(panel.forward_label)
+        self.assertTrue(forward.startswith('Pd(T25) = 96,76 mm'))
+        self.assertNotRegex(forward.lower(), r'extremos|desviaci[oó]n|máx\.|mín\.')
 
     def test_pd_reciprocal_plot_axes_stay_within_T2_to_T500(self):
         from caumax_consulta.quantile_graphics import geometry, plot_curve_point

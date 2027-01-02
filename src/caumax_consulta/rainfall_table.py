@@ -11,6 +11,7 @@ from .rational_frequency import number
 
 
 EXTERNAL_COLOR = '#dceeff'
+FREE_BASIN_EXTERNAL_COLOR = '#fff9e4'
 HEADERS = ('T (años)', 'Pd-CEDEX (mm)', 'Pd mín [mm]', 'Pd máx [mm]', 'Pd-Externo (mm)')
 _CEDEX = 1
 _PD = 4
@@ -66,13 +67,19 @@ class RainfallTable(QTableWidget):
     edits_requested = pyqtSignal(dict)
     resized = pyqtSignal()
 
-    def __init__(self, *args):
+    def __init__(self, *args, external_background=None):
         super().__init__(*args)
         self._fitting = False
+        self._external_background = external_background
         self.setItemDelegateForColumn(_PD, _MeanEditor(self))
         self.setItemDelegateForColumn(_CEDEX, RainfallColorDelegate(self))
         self.setSelectionMode(self.ContiguousSelection)
         self.setEditTriggers(self.DoubleClicked | self.EditKeyPressed | self.AnyKeyPressed)
+
+    def setHorizontalHeaderLabels(self, labels):
+        super().setHorizontalHeaderLabels(labels)
+        if self._external_background is not None:
+            self.horizontalHeaderItem(_PD).setBackground(QColor(self._external_background))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -132,7 +139,10 @@ class RainfallTable(QTableWidget):
             cell.setText((f'{value:.2f}'.replace('.', ',') if value is not None
                           else '—' if column == _CEDEX else ''))
             cell.setTextAlignment(Qt.AlignCenter)
-            cell.setBackground(QColor(EXTERNAL_COLOR if column == _PD and value is not None else 'white'))
+            background = 'white'
+            if column == _PD:
+                background = self._external_background or (EXTERNAL_COLOR if value is not None else 'white')
+            cell.setBackground(QColor(background))
             cell.setForeground(QColor('black'))
         self.item(row, _PD).setToolTip(
             'Escribe o pega la Pd externa en mm. Supr recupera el valor del CEDEX para los cálculos.')

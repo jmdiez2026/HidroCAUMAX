@@ -384,7 +384,7 @@ class MorphologyLinkTests(unittest.TestCase):
             self.assertEqual(d.contours.interval, 2.5)
             self.assertEqual(d.contour_interval.value(), 2.5)
 
-    def test_selected_raster_cells_replace_the_full_drape_on_both_views(self):
+    def test_qgis_raster_selection_preserves_the_full_drape_on_both_views(self):
         from qgis.PyQt import sip
         from qgis.core import QgsPalettedRasterRenderer, QgsRasterLayer
         from caumax_consulta.terrain_distribution import RasterData
@@ -423,19 +423,20 @@ class MorphologyLinkTests(unittest.TestCase):
                 f.app.processEvents()
                 points = self.position(d, 0, 0), self.position(d, 2, 2)
                 full = display(None)
-                ground = display(2, 100)
-                self.assertNotEqual(full, ground)
-                filtered = d.map.cache
-                self.assertEqual(display(2), (colors[2], ground[1]))
-                self.assertEqual(display(32), (ground[0], colors[32]))
-                blended, other = display(2, 50, .5)
-                self.assertEqual(other, ground[1])
-                for actual, color, base in zip(blended.getRgb(), colors[2].getRgb(), ground[0].getRgb()):
-                    self.assertAlmostEqual(actual, .25 * color + .75 * base, delta=1)
-                self.assertEqual(display(2, layer_opacity=0.), ground)
-                if camera == '3d':
-                    self.assertIsNotNone(filtered)
-                    self.assertIs(d.map.cache, filtered)
+                self.assertEqual(full, (colors[2], colors[32]))
+                self.assertEqual(display(2), full)
+                self.assertEqual(display(32), full)
+
+                ground = display(None, 100)
+                blended = display(None, 50, .5)
+                for actual, color, base in zip(blended, full, ground, strict=True):
+                    for pixel, pigment, relief in zip(actual.getRgb(), color.getRgb(), base.getRgb(), strict=True):
+                        self.assertAlmostEqual(pixel, .25 * pigment + .75 * relief, delta=1)
+                for code in (2, 32):
+                    self.assertEqual(display(code, 50, .5), blended)
+                    self.assertEqual(display(code, 100), ground)
+                    self.assertEqual(display(code, layer_opacity=0.), ground)
+
                 self.assertEqual([data.value_at(*d.map._ground_at(point)[:2]) for point in points], [2, 32])
                 self.assertEqual(display(None), full)
 

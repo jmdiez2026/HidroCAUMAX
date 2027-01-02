@@ -15,7 +15,7 @@ from .rational_precipitation_link import LOGO_PATH
 estimate = selected_pd
 
 
-def choose_hidromet(parent, period, previous_state=None):
+def choose_hidromet(parent, period, previous_state=None, *, fill_table=False):
     """Nothing changes until the user applies a valid comparison."""
     if period is None:
         QMessageBox.information(parent, 'HidroMET',
@@ -30,7 +30,7 @@ def choose_hidromet(parent, period, previous_state=None):
         if not path:
             return None
         package, choice = load_package(path), 'gumbel'
-    dialog = HidrometDialog(package, years, choice, parent)
+    dialog = HidrometDialog(package, years, choice, parent, fill_table=fill_table)
     try:
         if dialog.exec() == QDialog.Accepted:
             return dict(package=dialog.package, choice=dialog.choice, period=years, manual=None)

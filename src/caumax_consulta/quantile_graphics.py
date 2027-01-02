@@ -263,6 +263,7 @@ def render(state, known, forward, inverse, width, height, font_family=None,
                       show_cedex_legend=show_cedex_legend)
     rain = state.get('rainfall_series')
     hidden = rain.get('hidden_series', ()) if rain else ()
+    external_queries = state.get('external_queries')
     external = ()
     if rain:
         known = rain['cedex'] if 'cedex' not in hidden else ()
@@ -319,6 +320,9 @@ def render(state, known, forward, inverse, width, height, font_family=None,
             dot = 6 if (period, flow) in external else 4
             painter.drawEllipse(point(period, flow, index), dot, dot)
         if external:
+            if external_queries is not None and len(external) > 1:
+                painter.setPen(QPen(QColor('#B22263'), 2.2, Qt.DashLine))
+                painter.drawPolyline(QPolygonF([point(period, flow, index) for period, flow in external]))
             painter.setBrush(QColor('#B22263'))
             painter.setPen(QPen(QColor('white'), 1.2))
             for period, flow in external:
@@ -339,26 +343,32 @@ def render(state, known, forward, inverse, width, height, font_family=None,
         painter.drawText(QRectF(-rect.height() / 2, -line / 2, rect.height(), line), Qt.AlignCenter,
                          f'{quantity} [{unit}]' if index == 0 else 'T [años] · log')
         painter.restore()
-    # Both rainfall queries refer exclusively to the CEDEX curve.
-    show_queries = 'cedex' not in hidden
 
-    painter.setPen(QPen(QColor('#D46E10'), 2.4))
-    painter.setBrush(Qt.NoBrush if external else QColor('#F29B38'))
-    radius = 8 if external else 6
-    if (forward['flow'] is not None
-            and layout['tmin'] <= state['input_period'] <= layout['tmax']
-            and 0 <= forward['flow'] <= layout['qmax']
-            and show_queries):
-        painter.drawEllipse(point(state['input_period'], forward['flow'], 0), radius, radius)
-    for solution in inverse['solutions']:
-        if (layout['tmin'] <= solution['period'] <= layout['tmax']
-                and 0 <= state['input_flow'] <= layout['qmax']
-                and show_queries):
-            painter.drawEllipse(point(solution['period'], state['input_flow'], 1), radius, radius)
-    for interval in inverse['intervals']:
-        low, high = max(layout['tmin'], interval['min_period']), min(layout['tmax'], interval['max_period'] or layout['tmax'])
-        if show_queries and low <= high and 0 <= state['input_flow'] <= layout['qmax']:
-            painter.drawLine(point(low, state['input_flow'], 1), point(high, state['input_flow'], 1))
+    def draw_queries(estimate, inverse_estimate, mark):
+        period, flow = state['input_period'], estimate['flow']
+        if flow is not None and layout['tmin'] <= period <= layout['tmax'] and 0 <= flow <= layout['qmax']:
+            mark(point(period, flow, 0))
+        flow = state['input_flow']
+        if flow is None or not 0 <= flow <= layout['qmax']:
+            return
+        for solution in inverse_estimate['solutions']:
+            if layout['tmin'] <= solution['period'] <= layout['tmax']:
+                mark(point(solution['period'], flow, 1))
+        for interval in inverse_estimate['intervals']:
+            low = max(layout['tmin'], interval['min_period'])
+            high = min(layout['tmax'], interval['max_period'] or layout['tmax'])
+            if low <= high:
+                painter.drawLine(point(low, flow, 1), point(high, flow, 1))
+
+    if 'cedex' not in hidden:
+        painter.setPen(QPen(QColor('#D46E10'), 2.4))
+        painter.setBrush(Qt.NoBrush if external else QColor('#F29B38'))
+        radius = 8 if external else 6
+        draw_queries(forward, inverse, lambda location: painter.drawEllipse(location, radius, radius))
+    if external_queries is not None and 'external' not in hidden:
+        painter.setPen(QPen(QColor('#B22263'), 2.4))
+        painter.setBrush(Qt.NoBrush)
+        draw_queries(*external_queries, lambda location: _diamond(painter, location, 8))
     _draw_linked_selection(painter, layout, selected, quantity, unit)
     painter.end()
     buffer = QBuffer()
