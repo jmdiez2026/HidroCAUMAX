@@ -695,6 +695,7 @@ class BasinDialog(QDialog):
         self._agroclimate_controller = AgroclimateController(self, free_basin=free_basin)
         climate = self._agroclimate_controller.widget
         self.storm_blocks_widget = None
+        self.scs_calculation_widget = None
         self._storm_export_controller = None
         self._snczi_storm_controller = None
         self._storm_inputs = None
@@ -714,6 +715,13 @@ class BasinDialog(QDialog):
         self.storm_blocks_widget.set_inputs(self._storm_inputs, runoff_context=runoff_context)
         self.storm_blocks_widget.changed.connect(self._storm_controls_changed)
         self._storm_export_controller = StormBlocksExportController(self.storm_blocks_widget, parent=self)
+        storm_section = self.storm_blocks_widget
+        if free_basin:
+            from .scs_calculation_widget import SCSCalculationWidget
+
+            self.scs_calculation_widget = SCSCalculationWidget(self.storm_blocks_widget, body)
+            self.scs_calculation_widget.changed.connect(self._storm_controls_changed)
+            storm_section = self.scs_calculation_widget
         if not is_rational_query(query):
             from .snczi_storm_controller import SNCZIStormController
             self._snczi_storm_controller = SNCZIStormController(self, self._set_snczi_storm_inputs)
@@ -732,13 +740,11 @@ class BasinDialog(QDialog):
             3: (self.basin_hydrology_widget,),
             5: (climate,),
         }
-        if self.storm_blocks_widget is not None:
-            self._analysis_sections += (self.storm_blocks_widget,)
-            self._analysis_sections_by_tab[4] = (self.storm_blocks_widget,)
+        self._analysis_sections += (storm_section,)
+        self._analysis_sections_by_tab[4] = (storm_section,)
         layout.addWidget(self.basin_hydrology_widget)
         layout.addWidget(climate)
-        if self.storm_blocks_widget is not None:
-            layout.addWidget(self.storm_blocks_widget)
+        layout.addWidget(storm_section)
         self.progress = QProgressBar(self)
         self.progress.setRange(0, 0)
         self.progress.setTextVisible(False)
@@ -1354,6 +1360,8 @@ class BasinDialog(QDialog):
             return
         self._storm_input_message = message
         self.storm_blocks_widget.set_inputs(self._storm_inputs, message=self._storm_input_message)
+        if self.scs_calculation_widget is not None:
+            self.scs_calculation_widget.manual.set_runoff_context(None)
 
     def _storm_controls_changed(self):
         if self._disposed or self._smoothing_loading or self.analysis is None:
@@ -5258,7 +5266,7 @@ class BasinDialog(QDialog):
             if (previous_hydrology.get('po_source') == 'external' and cached.get('po_source') == 'external'
                     and (cached.get('p0_result') or {}).get('source_path') != external_path):
                 state = dict(state, basin_hydrology=dict(cached, p0_result=None))
-            self._apply_smoothing_snapshot(state)
+            self._apply_smoothing_snapshot(state, restore_user_rainfall=False)
             if 'po_source' in previous_hydrology:
                 self.basin_hydrology_widget.set_po_source(previous_hydrology['po_source'])
         else:
@@ -5884,8 +5892,11 @@ class BasinDialog(QDialog):
         if erosivity is not None:
             state['erosivity'] = erosivity
         if self.storm_blocks_widget is not None:
+            controls = self.storm_blocks_widget.snapshot()
+            if self.scs_calculation_widget is not None:
+                controls['user_rainfall'] = self.scs_calculation_widget.user_rainfall_snapshot()
             state['storm_blocks'] = dict(version=1,
-                controls=self.storm_blocks_widget.snapshot(),
+                controls=controls,
                 inputs=None if self._storm_input_message else deepcopy(self._storm_inputs))
         clips = self._snapshot_hydrology_clips()
         if clips is not None:
@@ -6340,7 +6351,7 @@ class BasinDialog(QDialog):
         self._start_legacy_area_recovery()
         self.analysis_tabs.setCurrentIndex(0)
 
-    def _apply_smoothing_snapshot(self, state):
+    def _apply_smoothing_snapshot(self, state, *, restore_user_rainfall=True):
         self._boundary_adopt_existing = False
         self._smoothing_loading = True
         self._base_geometry_wkb = bytes(state.get('base_geometry_wkb', self.analysis.geometry_wkb))
@@ -6371,8 +6382,12 @@ class BasinDialog(QDialog):
         self._torrentiality_controller.restore(state.get('torrentiality'))
         self._erosivity_controller.restore(state.get('erosivity'))
         storm = state.get('storm_blocks')
+        controls = dict(storm['controls']) if storm is not None else {}
+        user_rainfall = controls.pop('user_rainfall', None)
+        if restore_user_rainfall and self.scs_calculation_widget is not None:
+            self.scs_calculation_widget.restore_user_rainfall(user_rainfall)
         if self.storm_blocks_widget is not None and storm is not None:
-            self.storm_blocks_widget.restore(storm['controls'])
+            self.storm_blocks_widget.restore(controls)
             # A cached MDT's saved inputs cannot replace fields currently
             # being displayed in the live CAUMAX calculation.
             if is_rational_query(self.query) and not self._storm_native_bound:

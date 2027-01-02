@@ -120,9 +120,8 @@ def pages():
             _heading('Guarda y recupera la lluvia sin calcular el hidrograma'),
             'Con la serie completa, pulsa «Guardar pluviograma». El XLS de una hoja contiene '
             '«Fecha y hora» y «Precipitación (mm)» por intervalo, incluso si ves la curva acumulada.',
-            '«Abrir pluviograma» carga ese XLS en modo manual y sustituye las fechas y cantidades '
-            'de la tabla. Para conservar un borrador con huecos, usa «Guardar» en la barra superior '
-            'y elige un archivo .hidrocuenca.'),
+            '«Abrir pluviograma» carga el XLS con sus fechas. Si abres un CSV de Escorrentía SCS, '
+            'los intervalos parten de la fecha y hora elegidas. Guarda los borradores en un .hidrocuenca.'),
 
         _page('Interpretar el hidrograma',
             'Pulsa «Calcular» para obtener la precipitación, la escorrentía y el caudal punta (Qp). '
@@ -204,8 +203,8 @@ def pages():
                  'los parámetros y los resultados. Incluye la humedad y el P₀ original y ajustado. Admite borradores.'),
                 ('Abrir', 'Recupera el modo de lluvia, la tabla editable y los resultados guardados '
                  'sin recalcular. También abre cuencas anteriores y episodios en ZIP.'),
-                ('Guardar pluviograma y Abrir pluviograma', 'Permiten intercambiar la lluvia sintética '
-                 'o manual en un XLS de dos columnas. Al abrirlo puedes editar la serie.'),
+                ('Guardar pluviograma y Abrir pluviograma', 'Intercambian lluvia sintética o manual en '
+                 'un XLS. También puedes abrir el CSV de Escorrentía SCS y editar sus intervalos.'),
                 ('Exportar XLS', 'Tras calcular, abre «Hidrogramas» y pulsa el botón de la derecha. '
                  'Elige nombre y carpeta para el libro de Excel 97–2003.'),
             ]),

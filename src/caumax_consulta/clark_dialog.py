@@ -486,7 +486,8 @@ class ClarkDialog(QDialog):
         storm_row.addWidget(self.storm_mode,1)
         self.open_rain=QPushButton('Abrir pluviograma')
         self.open_rain.setIcon(QIcon(str(Path(__file__).parent/'assets'/'abrir_pluviograma.svg')))
-        self.open_rain.setToolTip('Recuperar en la tabla las fechas y la lluvia de un pluviograma XLS guardado.')
+        self.open_rain.setToolTip('Abrir un XLS con fechas o un CSV de Escorrentía SCS. '
+                                  'El CSV usa el inicio de lluvia indicado en este diálogo.')
         self.open_rain.clicked.connect(self._open_rain)
         storm_row.addWidget(self.open_rain)
         self.save_rain=QPushButton('Guardar pluviograma')
@@ -1531,11 +1532,21 @@ class ClarkDialog(QDialog):
         if self._disposed or self._task is not None:return
         from .clark_rain_import import read_rain_xls
         from .storage_layout import results_directory
+        from .storm_rain_export import CSV_FILTER, read_storm_pluviogram
         try:folder=results_directory('Hidrogramas')
         except (ValueError,OSError):folder=Path.home()
         filename,_=QFileDialog.getOpenFileName(self,'Abrir pluviograma',str(folder),
-                                                'Pluviograma de Excel 97-2003 (*.xls)')
+            f'Pluviogramas (*.xls *.csv);;Pluviograma de Excel 97-2003 (*.xls);;{CSV_FILTER}')
         if not filename or self._disposed or self._task is not None:return
+        path=Path(filename)
+        relative=path.suffix.lower()=='.csv'
+        start=self._instant() if relative else None
+
+        def work(_):
+            if relative:
+                ends,depths=read_storm_pluviogram(path)
+                return start,ends,depths
+            return read_rain_xls(path)
 
         def done(error,out=None):
             if self._disposed or sip.isdeleted(self) or self._task is not job:return
@@ -1545,7 +1556,7 @@ class ClarkDialog(QDialog):
                 self.status.setText('Apertura del pluviograma cancelada.')
                 return
             if error or out is None:
-                self.status.setText('No se pudo abrir el pluviograma. '+str(error or 'Revise el archivo XLS.'))
+                self.status.setText('No se pudo abrir el pluviograma. '+str(error or 'Revise el archivo seleccionado.'))
                 return
             start,ends,_=out
             try:
@@ -1561,10 +1572,10 @@ class ClarkDialog(QDialog):
                 self.storm_mode.setCurrentIndex(self.storm_mode.findData('manual'))
             self.storm_mode.setToolTip(self.storm_mode.currentText())
             self._storm_mode_changed(imported=out)
-            self.status.setText('Pluviograma abierto · '+Path(filename).name)
+            self.status.setText('Pluviograma abierto · '+path.name)
 
-        job=_Job('HidroCAUMAX · Abrir pluviograma',lambda task:read_rain_xls(filename),done)
-        self._busy(job,'Leyendo el pluviograma XLS…')
+        job=_Job('HidroCAUMAX · Abrir pluviograma',work,done)
+        self._busy(job,'Leyendo el pluviograma…')
 
     def _save_rain(self,*_):
         if self._disposed or self._task is not None:return

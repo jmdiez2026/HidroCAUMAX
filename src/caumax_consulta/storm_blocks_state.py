@@ -1,21 +1,28 @@
 """Portable, finite design-storm inputs and presentation preferences.
 
     Control version 4 stores the interactive runoff/legend preferences and
-    optional antecedent moisture (normal for previously saved sessions).
+    optional antecedent moisture (normal for previously saved sessions) and
+    the editable rainfall intervals in a delineated-basin project.
     Version 3 stores the selected Tc/custom duration without display
     rounding and the optional SCS runoff display. Earlier formats migrate with
     runoff unchecked and the calculation details table expanded by default.
 """
 
 from collections.abc import Mapping
+from datetime import date
 import math
 import re
 
+from .clark_engine import MAX_STEPS as USER_RAINFALL_MAX_INTERVALS
 from .rational_storm_inputs import STORM_INPUT_KEYS
 from .storm_blocks import MAX_BLOCKS, PATTERN_IDS
 
 
 DURATION_TC_L10_85 = 'tc_10_85'
+USER_RAINFALL_MIN_INTERVAL_MINUTES = 1 / 60
+# Clark/ModClark uses local datetimes from 1752-09-14 through 9999-12-31.
+# The receiving episode checks whether its actual start and end fit that span.
+USER_RAINFALL_MAX_DURATION_MINUTES = (date.max - date(1752, 9, 14)).days * 24 * 60
 
 _CONTROL_KEYS_V1 = {'version', 'block_count', 'block_minutes', 'pattern', 'labels',
                     'grid', 'show_accumulated', 'ordinate', 'idf_style', 'block_style'}
@@ -24,6 +31,7 @@ _CONTROL_KEYS_V2 = _CONTROL_KEYS_V1 | {'duration_mode', 'duration_hours', *_TABL
 _CONTROL_KEYS_V3 = _CONTROL_KEYS_V2 | {'show_scs_runoff'}
 _RUNOFF_FLAGS = ('show_runoff_coefficient', 'show_precipitation', 'show_threshold')
 _CONTROL_KEYS_V4 = _CONTROL_KEYS_V3 | set(_RUNOFF_FLAGS)
+_USER_RAINFALL_KEYS = {'mode', 'durations_minutes', 'depths_mm', 'antecedent_moisture'}
 
 
 def _finite_number(value):
@@ -39,7 +47,40 @@ def _positive_number(value):
     return _finite_number(value) and value > 0
 
 
-def normalise_controls(value):
+def normalise_user_rainfall(value):
+    """Validate a rainfall schedule, retaining blank depths as editable cells."""
+    if not isinstance(value, Mapping) or set(value) != _USER_RAINFALL_KEYS:
+        raise ValueError('La configuración del pluviograma del usuario no es válida.')
+    mode, moisture = value['mode'], value['antecedent_moisture']
+    if mode not in ('synthetic', 'manual'):
+        raise ValueError('El modo guardado del pluviograma no es válido.')
+    if moisture not in ('normal', 'dry', 'wet'):
+        raise ValueError('La humedad antecedente del pluviograma no es válida.')
+    durations, depths = value['durations_minutes'], value['depths_mm']
+    if (not isinstance(durations, list) or not isinstance(depths, list)
+            or not 1 <= len(durations) == len(depths) <= USER_RAINFALL_MAX_INTERVALS):
+        raise ValueError('El número de intervalos guardados del pluviograma no es válido.')
+
+    durations_minutes, depths_mm = [], []
+    for row, (duration, depth) in enumerate(zip(durations, depths), start=1):
+        if (not _finite_number(duration)
+                or not USER_RAINFALL_MIN_INTERVAL_MINUTES <= duration <= USER_RAINFALL_MAX_DURATION_MINUTES):
+            raise ValueError(f'La duración del intervalo {row} del pluviograma no es válida.')
+        if depth is not None and (not _finite_number(depth) or depth < 0):
+            raise ValueError(f'La precipitación del intervalo {row} del pluviograma no es válida.')
+        durations_minutes.append(float(duration))
+        depths_mm.append(None if depth is None else float(depth))
+    if math.fsum(durations_minutes) > USER_RAINFALL_MAX_DURATION_MINUTES:
+        raise ValueError('La duración total del pluviograma supera el calendario de ModClark.')
+    try:
+        math.fsum(depth for depth in depths_mm if depth is not None)
+    except OverflowError as error:
+        raise ValueError('La precipitación acumulada del pluviograma no es finita.') from error
+    return dict(mode=mode, durations_minutes=durations_minutes, depths_mm=depths_mm,
+                antecedent_moisture=moisture)
+
+
+def normalise_controls(value, *, allow_user_rainfall=True):
     """Return independent v4 controls, preserving invalid-domain draft data.
 
     The calculation owns the positive, <=24-hour restriction.  Persistence
@@ -53,8 +94,11 @@ def normalise_controls(value):
         raise ValueError('La versión de Aguacero Bloques no es compatible.')
     expected_keys = {1: _CONTROL_KEYS_V1, 2: _CONTROL_KEYS_V2,
                      3: _CONTROL_KEYS_V3, 4: _CONTROL_KEYS_V4}[version]
-    if version == 4 and 'antecedent_moisture' in value:
-        expected_keys = expected_keys | {'antecedent_moisture'}
+    if version == 4:
+        optional_keys = {'antecedent_moisture'}
+        if allow_user_rainfall:
+            optional_keys.add('user_rainfall')
+        expected_keys = expected_keys | (optional_keys & value.keys())
     if set(value) != expected_keys:
         raise ValueError('La configuración de Aguacero Bloques no es válida.')
     count, minutes, pattern = value['block_count'], value['block_minutes'], value['pattern']
@@ -88,6 +132,8 @@ def normalise_controls(value):
     result = dict(version=4, block_count=count, antecedent_moisture=moisture,
                   block_minutes=None if minutes is None else float(minutes), pattern=pattern,
                   duration_mode=mode, duration_hours=None if hours is None else float(hours))
+    if 'user_rainfall' in value:
+        result['user_rainfall'] = normalise_user_rainfall(value['user_rainfall'])
     for key in ('labels', 'grid', 'show_accumulated'):
         if type(value[key]) is not bool:
             raise ValueError('Una casilla de Aguacero Bloques no es válida.')
@@ -126,7 +172,7 @@ def normalise_controls(value):
     return result
 
 
-def normalise_storm_state(value):
+def normalise_storm_state(value, *, allow_user_rainfall=True):
     if not isinstance(value, Mapping) or set(value) != {'version', 'controls', 'inputs'}:
         raise ValueError('El estado de Aguacero Bloques no es válido.')
     if type(value['version']) is not int or value['version'] != 1:
@@ -155,4 +201,5 @@ def normalise_storm_state(value):
             # a replacement from the rainfall analysis or a climate source.
             checked[key] = None if number is None else float(number)
         inputs = checked
-    return dict(version=1, controls=normalise_controls(value['controls']), inputs=inputs)
+    controls = normalise_controls(value['controls'], allow_user_rainfall=allow_user_rainfall)
+    return dict(version=1, controls=controls, inputs=inputs)

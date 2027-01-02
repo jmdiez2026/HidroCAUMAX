@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.410** incorpora el pluviograma definido por el usuario a **Escorrentía SCS**. Admite duraciones por intervalo, pegado de lluvia incremental y escorrentía según la humedad antecedente. El pluviograma sintético y el definido por el usuario se pueden guardar en CSV y abrir en **ModClark**.
+
 - La revisión **1.0.409** acorta a **Umbral Po** y **Coeficiente Ci** las entradas de la leyenda del pluviograma de **Escorrentía SCS**.
 
 - La revisión **1.0.408** lee los pares T–Pd guardados en proyectos **.json** de **Ajuste F.D. Extremos** de HidroMET. En **Cuenca delineado**, las acciones Ccc comparten fila y **Agroclimático** reúne sus controles en una fila y retira la columna **N.º de celdas**. **Escorrentía SCS** ofrece **Tc [L10-85]** como duración, sitúa el patrón temporal junto a los controles de duración y aplica el P₀ básico activo.

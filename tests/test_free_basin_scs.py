@@ -7,7 +7,7 @@ from unittest.mock import patch
 from qgis.PyQt.QtCore import QPoint, Qt
 from qgis.PyQt.QtGui import QFont
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QStyle, QStyleOptionComboBox
+from qgis.PyQt.QtWidgets import QFileDialog, QStyle, QStyleOptionComboBox
 from qgis.core import QgsApplication
 
 import test_free_basin_chain as outlets
@@ -16,6 +16,7 @@ from caumax_consulta import free_basin_products
 from caumax_consulta.basin_hydrology import basin_fingerprint
 from caumax_consulta.runoff_comparison import scs_runoff_depth
 from caumax_consulta.storm_blocks_state import DURATION_TC_L10_85, normalise_storm_state
+from caumax_consulta.storm_rain_export import read_storm_pluviogram
 
 
 class FreeBasinSCSTests(unittest.TestCase):
@@ -60,6 +61,62 @@ class FreeBasinSCSTests(unittest.TestCase):
                             input_period=25., p0_result=None,
                             po_miteco_result=result(value, area=self.area))
         self.hydrology.restore(state)
+
+    def test_save_button_transfers_both_modes_and_manual_uses_active_basic_po(self):
+        self.dialog.analysis_tabs.setCurrentIndex(4)
+        calculation = self.dialog.scs_calculation_widget
+        self.assertEqual(calculation.mode_combo.currentData(), 'synthetic')
+        self.assertTrue(self.storm.isVisible())
+        self.assertTrue(calculation.manual.isHidden())
+        self.assertTrue(calculation.save_button.isEnabled())
+        synthetic = self.case.directory / 'sintetico.csv'
+        with patch.object(QFileDialog, 'getSaveFileName', return_value=(str(synthetic), '')):
+            calculation.save_button.click()
+        ends, depths = read_storm_pluviogram(synthetic)
+        self.assertEqual(ends, tuple(row.end_minutes * 60 for row in self.storm.result.blocks))
+        self.assertEqual(depths, tuple(row.depth_mm for row in self.storm.result.blocks))
+
+        draft = dict(mode='manual', durations_minutes=[4., 7., 1.5], depths_mm=[2., None, 18.5],
+                     antecedent_moisture='wet')
+        calculation.restore_user_rainfall(draft)
+        self.assertTrue(self.storm.isHidden())
+        self.assertTrue(calculation.manual.isVisible())
+        self.assertFalse(calculation.save_button.isEnabled())
+
+        calculation.restore_user_rainfall(dict(draft, depths_mm=[2., 0., 18.5]))
+        self.assertTrue(calculation.save_button.isEnabled())
+        with patch.object(self.dialog._torrentiality_controller, 'rational_input', return_value=None):
+            self.dialog._refresh_snczi_storm_inputs()
+            self.assertIsNone(self.storm.result)
+            self.assertAlmostEqual(calculation.manual.runoff_snapshot().threshold_mm, 4.56789 * .4417)
+        manual = self.case.directory / 'medido.csv'
+        with patch.object(QFileDialog, 'getSaveFileName', return_value=(str(manual), '')):
+            calculation.save_button.click()
+        ends, depths = read_storm_pluviogram(manual)
+        self.assertEqual(ends, (240., 660., 750.))
+        self.assertEqual(depths, (2., 0., 18.5))
+        self.restore_po(None)
+        self.assertIsNone(calculation.manual.runoff_snapshot())
+        self.assertTrue(calculation.save_button.isEnabled())
+        calculation.mode_combo.setCurrentIndex(calculation.mode_combo.findData('synthetic'))
+        self.assertTrue(self.storm.isVisible())
+        calculation.mode_combo.setCurrentIndex(calculation.mode_combo.findData('manual'))
+        self.assertEqual(calculation.rainfall(), ((4., 11., 12.5), (2., 0., 18.5)))
+
+    def test_project_restores_manual_draft_and_mode(self):
+        draft = dict(mode='manual', durations_minutes=[8., 7., 4.], depths_mm=[0., None, 16.25],
+                     antecedent_moisture='dry')
+        self.dialog.scs_calculation_widget.restore_user_rainfall(draft)
+        path = self.dialog.save_project(self.case.directory / 'pluviograma.hidrocuenca')
+        self.plugin._close_dialogs()
+        self.case.project.removeMapLayers(list(set(self.case.project.mapLayers()) - self.held))
+        with patch('caumax_consulta.portable_project.results_directory', return_value=self.case.directory):
+            project = outlets.unpack_project(path)
+        dialog = outlets.open_native_session(self.plugin, project.saved, project=project)
+        self.case._wait(dialog)
+        calculation = dialog.scs_calculation_widget
+        self.assertEqual(calculation.user_rainfall_snapshot(), draft)
+        self.assertFalse(calculation.save_button.isEnabled())
 
     def test_selected_basic_po_drives_SCS_without_a_rational_coefficient(self):
         w = self.storm

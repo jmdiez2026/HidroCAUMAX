@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.409'
+REVISION = '1.0.410'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -220,12 +220,12 @@ CHAPTERS = [
    ('SNCZI', 'A y Tc proceden de Morfometría. Pd corresponde al T consultado en Caudales Máximos. Se aplica KA y se utiliza la torrencialidad media de la cuenca.'),
  ]),
  ('Escorrentía SCS y humedad antecedente', [
-   ('Qué umbral utilizar', 'En cierre libre, abre <b>Escorrentía SCS</b> después de Agroclimático. El cálculo usa directamente el <b>P₀ básico</b>. Bajo <b>IDF genérica 5.2-IC</b> aparecen el T consultado y el factor I1/Id de <b>Lluvias Máximas</b>. En IC-5.2, abre <b>Aguacero Bloques</b> y elige la humedad antecedente junto a <b>Patrón temporal</b>.'),
+   ('Elige el pluviograma de cálculo', 'En <b>Escorrentía SCS</b>, el modo <b>Sintético</b> usa la IDF y el P₀ básico. En <b>Definido por Usuario</b>, indica el número de intervalos y <b>Δt común</b>. Puedes editar la duración en cada fila. Pega en <b>P (mm)</b> la lluvia incremental y escribe 0 en los intervalos secos.'),
+   ('Qué umbral utilizar', 'En el modo definido por el usuario, elige la <b>Humedad antecedente</b> y compara el P₀ básico con el de cálculo. En IC-5.2, abre <b>Aguacero Bloques</b> y elige la humedad junto a <b>Patrón temporal</b>.'),
    ('Umbral SCS según la humedad', None),
    ('Cómo se calcula la escorrentía acumulada', 'Llama <b>H</b> al umbral de la tabla y <b>P</b> a la lluvia acumulada hasta el final de cada intervalo, en mm. Cuando P ≤ H, la escorrentía acumulada es cero. Si P supera el umbral, aplica la expresión<br/><b>E = (P − H)² / (P + 4 × H)</b>.'),
    ('Qué representa cada columna', '<b>ΣP</b> suma la lluvia hasta el intervalo actual. <b>ΣEi</b> recoge la escorrentía acumulada E. La diferencia entre dos acumulados consecutivos da la escorrentía <b>Ei</b> del bloque. Para Pi positiva, el coeficiente <b>Ci = Ei / Pi</b> expresa qué fracción de la lluvia del intervalo se convierte en escorrentía.'),
-   ('Cómo leer el recuadro azul', 'El inicio corresponde al comienzo del primer intervalo con escorrentía positiva. El coeficiente global se obtiene dividiendo la escorrentía total entre la precipitación total. La cifra con tres decimales y el porcentaje con dos se redondean por separado desde el resultado completo.'),
-   ('El umbral del Método Racional', 'En el cálculo de Q se sigue usando <b>P₀′ = P₀ × βm × FT</b>, salvo edición del usuario. Mantén el P₀ básico en su casilla para que los factores regional y de periodo se apliquen una sola vez.'),
+   ('Leer el resumen', 'El inicio corresponde al comienzo del primer intervalo con escorrentía positiva. El coeficiente del aguacero es la escorrentía total dividida por la precipitación total. En el Método Racional, el cálculo de Q utiliza <b>P₀′ = P₀ × βm × FT</b>, salvo edición del usuario.'),
  ], [
    ('Normal Po-II', 'H = P₀ básico. Es la opción inicial.'),
    ('Suelo seco Po -I', 'H = 2,4191 × P₀ básico. Se necesita más lluvia para iniciar la escorrentía.'),
@@ -939,7 +939,7 @@ ADDITIONS.append(('Un proyecto desde la divisoria hasta el hidrograma', [
     para('En el formulario del Método racional, <b>Guardar</b> guarda el proyecto de origen. <b>Análisis Cuenca</b> cierra el formulario modal y te devuelve a la misma divisoria. En <b>Consulta de máximos</b>, los caudales del SNCZI corresponden a la celda del punto elegido. Se guardan aparte del caudal calculado. Puedes volver a consultar las capas.'),
     para('Satélite y simulación', 'h2'),
     para('Desde <b>Satélite</b>, aplica el P₀ supervisado al análisis que coincide en cierre, MDT y contorno. Abrir únicamente el archivo de cuenca en Satélite permite consultar la cuenca. Para modificarla, abre también su análisis. Guarda las imágenes y la revisión en el proyecto de satélite.'),
-    para('Desde <b>Escorrentía SCS</b>, elige la duración, el número de bloques o el intervalo Δt, y el patrón temporal. El cálculo usa I1/Id de <b>Lluvias Máximas</b> y el P₀ básico activo. En <b>Hidrograma</b>, revisa el P₀ y guarda el episodio en el mismo <b>.hidrocuenca</b>. Al reabrir el proyecto puedes recuperar la simulación.'),
+    para('Desde <b>Escorrentía SCS</b>, pulsa <b>Guardar pluviograma</b> en cualquiera de los dos modos. En <b>Hidrograma ModClark</b>, fija la fecha y hora de inicio y selecciona el CSV con <b>Abrir pluviograma</b>. Revisa el P₀ y guarda el episodio en el mismo <b>.hidrocuenca</b> para recuperar la simulación.'),
     para('Con <b>Guardar divisoria</b> puedes exportar el contorno, el punto indicado y el cierre. Si se puede verificar la malla, se incluyen la fila y la columna del MDT.'),
 ]))
 TITLE_NAMES = ['Portada', 'Índice'] + [name for name, _, *rest in CHAPTERS + ADDITIONS]

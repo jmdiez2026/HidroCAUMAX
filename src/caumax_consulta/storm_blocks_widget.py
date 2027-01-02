@@ -565,11 +565,13 @@ class StormBlocksPlot(_StormPlot):
     def _show_runoff_bars(self):
         return self.runoff is not None and self.show_scs_runoff
 
-    def _runoff_bar_value(self, depth_mm):
+    def _runoff_bar_value(self, depth_mm, row=None):
         # Use the same exact interval as the rain bars. The table and
         # cumulative curves always retain the original depths in mm.
         if self.ordinate == 'intensity':
-            return depth_mm / (self.result.config.block_minutes / 60.)
+            minutes = (self.result.config.block_minutes if row is None else
+                       row.end_minutes - row.start_minutes)
+            return depth_mm / (minutes / 60.)
         return depth_mm
 
     def _show_coefficients(self):
@@ -649,7 +651,8 @@ class StormBlocksPlot(_StormPlot):
             totals.append(rows[-1].cumulative_mm)
             left_title = 'Intensidad (mm/h)' if intensity else 'Precipitación por bloque (mm)'
         if self._show_runoff_bars():
-            peaks.append(self._runoff_bar_value(max(self.runoff.incremental_mm)))
+            peaks.append(max(self._runoff_bar_value(depth, row)
+                             for depth, row in zip(self.runoff.incremental_mm, rows)))
             totals.append(self.runoff.total_mm)
             if intensity:
                 left_title = ('Intensidad (mm/h)' if self.show_precipitation
@@ -736,7 +739,7 @@ class StormBlocksPlot(_StormPlot):
                 painter.setBrush(QColor(self.style['color']))
                 painter.setPen(QPen(QColor(self.style['color']).darker(120), .7))
                 painter.drawRect(bar)
-            e = self._runoff_bar_value(self.runoff.incremental_mm[index]) if show_runoff else 0.
+            e = self._runoff_bar_value(self.runoff.incremental_mm[index], row) if show_runoff else 0.
             runoff_bar = None
             if e > 0:
                 runoff_height = e / maximum * rect.height()
@@ -875,7 +878,7 @@ class StormBlocksPlot(_StormPlot):
                         f"∑Ei = {_number(self.runoff.cumulative_mm[index])} mm; "
                         f"Ci = {_number(self.runoff.interval_coefficients[index])}")
             if self.ordinate == 'intensity' and self._show_runoff_bars():
-                rate = self._runoff_bar_value(self.runoff.incremental_mm[index])
+                rate = self._runoff_bar_value(self.runoff.incremental_mm[index], row)
                 details += f"\nIntensidad de escorrentía = {_number(rate)} mm/h"
             if index == self.runoff.onset_index:
                 details += f"\nPo = {_number(self.runoff.threshold_mm)} mm · Inicio de escorrentía"

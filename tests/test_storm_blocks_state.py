@@ -6,7 +6,11 @@ import math
 import unittest
 
 from caumax_consulta.storm_blocks import calculate_storm, resolve_duration_config
-from caumax_consulta.storm_blocks_state import normalise_controls, normalise_storm_state
+from caumax_consulta.storm_blocks_state import (
+    USER_RAINFALL_MAX_DURATION_MINUTES, USER_RAINFALL_MAX_INTERVALS,
+    USER_RAINFALL_MIN_INTERVAL_MINUTES, normalise_controls, normalise_storm_state,
+    normalise_user_rainfall,
+)
 
 
 def legacy_controls(**changes):
@@ -114,6 +118,50 @@ class StormBlocksStateTests(unittest.TestCase):
         for invalid in (None, True, 1, 'humid', ['dry'], {}):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, 'humedad antecedente'):
                 normalise_controls(dict(controls, antecedent_moisture=invalid))
+
+    def test_user_rainfall_round_trip_preserves_irregular_durations_and_blank_drafts(self):
+        controls = normalise_controls(legacy_controls())
+        self.assertNotIn('user_rainfall', controls)
+        for mode in ('synthetic', 'manual'):
+            with self.subTest(mode=mode):
+                rainfall = dict(mode=mode, durations_minutes=[4.123456789, 3.5, 1440.25],
+                                depths_mm=[0., None, 12.987654321], antecedent_moisture='wet')
+                state = dict(version=1, controls=dict(controls, user_rainfall=rainfall), inputs=None)
+                checked = normalise_storm_state(json.loads(json.dumps(state, allow_nan=False)))
+                self.assertEqual(checked, state)
+                self.assertEqual(checked['controls']['antecedent_moisture'], 'normal')
+                checked['controls']['user_rainfall']['depths_mm'][1] = 4.
+                self.assertIsNone(rainfall['depths_mm'][1])
+                with self.assertRaises(ValueError):
+                    normalise_storm_state(state, allow_user_rainfall=False)
+                with self.assertRaises(ValueError):
+                    normalise_controls(state['controls'], allow_user_rainfall=False)
+
+    def test_user_rainfall_bounds_and_schema_are_checked_without_rounding_or_clipping(self):
+        minimum = USER_RAINFALL_MIN_INTERVAL_MINUTES
+        maximum_duration = USER_RAINFALL_MAX_DURATION_MINUTES
+        maximum_count = USER_RAINFALL_MAX_INTERVALS
+        value = dict(mode='manual', durations_minutes=[minimum, 5.], depths_mm=[None, 0],
+                     antecedent_moisture='dry')
+        self.assertEqual(normalise_user_rainfall(value), value)
+        self.assertEqual(normalise_user_rainfall(dict(value, durations_minutes=[minimum] * maximum_count,
+                                                     depths_mm=[None] * maximum_count))['depths_mm'],
+                         [None] * maximum_count)
+        for changes in (
+                {'mode': 'custom'}, {'antecedent_moisture': 'humid'}, {'interval_minutes': 5},
+                {'durations_minutes': [], 'depths_mm': []}, {'depths_mm': [0]},
+                {'durations_minutes': [minimum] * (maximum_count + 1), 'depths_mm': [0] * (maximum_count + 1)},
+                {'durations_minutes': [maximum_duration, 1]}, {'durations_minutes': [maximum_duration * 2, 1]},
+                {'durations_minutes': [minimum / 2, 1]}, {'durations_minutes': [math.inf, 1]},
+                {'durations_minutes': [math.nan, 1]}, {'durations_minutes': [True, 1]},
+                {'durations_minutes': [str(minimum), 1]}, {'depths_mm': [None, -1.]},
+                {'depths_mm': [None, False]}, {'depths_mm': [None, math.nan]},
+                {'depths_mm': [None, math.inf]}, {'depths_mm': [1e308, 1e308]},
+                {'depths_mm': (None, 1)}, {'depths_mm': [None, 10 ** 400]}):
+            with self.assertRaises(ValueError):
+                normalise_user_rainfall(dict(value, **changes))
+        with self.assertRaises(ValueError):
+            normalise_controls(legacy_controls(user_rainfall=value))
 
     def test_pending_durations_and_missing_inputs_remain_pending(self):
         config = normalise_controls(legacy_controls())

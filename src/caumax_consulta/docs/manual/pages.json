@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.409",
+  "revision": "1.0.410",
   "titles": [
     "Portada",
     "Índice",
@@ -2194,9 +2194,9 @@
       }
     ]
   ],
-  "pdf_sha256": "440093cd65ec5d6ceb4e2efbea9e072dd7a4034ac0315aae32ee2c018ec045f7",
+  "pdf_sha256": "f401f5e77d9e1b87c9b87f9ae58dff5ce629279451cbaa82d9d0be325f5245dc",
   "sources_sha256": {
-    "scripts/build_manual.py": "76c014d3000f89ca19cb70a2845f2f9efa846cf3a0c49731fcbf2c1700be175d",
+    "scripts/build_manual.py": "bae38b452f9df8a62981f30e36c7fc845fc8afb9f3b580fb71fb12cede740c70",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",
@@ -2255,7 +2255,7 @@
   },
   "chapter_sources_sha256": {
     "scripts/manual_changes.py": "f2a8cb542cdc2d2a09735f6b9489ff8524d5cfe2ff6e7856e29deffb2b619116",
-    "scripts/manual_clark.py": "40c0459b4977e63dc63102edac83e5810fc5a9917742802789193fcd3dba0ab7",
+    "scripts/manual_clark.py": "c7674c936f6f31e788d886eb393b3e583fefdc8c7791e15ae143bab3fd445419",
     "scripts/manual_siose.py": "2da4863fe6e8c9d7db501356872812772b90736a7a84f2202cc2e025b23229bf",
     "scripts/siose_rows.py": "84104fed38b7fa47d0968080ba9ac5ec244e8302f51225a0842391dde4480aae",
     "scripts/manual_assets/siose.json": "573621a9b474b7c1494f78a21166b1fad9caf44b5297c88c5a856743cb95e62a"

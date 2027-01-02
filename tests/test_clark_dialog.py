@@ -100,6 +100,40 @@ class ClarkDialogTests(unittest.TestCase):
             dialog.storm_mode.setCurrentIndex(dialog.storm_mode.findData('synthetic'))
             self.assertEqual(dialog.storm_data(),original)
 
+    def test_open_scs_pluviogram_keeps_event_start_and_exact_intervals(self):
+        from datetime import datetime
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from qgis.PyQt.QtCore import QDate
+        from qgis.PyQt.QtWidgets import QFileDialog
+        from caumax_consulta.storm_rain_export import save_for_modclark
+
+        dialog,_=self._dialog_with_storm()
+        dialog.start.setDate(QDate(2026,12,31))
+        dialog.start_time.setCurrentIndex(23*60+54)
+        dialog.moisture.setCurrentIndex(2)
+        minutes=(0.5, 6.9374594175, 12.5)
+        depths=(0., 10.1234567890123, 5.)
+        with TemporaryDirectory() as folder:
+            filename=Path(folder)/'Lluvia SCS'
+            with patch.object(QFileDialog,'getSaveFileName',return_value=(str(filename),'')):
+                destination=save_for_modclark(dialog,minutes,depths)
+            self.assertEqual(destination, filename.with_suffix('.csv'))
+            with patch.object(QFileDialog,'getOpenFileName',return_value=(str(destination),'')) as choose:
+                dialog.open_rain.click()
+            self.assertIn('*.xls *.csv',choose.call_args.args[3])
+            deadline=time.monotonic()+10
+            while dialog._task is not None and time.monotonic()<deadline:
+                QTest.qWait(20)
+            self.assertIsNone(dialog._task)
+        self.assertEqual(dialog._instant(),datetime(2026,12,31,23,54))
+        self.assertEqual(dialog.storm_mode.currentData(),'manual')
+        self.assertEqual(dialog.storm_data()[:2],(tuple(minute*60 for minute in minutes),depths))
+        self.assertEqual(dialog.moisture.currentIndex(),2)
+        self.assertEqual(dialog._instant(True),datetime(2027,1,1,0,7))
+        self.assertIn('Pluviograma abierto',dialog.status.text())
+
     def test_save_rain_before_calculating_both_modes(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

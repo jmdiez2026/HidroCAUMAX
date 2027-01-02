@@ -1838,7 +1838,8 @@ def _decode_single(document):
         state['hidromet'] = _hidromet(state['hidromet'])
     if 'storm_blocks' in state:
         from .storm_blocks_state import normalise_storm_state
-        state['storm_blocks'] = normalise_storm_state(state['storm_blocks'])
+        state['storm_blocks'] = normalise_storm_state(
+            state['storm_blocks'], allow_user_rainfall=free)
     if 'hydrology_clips' in state:
         state['hydrology_clips'] = _hydrology_clips(
             state['hydrology_clips'], analysis, state.get('basin_hydrology'))

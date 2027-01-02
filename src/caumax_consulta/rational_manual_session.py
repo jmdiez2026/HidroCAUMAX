@@ -63,7 +63,7 @@ def validate_manual_session(document):
             raise ValueError('El valor introducido en el formulario no es válido.')
         checked(key, value)
     if document['storm_controls'] is not None:
-        document['storm_controls'] = normalise_controls(document['storm_controls'])
+        document['storm_controls'] = normalise_controls(document['storm_controls'], allow_user_rainfall=False)
     edits = document['series_edits']
     if not isinstance(edits, list) or len(edits) > 2 * len(PERIODS):
         raise ValueError('La serie de lluvia de la aplicación manual no es válida.')

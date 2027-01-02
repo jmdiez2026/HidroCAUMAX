@@ -184,7 +184,11 @@ class SNCZIStormController(QObject):
             context = {}
             if is_free_basin_query(dialog.query):
                 message = message.replace('cuenca SNCZI', 'cuenca')
-                context['runoff_context'] = free_basin_runoff_context(dialog) if not message else None
+                runoff_context = free_basin_runoff_context(dialog)
+                calculation = getattr(dialog, 'scs_calculation_widget', None)
+                if calculation is not None:
+                    calculation.manual.set_runoff_context(runoff_context)
+                context['runoff_context'] = runoff_context if not message else None
                 identity = (identity, dialog.basin_hydrology_widget.selected_po_source())
             state = (inputs, message, identity, context)
             # A separate lifecycle guard may have invalidated the widget since
