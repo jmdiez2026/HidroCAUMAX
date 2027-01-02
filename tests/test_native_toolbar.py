@@ -156,24 +156,29 @@ class ToolbarTests(unittest.TestCase):
     def test_toolbar_includes_native_shortcuts_and_locality_is_last(self):
         p = self.plugin
         self.assertEqual(p._toolbar.objectName(), 'HidroCAUMAXToolbar')
-        expected = [p.action, p.clark_action, p.satellite_action,
-                    p.open_action, p.layers_action, p.clear_layers_action, p.update_action, p.help_action]
+        expected = [p.action, p.open_action, p.satellite_action, p.clark_action,
+                    p.layers_action, p.clear_layers_action, p.update_action, p.help_action]
         self.assertEqual(p._toolbar.toolButtonStyle(), Qt.ToolButtonTextBesideIcon)
-        self.assertEqual([a.iconText() for a in expected], ['HidroCAUMAX v.1.0', 'Hidrograma ModClark',
-                         'Satélite', 'Abrir', 'Capas', 'Limpiar', 'Actualizar', 'Ayuda'])
+        self.assertEqual([a.iconText() for a in expected], ['HidroCAUMAX v.1.0', 'Abrir', 'Satélite',
+                         'Hidrograma ModClark', 'Capas', 'Limpiar', 'Actualizar', 'Ayuda'])
         self.assertNotIn(p.hydraulics_action, p._toolbar.actions())
         self.iface.addPluginToMenu.assert_any_call(p.MENU, p.hydraulics_action)
         self.assertNotIn(p.reference_action, p._toolbar.actions())
         self.assertEqual(p.layers_action.icon().cacheKey(), p.reference_action.icon().cacheKey())
-        self.assertEqual(p._toolbar.actions(), expected[:1] + [p.free_basin_action, p.max_flow_action, p.rational_menu_action] + expected[1:] + [p._locality_action])
-        self.assertEqual(p.free_basin_action.iconText(), 'Cuenca delineado')
+        self.assertEqual(p._toolbar.actions(), [
+            p.action, p.open_action, p.free_basin_action, p.satellite_action, p.max_flow_action,
+            p.rational_menu_action, p.clark_action, p.layers_action, p.clear_layers_action,
+            p.update_action, p.help_action, p._locality_action,
+        ])
+        self.assertEqual(p.free_basin_action.text(), 'Delineado Cuenca')
         self.assertFalse(p.free_basin_action.icon().isNull())
         self.iface.addPluginToMenu.assert_any_call(p.MENU, p.free_basin_action)
         watershed = p._toolbar.widgetForAction(p.free_basin_action)
         self.assertIs(watershed.defaultAction(), p.free_basin_action)
+        self.assertEqual(watershed.text(), 'Delineado Cuenca')
         self.assertIsNone(watershed.menu())
         for action, caption in (
-                (p.max_flow_action, 'Cuenca > 50 km²'),
+                (p.max_flow_action, 'Qci-n · SNCZI'),
                 (p.rational_menu_action, 'Qp · Método Racional')):
             self.assertEqual(action.text(), caption)
             self.assertEqual(p._toolbar.widgetForAction(action).text(), caption)

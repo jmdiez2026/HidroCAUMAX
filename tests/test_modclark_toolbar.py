@@ -23,17 +23,15 @@ class HydrographToolbarTests(unittest.TestCase):
         NativeCaumaxPlugin._create_toolbar(plugin)
         self.plugin = plugin
 
-    def test_modclark_immediately_before_satellite(self):
+    def test_modclark_follows_the_maximum_and_rational_shortcuts(self):
         plugin = self.plugin
         toolbar = plugin._toolbar
         actions = toolbar.actions()
-        i = actions.index(plugin.satellite_action)
-        self.assertEqual(actions[i-3:i], [plugin.max_flow_action, plugin.rational_menu_action,
-                                          plugin.clark_action])
+        self.assertEqual(actions[:6], [plugin.action, plugin.open_action, plugin.satellite_action,
+                                       plugin.max_flow_action, plugin.rational_menu_action, plugin.clark_action])
         button = toolbar.widgetForAction(plugin.clark_action)
         self.assertEqual(button.text(), 'Hidrograma ModClark')
         self.assertFalse(button.icon().isNull())
-        self.assertIs(actions[i + 1], plugin.open_action)
         self.assertNotIn(plugin.hydraulics_action, actions)
 
     def test_toolbar_keeps_manual_draft_and_result_until_explicit_refresh(self):

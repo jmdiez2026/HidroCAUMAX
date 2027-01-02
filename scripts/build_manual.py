@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.410'
+REVISION = '1.0.411'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -79,11 +79,11 @@ CHAPTERS = [
  ]),
  ('Primeros pasos en QGIS', [
    ('Coordenadas y encuadre', 'QGIS conserva el encuadre y el SRC al pulsar una tabla, un gráfico o un resultado. Los cierres se transforman al SRC de cálculo, normalmente <b>EPSG:25830</b>. Para mover el mapa, usa la mano, el zoom, <b>Vista inicial</b> o <b>Buscar localidad</b>.'),
-   ('Delimitar desde el terreno', 'Pulsa <b>Cuenca delineado</b> en la barra. Se abre en la esquina superior derecha de QGIS. Localiza en el mapa principal de QGIS el sector de estudio. En el <b>Paso 2</b>, pulsa <b>Con el ratón</b> para marcar la salida. <b>Esc</b> recupera la mano. Al terminar, el selector se oculta y <b>Análisis de cuenca</b> ocupa su posición con el mismo ancho. Se extiende hasta el límite del área útil, por encima de la barra de tareas.'),
+   ('Delimitar desde el terreno', 'Pulsa <b>Delineado Cuenca</b> en la barra para abrir el selector a la derecha. Localiza en el mapa el sector de estudio. En el <b>Paso 2</b>, pulsa <b>Con el ratón</b> para marcar la salida. <b>Esc</b> recupera la mano. Al terminar, <b>Análisis de cuenca</b> ocupa la posición del selector con el mismo ancho y se extiende hasta el límite del área útil.'),
    ('Analizar una consulta de caudales máximos', 'Carga la cartografía de CAUMAX. Abre <b>Consulta de capas de caudales máximos</b>, elige un período y sitúa el punto mediante sus coordenadas o sobre el mapa. Pulsa <b>Consultar</b> y abre <b>SNZI-Análisis Cuenca</b>. Allí puedes revisar el cierre, delinear y obtener los productos de cuenca.'),
    ('Analizar una aplicación IC-5.2', 'Abre <b>Qp · Método Racional → Método racional</b> y elige el periodo. Fuera de la red negra, marca <b>Cuenca pequeña · MDT25</b> (pág. 9). Pulsa <b>Seleccionar en mapa</b> y señala el cierre. El programa calcula las variables intermedias, aplica el corrector regional medio de P₀ y obtiene el caudal punta. Comprueba la divisoria en <b>IC-5.2 Análisis Cuenca</b>.'),
    ('Trabajar con las ventanas y el mapa', 'Las consultas de Máximos y Método racional se abren a la derecha de QGIS, a la altura del borde superior del mapa. La ventana de <b>Análisis Cuenca</b> se sitúa justo debajo del título de la consulta. Puedes moverla y cambiar su tamaño. Si minimizas una ventana, usa la chincheta para fijar su barra y haz doble clic en el título para restaurarla.'),
-   ('Entregar o retomar un trabajo', 'Guarda el proyecto de análisis para conservar el estado y los resultados. Exporta las capas, los libros de Excel, el vídeo D8 o el informe que necesites. Usa <b>Abrir</b> de la barra para recuperar una sesión de CAUMAX desde su archivo.'),
+   ('Entregar o retomar un trabajo', 'Guarda el proyecto de análisis para conservar el estado y los resultados. Exporta las capas, los libros de Excel, el vídeo D8 o el informe que necesites. Usa <b>Abrir</b>, a la derecha de <b>HidroCAUMAX v.1.0</b>, para recuperar un proyecto.'),
  ]),
  ('Instalación y barra de herramientas', [
    ('1. Prepara el perfil', 'En QGIS 3.34 a 3.99 instala y activa <b>CAUMAX 3.0</b> e <b>HidroCAUMAX</b> en el mismo perfil. Si ya tienes CAUMAX, conserva tu copia.'),
@@ -92,12 +92,12 @@ CHAPTERS = [
    ('Barra principal', 'Para un tramo fluvial abre <b>Complementos → HidroCAUMAX → 13. Hidráulica…</b>.'),
    ('Acciones de la barra', None),
  ], [
-   ('Cuenca delineado', 'Marca el cierre en QGIS. En Módulos HidroCAUMAX, Hidráulica aparece abajo.'),
-   ('Cuenca > 50 km²', 'Abre el mapa de caudales máximos.'),
+   ('Abrir', 'Limpia el mapa sin borrar archivos. Ofrece ejemplos y «Abrir otro archivo…».'),
+   ('Delineado Cuenca', 'Marca el cierre en QGIS. En Módulos HidroCAUMAX, Hidráulica aparece abajo.'),
+   ('Satélite', 'Usa «Indicar con ratón (500x500m)» o «Abrir proyecto» sin abrir Análisis Cuenca.'),
+   ('Qci-n · SNCZI', 'Abre la consulta de caudales máximos.'),
    ('Qp · Método Racional', 'Hasta 50 km², el menú destaca Usar cuenca delineada en verde claro. El cálculo de CAUMAX exige menos de 50 km².'),
    ('Hidrograma ModClark', 'Abre una cuenca, elige lluvia sintética o manual y guarda el episodio de Clark, ModClark o ambos en el mismo archivo .hidrocuenca.'),
-   ('Satélite', 'Usa «Indicar con ratón (500x500m)» o «Abrir proyecto» sin abrir Análisis Cuenca.'),
-   ('Abrir', 'Limpia el mapa sin borrar archivos. Ofrece ejemplos y «Abrir otro archivo…».'),
    ('Limpiar','Conserva los dos grupos de inicio y el fondo activo, sea Google Terrain o el relieve del IGN. Pide confirmación para retirar las demás capas y borrar sus archivos locales.'),
    ('Actualizar','Comprueba si hay una versión compatible y permite instalarla.'),
    ('Ayuda','Abre el manual sin conexión o consulta Acerca de HidroCAUMAX.'),
@@ -429,7 +429,7 @@ CHAPTERS = [
    ('Elige el proyecto', 'Pulsa <b>Abrir</b> en la barra o en <b>Análisis de cuenca</b> de cierre libre. En <b>Ejemplos</b> están <b>Basturs</b>, <b>Arroyo Berrocal</b> y <b>Arroyo Villalobón</b>. Despliega sus valores de cálculo o recupera un <b>.hidrocuenca</b> o <b>.json</b> con <b>Abrir otro archivo…</b>.'),
    ('Cómo recuperar un cálculo manual', 'Selecciona la aplicación en <b>Abrir</b> de la barra superior. HidroCAUMAX reconoce el contenido, abre el formulario manual y recalcula con los datos guardados. Si elegiste un punto, vuelve a dibujar el círculo de 500 m. Pulsa <b>IC-5.2 Análisis Cuenca</b> para retomar el aguacero. Las consultas cartográficas auxiliares se actualizan al entrar en sus pestañas.'),
    ('Consultas SNCZI y aplicaciones con cuenca', 'Con el punto y el periodo recuperados, el <b>Método racional</b> calcula primero las variables intermedias y después el caudal. <b>Máximos</b> consulta el caudal del periodo seleccionado. Si el cálculo falla, revisa las capas. En una consulta vacía, elige el punto en el mapa.'),
-   ('Qué abre cada ventana', 'En <b>Análisis Cuenca</b> recuperas las pestañas de la cuenca y el aguacero sintético. En <b>Hidrograma ModClark</b> recuperas los datos de cuenca necesarios para simular y el episodio guardado (pág. 76). En <b>Satélite → Abrir proyecto</b>, elige un <b>.hidrocuenca</b> para usar su divisoria o un <b>.hidrosatelite</b> para recuperar las imágenes.'),
+   ('Qué abre cada ventana', 'En <b>Análisis Cuenca</b> recuperas las pestañas y el pluviograma de cálculo guardado. En <b>Hidrograma ModClark</b> recuperas los datos de cuenca y el episodio guardado (pág. 76). En <b>Satélite → Abrir proyecto</b>, elige un <b>.hidrocuenca</b> para usar su divisoria o un <b>.hidrosatelite</b> para recuperar las imágenes.'),
    ('Si cancelas o el archivo no es válido', 'La limpieza ya se ha realizado. Las capas retiradas no vuelven al mapa al cancelar el selector o al rechazar un archivo dañado. Puedes repetir <b>Abrir</b> y elegir otro archivo. Si la limpieza falla, el selector no se abre.'),
    ('Compatibilidad', 'Los archivos <b>.json</b> y <b>.caumax.json</b> antiguos siguen siendo legibles. Si solo contenían rutas, algunos resultados pueden requerir sus archivos originales. Para conservar una copia portable, comprueba los datos recuperados y vuelve a guardar como <b>.hidrocuenca</b>.'),
  ]),
@@ -850,7 +850,7 @@ ADDITIONS = application_pages() + hydrograph_pages() + hydraulics_pages() + sios
 ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('<b>Supervisado · Resolución adaptativa</b> explora a 100 m o pasa a 200 o 500 m según el coste. Hasta 50 km² propone el cierre a 25 m. Por encima usa la malla explorada.'),
     para('Paso 1. Localiza en el mapa principal de QGIS el sector de estudio.', 'h2'),
-    para('Abre <b>Cuenca delineado</b>. <b>Vista inicial</b> encuadra la Península.'),
+    para('Pulsa <b>Delineado Cuenca</b>. En el selector, <b>Vista inicial</b> encuadra la Península.'),
     para('<b>Clasificación Cuencas</b> empieza en <b>No</b>. Tramos en cian y subcuencas en rosa. Si falla <b>Google Terrain</b>, se activa <b>Relieve sombreado · Topónimos IGN</b> sin mover la vista en <b>EPSG:25830</b>.'),
     para('En <b>Sentinel-2</b>, fija la <b>Fecha final</b> y los <b>Días de búsqueda</b> hacia atrás (1 a 90, por defecto 15). <b>Imagen</b> propone la fecha UTC más reciente. El catálogo se actualiza al cambiar el intervalo o la zona visible (hasta 400 km de lado).'),
     para('<b>Paso 2.</b> Usa <b>Con el ratón</b>, <b>Coordenadas</b> o <b>SHP punto</b>.<br/>«Desplazamiento activo. Pulsa el botón "Con el ratón" para marcar el cierre»'),
@@ -930,9 +930,9 @@ ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('El proyecto <b>.hidrocuenca</b> conserva la selección para el siguiente cálculo y el último caudal calculado con sus datos de partida. Si cambias la selección, vuelve a calcular para actualizar el caudal.'),
 ]))
 ADDITIONS.append(('Un proyecto desde la divisoria hasta el hidrograma', [
-    para('Con <b>Cuenca delineado</b>, marca un punto de cierre. Espera a que termine el cálculo. En Análisis de cuenca comprueba el área, el MDT, las pendientes, el curso principal y la lluvia. Mantén abierto este análisis mientras trabajas.'),
+    para('Pulsa <b>Delineado Cuenca</b> y marca el cierre. Espera a que termine el cálculo. En Análisis de cuenca comprueba el área, el MDT, las pendientes, el curso principal y la lluvia. Mantén abierto este análisis mientras trabajas.'),
     para('Accesos desde la barra de QGIS', 'h2'),
-    para('Desactiva <b>Suavizada</b> para usar la divisoria D8. En <b>Qp · Método Racional</b>, elige la opción verde claro, por ejemplo <b>Usar cuenca delineada · 3,11 km² · MDT25m</b>. El menú muestra dos decimales y admite hasta 50 km² antes de redondear. El cálculo de CAUMAX exige menos de 50 km². <b>Cuenca &gt; 50 km²</b> abre la consulta de máximos.'),
+    para('Desactiva <b>Suavizada</b> para usar la divisoria D8. En <b>Qp · Método Racional</b>, elige la opción verde claro, por ejemplo <b>Usar cuenca delineada · 3,11 km² · MDT25m</b>. El menú muestra dos decimales y admite hasta 50 km² antes de redondear. El cálculo de CAUMAX exige menos de 50 km². <b>Qci-n · SNCZI</b> abre la consulta de máximos.'),
     para('Al elegir <b>Usar cuenca delineada</b>, el formulario utiliza la divisoria activa y oculta la fila de delineación D8 («Cuenca delineada · 25 m» en el ejemplo). En <b>Punto de cálculo</b>, los campos X e Y muestran dos decimales. El cálculo usa las coordenadas exactas del cierre.'),
     para('Lluvia y cálculo del caudal', 'h2'),
     para('Elige el período en <b>Lluvias Máximas</b>. En <b>Método racional</b> puedes usar la lluvia de la cuenca o importar una estación de HidroMET. El proyecto conserva el ajuste y la elección. La edición manual de una lluvia de estación solo afecta a ese período. La tabla del CEDEX se mantiene independiente.'),

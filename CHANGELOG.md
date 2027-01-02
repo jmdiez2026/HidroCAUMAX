@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.411** sitúa **Abrir** junto a **HidroCAUMAX v.1.0** y **Satélite** junto a **Delineado Cuenca**. Cambian los rótulos del acceso al delineado y de la consulta **Qci-n · SNCZI**. El manual incorpora la barra actualizada.
+
 - La revisión **1.0.410** incorpora el pluviograma definido por el usuario a **Escorrentía SCS**. Admite duraciones por intervalo, pegado de lluvia incremental y escorrentía según la humedad antecedente. El pluviograma sintético y el definido por el usuario se pueden guardar en CSV y abrir en **ModClark**.
 
 - La revisión **1.0.409** acorta a **Umbral Po** y **Coeficiente Ci** las entradas de la leyenda del pluviograma de **Escorrentía SCS**.

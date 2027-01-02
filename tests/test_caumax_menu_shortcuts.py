@@ -30,7 +30,7 @@ class ShortcutTests(unittest.TestCase):
             self.maximum.addAction('Interpolación de cuantiles'),
             self.rational.addAction('Método racional'),
             self.rational.addAction('Configurar capas de cálculo')]
-        self.max_shortcut = self.make('Cuenca > 50 km²', 'Mapa de caudales máximos')
+        self.max_shortcut = self.make('Qci-n · SNCZI', 'Mapa de caudales máximos')
         self.rational_shortcut = self.make('Cuenca ≤ 50 km²', 'Método racional')
 
     def make(self, title, source_title):

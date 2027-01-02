@@ -177,7 +177,7 @@ class NativeCaumaxPlugin(QObject):
         self._map_bindings.bind(self.weather_refresh_action.triggered, self._map_services.refresh_weather)
         self.iface.addPluginToMenu(self.MENU, self.weather_refresh_action)
         self.free_basin_action = QAction(QIcon(str(Path(__file__).parent / 'assets' / 'free_basin_1.svg')),
-                                         'Cuenca delineado', self.iface.mainWindow())
+                                         'Delineado Cuenca', self.iface.mainWindow())
         self.free_basin_action.setObjectName('HidroCAUMAXFreeBasin')
         self.free_basin_action.setToolTip(
             'Elegir el cierre en el mapa, por coordenadas o desde una capa de puntos. '
@@ -298,11 +298,11 @@ class NativeCaumaxPlugin(QObject):
         for action, caption, tip in (
                 (self.action, 'HidroCAUMAX v.1.0',
                  'Actualizar y cargar las capas CAUMAX y las referencias HidroCAUMAX'),
-                (self.clark_action, 'Hidrograma ModClark', 'Calcular hidrogramas de avenida con P₀, isocronas y pluviograma de la cuenca activa'),
-                (self.satellite_action, 'Satélite', 'Abrir Satélite para consultar imágenes o recuperar un archivo guardado'),
                 (self.open_action, 'Abrir',
                  'Limpiar las capas de HidroCAUMAX y abrir una cuenca incluida o un archivo propio. '
                  'Si cancelas, el mapa queda limpio y los archivos se conservan.'),
+                (self.satellite_action, 'Satélite', 'Abrir Satélite para consultar imágenes o recuperar un archivo guardado'),
+                (self.clark_action, 'Hidrograma ModClark', 'Calcular hidrogramas de avenida con P₀, isocronas y pluviograma de la cuenca activa'),
                 (self.layers_action, 'Capas', 'Cargar las capas de CAUMAX y las referencias de HidroCAUMAX'),
                 (self.clear_layers_action, 'Limpiar', CLEAR_TOOLBAR_TOOLTIP),
                 (self.update_action, 'Actualizar', 'Descargar, verificar e instalar una nueva versión de HidroCAUMAX'),
@@ -313,10 +313,10 @@ class NativeCaumaxPlugin(QObject):
             self._toolbar.addAction(action)
         # Reuse the official actions, including their enabled state and slots.
         if hasattr(self, 'free_basin_action'):
-            self._toolbar.insertAction(self.clark_action, self.free_basin_action)
+            self._toolbar.insertAction(self.satellite_action, self.free_basin_action)
         assets = Path(__file__).parent / 'assets'
         self._max_flow_menu = CaumaxMenuShortcut(
-            self.iface, 'Cuenca > 50 km²', 'Mapa de caudales máximos',
+            self.iface, 'Qci-n · SNCZI', 'Mapa de caudales máximos',
             QIcon(str(assets / 'max_shortcut.svg')), self._toolbar,
             basin_entry=(lambda: self._free_menu_entry('maximum')) if hasattr(self, 'free_basin_action') else None)
         self._rational_menu = CaumaxMenuShortcut(
