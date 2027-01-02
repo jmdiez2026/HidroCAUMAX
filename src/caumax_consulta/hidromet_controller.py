@@ -109,6 +109,7 @@ class HidrometController(QObject):
             self.combo.setValidator(self.validator)
         self.margins = label.contentsMargins()
         self.button = make_hidromet_button(label)
+        self.button.setText('Abrir')
         self.button.setObjectName('HidroCAUMAXImportHidromet')
         self.button.clicked.connect(self.open)
         label.installEventFilter(self)

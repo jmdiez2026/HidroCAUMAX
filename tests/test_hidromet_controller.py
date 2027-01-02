@@ -48,9 +48,9 @@ class HidrometFormTests(unittest.TestCase):
         self.fx.app.setActiveWindow(self.d)  # Simulate closing a modal on the offscreen platform.
         self.fx.app.processEvents()
 
-    def test_import_button_uses_the_official_hidromet_logo(self):
+    def test_open_button_uses_the_official_hidromet_logo(self):
         button = self.b.hidromet.button
-        self.assertEqual(button.text(), 'HidroMET')
+        self.assertEqual(button.text(), 'Abrir')
         self.assertFalse(button.icon().isNull())
         size = button.iconSize()
         self.assertEqual(button.icon().pixmap(size).toImage(),

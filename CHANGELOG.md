@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.402** llama **Abrir** al botón del icono azul para importar archivos **.hidromet** en el modo normal del Método Racional.
+
 - La revisión **1.0.401** compacta los campos X e Y de **Punto de cálculo** en el Método Racional. Muestran dos decimales y el cálculo conserva las coordenadas exactas. Al elegir **Usar cuenca delineada**, se oculta la fila de delineación D8. Si abres el formulario sin cuenca enlazada, sigue disponible **Cuenca pequeña · MDT25**.
 
 - La revisión **1.0.400** cambia el nombre del botón **Cuenca ≤ 50 km²** a **Qp · Método Racional**. Para cuencas delineadas de hasta 50 km², el menú destaca en verde claro la opción **Usar cuenca delineada** con el área a dos decimales y la resolución del MDT, por ejemplo **Usar cuenca delineada · 3,11 km² · MDT25m**. Para calcular el caudal, CAUMAX sigue exigiendo un área inferior a 50 km².
