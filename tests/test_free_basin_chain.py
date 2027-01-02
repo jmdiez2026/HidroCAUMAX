@@ -12,7 +12,7 @@ from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsFeature,
                        QgsProject, QgsRectangle, QgsVectorLayer)
 from qgis.gui import QgsMapCanvas, QgsMessageBar
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QAction, QMainWindow, QPushButton
+from qgis.PyQt.QtWidgets import QAction, QLabel, QMainWindow, QPushButton
 
 from caumax_consulta import free_basin, free_basin_products
 from caumax_consulta.drainage_threshold import DENSITY_PFAFSTETTER, DENSITY_RECOMMENDED
@@ -440,17 +440,27 @@ class FreeBasinChain(unittest.TestCase):
         def verify_map_only():
             self.app.processEvents()
             for control in (advanced.map, advanced.view, advanced.background, advanced.rotate,
-                            advanced.mode, advanced.threshold_filter, advanced.show_contours,
-                            advanced.contour_labels, advanced.show_buffer, advanced.qgis, advanced.pdf):
-                self.assertTrue(control.isVisible())
+                            advanced.mode, advanced.show_contours, advanced.contour_labels,
+                            advanced.show_buffer, advanced.pdf):
+                self.assertTrue(control.isVisible(), control)
+            self.assertAlmostEqual(advanced.pdf.geometry().center().y(),
+                                   advanced.view.geometry().center().y(), delta=2)
+            self.assertEqual(advanced.pdf.geometry().right(),
+                             advanced.rect().right() - advanced.layout().contentsMargins().right())
+            labels = {label.text() for label in advanced.findChildren(QLabel) if label.isVisible()}
+            self.assertIn('MDT', labels)
+            self.assertNotIn('Resolución MDT', labels)
+            for key in ('area', 'multidirectional'):
+                self.assertEqual(advanced.background.findData(key), -1)
             hipsometry = advanced.mode.currentText() == 'Hipsometría'
             self.assertEqual(advanced.relative.isVisible(), hipsometry)
-            self.assertEqual(advanced.interval.isVisible(), not hipsometry)
             for panel in (advanced.results_pane, advanced.results_toggle, advanced.table,
                           advanced.statistics_box, advanced.chart, advanced.interpretation.panel,
-                          advanced.plot_metric, advanced.status, advanced.pick,
+                          advanced.plot_metric, advanced.status, advanced.pick, advanced.qgis,
+                          advanced.interval, advanced.automatic, advanced.threshold_filter,
+                          advanced.start_label, advanced.threshold, advanced.apply,
                           advanced.save_image, advanced.export_excel):
-                self.assertFalse(panel.isVisible())
+                self.assertFalse(panel.isVisible(), panel)
             self.assertEqual(advanced.map.width(), advanced.split.width())
             self.assertGreater(advanced.map.height(), .85 * advanced.split.height())
             self.assertNotIn('barra', advanced.legend.text())
@@ -496,7 +506,16 @@ class FreeBasinChain(unittest.TestCase):
         dialog.morphology_button.click()
         self.assertEqual(advanced.mode.currentText(), 'Altimetría')
         self.assertTrue(all(w.isVisible() for w in (advanced.chart, advanced.table, advanced.results_toggle,
-                        advanced.statistics_box, advanced.interpretation.panel, advanced.plot_metric, advanced.status)))
+                        advanced.statistics_box, advanced.interpretation.panel, advanced.plot_metric,
+                        advanced.status, advanced.qgis, advanced.interval, advanced.threshold_filter,
+                        advanced.threshold, advanced.apply)))
+        self.assertAlmostEqual(advanced.pdf.geometry().center().y(),
+                               advanced.results_toggle.geometry().center().y(), delta=2)
+        labels = {label.text() for label in advanced.findChildren(QLabel) if label.isVisible()}
+        self.assertIn('Resolución MDT', labels)
+        for key in ('area', 'multidirectional'):
+            self.assertGreaterEqual(advanced.background.findData(key), 0)
+        advanced.background.setCurrentIndex(advanced.background.findData('area'))
         link = advanced.link
         self.assertIsNotNone(link)
         layer = self.project.mapLayer(link.layer_id)
@@ -522,16 +541,18 @@ class FreeBasinChain(unittest.TestCase):
         dialog.morphology_button.click()
         self.assertTrue(link.visible)
         self.assertEqual(advanced.mode.currentText(), 'Hipsometría')
+        self.assertEqual(advanced.background.currentData(), 'area')
         self.assertTrue(all(w.isVisible() for w in (advanced.chart, advanced.table, advanced.results_toggle,
                         advanced.statistics_box, advanced.interpretation.panel, advanced.status)))
         self.assertIs(advanced.link, link)
 
-        # An explicit link survives a new visit through the chart.
-        button.click()
+        # A layer explicitly shown from the general entry survives a chart visit.
+        advanced.qgis.click()
         self.assertFalse(link.visible)
         advanced.qgis.click()
         self.assertTrue(link.visible)
         button.click()
+        verify_map_only()
         self.assertTrue(link.visible)
         self.assertIs(advanced.link, link)
 
@@ -717,12 +738,19 @@ class FreeBasinChain(unittest.TestCase):
             self.app.processEvents()
             self.assertEqual(viewer.mode.currentText(), RASTER_MODE)
             for control in (viewer.map, viewer.view, viewer.mode, viewer.background, viewer.rotate,
-                            viewer.highlight_transparency, viewer.show_contours, viewer.show_buffer):
-                self.assertTrue(control.isVisible())
+                            viewer.highlight_transparency, viewer.show_contours, viewer.show_buffer,
+                            viewer.pdf):
+                self.assertTrue(control.isVisible(), control)
             for panel_widget in (viewer.results_toggle, viewer.results_pane, viewer.chart, viewer.table,
                                  viewer.statistics_box, viewer.interpretation.panel, viewer.status,
-                                 viewer.legend):
-                self.assertFalse(panel_widget.isVisible())
+                                 viewer.legend, viewer.qgis, viewer.interval, viewer.automatic,
+                                 viewer.threshold_filter, viewer.start_label, viewer.threshold,
+                                 viewer.apply):
+                self.assertFalse(panel_widget.isVisible(), panel_widget)
+            self.assertAlmostEqual(viewer.pdf.geometry().center().y(),
+                                   viewer.view.geometry().center().y(), delta=2)
+            for key in ('area', 'multidirectional'):
+                self.assertEqual(viewer.background.findData(key), -1)
             self.assertEqual(viewer.map.width(), viewer.split.width())
 
         with patch.object(terrain_raster_panel, 'results_directory', return_value=self.directory):

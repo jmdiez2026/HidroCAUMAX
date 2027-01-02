@@ -118,10 +118,10 @@ class MorphologyThreshold(QWidget):
         is_view_threshold = unit is not None
         if not is_view_threshold and field is not None:
             unit = field.unit
-        self.check.setEnabled(data is not None and unit is not None and not d.raster_mode)
+        self.check.setEnabled(not d._chart_view and data is not None and unit is not None and not d.raster_mode)
         self.spin.setEnabled(self.active)
         self._show_summary()
-        d.legend.setVisible(not d.raster_mode and not self.active and bool(d.legend.text()))
+        d.legend.setVisible(not d._chart_view and not d.raster_mode and not self.active and bool(d.legend.text()))
         if not self.active:
             self.cancel()
             if self.overlay is not None:
@@ -180,9 +180,7 @@ class MorphologyThreshold(QWidget):
 
     def _show_summary(self):
         d = self.dialog
-        # Keep the threshold readout beside the relief in the hypsometry view.
-        show_result = not d._map_only or d.linked_chart_mode == 'Hipsometría'
-        self.summary.setVisible(self.active and (show_result or self.overlay is None))
+        self.summary.setVisible(not d._chart_view and self.active)
 
     def _repaint(self):
         d = self.dialog

@@ -47,6 +47,7 @@ _CHART_PICK_TOOLTIP = 'Con Desplazar mapa, pasa el ratón por QGIS o haz clic pa
 _BACKGROUNDS = (('Relieve de la cuenca', 'basin'), ('Relieve de la zona', 'area'),
                 ('Relieve sombreado multidireccional', 'multidirectional'),
                 ('Sin fondo', 'plain')) + BACKGROUND_OPTIONS
+_GENERAL_BACKGROUNDS = ('area', 'multidirectional')
 _RASTER_PRODUCTS = {
     'Pendiente D8': 'slope',
     'TRI de Riley': 'tri',
@@ -333,6 +334,8 @@ class MorphologyDialog(QDialog):
         self._outlet_changed = False
         self._link_on_show = True
         self._map_only = False
+        self._chart_view = False
+        self._general_background = None
         self._automatic_link = self._paused_automatic_link = None
         self.highlight_color = FREE_BASIN_HIGHLIGHT if self._free_basin else HIGHLIGHT
         root = QVBoxLayout(self)
@@ -342,10 +345,11 @@ class MorphologyDialog(QDialog):
             self.title = QLabel(self)
             self.title.setStyleSheet('font-weight: bold; color:#064e64; font-size:15px;')
             root.addWidget(self.title)
-        terrain_row = QHBoxLayout()
+        terrain_row = self._terrain_row = QHBoxLayout()
         if self._free_basin:
             terrain_row.setSpacing(2)
-        terrain_row.addWidget(QLabel('Resolución MDT' if self._free_basin else 'MDT del dibujo', self))
+        self._terrain_label = QLabel('Resolución MDT' if self._free_basin else 'MDT del dibujo', self)
+        terrain_row.addWidget(self._terrain_label)
         self._parameters_panel = QWidget(self) if self._free_basin else None
         self.terrain_resolution_checks = {}
         self._terrain_buttons = QButtonGroup(self)
@@ -512,7 +516,7 @@ class MorphologyDialog(QDialog):
         self.map = BasinMap(self)
         self.sentinel_search = SentinelSearchRow(self, self._date_label, self.sentinel_date) if self._free_basin else None
         self.chart = _Chart(self)
-        tools = QHBoxLayout()
+        tools = self._view_row = QHBoxLayout()
         tools.setSpacing(2 if self._free_basin else 4)
         tools.addWidget(QLabel('Vista', self))
         tools.addWidget(self.view)
@@ -887,7 +891,9 @@ class MorphologyDialog(QDialog):
         has_terrain = self.display_terrain is not None
         self.view.model().item(1).setEnabled(has_terrain)
         for key in ('basin', 'area', 'multidirectional'):
-            self.background.model().item(self.background.findData(key)).setEnabled(has_terrain)
+            index = self.background.findData(key)
+            if index >= 0:
+                self.background.model().item(index).setEnabled(has_terrain)
         self.show_buffer.setEnabled(has_terrain)
         if not has_terrain:
             self.view.setCurrentIndex(0)
@@ -1106,7 +1112,7 @@ class MorphologyDialog(QDialog):
                 self.legend.setText('Ningún tramo oficial cruza la divisoria. Pulsa Entorno WMS para ver los ríos cercanos.')
         if result.notice:
             parts.append(result.notice)
-        if self._map_only and rows:
+        if self._chart_view or (self._map_only and rows):
             self.status.setText(result.notice or '')
         else:
             self.status.setText('    |    '.join(parts) or 'Sin clasificación oficial para esta zona.')
@@ -1285,9 +1291,10 @@ class MorphologyDialog(QDialog):
         self.compute()
 
     def prepare_general_open(self):
-        previous_link = self.qgis_chart_mode
+        restore_layout = self._chart_view or self._map_only or self.qgis_chart_mode is not None
         self._set_chart_entry(None)
-        if self._map_only or previous_link:
+        self._set_chart_view(False)
+        if restore_layout:
             self._map_only = False
             self.render_data()
         if self._initial_mode in (PROFILE_MODE, RASTER_MODE):
@@ -1411,7 +1418,6 @@ class MorphologyDialog(QDialog):
             raster_index = self.mode.findData(RASTER_MODE)
             index = self.mode.count() if raster_index == -1 else raster_index
             self.mode.insertItem(index, PROFILE_MODE, PROFILE_MODE)
-        self.threshold_filter.check.setChecked(False)
         self._show_chart_3d(PROFILE_MODE, link_chart=True)
 
     def _update_course_profile(self):
@@ -1431,7 +1437,6 @@ class MorphologyDialog(QDialog):
         self._bind_terrain_panel(raster_panel)
         if self.mode.count() and self.mode.findData(RASTER_MODE) == -1:
             self.mode.addItem(RASTER_MODE, RASTER_MODE)
-        self.threshold_filter.check.setChecked(False)
         self._show_chart_3d(RASTER_MODE, map_only=True)
         self._update_terrain_raster()
 
@@ -1484,6 +1489,39 @@ class MorphologyDialog(QDialog):
             slider.setToolTip('Con 0 % el resaltado es opaco. Con 100 % es invisible.')
             slider.setValue(previous)
 
+    def _set_chart_view(self, enabled):
+        enabled = self._free_basin and enabled
+        if enabled == self._chart_view:
+            return
+        self._chart_view = enabled
+        self._terrain_label.setText('MDT' if enabled else 'Resolución MDT')
+        origin, target = (self._terrain_row, self._view_row) if enabled else (self._view_row, self._terrain_row)
+        origin.removeWidget(self.pdf)
+        target.addWidget(self.pdf)
+        if enabled:
+            self._parameters_panel.hide()
+            self.qgis.hide()
+            self.legend.hide()
+
+        previous = selected = self.background.currentData()
+        if enabled and selected in _GENERAL_BACKGROUNDS:
+            self._general_background = selected
+            selected = 'basin'
+        elif not enabled and self._general_background is not None:
+            selected, self._general_background = self._general_background, None
+        with QSignalBlocker(self.background):
+            self.background.clear()
+            for label, key in _BACKGROUNDS:
+                if not enabled or key not in _GENERAL_BACKGROUNDS:
+                    self.background.addItem(label, key)
+            self.background.setCurrentIndex(self.background.findData(selected))
+            if self.data is not None:
+                self._update_background_controls()
+        self.background.set_caption(self.background.currentText())
+        if self.background.currentData() != previous:
+            self._change_background()
+        self.threshold_filter.refresh()
+
     def _show_chart_3d(self, mode, *, map_only=False, link_chart=False):
         if self._free_basin:
             self._link_on_show = False
@@ -1492,14 +1530,17 @@ class MorphologyDialog(QDialog):
                 self.link.stop_picking()
         # The entry point selects the layout, independently of the variable.
         previous = self._map_only
+        previous_chart_view = self._chart_view
         previous_link = self.qgis_chart_mode
         self._set_chart_entry(mode if link_chart else None)
         self._chart_picking = link_chart
         self._map_only = self._free_basin and map_only
+        self._set_chart_view(True)
         self._initial_mode = mode
         current = self.mode_key
         self.select_mode(self._initial_mode)
         if current == self.mode_key and (previous != self._map_only
+                                                   or previous_chart_view != self._chart_view
                                                    or previous_link != self.qgis_chart_mode):
             self.render_data()
         if self.isVisible():
@@ -1796,9 +1837,9 @@ class MorphologyDialog(QDialog):
             self.results_pane.setVisible(show_results and self.results_toggle.isChecked())
             self.chart.setVisible(not self._map_only and not linked_chart)
             self.interpretation.panel.setVisible(not self._map_only and not linked_chart)
-            self.legend.setVisible(not raster_mode)
+            self.legend.setVisible(not self._chart_view and not raster_mode)
             for control in (self.qgis, self.threshold_filter):
-                control.setVisible(not linked_chart)
+                control.setVisible(not self._chart_view and not linked_chart)
         self._configure_chart_picker()
         self.relative.setVisible(mode == 'Hipsometría' and (not self._map_only or chart_mode == mode))
         self.plot_metric.setVisible(not self._map_only and not linked_chart and mode != 'Hipsometría')
@@ -1816,7 +1857,7 @@ class MorphologyDialog(QDialog):
         else:
             self.forms_error = ''
         for control in (self.start_label,self.threshold,self.apply):
-            control.setVisible(not linked_chart and mode not in (MODE,GEOMORPHONS))
+            control.setVisible(not self._chart_view and not linked_chart and mode not in (MODE,GEOMORPHONS))
         for control in (self.context,self.requery):
             control.setVisible(mode==MODE)
         self.table.setWordWrap(True)
@@ -1830,7 +1871,7 @@ class MorphologyDialog(QDialog):
         self.plot_metric.setCurrentText(self.metrics.get(mode,''))
         self.plot_metric.blockSignals(False)
         for control in (self.interval_label,self.interval,self.automatic):
-            control.setVisible(self.field is not None and mode!=GEOMORPHONS)
+            control.setVisible(not self._chart_view and self.field is not None and mode!=GEOMORPHONS)
         if self._parameters_panel is not None:
             options = self._parameters_panel.findChildren(QWidget, options=Qt.FindDirectChildrenOnly)
             self._parameters_panel.setVisible(any(not widget.isHidden() for widget in options))
@@ -1923,7 +1964,7 @@ class MorphologyDialog(QDialog):
                 definition += ' La cota del cierre fija el mínimo de la distribución.'
             self.status.setText(f'{definition} Media {fmt(f.mean)} {f.unit} · desviación típica {fmt(f.deviation)} {f.unit}'
                                 f' · cobertura válida {fmt(100*f.valid_m2/data.area,2)} %.')
-        if self._map_only and mode != MODE:
+        if self._chart_view and mode != MODE:
             self.status.setText('')
         if chart_mode == 'Altitud':
             self.legend.setText('Explora la altitud en QGIS, el relieve o el histograma. Pulsa para fijar la franja.')

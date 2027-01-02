@@ -149,14 +149,22 @@ class QgisChartViewerLinkTests(unittest.TestCase):
         self.basin.wait_for(widget, lambda: widget.viewer_curve_elevation() == 116.)
 
         threshold = viewer.threshold_filter
+        self.assertFalse(threshold.isVisible())
+        self.assertFalse(threshold.check.isEnabled())
+        self.assertFalse(viewer.chart.isVisible())
+        self.assertFalse(viewer.results_pane.isVisible())
+        self.dialog.morphology_button.click()
+        self.assertIs(self.dialog._morphology_dialog, viewer)
+        self.assertTrue(threshold.isVisible())
+        self.assertTrue(threshold.check.isEnabled())
         threshold.check.click()
         threshold.spin.setValue(113.)
         self.basin.wait_for(widget, lambda: threshold.overlay is not None and threshold.overlay.value == 113.)
         self.assertTrue(threshold.summary.isVisible())
         for value in ('≥ 113 m', '0,25 ha', '50 %'):
             self.assertIn(value, threshold.summary.text())
-        self.assertFalse(viewer.chart.isVisible())
-        self.assertFalse(viewer.results_pane.isVisible())
+        self.assertTrue(viewer.chart.isVisible())
+        self.assertTrue(viewer.results_pane.isVisible())
 
     def test_longitudinal_profile_interpolates_the_qgis_position_in_both_tables(self):
         profile = self.dialog.course_terrain_widget

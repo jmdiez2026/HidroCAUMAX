@@ -255,6 +255,11 @@ class CourseTerrainTablesTest(unittest.TestCase):
         self.assertIsNone(viewer.link)
         self.assertFalse(viewer.interpretation.panel.isVisible())
         self.assertTrue(viewer.results_toggle.isVisible())
+        for control in (viewer.status, viewer.qgis, viewer.interval, viewer.automatic,
+                        viewer.threshold_filter, viewer.start_label, viewer.threshold, viewer.apply):
+            self.assertFalse(control.isVisible(), control)
+        self.assertAlmostEqual(viewer.pdf.geometry().center().y(),
+                               viewer.view.geometry().center().y(), delta=2)
         full, central = viewer.course_profile.relief_routes()
         np.testing.assert_allclose(full, self.profile.rows[:, 1:])
         start, end = full
@@ -265,6 +270,13 @@ class CourseTerrainTablesTest(unittest.TestCase):
         self.assertIsNotNone(viewer.map.mesh)
         viewer.mode.setCurrentText('Hipsometría')
         self.assertTrue(viewer.interpretation.panel.isVisible())
+        self.assertTrue(viewer.relative.isVisible())
+        self.assertFalse(viewer.threshold_filter.isVisible())
+        self.assertFalse(viewer.qgis.isVisible())
+        self.assertFalse(viewer.status.isVisible())
+        self.dialog.morphology_button.click()
+        self.assertTrue(viewer.threshold_filter.isVisible())
+        self.assertTrue(viewer.qgis.isVisible())
         self.assertEqual((canvas.extent(), canvas.scale(), canvas.rotation(), canvas.mapSettings().destinationCrs()),
                          original)
 
