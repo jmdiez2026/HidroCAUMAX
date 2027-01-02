@@ -506,9 +506,10 @@ class ToolbarTests(unittest.TestCase):
         project.addMapLayers([owned, other])
         events = []
 
-        def choose(*args):
+        def choose(_parent, examples):
+            self.assertEqual(tuple(example.key for example in examples), ('basturs', 'berrocal', 'villalobon'))
             events.append(('selector', project.mapLayer(owned_id), project.mapLayer(other.id())))
-            return '', ''
+            return None
 
         real_cleanup = native.confirm_cleanup
         def clean(*args, **kwargs):
@@ -521,7 +522,7 @@ class ToolbarTests(unittest.TestCase):
                 patch('caumax_consulta.consultation_paths.application_directory'), \
                 patch.object(native, 'confirm_cleanup', side_effect=clean), \
                 patch.object(plugin._updates, 'check', side_effect=lambda: events.append('actualizaciones')), \
-                patch.object(native.QFileDialog, 'getOpenFileName', side_effect=choose), \
+                patch('caumax_consulta.example_projects.choose_portable_project', side_effect=choose), \
                 patch.object(native.QMessageBox, 'critical') as error:
             QTest.mouseClick(plugin._toolbar.widgetForAction(plugin.open_action), Qt.LeftButton)
             error.assert_not_called()

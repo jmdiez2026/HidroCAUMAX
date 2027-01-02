@@ -1,6 +1,6 @@
 """Altitude intervals and their share of the basin's area."""
 
-from qgis.PyQt.QtCore import QLocale, QSignalBlocker, Qt, pyqtSignal
+from qgis.PyQt.QtCore import QEvent, QLocale, QSignalBlocker, Qt, pyqtSignal
 from qgis.PyQt.QtWidgets import QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 from .basin_distribution_widget import BasinDistributionWidget, interval_label
@@ -22,6 +22,7 @@ class _AmplitudeSpinBox(QDoubleSpinBox):
 
 class HypsometryDistributionWidget(BasinDistributionWidget):
     interval_clicked = pyqtSignal(object)
+    interval_left = pyqtSignal()
     amplitude_changed = pyqtSignal(float)
     view_requested = pyqtSignal()
     area_alignment = Qt.AlignHCenter
@@ -33,6 +34,8 @@ class HypsometryDistributionWidget(BasinDistributionWidget):
                          table_title='Tabla hipsometría', empty_text='Sin datos de altitud',
                          show_heading=False, show_export_button=False)
         self.table.row_chosen.connect(self.interval_clicked.emit)
+        self.plot.installEventFilter(self)
+        self.table.viewport().installEventFilter(self)
         heading = QLabel('Altimetría', self)
         heading.setContentsMargins(3, 0, 3, 0)
         font = heading.font()
@@ -78,6 +81,11 @@ class HypsometryDistributionWidget(BasinDistributionWidget):
         plot_controls.setContentsMargins(5, 3, 7, 0)
         plot_controls.setAlignment(Qt.AlignTop)
         plot_controls.addWidget(self.view_3d_button, alignment=Qt.AlignRight)
+
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Leave, QEvent.Hide) and watched in (self.plot, self.table.viewport()):
+            self.interval_left.emit()
+        return super().eventFilter(watched, event)
 
     def set_distribution(self, rows):
         self._replace_distribution((lower, upper, interval_label(lower, upper), area, percent)

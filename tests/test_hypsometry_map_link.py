@@ -596,19 +596,31 @@ class HypsometryMapLinkTests(unittest.TestCase):
             self.assertLess(layer_order.index(layer.id()), layer_order.index(fixed_id))
         self.assertEqual(table.item(0, 0).background().style(), Qt.NoBrush)
 
-        QTest.mouseClick(plot, Qt.LeftButton, pos=position(2, inside_bar=True))
-        QCoreApplication.sendEvent(plot, QEvent(QEvent.Leave))
+        selected_bar = position(2, inside_bar=True)
+        QTest.mouseClick(plot, Qt.LeftButton, pos=selected_bar)
+        self.wait_for(widget, lambda: preview.count == 3)
         self.assertEqual(widget._display_interval(), (116., data['zmax_m'], True))
         self.assertTrue(fixed.isVisible())
-        self.assertEqual(preview.count, 3)
         widget.opacity_slider.setValue(65)
         self.assertAlmostEqual(project.mapLayer(fixed_id).renderer().opacity(), .35)
         self.assertEqual(project.mapLayer(preview._layer_id).renderer().opacity(), 1.)
+        highlighted = preview._layer_id
+
+        QCoreApplication.sendEvent(plot, QEvent(QEvent.Leave))
+        self.assertIsNone(widget._display_interval())
+        self.assertIsNone(preview._layer_id)
+        self.assertIsNone(project.mapLayer(highlighted))
+        self.assertTrue(fixed.isVisible())
 
         QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=self.chart_position(widget, 81))
         self.assertIsNone(project.mapLayer(fixed_id))
+        self.assertIsNone(widget._display_interval())
+
+        # A click can highlight a bar without any preceding mouse move.
+        QTest.mouseClick(plot, Qt.LeftButton, pos=selected_bar)
+        self.wait_for(widget, lambda: preview._layer_id is not None)
         self.assertEqual(widget._display_interval(), (116., data['zmax_m'], True))
-        QTest.mouseClick(plot, Qt.LeftButton, pos=position(2, inside_bar=True))
+        QCoreApplication.sendEvent(plot, QEvent(QEvent.Leave))
         self.assertIsNone(widget._display_interval())
         self.assertIsNone(preview._layer_id)
         self.assertEqual((self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()), canvas_state)
@@ -652,7 +664,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.assertEqual(distribution.axis_tick(620.88928, extreme=True), '620,9')
         self.assertEqual((self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()), view)
 
-    def test_viewer_altitude_tracks_exact_colored_intervals_and_restores_the_pinned_row(self):
+    def test_table_altimetry_releases_its_band_on_exit_and_preserves_a_viewer_pin(self):
         widget = self.open_dialog('free_basin', 'Análisis de cuenca')
         distribution = widget.distribution
         distribution.amplitude_spin.setValue(2.)
@@ -665,13 +677,27 @@ class HypsometryMapLinkTests(unittest.TestCase):
         minimum = distribution.rows[0][0]
         view = self.canvas.extent(), self.canvas.scale(), self.canvas.rotation()
 
-        # A table click pins the matching band, including the outlet-referenced depressions.
-        QTest.mouseClick(table.viewport(), Qt.LeftButton, pos=table.visualItemRect(table.item(0, 0)).center())
-        QCoreApplication.sendEvent(table.viewport(), QEvent(QEvent.Leave))
+        first_row = table.visualItemRect(table.item(0, 0)).center()
+        QTest.mouseClick(table.viewport(), Qt.LeftButton, pos=first_row)
         self.wait_for(widget, lambda: widget._band_hover.count == 5)
         self.assertEqual((widget._display_interval(), distribution.active_index), ((minimum, 114., False), 0))
         self.assertEqual(altitude_updates[-1][0], (-float('inf'), 114., False))
         self.assertEqual(altitude_updates[-1][1].name(), distribution.color_for_index(0))
+        highlighted = widget._band_hover._layer_id
+        QCoreApplication.sendEvent(table.viewport(), QEvent(QEvent.Leave))
+        self.assertIsNone(widget._display_interval())
+        self.assertIsNone(distribution.active_index)
+        self.assertIsNone(altitude_updates[-1])
+        self.assertIsNone(self.fixture.project.mapLayer(highlighted))
+
+        # Hover in the table restores the viewer's pin upon leaving the dialog table.
+        self.assertTrue(widget.set_viewer_altitude(minimum, pin=True))
+        last_row = table.visualItemRect(table.item(2, 0)).center()
+        self.mouse_move(table.viewport(), last_row)
+        self.wait_for(widget, lambda: widget._band_hover.count == 3)
+        QCoreApplication.sendEvent(table.viewport(), QEvent(QEvent.Leave))
+        self.wait_for(widget, lambda: widget._band_hover.count == 5)
+        self.assertEqual(distribution.active_index, 0)
 
         # A raw elevation at an interior break belongs to the upper interval.
         self.assertTrue(widget.set_viewer_altitude(116.))
@@ -750,6 +776,13 @@ class HypsometryMapLinkTests(unittest.TestCase):
         band = widget.viewer_altitude_interval()
         self.assertEqual(band[0], (116., widget.plot_data()['zmax_m'], True))
         self.assertEqual(band[1].name(), distribution.color_for_index(2))
+        plot = distribution.plot
+        chart = plot.chart_rect()
+        left, right = plot._positions(chart)[:2]
+        self.mouse_move(plot, QPoint(round((left + right) / 2), round(chart.center().y())))
+        self.assertEqual(distribution.active_index, 0)
+        QCoreApplication.sendEvent(plot, QEvent(QEvent.Leave))
+        self.assertEqual(widget.viewer_altitude_interval(), band)
         self.assertTrue(widget.set_qgis_altitude(113.))
         self.assertEqual(distribution.active_index, 0)
         self.assertFalse(widget.set_qgis_altitude(None))

@@ -653,6 +653,7 @@ class HypsometricWidget(QWidget):
         self._distribution_key = None
         self._distribution_rows = ()
         self._interval_hovered = self._interval_pinned = None
+        self._interval_pinned_in_dialog = False
         self._interval_hover_source = None
         self.distribution = None
         self._selection_generation = 0
@@ -780,6 +781,7 @@ class HypsometricWidget(QWidget):
             self.distribution = HypsometryDistributionWidget(self)
             self.distribution.interval_hovered.connect(self._hover_interval)
             self.distribution.interval_clicked.connect(self._pin_interval)
+            self.distribution.interval_left.connect(self._leave_distribution)
             self.distribution.amplitude_changed.connect(self.contour_interval.setValue)
             self.distribution.outlet_minimum_check.toggled.connect(self._change_outlet_minimum)
             self.distribution.set_amplitude(self.contour_interval.value())
@@ -958,6 +960,17 @@ class HypsometricWidget(QWidget):
     def _hover_interval(self, index):
         self._set_interval_hover(index, 'chart')
 
+    def _leave_distribution(self):
+        chart_hover = self._interval_hover_source == 'chart'
+        if chart_hover:
+            self._interval_hovered = self._interval_hover_source = None
+        chart_pin = self._interval_pinned_in_dialog
+        if chart_pin:
+            self._interval_pinned = None
+            self._interval_pinned_in_dialog = False
+        if chart_hover or chart_pin:
+            self._update_interval()
+
     def _set_interval_hover(self, index, source):
         if index is None and self._interval_hover_source != source:
             # The distribution itself clears its marker on leaving the chart or table.
@@ -992,6 +1005,7 @@ class HypsometricWidget(QWidget):
         if pin and index is not None:
             self._interval_hovered = self._interval_hover_source = None
             self._interval_pinned = index
+            self._interval_pinned_in_dialog = False
             self._update_interval()
         else:
             self._set_interval_hover(index, source)
@@ -1003,6 +1017,7 @@ class HypsometricWidget(QWidget):
         if self._interval_hover_source in ('viewer', 'qgis'):
             self._interval_hovered = self._interval_hover_source = None
         self._interval_pinned = None if index == self._interval_pinned else index
+        self._interval_pinned_in_dialog = self._interval_pinned is not None
         self._update_interval()
 
     def _interval_index(self):
@@ -1029,6 +1044,7 @@ class HypsometricWidget(QWidget):
     def clear_viewer_altitude_selection(self):
         had_interval = self._interval_index() is not None
         self._interval_hovered = self._interval_pinned = self._interval_hover_source = None
+        self._interval_pinned_in_dialog = False
         if had_interval:
             self._update_interval()
 

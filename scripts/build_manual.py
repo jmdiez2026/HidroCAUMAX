@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.405'
+REVISION = '1.0.406'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -290,7 +290,7 @@ CHAPTERS = [
    ('Altimetría', 'En <b>Cuenca delineado</b>, <b>Altitud mínima en cierre</b> aparece junto a <b>Amplitud</b> y empieza marcada. Agrupa las cotas inferiores en la cota del cierre. Desmárcala para usar las cotas originales del MDT. El mínimo elegido se aplica a los parámetros morfométricos, al histograma, a la curva, al visor y al informe PDF. El proyecto guarda la elección.'),
    ('Amplitud y curvas de nivel', 'Ajusta <b>Amplitud</b> con pasos de 1 m o escribe un decimal. Se sincroniza con <b>Intervalo</b> de <b>Curvas de Nivel</b>. <b>Etiquetas</b> rotula cada quinta curva o una intermedia. La primera clase empieza en el mínimo. La última termina en el máximo y puede ser más estrecha.'),
    ('Tabla hipsometría', 'Pulsa el botón compacto para copiar clases y áreas en km² y %. Los extremos tienen un decimal y los límites interiores son enteros. Las áreas se centran. La tabla desplegada alcanza 189 px.'),
-   ('Seleccionar una franja', 'Pasa el puntero por una barra o una fila para señalar su franja exacta en la curva y en QGIS. El mapa usa el color de la barra. Un clic fija el intervalo y otro clic en la misma barra lo libera. La selección de la franja y la mancha amarilla de la curva son independientes.'),
+   ('Seleccionar una franja', 'Pasa el puntero por una barra o una fila para señalar su franja en la curva y en QGIS. El mapa usa el color de la barra. El resaltado de Altimetría desaparece al salir del histograma o de la tabla. La selección de la franja y la mancha amarilla de la curva son independientes.'),
    ('Curva Hipsométrica', 'La curva relaciona la cota con el área acumulada por encima. Pulsa una cota para ver altitud, área por encima y abscisado. Debajo, <b>Interpretación IA</b> resume las cotas, los percentiles, el índice y la forma de la cuenca.'),
    ('Accesos 3D', 'Desde <b>Altimetría</b> o <b>Curva Hipsométrica</b>, el visor dedica la zona de resultados al mapa 2D/3D. El histograma conserva su rampa y la curva resalta el terreno bajo la cota. Usa <b>Desplazar mapa</b> en QGIS para previsualizar o fijar la selección. <b>Esc</b> pausa el enlace.'),
    ('Exportar las gráficas', 'Haz clic con el botón derecho sobre el histograma para acceder a <b>Exportar XLS</b>. En la curva, el menú contextual permite guardar, copiar, exportar o ampliar. <b>Tabla de resultados</b> muestra las dos escalas y permite copiar las columnas. <b>Exportar XLS</b> guarda las hojas Absoluta y Adimensional con sus gráficas vinculadas.'),
@@ -426,7 +426,7 @@ CHAPTERS = [
  ]),
  ('Abrir proyecto: identificación automática', [
    ('Primero se limpia el mapa', 'Guarda el trabajo que quieras recuperar. En cuanto pulses <b>Abrir</b>, HidroCAUMAX ejecutará <b>Limpiar capas</b>. Retirará sus resultados y referencias de QGIS antes de mostrar el selector. Se conservan las capas oficiales de CAUMAX, las capas ajenas y los archivos en disco.'),
-   ('Elige el proyecto', 'Desde <b>Abrir</b> de la barra o de <b>Análisis de cuenca</b> de cierre libre, elige <b>Basturs</b>, <b>Arroyo Berrocal</b> o <b>Arroyo Villalobón</b>. Despliega sus valores de cálculo o recupera un <b>.hidrocuenca</b> o <b>.json</b> con <b>Abrir otro archivo…</b>.'),
+   ('Elige el proyecto', 'Pulsa <b>Abrir</b> en la barra o en <b>Análisis de cuenca</b> de cierre libre. En <b>Ejemplos</b> están <b>Basturs</b>, <b>Arroyo Berrocal</b> y <b>Arroyo Villalobón</b>. Despliega sus valores de cálculo o recupera un <b>.hidrocuenca</b> o <b>.json</b> con <b>Abrir otro archivo…</b>.'),
    ('Cómo recuperar un cálculo manual', 'Selecciona la aplicación en <b>Abrir</b> de la barra superior. HidroCAUMAX reconoce el contenido, abre el formulario manual y recalcula con los datos guardados. Si elegiste un punto, vuelve a dibujar el círculo de 500 m. Pulsa <b>IC-5.2 Análisis Cuenca</b> para retomar el aguacero. Las consultas cartográficas auxiliares se actualizan al entrar en sus pestañas.'),
    ('Consultas SNCZI y aplicaciones con cuenca', 'Con el punto y el periodo recuperados, el <b>Método racional</b> calcula primero las variables intermedias y después el caudal. <b>Máximos</b> consulta el caudal del periodo seleccionado. Si el cálculo falla, revisa las capas. En una consulta vacía, elige el punto en el mapa.'),
    ('Qué abre cada ventana', 'En <b>Análisis Cuenca</b> recuperas las pestañas de la cuenca y el aguacero sintético. En <b>Hidrograma ModClark</b> recuperas los datos de cuenca necesarios para simular y el episodio guardado (pág. 76). En <b>Satélite → Abrir proyecto</b>, elige un <b>.hidrocuenca</b> para usar su divisoria o un <b>.hidrosatelite</b> para recuperar las imágenes.'),

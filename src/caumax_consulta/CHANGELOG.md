@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.406** acorta a **Ejemplos** el encabezado del selector **Abrir proyecto HidroCAUMAX** y reduce la altura del diálogo. En **Altimetría** de **Cuenca delineado**, la franja del mapa se retira al salir del gráfico o la tabla.
+
 - La revisión **1.0.405** retira **Acumulación de flujo** de los rásteres de **Cuenca delineado** y de su Visor 3D. Al abrir un proyecto de cierre libre, se omite la capa de acumulación creada por ese panel.
 
 - La revisión **1.0.404** incorpora **Escorrentía SCS** a **Cuenca delineado** con bloques alternos, humedad antecedente y el factor de torrencialidad de **Lluvias Máximas**. **Abrir proyecto HidroMET** rellena los huecos de **Pd-Externo (mm)**. Las consultas compactas y las gráficas comparan CEDEX y Externo por separado. La columna externa se muestra en amarillo muy claro.

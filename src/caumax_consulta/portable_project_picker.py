@@ -41,7 +41,7 @@ QPushButton, QToolButton { color: #234032; border-radius: 5px; }
 QPushButton#exampleProject { background-color: #fff; border: 1px solid #d7e2d4; }
 QPushButton#otherProject {
     background-color: #215e4e; border: 1px solid #215e4e; color: #fff;
-    font-weight: bold; padding: 8px 11px;
+    font-weight: bold; padding: 5px 11px;
 }
 QPushButton#otherProject:hover { background-color: #286d5c; }
 QPushButton#otherProject:pressed { background-color: #19493d; }
@@ -52,7 +52,7 @@ QPushButton#exampleProject:focus, QToolButton#projectReferenceToggle:focus {
     border-color: #538463;
 }
 QToolButton#projectReferenceToggle {
-    border: 1px solid transparent; text-align: left; padding: 4px 5px;
+    border: 1px solid transparent; text-align: left; padding: 2px 5px;
     font-weight: bold;
 }
 QToolButton#projectReferenceToggle:hover { background-color: #e0eddd; }
@@ -62,7 +62,7 @@ QTableWidget#projectReferenceValues {
     selection-background-color: #dcebd9; selection-color: #18382a;
 }
 QTableWidget#projectReferenceValues QHeaderView::section {
-    background-color: #e2eee0; color: #233b30; border: 0; padding: 4px;
+    background-color: #e2eee0; color: #233b30; border: 0; padding: 2px 4px;
 }
 '''
 
@@ -80,8 +80,8 @@ class PortableProjectPicker(QDialog):
         self.setMinimumWidth(430)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 15)
-        layout.setSpacing(8)
+        layout.setContentsMargins(16, 8, 16, 8)
+        layout.setSpacing(4)
 
         examples = tuple(examples)
         if examples:
@@ -97,9 +97,10 @@ class PortableProjectPicker(QDialog):
         caption.setWordWrap(True)
         layout.addWidget(caption)
         self.resize(513, self.sizeHint().height())
+        self._fit_height()
 
     def _add_included_projects(self, layout, examples):
-        heading = QLabel('Cuencas incluidas · Datos de referencia', self)
+        heading = QLabel('Ejemplos', self)
         heading.setObjectName('includedHeading')
         layout.addWidget(heading)
         for example in examples:
@@ -130,11 +131,11 @@ class PortableProjectPicker(QDialog):
         row.clicked.connect(partial(self._choose, 'sample', example.key))
         row.setCursor(Qt.PointingHandCursor)
         layout = QHBoxLayout(row)
-        layout.setContentsMargins(10, 5, 10, 5)
+        layout.setContentsMargins(10, 3, 10, 3)
         layout.setSpacing(12)
 
         icon = QLabel(row)
-        icon.setFixedSize(QSize(64, 56))
+        icon.setFixedSize(QSize(60, 44))
         icon.setAlignment(Qt.AlignCenter)
         icon.setAttribute(Qt.WA_TransparentForMouseEvents)
         if example.icon is not None:
@@ -158,7 +159,6 @@ class PortableProjectPicker(QDialog):
         text.addWidget(name)
         text.addWidget(metrics)
         layout.addLayout(text, 1)
-        row.setMinimumHeight(max(78, layout.minimumSize().height()))
         return row
 
     def _reference_table(self, examples):
@@ -203,11 +203,29 @@ class PortableProjectPicker(QDialog):
     def _show_reference_values(self, disclosure, visible):
         disclosure.setArrowType(Qt.DownArrow if visible else Qt.RightArrow)
         self._references.setVisible(visible)
-        QTimer.singleShot(0, self._resize_after_disclosure)
+        QTimer.singleShot(0, self._fit_height)
 
-    def _resize_after_disclosure(self):
-        self.layout().activate()
-        self.resize(self.width(), self.sizeHint().height())
+    def _fit_height(self):
+        self._update_minimum_height()
+        self.resize(self.width(), self.minimumHeight())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            QTimer.singleShot(0, self._update_minimum_height)
+
+    def _update_minimum_height(self):
+        layout = self.layout()
+        margins = layout.contentsMargins()
+        width = self.width() - margins.left() - margins.right()
+        # A QPushButton's size hint doesn't include the wrapped labels inside it.
+        for row in self.findChildren(QPushButton, 'exampleProject'):
+            contents = row.layout()
+            height = max(contents.totalHeightForWidth(width), contents.minimumSize().height())
+            row.setMinimumHeight(height)
+        layout.activate()
+        height = layout.totalHeightForWidth(self.width())
+        self.setMinimumHeight(height if height >= 0 else self.sizeHint().height())
 
     def _choose(self, action, key, _checked=False):
         self.choice = (action, key)
