@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.392'
+REVISION = '1.0.393'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -75,7 +75,7 @@ CHAPTERS = [
    ('Dos procesos hidrológicos', 'La <b>consulta de capas de caudales máximos</b> utiliza la cartografía oficial de caudales y sus periodos de retorno. El <b>Método Racional</b> determina el caudal de cálculo a partir de las variables del emplazamiento. Cada proyecto identifica el método y conserva sus resultados.'),
    ('Archivos', 'Los datos originales se conservan. Se generan aparte el MDT, las direcciones D8, la red y la divisoria. Consulta <b>Carpetas y organización de resultados</b> para localizar los proyectos y las exportaciones.'),
    ('Escoge el modo de trabajo', 'En el <b>modo normal</b> puedes marcar un cierre en la red o activar <b>Cuenca pequeña · MDT25</b> para delimitar la cuenca de un arroyo fuera de la red negra. Para introducir tus propios datos, pulsa <b>Modo Manual</b> bajo el logotipo GEA. Puedes calcular sin punto o consultar los datos de su entorno. Prueba el <b>Ejemplo con seis bloques de cinco minutos</b>.'),
-   ('Pestañas de análisis', 'El cierre libre abre <b>Morfología</b>, Lluvias Máximas, Umbral Po y Agroclimático. Para consultar caudales, pulsa <b>Método racional</b> o <b>Capas de máximos</b> cuando proceda.'),
+   ('Pestañas de análisis', 'El cierre libre abre <b>Morfología</b>, Lluvias Máximas, Umbral Po y Agroclimático. Para consultar caudales, pulsa <b>Método Racional</b> o <b>Consulta de máximos</b> cuando proceda.'),
  ]),
  ('Primeros pasos en QGIS', [
    ('Coordenadas y encuadre', 'QGIS conserva el encuadre y el SRC al pulsar una tabla, un gráfico o un resultado. Los cierres se transforman al SRC de cálculo, normalmente <b>EPSG:25830</b>. Para mover el mapa, usa la mano, el zoom, <b>Vista inicial</b> o <b>Buscar localidad</b>.'),
@@ -92,7 +92,7 @@ CHAPTERS = [
    ('Barra principal', 'Para abrir el asistente de un tramo fluvial, ve a <b>Complementos → HidroCAUMAX → 13. Hidráulica…</b>.'),
    ('Acciones de la barra', None),
  ], [
-   ('Cuenca delineado', 'Marca la salida en el lienzo de QGIS. En el análisis, Módulos HidroCAUMAX reúne los accesos que admite el cierre.'),
+   ('Cuenca delineado', 'Marca el cierre en QGIS. En <b>Módulos HidroCAUMAX</b>, <b>Hidráulica</b> queda en la fila inferior.'),
    ('Cuenca', 'Abre el mapa de caudales máximos para más de 50 km². El Método Racional de CAUMAX 3.0 requiere un área inferior a 50 km².'),
    ('Hidrograma ModClark', 'Abre una cuenca, elige lluvia sintética o manual y guarda el episodio de Clark, ModClark o ambos en el mismo archivo .hidrocuenca.'),
    ('Satélite', 'Pulsa «Indicar con ratón (500x500m)» o «Abrir proyecto». Puedes trabajar sin abrir Análisis Cuenca.'),
@@ -274,7 +274,7 @@ CHAPTERS = [
  ('Rásteres Morfología y Drenaje', [
    ('Rampa y transparencia', 'Marca un ráster y ajusta <b>Transparencia</b>. <b>Rampa</b> ofrece cinco paletas para la variable y actualiza sus cuatro vistas. El panel conserva su posición cuando cambias de ráster.'),
    ('Distribución de pendientes', 'El eje de <b>Pendiente (D8)</b> es lineal. <b>Rango completo</b> muestra las clases extremas. Copia los datos desde la tabla o elige <b>Exportar XLS</b> con clic derecho sobre el gráfico.'),
-   ('Visor 3D vinculado', 'Pulsa <b>Visor 3D</b> arriba a la derecha. Pasa el puntero por una clase para ver únicamente sus celdas en QGIS y en el relieve. Haz clic en el gráfico o la tabla para fijarla y vuelve a pulsar la misma clase para restaurar el ráster completo.'),
+   ('Visor 3D vinculado', '<b>Visor 3D</b> abre el ráster del gráfico en <b>Ráster de morfología y drenaje</b>. Señala una clase para ver sus celdas en QGIS y en el relieve. Pulsa una clase en el gráfico o la tabla para fijarla y vuelve a pulsarla para recuperar el ráster completo.'),
    ('Casillas, de izquierda a derecha', None),
    ('Malla y divisoria activas', 'Al cambiar la malla, el cierre o el suavizado se recalculan las capas marcadas y la interpretación. Los GeoTIFF de trabajo se guardan en <b>C:\\HidroCAUMAX\\Morfologia_Drenaje</b> en Windows.'),
  ], [
@@ -869,7 +869,7 @@ closing_analysis_notes = [para(text, closing_analysis_note_style) for text in (
     '<b>Automático Pfastetter MITECO</b> suma los tramos D8 desde las cabeceras oficiales, cuenta una vez los comunes y divide por el área. Si falla el ajuste, usa el umbral recomendado. Con <b>Umbral inicio de cauce</b> puedes fijar un área en km² con dos decimales.',
     'Bajo <b>Tabla perfil longitudinal</b>, marca un ráster para ver su distribución. Su rampa se comparte entre el gráfico, la tabla, QGIS y el <b>Visor 3D</b>. El clic fija la clase en las cuatro vistas.',
     '<b>Nuevo cierre</b> retira el delineado y abre el selector. Conserva exportaciones y capas compartidas. <b>Escena 3D</b> está junto a <b>2x2m</b>.',
-    'En la red negra (10–50 km²), <b>Método racional</b> se habilita con menos de 50 km² delineados. <b>Capas de máximos</b> abre SNCZI y perfil en la red violeta (>50 km²). Fuera de la red, ambos quedan desactivados.',
+    'En la red negra (10–50 km²), <b>Método Racional</b> se habilita con menos de 50 km² delineados. <b>Consulta de máximos</b> abre SNCZI y perfil en la red violeta (>50 km²).',
 )]
 closing_analysis_view = Table([[
     Image(str(FIGURES / 'caudal-cierre-libre.png'), width=230, height=230 * 1080 / 740),
@@ -932,7 +932,7 @@ ADDITIONS.append(('Un proyecto desde la divisoria hasta el hidrograma', [
     para('En los menús de cuenca, pulsa <b>Usar cuenca delineada</b>. El área y la resolución te ayudan a reconocer la divisoria. Las opciones originales de CAUMAX siguen disponibles. Para el Método racional se requiere un área inferior a 50 km² y la divisoria de las celdas D8.'),
     para('Lluvia y cálculo del caudal', 'h2'),
     para('Elige el período en <b>Lluvias Máximas</b>. En <b>Método racional</b> puedes usar la lluvia de la cuenca o importar una estación de HidroMET. El proyecto conserva el ajuste y la elección. La edición manual de una lluvia de estación solo afecta a ese período. La tabla del CEDEX se mantiene independiente.'),
-    para('En el formulario del Método racional, <b>Guardar</b> guarda el proyecto de origen. <b>Análisis Cuenca</b> cierra el formulario modal y te devuelve a la misma divisoria. En <b>Capas de máximos</b>, los caudales del SNCZI corresponden a la celda del punto elegido. Se guardan aparte del caudal calculado. Puedes volver a consultar las capas.'),
+    para('En el formulario del Método racional, <b>Guardar</b> guarda el proyecto de origen. <b>Análisis Cuenca</b> cierra el formulario modal y te devuelve a la misma divisoria. En <b>Consulta de máximos</b>, los caudales del SNCZI corresponden a la celda del punto elegido. Se guardan aparte del caudal calculado. Puedes volver a consultar las capas.'),
     para('Satélite y simulación', 'h2'),
     para('Desde <b>Satélite</b>, aplica el P₀ supervisado al análisis que coincide en cierre, MDT y contorno. Abrir únicamente el archivo de cuenca en Satélite permite consultar la cuenca. Para modificarla, abre también su análisis. Guarda las imágenes y la revisión en el proyecto de satélite.'),
     para('En cierre libre, las pestañas de caudales y bloques se omiten. El aguacero sintético sigue disponible en Hidrograma. Con HidroMET activo, el pluviograma sintético usa el cuantil de la estación. En <b>Hidrograma</b>, revisa el P₀ y guarda el episodio en el mismo <b>.hidrocuenca</b>. Al reabrir el proyecto y pulsar Hidrograma recuperas la simulación. La lluvia manual queda aparte de los bloques sintéticos.'),

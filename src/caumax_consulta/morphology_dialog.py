@@ -1392,7 +1392,11 @@ class MorphologyDialog(QDialog):
         if self.mode.currentText() == RASTER_MODE:
             raster = self.current_terrain_raster()
             if self._free_basin:
-                self.mode.set_caption(raster.get('title') or raster['layer'].name() if raster else 'Ráster')
+                if raster is None:
+                    self.mode.setToolTip(RASTER_MODE)
+                else:
+                    title = raster.get('title') or raster['layer'].name()
+                    self.mode.setToolTip(f'{RASTER_MODE} · {title}')
             self.legend.setText(self._terrain_raster_legend(raster))
             self.map.update()
 
@@ -1710,8 +1714,7 @@ class MorphologyDialog(QDialog):
         if not profile_mode:
             self.map.clear_profile_hover()
         if self._free_basin:
-            if not raster_mode:
-                self.mode.set_caption(mode)
+            self.mode.set_caption(mode)
             show_results = not self._map_only and not raster_mode
             self.results_toggle.setVisible(show_results)
             self.results_pane.setVisible(show_results and self.results_toggle.isChecked())

@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.393** abre **Visor 3D** desde cada gráfico de distribución en **Ráster de morfología y drenaje**, con la capa del gráfico activo y su leyenda. El comportamiento se aplica al abrir y al reutilizar el visor. **Módulos HidroCAUMAX** ordena **Satélite**, **Hidrograma**, **Método Racional** y **Consulta de máximos** en la primera fila y deja **Hidráulica** debajo.
+
 - La revisión **1.0.392** activa las curvas de nivel de **Visor 3D** en **Cuenca delineado**, con un **Intervalo** compacto ajustado al desnivel y **Etiquetas** desactivada al abrir. El visor usa fondo blanco, rampa vertical transparente y laterales 3D en tonos de tierra. Se compacta la fila **Resolución MDT** y el botón **Resultados** queda al 80 % de su altura anterior. Las tres exportaciones pasan a la segunda fila. Se retiran el botón **Seleccionar en QGIS** y el rótulo de exageración vertical.
   En **Rásteres Morfología y Drenaje**, **Rampa** ofrece cinco paletas por variable y el panel conserva su posición al cambiar de ráster. **Visor 3D** pasa al encabezado del gráfico. **Exportar XLS** queda en su menú contextual. **Pendiente (D8)** usa un eje lineal con **Rango completo** para consultar los extremos. El eje de área tiene marcas enteras y la tabla centra sus dos columnas de área. QGIS y el relieve aíslan las celdas de la clase señalada.
 

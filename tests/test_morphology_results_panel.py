@@ -131,15 +131,19 @@ class MorphologyResultsPanelTests(unittest.TestCase):
             return next(option.currentText for control, option in
                         (call.args for call in draw.call_args_list) if control == QStyle.CE_ComboBoxLabel)
 
-        self.assertEqual(painted_text(d.mode), 'Pendiente D8')
-        self.assertEqual(painted_text(d.background), 'Relieve de la cuenca')
+        self.assertTrue(painted_text(d.mode).startswith('Ráster'))
+        self.assertTrue(painted_text(d.background).startswith('Relieve'))
+        self.assertEqual(d.mode.toolTip(), f'{RASTER_MODE} · Pendiente D8')
         state['title'] = 'Sombreado multidireccional'
         panel.raster_3d_changed.emit()
         f.app.processEvents()
-        self.assertEqual(d.mode.toolTip(), state['title'])
-        self.assertTrue(painted_text(d.mode).endswith('…'))
+        self.assertEqual(d.mode.toolTip(), f'{RASTER_MODE} · {state["title"]}')
         self.assertEqual(d.mode.currentText(), RASTER_MODE)
         self.assertEqual(d.width(), 1060)
+        d.resize(1240, d.height())
+        f.app.processEvents()
+        self.assertEqual(painted_text(d.mode), RASTER_MODE)
+        self.assertEqual(painted_text(d.background), 'Relieve de la cuenca')
 
     def test_fold_preserves_width_and_map_selection_even_after_manual_resize(self):
         f = self.viewer.fixture

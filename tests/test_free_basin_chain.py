@@ -741,11 +741,34 @@ class FreeBasinChain(unittest.TestCase):
             self.assertTrue(widget.automatic_check.isChecked())
             self.assertIsNot(panel._distribution.data, automatically.data)
 
+        panel.active_raster.setCurrentIndex(panel.active_raster.findData('direction'))
+        wait_for(lambda: panel._distribution is not None and panel._distribution.data.key == 'direction')
+        self.assertEqual(widget.chart_title, 'Distribución · Dirección de flujo (D8)')
         panel.view_3d_button.click()
         viewer = dialog._morphology_dialog
         wait_for(lambda: viewer.data is not None)
         verify_raster_layout()
         self.assertEqual(viewer.view.currentData(), '3d')
+        direction_layer_id = panel.active_raster_node().layerId()
+        direction_caption = f'{RASTER_MODE} · Dirección de Flujo D8'
+        self.assertEqual(viewer.current_terrain_raster()['layer'].id(), direction_layer_id)
+        self.assertEqual(viewer.mode.toolTip(), direction_caption)
+        for close in (False, True):
+            with self.subTest(reopen=close):
+                viewer.mode.setCurrentText('Pendiente D8')
+                self.assertEqual(viewer.mode.currentText(), 'Pendiente D8')
+                viewer.view.setCurrentIndex(viewer.view.findData('2d'))
+                if close:
+                    viewer.close()
+                panel.view_3d_button.click()
+                self.assertIs(dialog._morphology_dialog, viewer)
+                wait_for(lambda: viewer.isVisible() and viewer.data is not None)
+                verify_raster_layout()
+                self.assertEqual(viewer.view.currentData(), '3d')
+                state = viewer.current_terrain_raster()
+                self.assertEqual(state['key'], 'direction')
+                self.assertEqual(state['layer'].id(), direction_layer_id)
+                self.assertEqual(viewer.mode.toolTip(), direction_caption)
         viewer.resize(830, 620)
         viewer.background.setCurrentIndex(viewer.background.findData('basin'))
         widget.table_button.setChecked(True)
@@ -1010,8 +1033,36 @@ class FreeBasinChain(unittest.TestCase):
         self.assertIs(view3d.parentWidget().parentWidget(), dialog._resolution_checks_widget)
         self.assertNotIn(view3d, dialog._resolution_action_buttons)
         original_size = dialog.size()
-        dialog.resize(380, original_size.height())
-        QTest.qWait(30)
+        principal = (dialog.satellite_button, dialog.hydrograph_button,
+                     dialog.free_rational_button, dialog.maximum_button)
+        buttons = (*principal, dialog.hydraulics_button)
+        self.assertEqual(tuple(button.text() for button in buttons),
+                         ('Satélite', 'Hidrograma', 'Método Racional', 'Consulta de máximos', 'Hidráulica'))
+        enabled = tuple(button.isEnabled() for button in buttons)
+        for width in (550, 430, 380):
+            with self.subTest(width=width):
+                dialog.resize(width, original_size.height())
+                # The free-basin dialog coalesces resize work on an 80 ms timer.
+                dialog.layout().activate()
+                dialog._fit_rows()
+                modules.layout().activate()
+                self.assertEqual(dialog.width(), width)
+                grid = modules.layout()
+                positions = [grid.getItemPosition(grid.indexOf(button))[:2] for button in principal]
+                self.assertEqual(positions, sorted(positions))
+                if width >= 430:
+                    self.assertEqual(positions, [(0, column) for column in range(4)])
+                    self.assertEqual(list(button.x() for button in principal),
+                                     sorted(button.x() for button in principal))
+                    centers = [button.geometry().center().y() for button in principal]
+                    self.assertLessEqual(max(centers) - min(centers), 1)
+                self.assertGreater(dialog.hydraulics_button.y(), max(button.geometry().bottom() for button in principal))
+                self.assertEqual(dialog.hydraulics_button.x(), dialog.satellite_button.x())
+                self.assertEqual(tuple(button.isEnabled() for button in buttons), enabled)
+                self.assertTrue(all(modules.rect().contains(button.geometry()) for button in buttons))
+                for index, button in enumerate(buttons):
+                    for following in buttons[index + 1:]:
+                        self.assertFalse(button.geometry().intersects(following.geometry()))
         self.assertGreater(view3d.geometry().left(), mdt2.geometry().right())
         self.assertLessEqual(abs(view3d.geometry().center().y() - mdt2.geometry().center().y()), 1)
         self.assertTrue(all(button.width() >= button.minimumSizeHint().width()

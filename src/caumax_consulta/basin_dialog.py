@@ -885,32 +885,38 @@ class BasinDialog(QDialog):
             modules = self._modules_group
             links = QGridLayout(modules)
             links.setSpacing(3)
+            links.setHorizontalSpacing(2)
+            margins = links.contentsMargins()
+            links.setContentsMargins(3, margins.top(), 3, margins.bottom())
             self.satellite_button = QPushButton('Satélite', modules)
             self.hydrograph_button = QPushButton('Hidrograma', modules)
             self.hydrograph_button.setToolTip('Clark y ModClark con la divisoria activa.')
-            self.hydraulics_button = QPushButton('13. Hidráulica', modules)
-            self.hydraulics_button.setToolTip('Abrir la hidráulica de cauces con el cierre, el MDT y el D8 de la cuenca activa.')
-            self.free_rational_button = QPushButton('Método racional', modules)
+            self.free_rational_button = QPushButton('Método Racional', modules)
             self.free_rational_button.setToolTip(
                 'Cierre en la red negra CAUMAX de 10 a 50 km². '
                 'El cálculo IC-5.2 comprueba también el área delineada y el Tc.')
-            self.maximum_button = QPushButton('Capas de máximos', modules)
+            self.maximum_button = QPushButton('Consulta de máximos', modules)
             self.maximum_button.setToolTip(
                 'Cierre en la red violeta CAUMAX de más de 50 km². '
                 'Consulta Qci-n del SNCZI en el cierre y a lo largo del curso principal.')
             self.maximum_button.clicked.connect(self._open_free_maximum)
+            self.hydraulics_button = QPushButton('Hidráulica', modules)
+            self.hydraulics_button.setToolTip('Abrir la hidráulica de cauces con el cierre, el MDT y el D8 de la cuenca activa.')
             actions = ((self.satellite_button, 'satellite.svg'), (self.hydrograph_button, 'free_basin_1.svg'),
-                       (self.hydraulics_button, '../hydraulics/tool_20.svg'),
                        (self.free_rational_button, 'rational_shortcut.svg'),
-                       (self.maximum_button, 'free_basin_1.svg'))
+                       (self.maximum_button, 'free_basin_1.svg'),
+                       (self.hydraulics_button, '../hydraulics/tool_20.svg'))
             self._module_buttons = tuple(button for button, _ in actions)
-            self._module_columns = len(actions)
-            for index, (button, icon) in enumerate(actions):
+            self._module_columns = 0
+            for button, icon in actions:
                 style_resolution_action(button, icon)
+                button.setIconSize(QSize(13, 13))
+                font = button.font()
+                font.setStretch(QFont.SemiCondensed)
+                button.setFont(font)
                 button.setAutoDefault(False)
                 button.setEnabled(False)
-                links.addWidget(button, 0, index, Qt.AlignLeft)
-            links.setColumnStretch(self._module_columns, 1)
+            self._layout_module_controls(4)
         self.pin_button = AnalysisPinButton(
             resolution_group, self, source_window if independent_window else None,
             'rational' if is_rational_query(query) else 'snczi', icon_size=14 if free_basin else 19)
@@ -1595,17 +1601,25 @@ class BasinDialog(QDialog):
         layout = group.layout()
         available = self._usable_group_width(group)
         spacing = layout.horizontalSpacing()
-        widths = [button.sizeHint().width() for button in self._module_buttons]
+        widths = [button.sizeHint().width() for button in self._module_buttons[:-1]]
         columns = next((count for count in (4, 2)
                         if sum(max(widths[col::count]) for col in range(count))
                         + spacing * (count - 1) <= available), 1)
+        self._layout_module_controls(columns)
+
+    def _layout_module_controls(self, columns):
         if columns == self._module_columns:
             return
+        layout = self._modules_group.layout()
         layout.setColumnStretch(self._module_columns, 0)
-        for index, button in enumerate(self._module_buttons):
+        for button in self._module_buttons:
             layout.removeWidget(button)
+        principal = self._module_buttons[:-1]
+        for index, button in enumerate(principal):
             row, col = divmod(index, columns)
             layout.addWidget(button, row, col, Qt.AlignLeft)
+        last_row = (len(principal) + columns - 1) // columns
+        layout.addWidget(self.hydraulics_button, last_row, 0, 1, columns, Qt.AlignLeft)
         layout.setColumnStretch(columns, 1)
         self._module_columns = columns
 

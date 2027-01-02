@@ -264,7 +264,7 @@ def pages():
 def hydraulics_pages():
     return [
         ('13. Hidráulica · cuenca y tramo aguas abajo', [
-            p('En <b>Análisis de cuenca → Módulos HidroCAUMAX → 13. Hidráulica</b>, usa el cierre activo, el MDT '
+            p('En <b>Análisis de cuenca → Módulos HidroCAUMAX → Hidráulica</b>, usa el cierre activo, el MDT '
               'y la red D8 dentro de la divisoria. Indica el caudal o la cota del agua. Desde '
               '<b>Complementos → HidroCAUMAX → 13. Hidráulica…</b> también puedes <b>Abrir cuenca guardada…</b>.'),
             p('En el mismo complemento, el asistente de tramo aguas abajo parte del cierre y del caudal o '
