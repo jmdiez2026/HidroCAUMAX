@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.398'
+REVISION = '1.0.399'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -359,9 +359,10 @@ CHAPTERS = [
    ('Ver y exportar el recorte', 'Pulsa <b>Recorte capa IGME</b> para cargar los polígonos en QGIS. <b>Buffer</b>, desmarcada inicialmente, muestra una franja de contexto de 500 m. <b>Exportar capa IGME</b> guarda en GeoPackage el recorte estricto en <b>C:\\HidroCAUMAX\\Hidrogeologia_Recortes</b> en Windows. La tabla conserva los valores dentro de la divisoria.'),
  ]),
  ('Clima de la cuenca', [
-   ('Consultar los parámetros', 'Abre <b>Agroclimático</b> en el análisis SNCZI o IC-5.2. Los 17 parámetros de <b>Caracterización agroclimática</b> se actualizan con la divisoria activa al cambiar la resolución del MDT. Pulsa <b>i</b> para interpretar el parámetro. Debajo de la tabla están los botones, el estado y el bloque <b>Informe</b>.'),
-   ('Fuente y malla de análisis', 'El complemento consulta los atributos de las zonas publicadas por el <link href="https://www.mapa.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/agricultura/wms-inspire-agricultura" color="#006F9B"><u>servicio de Caracterización Agroclimática del MAPA</u></link>. Para el factor R consulta los valores numéricos publicados en los puntos de muestreo. Ambos se incorporan a una malla de análisis en EPSG:25830, normalmente de 1 km. En cuencas extensas, la malla puede ser más gruesa. <b>N.º de celdas</b> cuenta las celdas válidas del ráster agroclimático que aportan al resultado.'),
-   ('Leer el valor de cuenca', 'La media pondera cada celda por su superficie dentro de la divisoria. Para intervalos cerrados se usa el punto medio y se indica <b>Media estimada (intervalos)</b>. Cuando hay intervalos abiertos se muestra la clase dominante y el límite de la media que pueda calcularse. En las clasificaciones, el resultado es la <b>Clase dominante</b> y su porcentaje de cuenca. La tabla indica la unidad publicada cuando está disponible.'),
+   ('Consultar los parámetros', 'Abre <b>Agroclimático</b> en Cuenca delineado, SNCZI o IC-5.2. Los 17 parámetros se actualizan con la divisoria al cambiar la resolución del MDT. Pulsa <b>i</b> para interpretar cada parámetro. En SNCZI e IC-5.2, bajo la tabla están los botones, el estado y el bloque <b>Informe</b>.'),
+   ('Interpretación IA en Cuenca delineado', 'Marca en la primera columna <b>Pluviometría media anual</b> y <b>Duración media del período seco</b>. El resumen local aparece al instante bajo la tabla y usa solo los valores disponibles de las variables marcadas. Si Pollinations responde, la interpretación se actualiza. Desmarca una variable para excluirla del resumen.'),
+   ('Fuente y malla de análisis', 'El <link href="https://www.mapa.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/agricultura/wms-inspire-agricultura" color="#006F9B"><u>servicio de Caracterización Agroclimática del MAPA</u></link> aporta los atributos de cada zona y los valores del factor R en los puntos de muestreo. La malla de análisis en EPSG:25830 suele ser de 1 km y puede ser más gruesa en cuencas extensas. <b>N.º de celdas</b> cuenta las celdas válidas que aportan al resultado.'),
+   ('Leer el valor de cuenca', 'La media pondera cada celda por su superficie dentro de la divisoria. Para intervalos cerrados se usa el punto medio y se indica <b>Media estimada (intervalos)</b>. Cuando hay intervalos abiertos se muestra la clase dominante y el límite de la media que pueda calcularse. En las clasificaciones, la <b>Clase dominante</b> indica su porcentaje de la superficie con datos. La tabla indica la unidad publicada cuando está disponible.'),
    ('Ver capas y cambiar la simbología', 'Marca las capas en la primera columna y pulsa <b>Recortar capas</b> para verlas en QGIS. La rampa inicial se ajusta a cada parámetro. Selecciona una fila y usa <b>Rampa</b> para cambiar sus colores. <b>Buffer</b>, desmarcada inicialmente, muestra 500 m de contexto fuera de la divisoria. La tabla y la exportación usan el recorte estricto.'),
    ('Exportar y editar', '<b>Exportar capas</b> guarda las capas marcadas como GeoTIFF y su estilo QML en <b>C:\\HidroCAUMAX\\Agroclimatologia_Recortes</b> en Windows. Los nombres indican el parámetro y el MDT activo. Para editar, selecciona una fila y pulsa <b>Editar ráster</b>. Al aplicar cambios se guarda una copia de trabajo y se actualizan el mapa y la tabla.'),
  ]),

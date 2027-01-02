@@ -690,7 +690,7 @@ class BasinDialog(QDialog):
             lambda kind, visible: self._show_clip_buffer(kind, visible) if kind not in ('po', 'po500', 'po_internal') else None)
         from .agroclimate_controller import AgroclimateController
 
-        self._agroclimate_controller = AgroclimateController(self)
+        self._agroclimate_controller = AgroclimateController(self, show_interpretation=free_basin)
         climate = self._agroclimate_controller.widget
         self.storm_blocks_widget = None
         self._storm_export_controller = None

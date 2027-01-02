@@ -1,5 +1,18 @@
 """Interpretation of the MAPA/SIGA agroclimatic variables."""
 
+from math import isfinite
+
+
+def format_value(value):
+    if isinstance(value, str):
+        return value
+    if value is None or not isfinite(value):
+        return '—'
+    if value and abs(value) < .005:
+        return f'{value:.2g}'.replace('.', ',')
+    return f'{value:,.2f}'.rstrip('0').rstrip('.').replace(',', '\N{NARROW NO-BREAK SPACE}').replace('.', ',')
+
+
 # Definitions follow the MAPA/SIGA characterization sheets and distinguish the
 # monthly means in the temperature maps from absolute extreme observations.
 DESCRIPTIONS = {

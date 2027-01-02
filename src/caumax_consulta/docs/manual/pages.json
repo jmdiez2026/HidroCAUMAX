@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.398",
+  "revision": "1.0.399",
   "titles": [
     "Portada",
     "Índice",
@@ -1674,19 +1674,10 @@
       },
       {
         "rect": [
-          0.6641569589649128,
-          0.2518144386908579,
-          0.8859933794695886,
-          0.26749339291299207
-        ],
-        "url": "https://www.mapa.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/agricultura/wms-inspire-agricultura"
-      },
-      {
-        "rect": [
-          0.09407407673232684,
-          0.2720071059443701,
-          0.2922794228849702,
-          0.2876860601665042
+          0.1156387217464994,
+          0.37415824616802,
+          0.5408143857348435,
+          0.3898372003901542
         ],
         "url": "https://www.mapa.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/agricultura/wms-inspire-agricultura"
       }
@@ -2203,9 +2194,9 @@
       }
     ]
   ],
-  "pdf_sha256": "ba74343af8a09701d451281525e6792abadad49b8052d0bdc8f6476cddb9c8ea",
+  "pdf_sha256": "323ec99d4373ab950a6c15f2bc3a90a3c260a9af879f2bccb0586cde6c0f66a5",
   "sources_sha256": {
-    "scripts/build_manual.py": "0c665755f24b83328a2567811a92ef139cd75d68c4bb49013592b7a60391f164",
+    "scripts/build_manual.py": "004fb2c909b8a5f0b50affd670355519073f7c3f0deab375a3196937435166fa",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",

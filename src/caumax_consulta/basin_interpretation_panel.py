@@ -5,7 +5,7 @@ from qgis.PyQt.QtWidgets import QGroupBox, QLabel, QVBoxLayout
 
 
 class BasinInterpretationPanel(QGroupBox):
-    def __init__(self, parent, *, name, tooltip, request_type, waiting_text):
+    def __init__(self, parent, *, name, tooltip, request_type, waiting_text, request_delay_ms=0):
         super().__init__('Interpretación IA', parent)
         self.setAlignment(Qt.AlignHCenter)
         self.setObjectName(name)
@@ -26,6 +26,7 @@ class BasinInterpretationPanel(QGroupBox):
         self._pending = False
         self._submit_timer = QTimer(self)
         self._submit_timer.setSingleShot(True)
+        self._submit_timer.setInterval(request_delay_ms)
         self._submit_timer.timeout.connect(self._submit)
         self._set_reading()
 
@@ -51,7 +52,7 @@ class BasinInterpretationPanel(QGroupBox):
 
     def _schedule(self):
         if self._context is not None and not self._pending and not self._submitted:
-            self._submit_timer.start(0)
+            self._submit_timer.start()
 
     def _submit(self):
         if self._context is None or self._pending or self._submitted:

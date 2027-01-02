@@ -186,12 +186,13 @@ class _EditTask(QgsTask):
 
 
 class AgroclimateController(QObject):
-    def __init__(self, dialog, *, study_radius_m=None):
+    def __init__(self, dialog, *, study_radius_m=None, show_interpretation=False):
         super().__init__(dialog)
         self.dialog = dialog
         self._study_radius_m = study_radius_m
         parameters = [(variable.key, variable.title, variable.unit) for variable in AGROCLIMATE_VARIABLES]
-        self.widget = AgroclimateWidget(parameters, dialog, descriptions=DESCRIPTIONS)
+        self.widget = AgroclimateWidget(parameters, dialog, descriptions=DESCRIPTIONS,
+                                        show_interpretation=show_interpretation)
         self.project = QgsProject.instance()
         self.analysis = self._key = self._task = self._edit = self._editor = None
         self._active_once = False
@@ -310,7 +311,9 @@ class AgroclimateController(QObject):
             if key in self._errors:
                 details.append(self._errors[key])
             rows[key] = AgroclimateRow(value=value, cells=stats.pixel_count, status=status,
-                ready=key not in self._retired_keys, editable=True, unit=stats.unit, detail='\n'.join(details))
+                ready=key not in self._retired_keys, editable=True, unit=stats.unit, detail='\n'.join(details),
+                dominant_percent=stats.dominant_percent if stats.mean is None else None,
+                estimated=crop.kind == 'interval' and stats.mean is not None)
         self.widget.set_rows(rows)
         if self._task is None:
             count = len(self._results)
@@ -550,6 +553,8 @@ class AgroclimateController(QObject):
 
     def dispose(self):
         self._cancel()
+        if self.widget.interpretation is not None:
+            self.widget.interpretation.stop()
 
     def _notify(self, text, level=Qgis.Warning):
         if hasattr(self.dialog.iface, 'messageBar'):

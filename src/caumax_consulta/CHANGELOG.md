@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.399** añade **Interpretación IA** bajo la tabla de **Agroclimático** en **Cuenca delineado**. El resumen local aparece al instante y usa solo los valores disponibles de las variables marcadas. La interpretación se actualiza cuando responde Pollinations.
+
 - La revisión **1.0.398** reduce la altura del botón **Ver celdas sin P₀** en **Umbral Po** de **Cuenca delineado**.
 
 - La revisión **1.0.397** muestra **Umbral inicio de cauce** solo en **Morfología**. En **Lluvias Máximas (Pd-T)** de **Cuenca delineado**, el gráfico libera el espacio del rótulo Pd-CEDEX y ofrece **Exportar XLS** en el menú contextual.

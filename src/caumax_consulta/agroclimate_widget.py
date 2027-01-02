@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import isfinite
 from pathlib import Path
 
 from qgis.PyQt.QtCore import QRect, QSize, Qt, QSignalBlocker, QTimer, pyqtSignal
@@ -13,6 +12,9 @@ from qgis.PyQt.QtWidgets import (
     QLabel, QMenu, QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem,
     QToolButton, QVBoxLayout, QWidget,
 )
+
+from .agroclimate_info import format_value
+from .agroclimate_interpretation import AgroclimateInterpretation
 
 
 RAMPS = (
@@ -35,18 +37,8 @@ class AgroclimateRow:
     editable: bool = False
     unit: str | None = None
     detail: str = ''
-
-
-def _number(value):
-    if value is None:
-        return '—'
-    if isinstance(value, str):
-        return value
-    if not isfinite(value):
-        return '—'
-    if value and abs(value) < .005:
-        return f'{value:.2g}'.replace('.', ',')
-    return f'{value:,.2f}'.rstrip('0').rstrip('.').replace(',', '\N{NARROW NO-BREAK SPACE}').replace('.', ',')
+    dominant_percent: float | None = None
+    estimated: bool = False
 
 
 class AgroclimateWidget(QWidget):
@@ -57,7 +49,7 @@ class AgroclimateWidget(QWidget):
     edit_requested = pyqtSignal(str)
     info_requested = pyqtSignal(str)
 
-    def __init__(self, parameters, parent=None, *, ramps=RAMPS, descriptions=None):
+    def __init__(self, parameters, parent=None, *, ramps=RAMPS, descriptions=None, show_interpretation=False):
         super().__init__(parent)
         self.setObjectName('HidroCAUMAXClima')
         self._parameters = tuple(parameters)
@@ -116,6 +108,10 @@ class AgroclimateWidget(QWidget):
         self.table.itemChanged.connect(self._checked_changed)
         self.table.currentCellChanged.connect(self._refresh_actions)
         layout.addWidget(self.table, 1)
+
+        self.interpretation = AgroclimateInterpretation(self) if show_interpretation else None
+        if self.interpretation is not None:
+            layout.addWidget(self.interpretation)
 
         toolbar = QWidget(self)
         toolbar.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -222,13 +218,14 @@ class AgroclimateWidget(QWidget):
         self._rows = dict(rows)
         self._paint_rows()
         self._refresh_actions()
+        self._refresh_interpretation()
         self._fit_layout()
 
     def _paint_rows(self):
         with QSignalBlocker(self.table):
             for index, (key, label, unit) in enumerate(self._parameters):
                 row = self._rows.get(key, AgroclimateRow())
-                value = _number(row.value)
+                value = format_value(row.value)
                 if self._compact_table and row.status:
                     value += f'\n{row.status}'
                 unit = row.unit if row.unit is not None else unit
@@ -276,6 +273,7 @@ class AgroclimateWidget(QWidget):
     def _checked_changed(self, item):
         if item.column() == _CHECK:
             self._refresh_actions()
+            self._refresh_interpretation()
 
     def _header_clicked(self, column):
         if column != _CHECK:
@@ -288,6 +286,15 @@ class AgroclimateWidget(QWidget):
             for item in candidates:
                 item.setCheckState(state)
         self._refresh_actions()
+        self._refresh_interpretation()
+
+    def _refresh_interpretation(self):
+        if self.interpretation is None:
+            return
+        checked = set(self.checked_keys())
+        self.interpretation.update_reading(tuple(
+            (key, label, unit, self._rows.get(key, AgroclimateRow()))
+            for key, label, unit in self._parameters if key in checked))
 
     def _refresh_actions(self, *_):
         selection = self.checked_keys()
