@@ -467,6 +467,41 @@ class ClimateCedexTests(unittest.TestCase):
         self.assertEqual(panel.catalogue_note.text(),
                          'Tasas de cambio de cuantil por Cambio Climático (Ccc) del CEDEX')
 
+    def test_free_basin_application_buttons_share_a_row_with_complete_labels(self):
+        from qgis.PyQt.QtGui import QFont
+
+        for pixels, sizes in ((12, ((420, False), (900, False), (395, False))),
+                              (20, ((680, False), (460, True), (750, False)))):
+            owner = QDialog()
+            font = QFont('Segoe UI')
+            font.setPixelSize(pixels)
+            owner.setFont(font)
+            owner.analysis = None
+            owner.resize(1000, 900)
+            owner.show()
+            self.addCleanup(owner.close)
+            panel = ClimateCedexPanel(owner, owner, inline_application=True)
+            self.addCleanup(panel.dispose)
+            panel.show()
+            QTest.qWait(20)
+            apply, reset = panel.apply, panel.reset
+            for width, wrapped in sizes:
+                with self.subTest(pixels=pixels, width=width):
+                    panel.resize(width, panel.sizeHint().height())
+                    self.app.processEvents()
+                    self.assertEqual(apply.height(), reset.height())
+                    self.assertEqual(apply.y(), reset.y())
+                    self.assertLess(apply.geometry().right(), reset.x())
+                    for button, label in ((apply, 'Aplicar Ccc al Método Racional'),
+                                          (reset, 'Restaurar Ccc = 0,00 %')):
+                        self.assertEqual(button.text().replace('\n', ' '), label)
+                        self.assertEqual('\n' in button.text(), wrapped)
+                        metrics = button.fontMetrics()
+                        self.assertGreater(button.width(), max(map(metrics.horizontalAdvance,
+                                                                   button.text().splitlines())))
+                        self.assertGreaterEqual(button.height(), metrics.height() + (metrics.lineSpacing() if wrapped else 0))
+                        self.assertLess(button.geometry().right(), panel.application_controls.width())
+
     def test_snczi_mode_shows_the_comparison_without_rational_or_layer_actions(self):
         owner = QDialog()
         owner.query = SimpleNamespace(period=100, rational_context=None)

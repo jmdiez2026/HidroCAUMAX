@@ -1,9 +1,13 @@
 """The free outlet reuses the real SCS chart without opening Método Racional."""
+from dataclasses import replace
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtCore import QPoint, Qt
+from qgis.PyQt.QtGui import QFont
+from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QStyle, QStyleOptionComboBox
 from qgis.core import QgsApplication
 
 import test_free_basin_chain as outlets
@@ -11,6 +15,7 @@ from test_basin_hydrology_widget import PERIODS, result, saved_state
 from caumax_consulta import free_basin_products
 from caumax_consulta.basin_hydrology import basin_fingerprint
 from caumax_consulta.runoff_comparison import scs_runoff_depth
+from caumax_consulta.storm_blocks_state import DURATION_TC_L10_85, normalise_storm_state
 
 
 class FreeBasinSCSTests(unittest.TestCase):
@@ -20,11 +25,18 @@ class FreeBasinSCSTests(unittest.TestCase):
         cls.app.initQgis()
 
     def setUp(self):
+        original_font = self.app.font()
+        self.addCleanup(self.app.setFont, original_font)
+        font = QFont(original_font)
+        font.setPointSize(12)
+        self.app.setFont(font)
         self.enterContext(patch('caumax_consulta.basin_erosivity_controller.BasinErosivityController._calculate'))
-        case = outlets.FreeBasinChain()
+        case = self.case = outlets.FreeBasinChain()
         case.setUp()
         self.addCleanup(case.doCleanups)
         plugin, window, held = case._free_analysis_plugin()
+        self.plugin = plugin
+        self.held = held
         self.addCleanup(window.close)
         self.addCleanup(lambda: case.project.removeMapLayers(list(set(case.project.mapLayers()) - held)))
         self.addCleanup(plugin._close_dialogs)
@@ -56,19 +68,105 @@ class FreeBasinSCSTests(unittest.TestCase):
         self.assertEqual(w.result.inputs.torrentiality, 9.25)
         self.assertEqual(w.result.inputs.area_km2, self.area / 1e6)
         self.assertIsNone(self.dialog._free_flow)
-        self.assertTrue(w.moisture_combo.isEnabled())
+        self.assertTrue(w.moisture_combo.isHidden())
+        self.assertTrue(w.moisture_label.isHidden())
         self.assertTrue(w.block_plot.show_scs_runoff)
         rainfall = w.result
-        for key, factor in (('normal', 1.), ('wet', .4417), ('dry', 2.4191)):
-            w.moisture_combo.setCurrentIndex(w.moisture_combo.findData(key))
-            runoff = w.runoff_snapshot()
-            self.assertIs(w.result, rainfall)
-            self.assertAlmostEqual(runoff.threshold_mm, 4.56789 * factor)
-            self.assertAlmostEqual(sum(runoff.incremental_mm),
-                                   scs_runoff_depth(rainfall.total_depth_mm, 4.56789 * factor))
-            self.assertEqual(w.block_table.columnCount(), 8)
-            self.assertEqual(w.block_table.item(w.block_table.rowCount() - 1, 5).data(Qt.UserRole),
-                             runoff.total_mm)
+        runoff = w.runoff_snapshot()
+        self.assertEqual(runoff.threshold_mm, 4.56789)
+        self.assertAlmostEqual(sum(runoff.incremental_mm), scs_runoff_depth(rainfall.total_depth_mm, 4.56789))
+        self.assertEqual(w.block_table.columnCount(), 8)
+        self.assertEqual(w.block_table.item(w.block_table.rowCount() - 1, 5).data(Qt.UserRole),
+                         runoff.total_mm)
+
+    def test_exact_L10_85_duration_updates_without_moving_the_whole_course_Tc(self):
+        dialog, w = self.dialog, self.storm
+        whole = 1.31456789
+        alternative = 1.1120321
+
+        def recalculate(tc):
+            dialog.analysis = replace(dialog.analysis, values=dict(dialog.analysis.values,
+                                      tc_h=whole, tc_10_85_h=tc))
+            dialog._refresh_snczi_storm_inputs()
+            w.recalculate()
+
+        recalculate(alternative)
+        self.assertEqual([w.duration_mode_combo.itemText(i) for i in range(w.duration_mode_combo.count())],
+                         ['Tc', 'Tc [L10-85]', 'Otra (h)'])
+        self.assertEqual(w.result.duration_minutes, whole * 60)
+        original_controls = w.snapshot()
+        index = w.duration_mode_combo.findData(DURATION_TC_L10_85)
+        w.duration_mode_combo.setCurrentIndex(index)
+        w.block_count.setValue(17)
+        w.recalculate()
+        self.assertEqual(w.result.duration_minutes, alternative * 60)
+        self.assertEqual(w.result.config.block_minutes, alternative * 60 / 17)
+        self.assertEqual(w.result.tc_point.duration_minutes, whole * 60)
+        self.assertEqual(w.result.inputs.concentration_time_h, whole)
+        self.assertEqual(w.block_plot._time_ticks()[-1], (alternative * 60, '67'))
+        self.assertFalse(w.idf_plot.compact_axes)
+
+        state = normalise_storm_state(dialog.get_smoothing_state()['storm_blocks'])
+        self.assertEqual(state['inputs']['tc_10_85_h'], alternative)
+        self.assertEqual(state['controls']['duration_hours'], alternative)
+        recalculate(None)
+        self.assertIsNone(w.result)
+        self.assertIn('Tc [L10-85]', w.status_label.text())
+        w.restore(original_controls)
+        w.recalculate()
+        self.assertEqual(w.result.duration_minutes, whole * 60)
+
+        w.restore(state['controls'])
+        recalculate(.432198765)
+        self.assertEqual(w.duration_mode_combo.currentIndex(), index)
+        self.assertEqual(w.result.duration_minutes, .432198765 * 60)
+        self.assertEqual(w.result.config.block_minutes, .432198765 * 60 / 17)
+
+    def test_L10_85_and_normal_moisture_reopen_from_project(self):
+        w = self.storm
+        w.duration_mode_combo.setCurrentIndex(w.duration_mode_combo.findData(DURATION_TC_L10_85))
+        w.recalculate()
+        path = self.dialog.save_project(self.case.directory / 'escorrentia.hidrocuenca')
+        self.plugin._close_dialogs()
+        self.case.project.removeMapLayers(list(set(self.case.project.mapLayers()) - self.held))
+        with patch('caumax_consulta.portable_project.results_directory', return_value=self.case.directory):
+            project = outlets.unpack_project(path)
+        project.saved.smoothing_state['storm_blocks']['controls']['antecedent_moisture'] = 'wet'
+        dialog = outlets.open_native_session(self.plugin, project.saved, project=project)
+        self.case._wait(dialog)
+        reopened = dialog.storm_blocks_widget
+        self.assertEqual(reopened.duration_mode_combo.currentData(), DURATION_TC_L10_85)
+        self.assertEqual(reopened.moisture_combo.currentData(), 'normal')
+        self.assertEqual(reopened.snapshot()['antecedent_moisture'], 'normal')
+        self.assertEqual(reopened.snapshot()['duration_hours'], dialog.analysis.values.get('tc_10_85_h'))
+
+    def test_SCS_controls_and_chart_at_dialog_width(self):
+        dialog, w = self.dialog, self.storm
+        dialog.analysis_tabs.setCurrentIndex(4)
+        dialog.resize(458, 820)
+        w.duration_mode_combo.setCurrentIndex(w.duration_mode_combo.findData(DURATION_TC_L10_85))
+        QTest.qWait(120)
+        groups = (w.duration_controls, w.block_count, w.block_minutes, w.pattern_combo)
+        self.assertEqual(len({control.mapTo(w.controls, QPoint()).y() for control in groups}), 1)
+        self.assertEqual(w.controls_scroll.horizontalScrollBar().maximum(), 0)
+        combo = w.pattern_combo
+        option = QStyleOptionComboBox()
+        combo.initStyleOption(option)
+        label = combo.compact_text(combo.currentIndex()) if combo.compact else combo.currentText()
+        edit = combo.style().subControlRect(QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxEditField, combo)
+        self.assertGreaterEqual(edit.width() - 3, combo.fontMetrics().horizontalAdvance(label))
+        details, export = w.pluviogram_disclosure, w.block_export_button
+        self.assertEqual(details.geometry().center().y(), export.geometry().center().y())
+        self.assertEqual(details.height(), export.height())
+        self.assertTrue(w.inputs_label.text().startswith('A = '))
+        self.assertEqual(w.source_label.text(), 'IDF genérica 5.2-IC')
+        self.assertTrue(w.block_plot.compact_axes)
+        self.assertLess(w.block_plot.height() - w.block_plot.plot_rect().bottom(),
+                        w.idf_plot.height() - w.idf_plot.plot_rect().bottom())
+        w.duration_mode_combo.setCurrentIndex(w.duration_mode_combo.findData('custom'))
+        QTest.qWait(120)
+        self.assertEqual(len({control.mapTo(w.controls, QPoint()).y() for control in groups}), 1)
+        self.assertFalse(w.duration_hours.isHidden())
 
     def test_po_change_missing_zero_and_refresh_after_guard_only_update_runoff(self):
         w = self.storm
@@ -90,10 +188,9 @@ class FreeBasinSCSTests(unittest.TestCase):
         w.recalculate()
         self.assertEqual(w.result.inputs.precipitation_mm, self.rain[4])
 
-    def test_pending_po_edit_suspends_only_runoff_and_restores_moisture_from_current_source(self):
+    def test_pending_po_edit_suspends_only_runoff_and_old_moisture_uses_the_base_threshold(self):
         w = self.storm
-        w.moisture_combo.setCurrentIndex(w.moisture_combo.findData('wet'))
-        controls = w.snapshot()
+        controls = dict(w.snapshot(), antecedent_moisture='wet')
         rainfall = w.result
         editor = SimpleNamespace(model=SimpleNamespace(grid=SimpleNamespace(kind='po500')))
         with patch.object(self.dialog, '_clip_editor', editor):
@@ -105,5 +202,5 @@ class FreeBasinSCSTests(unittest.TestCase):
         w.restore(controls)
         self.dialog._refresh_snczi_storm_inputs()
         w.recalculate()
-        self.assertAlmostEqual(w.runoff_snapshot().threshold_mm, 7.5 * .4417)
+        self.assertEqual(w.runoff_snapshot().threshold_mm, 7.5)
         self.assertTrue(w.block_plot.show_scs_runoff)

@@ -16,6 +16,7 @@ from qgis.core import QgsRasterLayer
 import test_basin_analysis_tabs as analysis_fixture
 from caumax_consulta.agroclimate_controller import _AnalysisTask
 from caumax_consulta.agroclimate_source import AgroClass, AgroSource
+from caumax_consulta.agroclimate_widget import _CELLS
 
 
 class AgroclimateDialogTests(TestCase):
@@ -60,7 +61,12 @@ class AgroclimateDialogTests(TestCase):
 
     def test_free_basin_interpretation_follows_checked_climate_rows(self):
         for dialog in self.ui.dialogs:
-            self.assertIsNone(dialog._agroclimate_controller.widget.interpretation)
+            widget = dialog._agroclimate_controller.widget
+            self.assertIsNone(widget.interpretation)
+            self.assertFalse(widget.table.isColumnHidden(_CELLS))
+            self.assertEqual(
+                [button.text() for button in (widget.clip_button, widget.export_button, widget.edit_button)],
+                ['Recortar capas', 'Exportar capas', 'Editar ráster'])
         self.enterContext(patch('caumax_consulta.agroclimate_controller.results_directory',
                                 side_effect=self.results_directory))
         self.enterContext(patch('caumax_consulta.agroclimate_interpretation.AgroclimateRequest.start'))
@@ -72,10 +78,22 @@ class AgroclimateDialogTests(TestCase):
         self.controller = self.dialog._agroclimate_controller
         widget = self.controller.widget
         self.ui._show(self.dialog)
-        self.dialog.resize(520, 650)
+        self.dialog.resize(390, 650)
         self.ui._select_tab(self.dialog, self.dialog.analysis_tab_ids.index(5))
+        controls = (widget.clip_button, widget.export_button, widget.ramp_button,
+                    widget.buffer_check, widget.edit_button)
+        self.assertEqual([control.text() for control in controls],
+                         ['Recortar', 'Exportar', 'Rampa', 'Buffer', 'Editar'])
+        self.assertEqual([widget._toolbar.getItemPosition(widget._toolbar.indexOf(control))[0]
+                          for control in controls], [0] * len(controls),
+                         (widget.width(), [control.sizeHint().width() for control in controls]))
+        for control in controls:
+            self.assertGreaterEqual(control.width(), control.sizeHint().width())
+        self.dialog.resize(520, 650)
         self.prepare()
 
+        self.assertTrue(widget.table.isColumnHidden(_CELLS))
+        self.assertGreater(widget._rows['temperature_mean'].cells, 0)
         interpretation = widget.interpretation
         self.assertTrue(interpretation.isVisible())
         self.assertEqual(interpretation.title(), 'Interpretación IA')

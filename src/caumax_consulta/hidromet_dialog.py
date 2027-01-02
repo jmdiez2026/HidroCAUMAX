@@ -5,10 +5,11 @@ from html import escape
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QIcon
 from qgis.PyQt.QtWidgets import (
-    QButtonGroup, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
+    QButtonGroup, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
     QMessageBox, QPushButton, QRadioButton, QSizePolicy, QVBoxLayout,
 )
 
+from .hidromet_project_rainfall import ProjectQuantiles, load_table_rainfall
 from .hidromet_rainfall import load_package, quantiles
 from .native_decimal import format_decimal
 from .rational_precipitation_link import LOGO_PATH
@@ -17,6 +18,26 @@ from .rational_precipitation_link import LOGO_PATH
 _DISTRIBUTIONS = (('gumbel', 'Gumbel'), ('sqrt_et_max', 'SQRT-ET máx'),
                   ('log_pearson_iii', 'Log-Pearson III'))
 _SUMMARIES = (('max', 'Máximo'), ('mean', 'Media'), ('min', 'Mínimo'))
+_FIT_FILTER = 'Precipitación máxima diaria (*.hidromet)'
+
+
+def open_hidromet_source(parent, *, fill_table=False):
+    options = 'Proyecto HidroMET (*.json);;' + _FIT_FILTER if fill_table else _FIT_FILTER
+    title = 'Abrir HidroMET' if fill_table else 'Abrir ajustes de HidroMET'
+    path, _ = QFileDialog.getOpenFileName(parent, title, '', options)
+    if not path:
+        return None
+    return load_table_rainfall(path) if fill_table else load_package(path)
+
+
+def choose_project_quantiles(parent, project):
+    names = list(project.series)
+    if len(names) == 1:
+        return project.series[names[0]]
+    index = names.index(project.preferred) if project.preferred in names else 0
+    selected, confirmed = QInputDialog.getItem(parent, 'HidroMET', 'Ajuste de precipitación',
+                                               names, index, False)
+    return project.series[selected] if confirmed else None
 
 
 class _Option(QRadioButton):
@@ -58,6 +79,7 @@ class HidrometDialog(QDialog):
         self.fill_table = fill_table
         self.package = deepcopy(package)
         self.choice = choice
+        self.saved_quantiles = None
         self.setWindowTitle('HidroMET · Precipitación máxima diaria')
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         icon = QIcon(str(LOGO_PATH))
@@ -184,13 +206,16 @@ class HidrometDialog(QDialog):
                                               else button.text() + ' · ' + button.value.text()))
 
     def _open(self):
-        path, _ = QFileDialog.getOpenFileName(self, 'Abrir ajustes de HidroMET', '',
-                                              'Precipitación máxima diaria (*.hidromet)')
-        if path:
-            try:
-                self._preview(load_package(path))
-            except (OSError, ValueError) as error:
-                QMessageBox.warning(self, 'No se pudo abrir el archivo de HidroMET', str(error))
+        try:
+            source = open_hidromet_source(self, fill_table=self.fill_table)
+            if isinstance(source, ProjectQuantiles):
+                self.saved_quantiles = choose_project_quantiles(self, source)
+                if self.saved_quantiles is not None:
+                    super().accept()
+            elif source is not None:
+                self._preview(source)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, 'No se pudo abrir el archivo de HidroMET', str(error))
 
     def accept(self):
         self.package = self._pending_package

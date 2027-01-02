@@ -539,7 +539,7 @@ class NativeCaumaxPlugin(QObject):
                 button.clicked.connect(lambda checked=False, name=tool: self._open_free_tool(dialog, name))
             dialog._refresh_caumax_modules()
             picker = self._free_basin_picker
-            if result is not None and picker is not None and picker.isVisible() and not picker.isMinimized():
+            if picker is not None and picker.isVisible() and not picker.isMinimized():
                 dialog.set_delineation_placement(picker)
         except Exception:
             dialog.close()

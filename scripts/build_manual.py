@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.407'
+REVISION = '1.0.408'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -209,8 +209,8 @@ CHAPTERS = [
  ('Aguacero Bloques: entradas y duración', [
    ('Punto de partida', 'Abre <b>Aguacero Bloques</b> en IC-5.2 o SNCZI. Comprueba en la cabecera el periodo de retorno, la precipitación diaria Pd-T y el tiempo de concentración Tc. El tipo de análisis determina los datos que alimentan la IDF genérica de la <link href="https://www.boe.es/eli/es/o/2016/02/15/fom298/dof/spa/pdf" color="#006F9B"><u>Norma 5.2-IC</u></link>.'),
    ('Datos que utiliza la curva', None),
-   ('Duración y número de bloques', 'La duración D comienza en <b>Tc</b>. Para fijar otra, elige <b>Otra (h)</b>. Las flechas permiten cambiarla de minuto en minuto hasta 24 h. Se proponen 10 bloques. Elige <b>N.º bloques</b> para calcular Δt o escribe <b>Δt (min)</b> para ajustar N al entero más próximo. Con D en horas y Δt en minutos, <b>60 × D = N × Δt</b>.'),
-   ('Patrón temporal', 'Elige el máximo central, al 25 %, al 75 %, al inicio o al final, o selecciona una lluvia uniforme. El reparto conserva el total P(D). Con bloques alternos centrados y N par, el máximo ocupa el segundo de los dos intervalos centrales. El segundo mayor va justo antes y el tercero justo después.'),
+   ('Duración y número de bloques', 'La duración D comienza en <b>Tc</b>. En <b>Escorrentía SCS</b>, elige <b>Tc [L10-85]</b> para usar el tiempo de concentración del tramo central. <b>Otra (h)</b> admite pasos de un minuto hasta 24 h. Se proponen 10 bloques. Elige <b>N.º bloques</b> para calcular Δt o escribe <b>Δt (min)</b> para ajustar N. Con D en horas, <b>60 × D = N × Δt</b>.'),
+   ('Patrón temporal', 'En <b>Escorrentía SCS</b>, el patrón está en la misma fila que la duración, N.º bloques y Δt. Elige el máximo central, al 25 %, al 75 %, al inicio o al final, o una lluvia uniforme. El reparto conserva P(D). Con bloques alternos centrados y N par, el máximo ocupa el segundo intervalo central, con el segundo mayor antes y el tercero después.'),
    ('Cómo se obtiene cada bloque', 'Para cada duración t se calcula P(t) = I(t) × t con t en horas. Los incrementos entre duraciones sucesivas se distribuyen según el patrón. La intensidad de un bloque de precipitación Pi es <b>60 × Pi / Δt</b> en mm/h.'),
    ('Si utilizas lluvia manual en Hidrograma', 'Esta pestaña conserva el aguacero sintético. Para ver o editar la serie manual, abre el mismo <b>.hidrocuenca</b> desde <b>Hidrograma ModClark</b> (pág. 76).'),
    ('Duración crítica', 'En SNCZI, especialmente para cuencas de más de 50 km², D = Tc puede no producir el caso más desfavorable. Compara varias duraciones con el mismo periodo de retorno.'),
@@ -220,7 +220,7 @@ CHAPTERS = [
    ('SNCZI', 'A y Tc proceden de Morfometría. Pd corresponde al T consultado en Caudales Máximos. Se aplica KA y se utiliza la torrencialidad media de la cuenca.'),
  ]),
  ('Escorrentía SCS y humedad antecedente', [
-   ('Qué umbral utilizar', 'El cálculo SCS-MOPU parte del <b>P₀ básico</b>. En cierre libre, abre <b>Escorrentía SCS</b> después de Agroclimático. La cabecera indica el T consultado y el factor I1/Id calculado en <b>Lluvias Máximas</b>. En IC-5.2, abre <b>Aguacero Bloques</b>. Elige la humedad antecedente junto a <b>Patrón temporal</b>.'),
+   ('Qué umbral utilizar', 'En cierre libre, abre <b>Escorrentía SCS</b> después de Agroclimático. El cálculo usa directamente el <b>P₀ básico</b>. Bajo <b>IDF genérica 5.2-IC</b> aparecen el T consultado y el factor I1/Id de <b>Lluvias Máximas</b>. En IC-5.2, abre <b>Aguacero Bloques</b> y elige la humedad antecedente junto a <b>Patrón temporal</b>.'),
    ('Umbral SCS según la humedad', None),
    ('Cómo se calcula la escorrentía acumulada', 'Llama <b>H</b> al umbral de la tabla y <b>P</b> a la lluvia acumulada hasta el final de cada intervalo, en mm. Cuando P ≤ H, la escorrentía acumulada es cero. Si P supera el umbral, aplica la expresión<br/><b>E = (P − H)² / (P + 4 × H)</b>.'),
    ('Qué representa cada columna', '<b>ΣP</b> suma la lluvia hasta el intervalo actual. <b>ΣEi</b> recoge la escorrentía acumulada E. La diferencia entre dos acumulados consecutivos da la escorrentía <b>Ei</b> del bloque. Para Pi positiva, el coeficiente <b>Ci = Ei / Pi</b> expresa qué fracción de la lluvia del intervalo se convierte en escorrentía.'),
@@ -242,9 +242,9 @@ CHAPTERS = [
    ('Mostrar y ocultar las columnas rojas', 'Pulsa <b>Escorrentía (Ei)</b> en la leyenda. El <b>Pluviograma</b> muestra la lluvia y la escorrentía de cada intervalo en mm. En el <b>Hietograma</b> ambas se expresan en mm/h. Para obtener la intensidad de escorrentía se multiplica Ei por 60 y se divide entre los minutos del bloque. La tabla y las curvas acumuladas conservan los valores en mm.'),
    ('Leer escorrentías pequeñas', 'Si las columnas rojas apenas se distinguen, pulsa la serie azul en la leyenda para ocultarla. Los ejes se ajustan a las series visibles. En los intervalos con Ei = 0 no aparece columna roja. El marcador amarillo indica el inicio de la escorrentía y los puntos negros representan Ci.'),
    ('Usar el eje derecho', 'Marca <b>Acumulada</b> si quieres ver la evolución de los acumulados. Al activar <b>Coeficiente de escorrentía (Ci)</b> desde la leyenda, la escala derecha pasa a mostrar el coeficiente. Estas dos vistas se alternan porque tienen unidades diferentes.'),
-   ('Comprobar un intervalo', 'Selecciona una fila de <b>Detalles del cálculo</b> para localizar el intervalo. Al pasar el ratón por las barras del hietograma puedes consultar la escorrentía en mm y su intensidad en mm/h.'),
+   ('Comprobar un intervalo', 'En <b>Escorrentía SCS</b>, el eje del tiempo muestra minutos enteros. Selecciona una fila de <b>Detalles del cálculo</b> para localizar el intervalo con sus decimales. Al pasar el ratón por las barras del hietograma puedes consultar la escorrentía y su intensidad.'),
    ('Función IDF', 'Debajo de los bloques se representa la intensidad frente a la duración en escala logarítmica. Los marcadores indican <b>Tc</b> y <b>D</b>. Despliega <b>Valores de la curva IDF</b> para consultar las duraciones, intensidades y precipitaciones. Usa la rueda para ampliar, arrastra para desplazarte y haz doble clic para recuperar el encuadre.'),
-   ('Exportar XLS', 'El libro XLSX contiene la hoja <b>IDF y Pluviograma</b> con las tablas y dos gráficos. La selección de series se conserva. En el libro interactivo, B6 selecciona el punto IDF y O6 el bloque. Usa 0 para quitar el resaltado. Los formatos adicionales dependen del conversor y de Excel. También puedes exportar las figuras en PNG, SVG o PDF.'),
+   ('Exportar XLS', 'Pulsa <b>Exportar XLS</b> junto a <b>Detalles del cálculo</b>. El libro contiene la hoja <b>IDF y Pluviograma</b> con las tablas, dos gráficos y las series visibles. En el libro interactivo, B6 selecciona el punto IDF y O6 el bloque. Usa 0 para quitar el resaltado. Los formatos adicionales dependen del conversor y de Excel. También puedes exportar las figuras en PNG, SVG o PDF.'),
  ]),
  ('Resolución MDT y hojas nativas de 2 m', [
    ('Elegir la resolución', 'En <b>Resolución MDT</b> elige la malla de CAUMAX o cambia a <b>100, 25, 5 o 2 m</b>. SNCZI parte de 500 m. Comprueba el cierre y la nueva divisoria.'),
@@ -362,10 +362,10 @@ CHAPTERS = [
  ('Clima de la cuenca', [
    ('Consultar los parámetros', 'Abre <b>Agroclimático</b> en Cuenca delineado, SNCZI o IC-5.2. Los 17 parámetros se actualizan con la divisoria al cambiar la resolución del MDT. Pulsa <b>i</b> para interpretar cada parámetro. En SNCZI e IC-5.2, bajo la tabla están los botones, el estado y el bloque <b>Informe</b>.'),
    ('Interpretación IA en Cuenca delineado', 'Marca en la primera columna <b>Pluviometría media anual</b> y <b>Duración media del período seco</b>. El resumen local aparece al instante bajo la tabla y usa solo los valores disponibles de las variables marcadas. Si Pollinations responde, la interpretación se actualiza. Desmarca una variable para excluirla del resumen.'),
-   ('Fuente y malla de análisis', 'El <link href="https://www.mapa.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/agricultura/wms-inspire-agricultura" color="#006F9B"><u>servicio de Caracterización Agroclimática del MAPA</u></link> aporta los atributos de cada zona y los valores del factor R en los puntos de muestreo. La malla de análisis en EPSG:25830 suele ser de 1 km y puede ser más gruesa en cuencas extensas. <b>N.º de celdas</b> cuenta las celdas válidas que aportan al resultado.'),
+   ('Fuente y malla de análisis', 'El <link href="https://www.mapa.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/agricultura/wms-inspire-agricultura" color="#006F9B"><u>servicio de Caracterización Agroclimática del MAPA</u></link> aporta los atributos de cada zona y los valores del factor R en los puntos de muestreo. La malla de análisis en EPSG:25830 suele ser de 1 km y puede ser más gruesa en cuencas extensas. En SNCZI e IC-5.2, <b>N.º de celdas</b> indica las celdas válidas que aportan al resultado.'),
    ('Leer el valor de cuenca', 'La media pondera cada celda por su superficie dentro de la divisoria. Para intervalos cerrados se usa el punto medio y se indica <b>Media estimada (intervalos)</b>. Cuando hay intervalos abiertos se muestra la clase dominante y el límite de la media que pueda calcularse. En las clasificaciones, la <b>Clase dominante</b> indica su porcentaje de la superficie con datos. La tabla indica la unidad publicada cuando está disponible.'),
-   ('Ver capas y cambiar la simbología', 'Marca las capas en la primera columna y pulsa <b>Recortar capas</b> para verlas en QGIS. La rampa inicial se ajusta a cada parámetro. Selecciona una fila y usa <b>Rampa</b> para cambiar sus colores. <b>Buffer</b>, desmarcada inicialmente, muestra 500 m de contexto fuera de la divisoria. La tabla y la exportación usan el recorte estricto.'),
-   ('Exportar y editar', '<b>Exportar capas</b> guarda las capas marcadas como GeoTIFF y su estilo QML en <b>C:\\HidroCAUMAX\\Agroclimatologia_Recortes</b> en Windows. Los nombres indican el parámetro y el MDT activo. Para editar, selecciona una fila y pulsa <b>Editar ráster</b>. Al aplicar cambios se guarda una copia de trabajo y se actualizan el mapa y la tabla.'),
+   ('Ver capas y cambiar la simbología', 'Marca las capas en la primera columna y pulsa <b>Recortar</b> en cierre libre o <b>Recortar capas</b> en los otros análisis. Selecciona una fila y usa <b>Rampa</b> para cambiar sus colores. Marca <b>Buffer</b> para ver 500 m de contexto fuera de la divisoria. La tabla y la exportación usan el recorte estricto.'),
+   ('Exportar y editar', 'En cierre libre, <b>Exportar</b> y <b>Editar</b> están en la misma fila que <b>Recortar</b>, <b>Rampa</b> y <b>Buffer</b>. En SNCZI e IC-5.2 se llaman <b>Exportar capas</b> y <b>Editar ráster</b>. Exportar guarda las capas marcadas como GeoTIFF con estilo QML. Para editar, elige una fila. Los cambios se guardan en una copia de trabajo y se reflejan en el mapa y en la tabla.'),
  ]),
  ('Rampas y escalas de los recortes', [
    ('P₀ · arena a olivar', 'La rampa inicial de P₀ es <b>Terreno natural · arena → olivar</b>. La arena corresponde a valores bajos y el olivar a valores altos. La opacidad inicial es del 84 %.'),
@@ -866,7 +866,7 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
 closing_analysis_note_style = ParagraphStyle(
     'closing-analysis-note', parent=styles['body'], fontSize=10.4, leading=14, spaceAfter=6)
 closing_analysis_notes = [para(text, closing_analysis_note_style) for text in (
-    'El análisis se abre a la derecha junto al mapa, con un único marco alrededor de las pestañas. Recorre la tabla con la rueda. <b>Ctrl+C</b> copia la selección y <b>Copiar tabla</b> incluye encabezados.',
+    'El análisis se abre a la derecha junto al mapa con la anchura de <b>Cuenca delineado</b>. Recorre la tabla con la rueda. <b>Ctrl+C</b> copia la selección y <b>Copiar tabla</b> incluye encabezados.',
     '<b>Automático Pfastetter MITECO</b> suma los tramos D8 desde las cabeceras oficiales, cuenta una vez los comunes y divide por el área. Si falla el ajuste, usa el umbral recomendado. En <b>Morfología</b>, <b>Umbral inicio de cauce</b> fija el área en km² con dos decimales.',
     'Bajo <b>Tabla perfil longitudinal</b>, marca un ráster. QGIS muestra la clase señalada y <b>Visor 3D</b> presenta el ráster completo con la misma rampa.',
     '<b>Nuevo cierre</b> retira el delineado y abre el selector. Conserva exportaciones y capas compartidas. <b>Escena 3D</b> está junto a <b>2x2m</b>.',
@@ -919,9 +919,9 @@ ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('Usa la divisoria activa para comparar la lluvia histórica y los escenarios de cambio climático antes de abrir el Método racional.'),
     para('1. Revisa la precipitación de la cuenca', 'h2'),
     para('En <b>Lluvias Máximas (Pd-T)</b>, elige T para consultar la media, por ejemplo <b>Pd(T25) = 96,76 mm</b>, y la mediana del CEDEX. Introduce una lluvia para consultar T, por ejemplo <b>T = 29 años</b>. La tabla conserva los extremos. Haz clic derecho sobre el gráfico para <b>Exportar XLS</b>.'),
-    para('Pulsa <b>Abrir HidroMET</b> debajo de la columna amarilla <b>Pd-Externo (mm)</b> y elige el ajuste. Los cuantiles rellenan las celdas vacías de esa columna. Las consultas y las gráficas comparan CEDEX y Externo por separado.'),
+    para('Guarda en HidroMET el proyecto <b>.json</b> desde <b>Ajuste F.D. Extremos</b> con los cuantiles calculados. Pulsa <b>Abrir HidroMET</b> debajo de <b>Pd-Externo (mm)</b> y elige el ajuste. Los pares guardados rellenan las celdas vacías de los periodos coincidentes. Las consultas y las gráficas comparan CEDEX y Externo por separado.'),
     para('2. Compara las alternativas de cambio climático', 'h2'),
-    para('Para un periodo de 10 a 500 años, compara los dos escenarios RCP y los tres horizontes de la tabla Ccc. Comprueba qué superficie tiene dato oficial y en qué zonas se estima. Selecciona una fila y pulsa <b>Aplicar Ccc al Método Racional</b>. Si cambias de periodo, vuelve a elegir el escenario.'),
+    para('Para un periodo de 10 a 500 años, compara los dos escenarios RCP y los tres horizontes Ccc. Comprueba la superficie con dato oficial y la parte estimada. Selecciona una fila y pulsa <b>Aplicar Ccc al Método Racional</b>, junto a <b>Restaurar Ccc</b>. Si cambias de periodo, elige de nuevo el escenario.'),
     para('3. Calcula y contrasta el resultado', 'h2'),
     para('Pulsa <b>Método Racional</b> si la red negra habilita el botón o elige <b>Qp · Método Racional → Usar cuenca delineada</b> en la barra. Comprueba el porcentaje Ccc, la lluvia corregida y el caudal. Para obtener el resultado histórico, vuelve al análisis, pulsa <b>Restaurar Ccc = 0,00 %</b> y abre otra vez el método.'),
     para('Ejemplo de Artana con MDT25', 'h2'),
@@ -939,7 +939,7 @@ ADDITIONS.append(('Un proyecto desde la divisoria hasta el hidrograma', [
     para('En el formulario del Método racional, <b>Guardar</b> guarda el proyecto de origen. <b>Análisis Cuenca</b> cierra el formulario modal y te devuelve a la misma divisoria. En <b>Consulta de máximos</b>, los caudales del SNCZI corresponden a la celda del punto elegido. Se guardan aparte del caudal calculado. Puedes volver a consultar las capas.'),
     para('Satélite y simulación', 'h2'),
     para('Desde <b>Satélite</b>, aplica el P₀ supervisado al análisis que coincide en cierre, MDT y contorno. Abrir únicamente el archivo de cuenca en Satélite permite consultar la cuenca. Para modificarla, abre también su análisis. Guarda las imágenes y la revisión en el proyecto de satélite.'),
-    para('Desde <b>Escorrentía SCS</b>, elige la duración, el patrón de bloques y la humedad antecedente. El cálculo usa I1/Id de <b>Lluvias Máximas</b> y el P₀ básico activo. En <b>Hidrograma</b>, revisa el P₀ y guarda el episodio en el mismo <b>.hidrocuenca</b>. Al reabrir el proyecto puedes recuperar la simulación.'),
+    para('Desde <b>Escorrentía SCS</b>, elige la duración, el número de bloques o el intervalo Δt, y el patrón temporal. El cálculo usa I1/Id de <b>Lluvias Máximas</b> y el P₀ básico activo. En <b>Hidrograma</b>, revisa el P₀ y guarda el episodio en el mismo <b>.hidrocuenca</b>. Al reabrir el proyecto puedes recuperar la simulación.'),
     para('Con <b>Guardar divisoria</b> puedes exportar el contorno, el punto indicado y el cierre. Si se puede verificar la malla, se incluyen la fila y la columna del MDT.'),
 ]))
 TITLE_NAMES = ['Portada', 'Índice'] + [name for name, _, *rest in CHAPTERS + ADDITIONS]

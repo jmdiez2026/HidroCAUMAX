@@ -26,6 +26,7 @@ from .map_canvas import register_layer
 
 OWNER = 'HidroCAUMAX/climate_ccc'
 TITLE = 'Efecto del Cambio Climático (CEDEX)'
+_APPLICATION_LABELS = (('Aplicar Ccc al', 'Método Racional'), ('Restaurar Ccc', '= 0,00 %'))
 
 
 class _ClimateTableHeader(QHeaderView):
@@ -130,7 +131,8 @@ class ClimateAlternativesTask(QgsTask):
 
 class ClimateCedexPanel(QGroupBox):
     """Show CEDEX alternatives and, in the rational dialog, apply one explicitly."""
-    def __init__(self, owner, parent=None, *, rational_application=True, show_catalogue_method=True):
+    def __init__(self, owner, parent=None, *, rational_application=True, show_catalogue_method=True,
+                 inline_application=False):
         super().__init__(TITLE, parent)
         self.setObjectName('HidroCAUMAXClimateCedex')
         self.owner = owner
@@ -234,12 +236,21 @@ class ClimateCedexPanel(QGroupBox):
             'QLabel { background-color: #1F5A85; color: white; border: 1px solid #17365D; '
             'border-radius: 3px; padding: 6px; }')
         choices.addWidget(self.application_hint)
-        self.apply = QPushButton('Aplicar Ccc al Método Racional', self.application_controls)
+        self.apply = QPushButton(' '.join(_APPLICATION_LABELS[0]), self.application_controls)
         self.apply.clicked.connect(self._apply)
-        self.reset = QPushButton('Restaurar Ccc = 0,00 %', self.application_controls)
+        self.reset = QPushButton(' '.join(_APPLICATION_LABELS[1]), self.application_controls)
         self.reset.clicked.connect(self._reset)
-        choices.addWidget(self.apply)
-        choices.addWidget(self.reset)
+        self._application_buttons = None
+        if inline_application:
+            buttons = self._application_buttons = QVBoxLayout()
+            buttons.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+            buttons.setSpacing(4)
+            buttons.addWidget(self.apply, 0, Qt.AlignLeft | Qt.AlignTop)
+            buttons.addWidget(self.reset, 0, Qt.AlignLeft | Qt.AlignTop)
+            choices.addLayout(buttons)
+        else:
+            choices.addWidget(self.apply)
+            choices.addWidget(self.reset)
         choices.addStretch()
         comparison.addWidget(self.application_controls, 1)
         layout.addLayout(comparison)
@@ -311,9 +322,12 @@ class ClimateCedexPanel(QGroupBox):
         # QGIS changes the inherited font when fitting the rainfall tab.
         # Qt stylesheet polish can then reset a button's explicit minimum.
         for button, height in self._button_heights.items():
+            if self._application_buttons is not None and button in (self.apply, self.reset):
+                continue
             button.setFixedHeight(max(height, round((button.fontMetrics().height() + 6) * .9)))
             button.setFixedWidth(button.fontMetrics().horizontalAdvance(button.text()) + 16)
-        self.application_controls.setMinimumWidth(max(self.apply.width(), self.reset.width()))
+        if self._application_buttons is None:
+            self.application_controls.setMinimumWidth(max(self.apply.width(), self.reset.width()))
         self._fit_tool_row()
         self._fit_table()
 
@@ -328,16 +342,53 @@ class ClimateCedexPanel(QGroupBox):
         self.tool_row.invalidate()
         self.tool_row.activate()
 
+    def _fit_application_buttons(self, available):
+        layout = self._application_buttons
+        buttons = (self.apply, self.reset)
+        metrics = tuple(button.fontMetrics() for button in buttons)
+        full_labels = tuple(' '.join(parts) for parts in _APPLICATION_LABELS)
+        full_widths = tuple(metric.horizontalAdvance(label) + 16
+                            for metric, label in zip(metrics, full_labels))
+        wrapped_widths = tuple(max(map(metric.horizontalAdvance, parts)) + 16
+                               for metric, parts in zip(metrics, _APPLICATION_LABELS))
+        full_row = sum(full_widths) + layout.spacing()
+        wrapped_row = sum(wrapped_widths) + layout.spacing()
+        wrap = wrapped_row <= available < full_row
+        labels = tuple('\n'.join(parts) for parts in _APPLICATION_LABELS) if wrap else full_labels
+        widths, row_width = (wrapped_widths, wrapped_row) if wrap else (full_widths, full_row)
+        height = max(max(self._button_heights[button], round((metric.height() + 6) * .9))
+                     for button, metric in zip(buttons, metrics))
+        if wrap:
+            height += max(metric.lineSpacing() for metric in metrics)
+        for button, label, width in zip(buttons, labels, widths):
+            if button.text() != label:
+                button.setText(label)
+            style = ('QPushButton { padding: 0px 6px; '
+                     f'min-height: {height - 2}px; max-height: {height - 2}px; }}')
+            if button.styleSheet() != style:
+                button.setStyleSheet(style)
+            button.setFixedSize(width, height)
+        direction = QBoxLayout.LeftToRight if available >= row_width else QBoxLayout.TopToBottom
+        if layout.direction() != direction:
+            layout.setDirection(direction)
+        minimum_width = max(full_widths)
+        self.application_controls.setMinimumWidth(minimum_width)
+        return minimum_width, row_width
+
     def _fit_comparison(self):
         if not hasattr(self, 'layer_tools') or self._disposed:
             return
         margins, contents = self.layout().contentsMargins(), self.contentsMargins()
         outer_width = margins.left() + margins.right() + contents.left() + contents.right()
+        available = self.width() - outer_width
         left_width = max(self.table.width(), self.layer_tools.width() if self.rational_application else 0)
         right_width = self.application_controls.minimumSizeHint().width() if self.rational_application else 0
+        comparison_right_width = right_width
+        if self.rational_application and self._application_buttons is not None and self._button_heights:
+            right_width, comparison_right_width = self._fit_application_buttons(available)
         self.setMinimumWidth(max(left_width, right_width) + outer_width)
-        required = left_width + right_width + (self._comparison_layout.spacing() if right_width else 0)
-        direction = (QBoxLayout.LeftToRight if self.width() - outer_width >= required
+        required = left_width + comparison_right_width + (self._comparison_layout.spacing() if right_width else 0)
+        direction = (QBoxLayout.LeftToRight if available >= required
                      else QBoxLayout.TopToBottom)
         if self._comparison_layout.direction() != direction:
             self._comparison_layout.setDirection(direction)

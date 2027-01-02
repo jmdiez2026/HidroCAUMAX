@@ -15,6 +15,8 @@ from .rational_storm_inputs import STORM_INPUT_KEYS
 from .storm_blocks import MAX_BLOCKS, PATTERN_IDS
 
 
+DURATION_TC_L10_85 = 'tc_10_85'
+
 _CONTROL_KEYS_V1 = {'version', 'block_count', 'block_minutes', 'pattern', 'labels',
                     'grid', 'show_accumulated', 'ordinate', 'idf_style', 'block_style'}
 _TABLE_FLAGS = ('pluviogram_table_expanded', 'idf_table_expanded')
@@ -70,7 +72,7 @@ def normalise_controls(value):
         mode, hours = 'custom', count * float(minutes) / 60
     else:
         mode, hours = value['duration_mode'], value['duration_hours']
-        if mode not in ('tc', 'custom'):
+        if mode not in ('tc', DURATION_TC_L10_85, 'custom'):
             raise ValueError('El modo de duración guardado no es válido.')
         pending = hours is None and minutes is None
         if not pending:
@@ -131,18 +133,20 @@ def normalise_storm_state(value):
         raise ValueError('La versión del estado de Aguacero Bloques no es compatible.')
     inputs = value['inputs']
     if inputs is not None:
-        legacy_keys = set(STORM_INPUT_KEYS) - {'daily_intensity_mm_h'}
         if not isinstance(inputs, Mapping):
             raise ValueError('Faltan entradas de la cuenca para el aguacero.')
-        if set(inputs) == legacy_keys:
+        native_keys = set(STORM_INPUT_KEYS)
+        optional_keys = {'tc_10_85_h'} & inputs.keys()
+        input_keys = inputs.keys() - optional_keys
+        if input_keys == native_keys - {'daily_intensity_mm_h'}:
             # Id-T was added for the header text; it is not needed to rebuild
             # the storm calculation, so retain older saved sessions as such.
             inputs = dict(inputs)
             inputs['daily_intensity_mm_h'] = None
-        elif set(inputs) != set(STORM_INPUT_KEYS):
+        elif input_keys != native_keys:
             raise ValueError('Faltan entradas de la cuenca para el aguacero.')
         checked = {}
-        for key in STORM_INPUT_KEYS:
+        for key in (*STORM_INPUT_KEYS, *optional_keys):
             number = inputs[key]
             if number is not None and not _finite_number(number):
                 raise ValueError('Una entrada guardada del aguacero no es finita.')

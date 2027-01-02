@@ -14,7 +14,7 @@ from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QLabel
 
 from caumax_consulta import free_basin, free_basin_products
-from caumax_consulta.basin_dialog import BasinDialog
+from caumax_consulta.basin_dialog import BasinDialog, _delineated_basin_frame
 from caumax_consulta.caumax_bridge import NativeQuery
 from caumax_consulta.free_basin_cleanup import PENDING_BOUNDARIES, PROJECT_ENTRY, remember_work, working_directories
 from caumax_consulta.free_basin_dialog import ProjectPickerLayers, SENTINEL_KEY
@@ -202,6 +202,53 @@ class FreeBasinDialogTransitionTests(unittest.TestCase):
         picker.analysis_button.click()
         self.assertIsNone(self.plugin._active_free_basin())
         self.assertEqual(self._map_view(), self.map_view)
+
+    def test_analysis_uses_the_current_picker_width_when_opening_and_resuming(self):
+        picker = self._open_picker()
+        QTest.qWait(100)
+        picker.resize(picker.width() + 57, picker.height())
+        first_frame = _visible_frame(picker)
+        fixture = self.fixture
+        picker._open_result(free_basin_products.build_layers(fixture.source, fixture.directory))
+        analysis = self.plugin._active_free_basin()
+        fixture._wait(analysis)
+        self.assertEqual(_visible_frame(analysis).width(), first_frame.width())
+
+        analysis.resize(analysis.width() + 35, analysis.height())
+        resized = _visible_frame(analysis)
+        QTest.qWait(80)
+        self.assertGreater(resized.width(), first_frame.width())
+        self.assertEqual(_visible_frame(analysis).width(), resized.width())
+        analysis.close_button.click()
+
+        self.assertIs(self._open_picker(), picker)
+        QTest.qWait(100)
+        picker.resize(picker.width() + 91, picker.height())
+        second_frame = _visible_frame(picker)
+        self.assertNotEqual(second_frame.width(), first_frame.width())
+        picker.analysis_button.click()
+        QTest.qWait(100)
+        self.assertIs(self.plugin._active_free_basin(), analysis)
+        self.assertEqual(_visible_frame(analysis).width(), second_frame.width())
+        self.assertEqual(self._map_view(), self.map_view)
+
+    def test_direct_opening_uses_a_picker_that_is_visible(self):
+        picker = self._open_picker()
+        QTest.qWait(100)
+        picker.resize(picker.width() + 59, picker.height())
+        expected = _visible_frame(picker)
+        expected.setBottom(self.work.bottom())
+
+        analysis = self._open_analysis()
+        QTest.qWait(100)
+        self.assertEqual(_visible_frame(analysis), expected)
+
+    def test_picker_width_is_clamped_to_the_monitor(self):
+        available = QRect(50, 80, 390, 540)
+        source = QRect(-20, 130, 570, 270)
+        target = _delineated_basin_frame(available, source_frame=source)
+        self.assertEqual(target, QRect(available.left(), source.top(), available.width(),
+                                       available.bottom() - source.top() + 1))
 
     def test_project_change_releases_the_hidden_analysis_and_picker(self):
         f = self.fixture

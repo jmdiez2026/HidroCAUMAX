@@ -186,13 +186,12 @@ class _EditTask(QgsTask):
 
 
 class AgroclimateController(QObject):
-    def __init__(self, dialog, *, study_radius_m=None, show_interpretation=False):
+    def __init__(self, dialog, *, study_radius_m=None, free_basin=False):
         super().__init__(dialog)
         self.dialog = dialog
         self._study_radius_m = study_radius_m
         parameters = [(variable.key, variable.title, variable.unit) for variable in AGROCLIMATE_VARIABLES]
-        self.widget = AgroclimateWidget(parameters, dialog, descriptions=DESCRIPTIONS,
-                                        show_interpretation=show_interpretation)
+        self.widget = AgroclimateWidget(parameters, dialog, descriptions=DESCRIPTIONS, free_basin=free_basin)
         self.project = QgsProject.instance()
         self.analysis = self._key = self._task = self._edit = self._editor = None
         self._active_once = False

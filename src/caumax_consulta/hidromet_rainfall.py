@@ -199,17 +199,21 @@ def _unique_keys(pairs):
     return row
 
 
-def load_package(path):
-    """Read one bounded, UTF-8 encoded .hidromet file."""
+def read_hidromet_json(path, *, max_bytes=_MAX_BYTES):
+    """Read bounded UTF-8 JSON with unique keys, without choosing its schema."""
     try:
         with Path(path).open('rb') as source:
-            raw = source.read(_MAX_BYTES + 1)
-        if len(raw) > _MAX_BYTES:
-            raise ValueError('HidroMET · El archivo supera 1 MiB.')
-        package = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=_unique_keys)
+            raw = source.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            raise ValueError(f'HidroMET · El archivo supera {max_bytes // (1024 * 1024)} MiB.')
+        return json.loads(raw.decode('utf-8-sig'), object_pairs_hook=_unique_keys)
     except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as error:
-        raise ValueError('No se pudo leer el archivo .hidromet. Comprueba el formato JSON.') from error
-    return validate_package(package)
+        raise ValueError('No se pudo leer el archivo de HidroMET. Comprueba el formato JSON.') from error
+
+
+def load_package(path):
+    """Read one bounded, UTF-8 encoded HidroMET-Pd file."""
+    return validate_package(read_hidromet_json(path))
 
 
 def selected_pd(state, period):

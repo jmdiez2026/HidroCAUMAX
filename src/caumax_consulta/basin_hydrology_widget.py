@@ -1038,7 +1038,7 @@ class BasinHydrologyWidget(QWidget):
             self.hidromet_button.setText('Abrir HidroMET')
             self.hidromet_button.setAccessibleName(self.hidromet_button.text())
             self.hidromet_button.setObjectName('HidroCAUMAXBasinHidromet')
-            self.hidromet_button.setToolTip('Importar un archivo .hidromet a las celdas vacías de Pd-Externo.')
+            self.hidromet_button.setToolTip('Importar los cuantiles de un proyecto .json de HidroMET a las celdas vacías de Pd-Externo.')
             self.hidromet_button.clicked.connect(self._open_hidromet)
             table_layout.addWidget(self.hidromet_button, 0, Qt.AlignRight)
             rainfall_layout.addWidget(table_container)
@@ -2768,10 +2768,11 @@ class BasinHydrologyWidget(QWidget):
         if choice is None or self._state is None or self._state['basin_fingerprint'] != basin:
             return
 
+        saved = choice.get('quantiles')
         edits, unavailable = {}, []
         for period in self._empty_external_periods():
             try:
-                value = selected_pd(choice, period)
+                value = saved.get(period) if saved is not None else selected_pd(choice, period)
             except ValueError:
                 value = None
             if value is None:

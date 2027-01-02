@@ -49,7 +49,7 @@ class AgroclimateWidget(QWidget):
     edit_requested = pyqtSignal(str)
     info_requested = pyqtSignal(str)
 
-    def __init__(self, parameters, parent=None, *, ramps=RAMPS, descriptions=None, show_interpretation=False):
+    def __init__(self, parameters, parent=None, *, ramps=RAMPS, descriptions=None, free_basin=False):
         super().__init__(parent)
         self.setObjectName('HidroCAUMAXClima')
         self._parameters = tuple(parameters)
@@ -59,6 +59,7 @@ class AgroclimateWidget(QWidget):
         self._descriptions = dict(descriptions or {})
         self._busy = False
         self._compact_table = False
+        self._free_basin = free_basin
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 3, 6, 3)
         layout.setSpacing(3)
@@ -92,6 +93,7 @@ class AgroclimateWidget(QWidget):
         header.setSectionResizeMode(_VALUE, QHeaderView.Fixed)
         header.setSectionResizeMode(_UNIT, QHeaderView.Fixed)
         header.setSectionResizeMode(_CELLS, QHeaderView.ResizeToContents)
+        self.table.setColumnHidden(_CELLS, free_basin)
         header.setSectionResizeMode(_STATUS, QHeaderView.Fixed)
         header.sectionClicked.connect(self._header_clicked)
         for index, (key, label, _) in enumerate(self._parameters):
@@ -109,7 +111,7 @@ class AgroclimateWidget(QWidget):
         self.table.currentCellChanged.connect(self._refresh_actions)
         layout.addWidget(self.table, 1)
 
-        self.interpretation = AgroclimateInterpretation(self) if show_interpretation else None
+        self.interpretation = AgroclimateInterpretation(self) if free_basin else None
         if self.interpretation is not None:
             layout.addWidget(self.interpretation)
 
@@ -117,18 +119,20 @@ class AgroclimateWidget(QWidget):
         toolbar.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self._toolbar = QGridLayout(toolbar)
         self._toolbar.setContentsMargins(0, 0, 0, 0)
-        self._toolbar.setSpacing(4)
+        self._toolbar.setSpacing(3 if free_basin else 4)
         layout.addWidget(toolbar)
-        self.clip_button = self._button('Recortar capas', 'recorte_pd_modelo1.svg',
+        self.clip_button = self._button('Recortar' if free_basin else 'Recortar capas', 'recorte_pd_modelo1.svg',
                                        'Mostrar o retirar el recorte de cada variable marcada. '
                                        'Se conservan los valores de la tabla y las ediciones.')
-        self.export_button = self._button('Exportar capas', 'exportar_pd_modelo1.svg',
+        self.export_button = self._button('Exportar' if free_basin else 'Exportar capas', 'exportar_pd_modelo1.svg',
                                          'Guardar como GeoTIFF las capas marcadas.')
         self.ramp_button = self._button('Rampa', 'rampa_gradiente_modelo2.svg',
                                        'Cambiar la rampa de la fila seleccionada.')
-        self.edit_button = self._button('Editar ráster', 'editar_raster.svg',
+        self.edit_button = self._button('Editar' if free_basin else 'Editar ráster', 'editar_raster.svg',
                                        'Editar los valores de la capa de la fila seleccionada.')
         self.buffer_check = QCheckBox('Buffer', self)
+        if free_basin:
+            self.buffer_check.setStyleSheet('QCheckBox { spacing: 3px; }')
         self.buffer_check.setToolTip('Mostrar el buffer exterior sin incluir sus celdas en la tabla de la cuenca.')
         self.status_label = QLabel(self)
         self.status_label.setTextFormat(Qt.PlainText)
@@ -155,6 +159,7 @@ class AgroclimateWidget(QWidget):
         self._fit_timer.setSingleShot(True)
         self._fit_timer.timeout.connect(self._fit_rows)
         self._toolbar_columns = None
+        self._toolbar_fit_key = None
         header.sectionResized.connect(lambda *_: self._fit_timer.start(0))
         self.set_rows({})
         self.set_status('La tabla se actualiza al cambiar la divisoria o la resolución del MDT.')
@@ -164,9 +169,11 @@ class AgroclimateWidget(QWidget):
     def _button(self, label, asset, tooltip):
         icon = QIcon(str(Path(__file__).parent / 'assets' / asset))
         button = QPushButton(icon, label, self)
-        button.setIconSize(QSize(16, 16))
+        icon_size = 12 if self._free_basin else 16
+        padding = 2 if self._free_basin else 5
+        button.setIconSize(QSize(icon_size, icon_size))
         button.setToolTip(tooltip)
-        button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
+        button.setStyleSheet(f'QPushButton {{ padding: 1px {padding}px; min-height: 0px; }}')
         return button
 
     def _info_control(self, key, label):
@@ -327,12 +334,45 @@ class AgroclimateWidget(QWidget):
         self._fit_layout()
 
     def _fit_layout(self):
+        margins = self.layout().contentsMargins()
+        width = self.contentsRect().width() - margins.left() - margins.right()
+        self._fit_toolbar(width)
+        header = self.table.horizontalHeader()
+        compact = width < 480
+        if compact != self._compact_table:
+            self._compact_table = compact
+            self.table.setColumnHidden(_STATUS, compact)
+            self._paint_rows()
+        header.resizeSection(_VALUE, max(68, min(160, round(width * .24))))
+        header.resizeSection(_UNIT, max(44, min(108, round(width * .16))))
+        header.resizeSection(_STATUS, max(72, min(124, round(width * .18))))
+        self._fit_timer.start(0)
+
+    def _fit_toolbar(self, width):
         controls = (self.clip_button, self.export_button, self.ramp_button,
                     self.buffer_check, self.edit_button)
-        width = self.contentsRect().width() - 12
-        sizes = tuple(control.sizeHint().width() for control in controls)
+        font = self.font()
+        fit_key = (width, font.toString())
+        if fit_key == self._toolbar_fit_key:
+            return
+        self._toolbar_fit_key = fit_key
+        spacing = self._toolbar.horizontalSpacing()
+        sizes = [control.sizeHint().width() for control in controls]
+        if self._free_basin:
+            points = font.pointSizeF()
+            if points <= 0:
+                points = font.pixelSize() * 72 / self.logicalDpiY()
+            minimum = min(points, 8.25)
+            while True:
+                font.setPointSizeF(points)
+                for control in controls:
+                    control.setFont(font)
+                sizes = [control.sizeHint().width() for control in controls]
+                if sum(sizes) + spacing * (len(controls) - 1) <= width or points <= minimum:
+                    break
+                points = max(minimum, points - .25)
         for columns in (5, 3, 2, 1):
-            needed = sum(max(sizes[i::columns]) for i in range(columns)) + (columns - 1) * 4
+            needed = sum(max(sizes[i::columns]) for i in range(columns)) + (columns - 1) * spacing
             if width >= needed:
                 break
         if columns != self._toolbar_columns:
@@ -344,16 +384,6 @@ class AgroclimateWidget(QWidget):
                 self._toolbar.addWidget(control, row, column, Qt.AlignLeft)
             for column in range(6):
                 self._toolbar.setColumnStretch(column, int(column == columns))
-        header = self.table.horizontalHeader()
-        compact = width < 480
-        if compact != self._compact_table:
-            self._compact_table = compact
-            self.table.setColumnHidden(_STATUS, compact)
-            self._paint_rows()
-        header.resizeSection(_VALUE, max(68, min(160, round(width * .24))))
-        header.resizeSection(_UNIT, max(44, min(108, round(width * .16))))
-        header.resizeSection(_STATUS, max(72, min(124, round(width * .18))))
-        self._fit_timer.start(0)
 
     def _fit_rows(self):
         metrics = self.table.fontMetrics()

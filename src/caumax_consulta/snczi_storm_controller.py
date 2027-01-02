@@ -91,6 +91,8 @@ def _read_inputs(dialog):
                   precipitation_mm=None,
                   concentration_time_h=_number(values.get('tc_h')),
                   torrentiality=None, return_period=period)
+    if free:
+        inputs['tc_10_85_h'] = _number(values.get('tc_10_85_h'))
     fingerprint = basin_fingerprint(analysis)
     basis = (fingerprint, float(analysis.cell_width), float(analysis.cell_height),
              inputs['area_km2'], inputs['concentration_time_h'], period)
@@ -184,9 +186,6 @@ class SNCZIStormController(QObject):
                 message = message.replace('cuenca SNCZI', 'cuenca')
                 context['runoff_context'] = free_basin_runoff_context(dialog) if not message else None
                 identity = (identity, dialog.basin_hydrology_widget.selected_po_source())
-                station = getattr(dialog, '_saved_hidromet', None)
-                origin = ('HidroMET' if station and station['choice'] != 'cedex' else 'Lluvias Máximas')
-                widget.source_label.setText('IDF genérica 5.2-IC (Fa) · Cuenca de cierre libre · Pd de ' + origin)
             state = (inputs, message, identity, context)
             # A separate lifecycle guard may have invalidated the widget since
             # the last identical publication. Always release that guard once

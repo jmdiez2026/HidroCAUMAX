@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import sys
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -22,7 +23,8 @@ from osgeo import gdal
 from qgis.PyQt.QtCore import QPoint, QRect, Qt, QTimer
 from qgis.PyQt.QtGui import QColor, QFont, QImage, QPalette, QTextDocument
 from qgis.PyQt.QtTest import QSignalSpy, QTest
-from qgis.PyQt.QtWidgets import QApplication, QFileDialog, QLabel, QMessageBox, QStyle, QStyleOptionComboBox
+from qgis.PyQt.QtWidgets import (QApplication, QFileDialog, QInputDialog, QLabel, QMessageBox,
+                               QStyle, QStyleOptionComboBox)
 from qgis.core import QgsApplication
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1027,7 +1029,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertEqual(table.item(3, external).text(), '')
         self.assertEqual(table.item(3, external).background().color(), color)
 
-    def test_free_basin_hidromet_import_fills_only_empty_external_pd_cells(self):
+    def test_free_basin_hidromet_json_import_fills_only_empty_external_pd_cells(self):
         panel = hydrology.BasinHydrologyWidget(free_basin=True)
         self.addCleanup(panel.deleteLater)
         self.addCleanup(panel.close)
@@ -1042,7 +1044,9 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertTrue(button.isEnabled())
         original = panel.snapshot()
         changes = QSignalSpy(panel.changed)
-        path = Path(__file__).parent / 'fixtures' / 'hidromet.hidromet'
+        legacy = Path(__file__).parent / 'fixtures' / 'hidromet.hidromet'
+        path = Path(self.enterContext(TemporaryDirectory())) / 'HidroMET.json'
+        path.write_bytes(legacy.read_bytes())
 
         with patch.object(QFileDialog, 'getOpenFileName', return_value=('', '')) as choose_file:
             button.click()
@@ -1053,16 +1057,21 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         def accept_sqrt_et_max():
             selector = QApplication.activeModalWidget()
             if isinstance(selector, HidrometDialog):
+                selector.open_file.click()
                 selector.options['sqrt_et_max'].click()
                 selector.apply.click()
             elif selector:
                 selector.reject()
 
-        with patch.object(QFileDialog, 'getOpenFileName', return_value=(str(path), '')) as choose_file, \
+        with patch.object(QFileDialog, 'getOpenFileName',
+                          side_effect=[(str(path), ''), (str(legacy), '')]) as choose_file, \
                 patch.object(QMessageBox, 'warning') as warning:
             QTimer.singleShot(0, accept_sqrt_et_max)
             button.click()
-            choose_file.assert_called_once()
+            self.assertEqual(choose_file.call_count, 2)
+            for call in choose_file.call_args_list:
+                self.assertIn('*.json', call.args[3].split(';;', 1)[0])
+                self.assertIn('*.hidromet', call.args[3])
             warning.assert_not_called()
         updated = panel.snapshot()
         self.assertEqual(updated['rainfall_results'], original['rainfall_results'])
@@ -1075,6 +1084,69 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertEqual([table.item(row, 4).text() for row in range(table.rowCount())],
                          [f'{expected[str(period)]:.2f}'.replace('.', ',') for period in PERIODS])
         self.assertFalse(button.isEnabled())
+
+    def test_free_basin_hidromet_project_uses_the_selected_tabulated_quantiles(self):
+        # Report fields from HydroMet_Distribuciones_Extremos_Anual.json in Hidromet-ESP.
+        quantile_rows = [
+            ['2', '35,15', '34,11'], ['5', '47,11', '46,05'], ['10', '55,03', '54,84'],
+            ['25', '65,03', '66,92'], ['50', '72,45', '76,58'], ['100', '79,82', '86,77'],
+            ['200', '87,16', '97,51'], ['500', '96,84', '112,55'],
+        ]
+        names = ['Gumbel', 'SQRT-ETmáx']
+        periods = [int(row[0]) for row in quantile_rows]
+        document = {
+            'format': 'HydroMet-series-analysis', 'schema': 1, 'resolution': 'annual',
+            'metadata': {
+                'variable': {'code': 'prec_max_daily', 'choice': 'prec_max_daily', 'unit': 'mm'},
+            },
+        }
+        # Current projects save the basic query with periods in columns and difference rows.
+        basic_rows = [[name, *(row[column] for row in quantile_rows)]
+                      for column, name in enumerate(names, 1)]
+        for label in ('|Δ máxima|', '|Δ máxima| (%)'):
+            basic_rows.append([label, *(['0,00'] * len(periods))])
+        reports = (
+            {'names': names, 'periods': periods, 'quantileRows': quantile_rows,
+             'models': [dict(id='gumbel', name=names[0]), dict(id='sqrt', name=names[1])]},
+            {'queries': {'basic': {'orientation': 'periods-in-columns', 'periods': periods,
+                                   'models': ['gumbel', 'sqrt'], 'rows': basic_rows}}},
+        )
+        path = Path(self.enterContext(TemporaryDirectory())) / 'HidroMET-anual.json'
+        panel = hydrology.BasinHydrologyWidget(free_basin=True)
+        self.addCleanup(panel.deleteLater)
+        self.addCleanup(panel.close)
+        panel.set_analysis(self.analysis)
+        for report in reports:
+            with self.subTest(format=next(iter(report))):
+                document['extremesProject151'] = {'view': {'selectedModel': 'sqrt'},
+                                                  'report': dict(report, unit='mm')}
+                path.write_text(json.dumps(document, ensure_ascii=False), encoding='utf-8')
+                panel.restore(saved_state(rainfall_overrides={'2': 0., '25': 96.7654321}))
+                original = panel.snapshot()
+                changes = QSignalSpy(panel.changed)
+
+                with patch.object(QFileDialog, 'getOpenFileName', return_value=(str(path), '')), \
+                        patch.object(QInputDialog, 'getItem', side_effect=[('', False), (names[1], True)]) as fits, \
+                        patch.object(QMessageBox, 'warning') as warning, \
+                        patch.object(QMessageBox, 'information') as info:
+                    panel.hidromet_button.click()
+                    self.assertEqual(panel.snapshot(), original)
+                    self.assertEqual(len(changes), 0)
+                    panel.hidromet_button.click()
+                    self.assertEqual(fits.call_count, 2)
+                    for call in fits.call_args_list:
+                        self.assertEqual(list(call.args[3]), names)
+                        self.assertEqual(call.args[4], 1)
+                    warning.assert_not_called()
+                    info.assert_not_called()
+
+                updated = panel.snapshot()
+                self.assertEqual(updated['rainfall_results'], original['rainfall_results'])
+                self.assertEqual(updated['rainfall_overrides'], {
+                    '2': 0., '5': 46.05, '10': 54.84, '25': 96.7654321, '100': 86.77, '500': 112.55,
+                })
+                self.assertEqual(len(changes), 1)
+                self.assertFalse(panel.hidromet_button.isEnabled())
 
     def test_free_basin_import_follows_the_external_column_and_plots_follow_controls(self):
         panel = hydrology.BasinHydrologyWidget(free_basin=True)

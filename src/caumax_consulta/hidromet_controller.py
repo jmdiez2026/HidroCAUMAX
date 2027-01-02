@@ -5,10 +5,11 @@ from html import escape
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QLocale, QObject, Qt
 from qgis.PyQt.QtGui import QDoubleValidator, QIcon, QIntValidator
-from qgis.PyQt.QtWidgets import QDialog, QFileDialog, QLabel, QMessageBox, QPushButton
+from qgis.PyQt.QtWidgets import QDialog, QLabel, QMessageBox, QPushButton
 
-from .hidromet_dialog import HidrometDialog
-from .hidromet_rainfall import load_package, selected_pd
+from .hidromet_dialog import HidrometDialog, choose_project_quantiles, open_hidromet_source
+from .hidromet_project_rainfall import ProjectQuantiles
+from .hidromet_rainfall import selected_pd
 from .rational_manual import period_number
 from .rational_precipitation_link import LOGO_PATH
 
@@ -25,14 +26,18 @@ def choose_hidromet(parent, period, previous_state=None, *, fill_table=False):
     if previous_state:
         package, choice = previous_state['package'], previous_state['choice']
     else:
-        path, _ = QFileDialog.getOpenFileName(parent, 'Abrir ajustes de HidroMET', '',
-                                              'Precipitación máxima diaria (*.hidromet)')
-        if not path:
+        source = open_hidromet_source(parent, fill_table=fill_table)
+        if source is None:
             return None
-        package, choice = load_package(path), 'gumbel'
+        if isinstance(source, ProjectQuantiles):
+            values = choose_project_quantiles(parent, source)
+            return {'quantiles': values} if values is not None else None
+        package, choice = source, 'gumbel'
     dialog = HidrometDialog(package, years, choice, parent, fill_table=fill_table)
     try:
         if dialog.exec() == QDialog.Accepted:
+            if dialog.saved_quantiles is not None:
+                return {'quantiles': dialog.saved_quantiles}
             return dict(package=dialog.package, choice=dialog.choice, period=years, manual=None)
     finally:
         dialog.deleteLater()

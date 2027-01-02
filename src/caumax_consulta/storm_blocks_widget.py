@@ -24,6 +24,7 @@ from .storm_blocks import (
     FORMULA_DESCRIPTION, MAX_BLOCKS, MAX_DURATION_MINUTES, STORM_PATTERNS, calculate_storm,
     idf_point, resolve_duration_config,
 )
+from .storm_blocks_state import DURATION_TC_L10_85
 
 
 PATTERNS = STORM_PATTERNS
@@ -125,7 +126,14 @@ class _DurationHoursSpinBox(_CompactDoubleSpinBox):
 
 
 class _SingleLinePatternCombo(QComboBox):
-    """Elide only the selected label; tooltip and popup keep its complete text."""
+    """Keep the complete pattern names in the popup and tooltip."""
+    compact = False
+    _compact_labels = {'alternating': 'Alternos · central', 'early': 'Alternos · 25 %',
+                       'late': 'Alternos · 75 %'}
+
+    def compact_text(self, index):
+        return self._compact_labels.get(self.itemData(index), self.itemText(index))
+
     def paintEvent(self, event):
         painter = QStylePainter(self)
         option = QStyleOptionComboBox()
@@ -133,7 +141,8 @@ class _SingleLinePatternCombo(QComboBox):
         painter.drawComplexControl(QStyle.CC_ComboBox, option)
         rect = self.style().subControlRect(QStyle.CC_ComboBox, option,
                                           QStyle.SC_ComboBoxEditField, self)
-        option.currentText = self.fontMetrics().elidedText(self.currentText(), Qt.ElideRight,
+        text = self.compact_text(self.currentIndex()) if self.compact else self.currentText()
+        option.currentText = self.fontMetrics().elidedText(text, Qt.ElideRight,
                                                          max(0, rect.width() - 3))
         painter.drawControl(QStyle.CE_ComboBoxLabel, option)
 
@@ -249,6 +258,7 @@ class _PlotControls(QWidget):
 class _StormPlot(QWidget):
     """Small QPainter chart with wheel zoom, drag pan and vector export."""
     view_changed = pyqtSignal()
+    compact_axes = False
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -293,8 +303,9 @@ class _StormPlot(QWidget):
         metrics = self.fontMetrics()
         left = max(54, metrics.horizontalAdvance('000,00') + 23)
         right = self._right_margin()
-        return QRectF(left, 31, max(1, self.width() - left - right),
-                      max(1, self.height() - 31 - metrics.height() * 2 - 20))
+        top, bottom = (25, 11) if self.compact_axes else (31, 20)
+        return QRectF(left, top, max(1, self.width() - left - right),
+                      max(1, self.height() - top - metrics.height() * 2 - bottom))
 
     def _right_margin(self):
         return max(28, self.fontMetrics().horizontalAdvance('1440') / 2 + 6)
@@ -341,13 +352,15 @@ class _StormPlot(QWidget):
         rect = self.plot_rect()
         metrics = self.fontMetrics()
         h = metrics.height()
+        y_tick_left, y_tick_right = (0, 4) if self.compact_axes else (20, 7)
+        x_tick_gap, x_title_gap = (2, 4) if self.compact_axes else (4, 8)
         for value in ticks:
             y = rect.bottom() - value / maximum * rect.height()
             if self.grid:
                 painter.setPen(QPen(QColor('#e4ebef'), 1))
                 painter.drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y))
             painter.setPen(QColor('#405768'))
-            painter.drawText(QRectF(20, y - h / 2, rect.left() - 27, h),
+            painter.drawText(QRectF(y_tick_left, y - h / 2, rect.left() - y_tick_left - y_tick_right, h),
                              Qt.AlignRight | Qt.AlignVCenter, self._tick_text(value))
         candidates = [(self._x(transformed), text, metrics.horizontalAdvance(text) / 2)
                       for transformed, text in xticks
@@ -369,16 +382,21 @@ class _StormPlot(QWidget):
                 painter.setPen(QPen(QColor('#e4ebef'), 1))
                 painter.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
             painter.setPen(QColor('#405768'))
-            painter.drawText(QRectF(x - half - 2, rect.bottom() + 4, 2 * half + 4, h),
+            painter.drawText(QRectF(x - half - 2, rect.bottom() + x_tick_gap, 2 * half + 4, h),
                              Qt.AlignCenter, text)
         painter.setPen(QPen(QColor('#8298a7'), 1))
         painter.drawRect(rect)
-        painter.drawText(QRectF(rect.left(), rect.bottom() + h + 8, rect.width(), h),
+        painter.drawText(QRectF(rect.left(), rect.bottom() + h + x_title_gap, rect.width(), h),
                          Qt.AlignCenter, xtitle)
+        title_x = 13
+        if self.compact_axes:
+            tick_width = max((metrics.horizontalAdvance(self._tick_text(value)) for value in ticks), default=0)
+            title_x = max(h / 2 + 1, rect.left() - y_tick_right - tick_width - h / 2 - 3)
+        title_span = rect.height() + (0 if self.compact_axes else 30)
         painter.save()
-        painter.translate(13, rect.center().y())
+        painter.translate(title_x, rect.center().y())
         painter.rotate(-90)
-        painter.drawText(QRectF(-rect.height() / 2 - 15, -h / 2, rect.height() + 30, h),
+        painter.drawText(QRectF(-title_span / 2, -h / 2, title_span, h),
                          Qt.AlignCenter, ytitle)
         painter.restore()
 
@@ -600,7 +618,7 @@ class StormBlocksPlot(_StormPlot):
         rect = super().plot_rect()
         legends = self.legend_items()
         if legends:
-            top = max(rect.top(), legends[-1][0].bottom() + 4)
+            top = max(rect.top(), legends[-1][0].bottom() + (2 if self.compact_axes else 4))
             rect.setTop(min(top, rect.bottom() - 1))
         return rect
 
@@ -651,6 +669,24 @@ class StormBlocksPlot(_StormPlot):
             right, right_ticks, right_title = None, (), ''
         return (maximum, ticks, left_title), (right, right_ticks, right_title)
 
+    def _time_ticks(self):
+        rows = self.result.blocks
+        end = self.result.duration_minutes
+        step = max(1, math.ceil(len(rows) / max(3, self.width() // 55)))
+        positions = [rows[index].start_minutes for index in range(0, len(rows), step)]
+        if not self.compact_axes:
+            return [(minute, _compact(minute)) for minute in (*positions, end)]
+        low, high = self.view
+        unique = {}
+        for minute in positions:
+            if low <= minute <= high:
+                unique.setdefault(str(math.floor(minute + .5)), minute)
+        if low <= end <= high:
+            label = str(math.floor(end + .5))
+            if label != '0' or label not in unique:
+                unique[label] = end
+        return [(minute, label) for label, minute in unique.items()]
+
     def _draw(self, painter):
         rows = self.result.blocks
         if not rows:
@@ -660,23 +696,29 @@ class StormBlocksPlot(_StormPlot):
         show_ci = self._show_coefficients()
         show_accumulated = self._show_cumulative_curves()
         (maximum, ticks, ytitle), (secondary_max, secondary_ticks, secondary_title) = self._axis_scales()
-        end = self.result.duration_minutes
-        step = max(1, math.ceil(len(rows) / max(3, self.width() // 55)))
-        xticks = [(rows[index].start_minutes, _compact(rows[index].start_minutes))
-                  for index in range(0, len(rows), step)]
-        xticks.append((end, _compact(end)))
-        if self.fontMetrics().horizontalAdvance(ytitle) > self.plot_rect().height():
+        rect = self.plot_rect()
+        metrics = self.fontMetrics()
+        if metrics.horizontalAdvance(ytitle) > rect.height():
             if self.ordinate == 'intensity':
                 ytitle = 'I (mm/h)' if self.show_precipitation else 'I esc. (mm/h)'
             elif show_runoff:
-                ytitle = 'Pi y Ei (mm)' if self.show_precipitation else 'Ei (mm)'
+                if self.show_precipitation:
+                    ytitle = 'P/E (mm)' if self.compact_axes else 'Pi y Ei (mm)'
+                else:
+                    ytitle = 'Ei (mm)'
             else:
-                ytitle = 'P por bloque (mm)'
-        if show_ci and self.fontMetrics().horizontalAdvance(secondary_title) > self.plot_rect().height():
-            secondary_title = 'Ci (adim.)'
-        self._axes(painter, ticks, maximum, ytitle, xticks, 'Tiempo (min)')
-        rect = self.plot_rect()
-        h = self.fontMetrics().height()
+                ytitle = 'P (mm)' if self.compact_axes else 'P por bloque (mm)'
+        if metrics.horizontalAdvance(secondary_title) > rect.height():
+            if show_ci:
+                secondary_title = 'Ci (adim.)'
+            elif self.compact_axes:
+                cumulative = 'ΣP/ΣE' if show_runoff and self.show_precipitation else ('ΣE' if show_runoff else 'ΣP')
+                secondary_title = f'{cumulative} (mm)'
+        if self.compact_axes:
+            ytitle = metrics.elidedText(ytitle, Qt.ElideRight, int(rect.height()))
+            secondary_title = metrics.elidedText(secondary_title, Qt.ElideRight, int(rect.height()))
+        self._axes(painter, ticks, maximum, ytitle, self._time_ticks(), 'Tiempo (min)')
+        h = metrics.height()
         painter.save()
         painter.setClipRect(rect.adjusted(-5, -5, 5, 5))
         selection = None
@@ -754,15 +796,23 @@ class StormBlocksPlot(_StormPlot):
         painter.restore()
         self._draw_legend(painter)
         if secondary_max is not None:
+            tick_width = self._right_margin() - h - 5
+            title_x = rect.right() + self._right_margin() - h / 2 - 2
+            if self.compact_axes:
+                actual_width = max((metrics.horizontalAdvance(self._tick_text(value))
+                                    for value in secondary_ticks), default=0)
+                tick_width = max(tick_width, actual_width)
+                title_x = min(title_x, rect.right() + actual_width + h / 2 + 6)
             for value in secondary_ticks:
                 y = rect.bottom() - value / secondary_max * rect.height()
                 painter.setPen(QColor('#405768'))
-                painter.drawText(QRectF(rect.right() + 3, y - h / 2, self._right_margin() - h - 5, h),
+                painter.drawText(QRectF(rect.right() + 3, y - h / 2, tick_width, h),
                                  Qt.AlignLeft | Qt.AlignVCenter, self._tick_text(value))
             painter.save()
-            painter.translate(rect.right() + self._right_margin() - h / 2 - 2, rect.center().y())
+            painter.translate(title_x, rect.center().y())
             painter.rotate(-90)
-            painter.drawText(QRectF(-rect.height() / 2 - 20, -h / 2, rect.height() + 40, h),
+            title_span = rect.height() + (0 if self.compact_axes else 40)
+            painter.drawText(QRectF(-title_span / 2, -h / 2, title_span, h),
                              Qt.AlignCenter, secondary_title)
             painter.restore()
 
@@ -951,7 +1001,6 @@ class StormBlocksWidget(QWidget):
         self.duration_mode_combo.addItem('Tc', 'tc')
         self.duration_mode_combo.addItem('Otra (h)', 'custom')
         self.duration_mode_combo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self.duration_mode_combo.setToolTip('Tc usa el tiempo de concentración actual. Otra permite indicar la duración total en horas.')
         self.duration_hours = _DurationHoursSpinBox('24,000000 h', self.duration_controls)
         self.duration_hours.setObjectName('HidroCAUMAXStormDurationHours')
         # Invalid saved drafts remain editable and visible; the engine checks
@@ -1083,11 +1132,11 @@ class StormBlocksWidget(QWidget):
         self.block_export_button.clicked.connect(self.export_requested.emit)
         details_layout = self.block_table_section.layout()
         details_layout.removeWidget(self.pluviogram_disclosure)
-        details_row = QHBoxLayout()
-        details_row.setContentsMargins(0, 0, 0, 0)
-        details_row.addWidget(self.pluviogram_disclosure, 1)
-        details_row.addWidget(self.block_export_button, 0, Qt.AlignRight)
-        details_layout.insertLayout(0, details_row)
+        self._details_row = QHBoxLayout()
+        self._details_row.setContentsMargins(0, 0, 0, 0)
+        self._details_row.addWidget(self.pluviogram_disclosure, 1)
+        self._details_row.addWidget(self.block_export_button, 0, Qt.AlignRight)
+        details_layout.insertLayout(0, self._details_row)
         self.block_plot.interval_selected.connect(self._select_table_interval)
         self.block_table.itemSelectionChanged.connect(self._select_plot_interval)
         self.block_plot.legend_toggled.connect(self._toggle_legend)
@@ -1181,15 +1230,17 @@ class StormBlocksWidget(QWidget):
         if values == self.inputs and message == self._input_message:
             self.set_runoff_context(runoff_context)
             return
-        previous_tc = (self.inputs or {}).get('concentration_time_h')
+        mode = self.duration_mode_combo.currentData()
+        duration_key = 'tc_10_85_h' if mode == DURATION_TC_L10_85 else 'concentration_time_h'
+        previous_tc = (self.inputs or {}).get(duration_key)
         self.inputs = values
         self._input_message = message
         self._timer.stop()
         self._clear_result()
         self.set_runoff_context(runoff_context)
         self._update_input_label()
-        if (previous_tc != (values or {}).get('concentration_time_h')
-                and (self.duration_mode_combo.currentData() == 'tc' or self._custom_duration_hours is None)):
+        if (previous_tc != (values or {}).get(duration_key)
+                and (mode != 'custom' or self._custom_duration_hours is None)):
             self._resolve_duration('inputs')
         if message:
             self.status_label.setText(str(message))
@@ -1259,7 +1310,7 @@ class StormBlocksWidget(QWidget):
         table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
 
     def _moisture_changed(self):
-        if self._disposed or self._restoring:
+        if self._disposed or self._restoring or self._source_context == 'free_basin':
             return
         # Switching the soil condition only changes runoff. Preserve the rain,
         # time step, graph zoom and interval selected by the user.
@@ -1275,12 +1326,13 @@ class StormBlocksWidget(QWidget):
         available = self._scs_runoff_available()
         tip = (self.moisture_combo.currentData(Qt.ToolTipRole)
                + '\nSCS utiliza el Po básico sin aplicar βm ni FT. El caudal racional conserva sus correcciones.')
-        self.moisture_combo.setEnabled(self._source_context in ('rational', 'free_basin'))
+        self.moisture_combo.setEnabled(self._source_context == 'rational')
         self._runoff_data = None
         if available and self.result is not None:
             try:
                 base = self._runoff_context['threshold_mm']
-                threshold = antecedent_threshold_mm(base, self.moisture_combo.currentData())
+                threshold = (base if self._source_context == 'free_basin'
+                             else antecedent_threshold_mm(base, self.moisture_combo.currentData()))
                 self._runoff_data = storm_runoff(self.result.blocks, threshold)
                 tip += f'\nPo-II = {_number(base)} mm · Po de cálculo = {_number(threshold)} mm'
             except (ValueError, TypeError, ArithmeticError):
@@ -1356,14 +1408,35 @@ class StormBlocksWidget(QWidget):
             raise ValueError('Contexto de aguacero desconocido.')
         if context != self._source_context:
             self._runoff_context = None
+            if self._source_context == 'free_basin':
+                self._set_duration_controls_font(QFont())
         self._source_context = context
-        self._basin_label = 'cuenca de cierre libre' if context == 'free_basin' else 'cuenca SNCZI'
+        free = context == 'free_basin'
+        self.block_plot.compact_axes = free
+        self._basin_label = 'cuenca de cierre libre' if free else 'cuenca SNCZI'
+        self.moisture_label.setVisible(not free)
+        self.moisture_combo.setVisible(not free)
+        self.pluviogram_disclosure.setStyleSheet('QToolButton { padding: 1px 3px; }' if free else '')
+        self.block_table_section.layout().setSpacing(2 if free else 3)
+        self._details_row.setAlignment(self.block_export_button, Qt.AlignRight | Qt.AlignVCenter
+                                       if free else Qt.AlignRight)
+        duration_combo = self.duration_mode_combo
+        alternative = duration_combo.findData(DURATION_TC_L10_85)
+        tooltip = 'Tc usa el tiempo de concentración del curso principal completo.'
+        if free:
+            if alternative < 0:
+                duration_combo.insertItem(1, 'Tc [L10-85]', DURATION_TC_L10_85)
+            tooltip += ' Tc [L10-85] usa el tiempo calculado para ese tramo del curso principal.'
+        elif alternative >= 0:
+            if duration_combo.currentIndex() == alternative:
+                duration_combo.setCurrentIndex(duration_combo.findData('tc'))
+            duration_combo.removeItem(alternative)
+        duration_combo.setToolTip(tooltip + ' Otra permite indicar la duración total en horas.')
         self.duration_warning.setVisible(context == 'snczi')
         self._arranged_key = None
         self._arrange(self.width())
-        self.source_label.setText(
-            'IDF genérica 5.2-IC'
-            if context == 'rational' else f'IDF genérica 5.2-IC (Fa) · Datos de la {self._basin_label}')
+        self.source_label.setText(f'IDF genérica 5.2-IC (Fa) · Datos de la {self._basin_label}'
+                                  if context == 'snczi' else 'IDF genérica 5.2-IC')
         empty = ('Las gráficas se actualizarán con los datos del Método racional.'
                  if context == 'rational' else f'Las gráficas se actualizarán con los datos de la {self._basin_label}.')
         for plot in (self.idf_plot, self.block_plot):
@@ -1392,6 +1465,8 @@ class StormBlocksWidget(QWidget):
         values = self.inputs or {}
         fields = (('area_km2', 'A (km²)', False), ('precipitation_mm', 'Pd (mm)', True),
                   ('concentration_time_h', 'Tc (h)', False), ('torrentiality', 'I1/Id', False))
+        if self.duration_mode_combo.currentData() == DURATION_TC_L10_85:
+            fields += (('tc_10_85_h', 'Tc [L10-85] (h)', False),)
         return [label for key, label, zero in fields if not _finite(values.get(key), zero=zero)]
 
     def _update_input_label(self):
@@ -1424,7 +1499,7 @@ class StormBlocksWidget(QWidget):
                 parts.append(f'{label} = {formatted}' + (f' {unit}' if unit else ''))
         if _finite(values.get('return_period')):
             parts.append(f'T = {_compact(values["return_period"])} años')
-        prefix = 'Método racional: ' if self._source_context == 'rational' else self._basin_label.replace('cuenca', 'Cuenca') + ': '
+        prefix = 'Cuenca SNCZI: ' if self._source_context == 'snczi' else ''
         self.inputs_label.setText(prefix + ' · '.join(parts))
         self.inputs_label.setToolTip(
             'Valores actuales de Método racional. Pd corresponde exclusivamente a su celda Precipitación (mm).'
@@ -1470,18 +1545,18 @@ class StormBlocksWidget(QWidget):
         self._syncing_duration = True
         try:
             mode = self.duration_mode_combo.currentData()
-            if mode == 'custom' and self._custom_duration_hours is None:
-                tc = (self.inputs or {}).get('concentration_time_h')
-                if _finite(tc):
-                    self._custom_duration_hours = float(tc)
-            hours = ((self.inputs or {}).get('concentration_time_h')
-                     if mode == 'tc' else self._custom_duration_hours)
+            values = self.inputs or {}
+            duration_key = 'tc_10_85_h' if mode == DURATION_TC_L10_85 else 'concentration_time_h'
+            tc = values.get(duration_key)
+            if mode == 'custom' and self._custom_duration_hours is None and _finite(tc):
+                self._custom_duration_hours = float(tc)
+            hours = self._custom_duration_hours if mode == 'custom' else tc
             self._duration_hours_value = float(hours) if _finite(hours, zero=True) else None
             self._block_minutes_exact = (None if self._duration_hours_value is None else
                                         self._duration_hours_value * 60 / self.block_count.value())
             self._duration_config = resolve_duration_config(
-                concentration_time_h=(self.inputs or {}).get('concentration_time_h'),
-                duration_mode=mode, duration_hours=self._custom_duration_hours,
+                concentration_time_h=tc, duration_mode='custom' if mode == 'custom' else 'tc',
+                duration_hours=self._custom_duration_hours,
                 block_count=self.block_count.value(), block_minutes=self.block_minutes.value(),
                 pattern=self.pattern_combo.currentData(),
                 changed=changed if changed in ('block_count', 'block_minutes') else 'duration')
@@ -1550,9 +1625,12 @@ class StormBlocksWidget(QWidget):
             if self._duration_error:
                 raise ValueError(self._duration_error)
             config = self._duration_config
+            # Use L10-85 as D while retaining the whole-course Tc for the IDF point.
+            duration_mode = ('custom' if self.duration_mode_combo.currentData() == DURATION_TC_L10_85
+                             else config.duration_mode)
             result = calculate_storm(
                 self.inputs, block_count=config.block_count, block_minutes=config.block_minutes,
-                pattern=config.pattern, duration_mode=config.duration_mode,
+                pattern=config.pattern, duration_mode=duration_mode,
                 duration_hours=config.duration_hours)
         except (ValueError, TypeError, ArithmeticError) as error:
             self._clear_result()
@@ -1625,10 +1703,12 @@ class StormBlocksWidget(QWidget):
             return
         self._resolve_duration(changed)
         self._clear_result()
-        if not self._missing_inputs() and not self._input_message:
-            self.status_label.setText('Actualizando aguacero…')
+        missing = self._missing_inputs()
+        if not self._input_message:
+            self.status_label.setText(self._missing_message(missing) if missing else 'Actualizando aguacero…')
             self.status_label.show()
-            self._timer.start()
+            if not missing:
+                self._timer.start()
         self.changed.emit()
 
     def _presentation_changed(self, *args):
@@ -1651,7 +1731,8 @@ class StormBlocksWidget(QWidget):
             block_minutes=self._block_minutes_exact,
             # Keep the required session key even for files saved with labels disabled.
             pattern=self.pattern_combo.currentData(), labels=True,
-            antecedent_moisture=self.moisture_combo.currentData(),
+            antecedent_moisture=('normal' if self._source_context == 'free_basin'
+                                 else self.moisture_combo.currentData()),
             grid=self._grid, show_accumulated=self.accumulated_check.isChecked(),
             show_scs_runoff=self._show_scs_runoff,
             show_runoff_coefficient=self._show_runoff_coefficient,
@@ -1681,7 +1762,7 @@ class StormBlocksWidget(QWidget):
             else:
                 mode = config.get('duration_mode', 'tc')
                 hours = config.get('duration_hours')
-            if mode not in ('tc', 'custom'):
+            if self.duration_mode_combo.findData(mode) < 0:
                 mode = 'tc'
             self._custom_duration_hours = (float(hours) if mode == 'custom' and _finite(hours, zero=True)
                                            else None)
@@ -1691,7 +1772,9 @@ class StormBlocksWidget(QWidget):
             self.duration_hours.setVisible(mode == 'custom')
             if self._custom_duration_hours is not None:
                 self.duration_hours.setValue(self._custom_duration_hours)
-            moisture = self.moisture_combo.findData(config.get('antecedent_moisture', 'normal'))
+            moisture_mode = ('normal' if self._source_context == 'free_basin'
+                             else config.get('antecedent_moisture', 'normal'))
+            moisture = self.moisture_combo.findData(moisture_mode)
             self.moisture_combo.setCurrentIndex(max(0, moisture))
             for combo, key in ((self.pattern_combo, 'pattern'), (self.ordinate_combo, 'ordinate')):
                 index = combo.findData(config.get(key))
@@ -1729,8 +1812,13 @@ class StormBlocksWidget(QWidget):
         self._arranged_key = None
         self._arrange(self.width())
         self._clear_result()
-        if not self._missing_inputs() and not self._input_message:
-            self._timer.start()
+        missing = self._missing_inputs()
+        if not self._input_message:
+            if missing:
+                self.status_label.setText(self._missing_message(missing))
+                self.status_label.show()
+            else:
+                self._timer.start()
 
     def fit_width(self, width):
         """Called by either basin scroll area with its usable viewport width."""
@@ -1832,6 +1920,13 @@ class StormBlocksWidget(QWidget):
             font.setPointSizeF(9)
         self.block_controls.setFont(font)
 
+    def _set_duration_controls_font(self, font):
+        for control in (self.duration_label, self.duration_mode_combo, self.duration_hours,
+                        self.count_label, self.block_count, self.minutes_label, self.block_minutes,
+                        self.pattern_label, self.pattern_combo):
+            if control.font() != font:
+                control.setFont(font)
+
     def _arrange(self, width):
         key = (width, self.font().toString(), self.pattern_combo.font().toString(),
                self.duration_mode_combo.currentData())
@@ -1840,6 +1935,12 @@ class StormBlocksWidget(QWidget):
         self._fitting = True
         self._arranged_key = key
         try:
+            free = self._source_context == 'free_basin'
+            if free:
+                controls_font = QFont(self.font())
+                if width <= 460 and controls_font.pointSizeF() > 10:
+                    controls_font.setPointSizeF(10)
+                self._set_duration_controls_font(controls_font)
             controls = (self.duration_mode_combo, self.duration_hours, self.block_count,
                         self.block_minutes, self.pattern_combo, self.moisture_combo)
             control_height = max(control.sizeHint().height() for control in controls)
@@ -1854,9 +1955,9 @@ class StormBlocksWidget(QWidget):
             self.count_label.setMinimumWidth(count_label_width)
             self.block_count.setFixedWidth(max(self.block_count.minimumSizeHint().width(), count_label_width))
             self.duration_hours.setFixedWidth(self.duration_hours.minimumSizeHint().width())
-            self._block_minutes_target_width = max(
-                self.block_minutes.minimumSizeHint().width(),
-                math.ceil(self._block_minutes_natural_width * 1.10))
+            minutes_width = self.block_minutes.minimumSizeHint().width()
+            natural_width = minutes_width if free else self._block_minutes_natural_width
+            self._block_minutes_target_width = max(minutes_width, math.ceil(natural_width * 1.10))
             self.block_minutes.setFixedWidth(self._block_minutes_target_width)
             full_pattern_width = max(
                 self.pattern_combo.fontMetrics().horizontalAdvance(self.pattern_combo.itemText(index))
@@ -1883,16 +1984,27 @@ class StormBlocksWidget(QWidget):
             self.duration_heading.setFixedWidth(duration_width)
             self.duration_controls.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
 
-            # Keep pattern and moisture adjacent, moving them together to a
-            # second row when the full set would obscure a title or a value.
             gap = self.controls_layout.horizontalSpacing()
             duration_group = duration_width + self.block_count.width() + self.block_minutes.width() + 2 * gap
-            remaining = width - duration_group - moisture_width - 2 * gap
-            wrap = remaining < preferred_pattern_width
+            compact = False
+            if free:
+                compact_width = max(minimum_pattern_width, max(
+                    self.pattern_combo.fontMetrics().horizontalAdvance(self.pattern_combo.compact_text(index))
+                    for index in range(self.pattern_combo.count())) + 30)
+                remaining = width - duration_group - gap
+                wrap = False
+                compact = remaining < full_pattern_width
+                pattern_width = compact_width if compact else full_pattern_width
+            else:
+                remaining = width - duration_group - moisture_width - 2 * gap
+                wrap = remaining < preferred_pattern_width
+                if wrap:
+                    remaining = width - moisture_width - gap
+                pattern_width = max(minimum_pattern_width, min(preferred_pattern_width, remaining))
             self._control_rows.setDirection(QBoxLayout.TopToBottom if wrap else QBoxLayout.LeftToRight)
-            if wrap:
-                remaining = width - moisture_width - gap
-            pattern_width = max(minimum_pattern_width, min(preferred_pattern_width, remaining))
+            if self.pattern_combo.compact != compact:
+                self.pattern_combo.compact = compact
+                self.pattern_combo.update()
             self.pattern_combo.setFixedWidth(pattern_width)
             self.pattern_label.setFixedWidth(pattern_width)
             self.moisture_label.setFixedWidth(moisture_width)
@@ -1904,6 +2016,12 @@ class StormBlocksWidget(QWidget):
                 label.setFixedHeight(label_height)
             self.duration_heading.setFixedHeight(label_height)
             self.controls_scroll.fit_contents()
+            details_height = self.pluviogram_disclosure.sizeHint().height()
+            export_height = self.export_button.minimumHeight()
+            if free:
+                details_height = export_height = max(details_height, export_height)
+            self.pluviogram_disclosure.setFixedHeight(details_height)
+            self.block_export_button.setFixedHeight(export_height)
             for control in (self.ordinate_combo, self.accumulated_check):
                 control.setMinimumWidth(control.minimumSizeHint().width())
             self.ordinate_combo.setMinimumWidth(max(

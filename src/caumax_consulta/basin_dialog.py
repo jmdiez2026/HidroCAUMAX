@@ -115,8 +115,10 @@ def _apply_basin_frame(dialog, frame, target):
         dialog.move(dialog.pos() + destination - actual.topLeft())
 
 
-def _delineated_basin_frame(available):
-    """Reserve the right column of the work area for the delineated basin."""
+def _delineated_basin_frame(available, *, source_frame=None):
+    """Match the delineation picker, with a right-column fallback on direct opening."""
+    if source_frame is not None and not source_frame.isEmpty():
+        return _initial_basin_frame(available, source_frame=source_frame)
     width = min(available.width(), max(380, round(available.width() * .24)))
     return QRect(available.right() - width + 1, available.top(), width, available.height())
 
@@ -621,7 +623,8 @@ class BasinDialog(QDialog):
         hydrology = self.basin_hydrology_widget
         self._climate_panel = ClimateCedexPanel(
             self, hydrology.rainfall_group,
-            rational_application=self._responsive_rational, show_catalogue_method=not free_basin)
+            rational_application=self._responsive_rational, show_catalogue_method=not free_basin,
+            inline_application=free_basin)
         rainfall_layout = hydrology.rainfall_group.layout()
         rainfall_layout.insertWidget(rainfall_layout.indexOf(hydrology.precipitation_export) + 1,
                                      self._climate_panel)
@@ -689,7 +692,7 @@ class BasinDialog(QDialog):
             lambda kind, visible: self._show_clip_buffer(kind, visible) if kind not in ('po', 'po500', 'po_internal') else None)
         from .agroclimate_controller import AgroclimateController
 
-        self._agroclimate_controller = AgroclimateController(self, show_interpretation=free_basin)
+        self._agroclimate_controller = AgroclimateController(self, free_basin=free_basin)
         climate = self._agroclimate_controller.widget
         self.storm_blocks_widget = None
         self._storm_export_controller = None
@@ -1409,11 +1412,11 @@ class BasinDialog(QDialog):
             self._placement_timer.start(0)
 
     def set_delineation_placement(self, picker):
-        """Use the right column of the picker's monitor work area."""
+        """Take the current visible frame of the picker as the opening anchor."""
         from .native_dialog_resize import _visible_frame
 
         available = _available_screen_geometry(picker)
-        self._delineation_target = _delineated_basin_frame(available)
+        self._delineation_target = _delineated_basin_frame(available, source_frame=_visible_frame(picker))
         self._initial_placement_done = False
         _apply_basin_frame(self, _visible_frame(self), self._delineation_target)
         if self.isVisible():
