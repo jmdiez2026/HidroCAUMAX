@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.416** simplifica los rótulos y muestra los resultados en letra normal en **Lluvias Máximas (Pd-T)**. La consulta inversa distingue **T-CEDEX** y **T-Externo**. **Abrir HidroMET** conserva el color de su logotipo incluso cuando todas las celdas externas están llenas. La barra del recorte Pd-T se reúne en una sola fila sin botón de exportación.
+
 - La revisión **1.0.415** compacta las consultas de **Lluvias Máximas (Pd-T)** en dos filas en el análisis de cierre libre. **Abrir HidroMET** ocupa ambas filas a la derecha.
 
 - La revisión **1.0.414** conserva el enlace del **Método racional** cuando la ventana de origen carece de controles de lluvia y Po.

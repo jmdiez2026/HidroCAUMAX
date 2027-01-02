@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.415'
+REVISION = '1.0.416'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -329,10 +329,10 @@ CHAPTERS = [
  ('Recortes de P₀ y Pd-T', [
    ('Dónde empezar', 'Delinea la cuenca y comprueba el cierre y el MDT activo. En ambos diálogos de análisis, los recortes aparecen en las pestañas <b>Umbral Po</b> y <b>Lluvias Máximas (Pd-T)</b>.'),
    ('Umbral de escorrentía P₀', 'Compara <b>MITECO</b> (500 m), <b>AdrLBallesteros</b> (100 m) o <b>HidroCAUMAX CLC</b> y <b>SIOSE-AR</b> con el MDT activo. Para estos últimos, <b>Aplicar</b> propone <b>IGME-Permeabilidad</b>. Puedes elegir HYSOGs (pág. 68). Marca la fuente y pulsa <b>Recortar</b>. IC-5.2 toma la media como P₀ básico antes de βm y FT. En modo manual lo introduces tú.'),
-   ('Precipitación Pd-T', 'Elige el período en el selector situado junto a <b>Recorte capa Pd-T</b> y pulsa el botón. El selector ofrece las capas CEDEX de 2, 5, 10, 25, 100 y 500 años. El período del recorte puede elegirse independientemente del valor usado para <b>Consultar Pd(T)</b>.'),
+   ('Precipitación Pd-T', 'En cierre libre, selecciona el periodo y pulsa <b>Recortar</b> en la fila sobre la gráfica. El selector ofrece las capas CEDEX de 2, 5, 10, 25, 100 y 500 años. El periodo del recorte es independiente del de la consulta. En IC-5.2 y SNCZI el botón se llama <b>Recorte capa Pd-T</b>.'),
    ('Capas en QGIS', 'QGIS muestra el último recorte de cada tipo fuera de <b>CAUMAX_CAPAS</b>. Puedes tener a la vez un recorte P₀ y otro Pd-T. El recorte guarda una copia de trabajo y conserva intacto el ráster oficial.'),
    ('Conservar un resultado de P₀', 'La media calculada de cada fuente permanece en <b>rojo y negrita</b> para comparar resultados. Al cambiar de fuente, HidroCAUMAX sustituye la capa de trabajo anterior en QGIS y retira su copia temporal. Pulsa <b>Exportar</b> antes de cambiar si necesitas conservar el GeoTIFF.'),
-   ('Retirar Pd-T', 'Vuelve a pulsar <b>Recorte capa Pd-T</b> para retirar la capa y borrar su copia temporal.'),
+   ('Retirar Pd-T', 'Vuelve a pulsar el botón de recorte para retirar la capa y borrar su copia temporal.'),
    ('Franja y estadísticos', 'La franja inicial es de <b>1.000 m</b> para el MDT de 500 m y de <b>500 m</b> en las mallas de 100, 25, 5 y 2 m. En el P₀ interno, marca <b>Buffer</b>, indica una distancia de 1 a 10.000 m y confirma con <b>Intro</b>. Desmarca la casilla para ver el recorte estricto. Las estadísticas solo incluyen celdas válidas dentro de la cuenca.'),
  ]),
  ('Grupos hidrológicos HYSOGs y textura LUCAS', [
@@ -379,7 +379,7 @@ CHAPTERS = [
    ('Selección por celdas', 'Haz clic en una celda o arrastra para marcar un rectángulo. <b>Ctrl+clic</b> añade o quita una celda y <b>Ctrl+arrastrar</b> añade otro rectángulo. El mapa y la tabla muestran la misma selección. Las celdas grises quedan excluidas.'),
    ('Cambiar el valor de una o varias celdas', 'Haz doble clic en una celda válida del mapa. Para editar toda la selección, pulsa <b>Asignar valor…</b> o haz clic derecho en una celda seleccionada. En la tabla, haz doble clic, escribe el valor y confirma con <b>Intro</b>. Introduce un P₀ finito y no negativo en milímetros.'),
    ('Selección por polígono en P₀', 'Dibuja por puntos o a mano alzada, como en Satélite (pág. 66). Con clic derecho o <b>Retroceso</b> quitas el último vértice. <b>Esc</b> borra solo el dibujo en curso. Cierra con doble clic o <b>Intro</b>. Comprueba el resaltado, escribe el <b>P₀ en mm</b> y confirma. Si pulsas <b>Cancelar</b> en la ventana del valor, puedes seguir dibujando.'),
-   ('Qué celdas entran en el polígono', 'En P₀ solo se incluyen las celdas válidas cuyo <b>centro</b> queda dentro del polígono en la malla del recorte. Si el borde apenas roza una esquina de la celda, esta conserva su valor. En los demás rásteres, como Pd-T (<b>Editar ráster</b>), se incluyen también las celdas que corta el contorno.'),
+   ('Qué celdas entran en el polígono', 'En P₀ solo se incluyen las celdas válidas cuyo <b>centro</b> queda dentro del polígono en la malla del recorte. Si el borde apenas roza una esquina de la celda, esta conserva su valor. En los demás rásteres, como Pd-T (<b>Editar</b> en cierre libre), se incluyen también las celdas que corta el contorno.'),
    ('Seguir borde', 'Activa <b>Seguir borde</b>. Haz clic dentro de un polígono aplicado y luego fuera. Dibuja la parte exterior y vuelve a pulsar dentro del mismo polígono. El tramo compartido entre los dos cruces cierra la figura. También puedes marcar puntos sobre el borde o desactivar el botón en pleno dibujo para continuar a mano alzada.'),
    ('Historial de polígonos', 'Selecciona una fila para destacar su contorno numerado. Usa <b>Modificar P₀</b> para cambiar su valor en mm. <b>Revertir polígono</b> lo desactiva y <b>Recuperar polígono</b> lo reactiva. En los solapes prevalece el último polígono activo. Guarda la copia editada y luego el proyecto <b>.hidrocuenca</b> para recuperar tanto el ráster como el historial.'),
  ]),
@@ -408,7 +408,7 @@ CHAPTERS = [
    ('Editar Raster y recuperar el trabajo', '<b>Editar Raster</b> trabaja sobre una copia y recalcula media, extremos y desviación; conserva intacta la fuente oficial y sus unidades. Guarda la aplicación IC-5.2 o la consulta SNCZI para recuperar resultados, procedencia, recorte editado y estado de Buffer. Si falta el recorte al reabrir, se avisa y se mantienen los valores históricos. Al cambiar de cuenca o MDT, espera al nuevo cálculo automático de R.'),
  ]),
  ('Exportar GeoTIFF, Excel e informe PDF', [
-   ('Guardar el recorte', 'Pulsa <b>Exportar capa Po</b> o <b>Exportar capa Pd-T</b> para guardar el GeoTIFF correspondiente en una ubicación elegida. El archivo exportado conserva la franja del recorte aunque <b>Buffer</b> esté desmarcada en QGIS. Si has guardado ediciones, la exportación toma la copia vigente.'),
+   ('Guardar el recorte', 'Para P₀, usa <b>Exportar capa Po</b>. En cierre libre puedes guardar Pd-T desde el menú contextual de la capa en QGIS. En IC-5.2 y SNCZI <b>Exportar capa Pd-T</b> guarda un GeoTIFF con la franja del recorte. La exportación usa la copia con las ediciones guardadas.'),
    ('Nombres propuestos', 'El nombre de P₀ indica la resolución de la capa base. Por ejemplo, <b>Umbral Escorrentia Po_100x100.tif</b> o <b>Umbral Escorrentia Po_interno_25x25.tif</b>. Para Pd-T, ambos diálogos sugieren <b>Pd-T100.tif</b> para 100 años, <b>Pd-T25.tif</b> para 25 años y el nombre equivalente para los demás períodos del selector. Puedes cambiar el destino.'),
    ('Menú de los gráficos', 'Haz clic con el botón derecho sobre la gráfica. <b>Guardar imagen</b> la guarda y <b>Copiar</b> la lleva al portapapeles en alta resolución. <b>Exportar XLS</b> genera un libro con los valores y una gráfica vinculada a las celdas. <b>Zoom/Desplazar</b> abre una vista ampliable para recorrerla.'),
    ('Elegir el formato Excel', 'El menú ofrece <b>Excel 97-2003 (.xls)</b> cuando hay un conversor compatible y el contenido cabe en los límites del formato. Para series extensas o equipos sin conversor, utiliza <b>XLSX</b>.'),
@@ -918,8 +918,8 @@ ADDITIONS.append(('Umbrales y exportaciones de morfología', [
 ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('Usa la divisoria activa para comparar la lluvia histórica y los escenarios de cambio climático antes de abrir el Método racional.'),
     para('1. Revisa la precipitación de la cuenca', 'h2'),
-    para('En <b>Lluvias Máximas (Pd-T)</b>, usa <b>Consulta T</b> para obtener la media, por ejemplo <b>Pd(T25) = 96,76 mm</b>, y <b>Consulta Pd</b> para estimar el periodo, por ejemplo <b>T = 29 años</b>. En <b>Pd vs. T</b>, pulsa una entrada de la leyenda para mostrar u ocultar su serie. Usa el botón derecho para <b>Exportar XLS</b>.'),
-    para('Guarda el proyecto <b>.json</b> desde <b>Ajuste F.D. Extremos</b> en HidroMET. Pulsa <b>Abrir HidroMET</b> a la derecha de las consultas y elige el ajuste. Los pares rellenan las celdas vacías de <b>Pd-Externo (mm)</b> para los periodos coincidentes. Señala un resultado de consulta para leer el detalle de CEDEX y Externo.'),
+    para('En <b>Lluvias Máximas (Pd-T)</b>, usa <b>T → Pd-T</b> para estimar la lluvia, por ejemplo <b>96,76 mm</b>, y <b>Pd-T → T</b> para estimar el periodo. Los resultados identifican la fuente, por ejemplo <b>T-CEDEX = 29 años</b>. En <b>Pd vs. T</b>, pulsa la leyenda para mostrar u ocultar una serie. Usa el botón derecho para <b>Exportar XLS</b>.'),
+    para('Guarda el proyecto <b>.json</b> desde <b>Ajuste F.D. Extremos</b> en HidroMET. Pulsa <b>Abrir HidroMET</b>, con el logotipo en color a la derecha de las consultas, y elige el ajuste. Los pares rellenan las celdas vacías de <b>Pd-Externo (mm)</b>. Señala un resultado para leer el detalle de CEDEX y Externo.'),
     para('2. Compara las alternativas de cambio climático', 'h2'),
     para('Para un periodo de 10 a 500 años, compara los dos escenarios RCP y los tres horizontes Ccc. Comprueba la superficie con dato oficial y la parte estimada. Selecciona una fila y pulsa <b>Aplicar Ccc al Método Racional</b>, junto a <b>Restaurar Ccc</b>. Si cambias de periodo, elige de nuevo el escenario.'),
     para('3. Calcula y contrasta el resultado', 'h2'),

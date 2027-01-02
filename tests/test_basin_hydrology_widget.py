@@ -21,7 +21,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from osgeo import gdal
 from qgis.PyQt.QtCore import QEvent, QPoint, QRect, Qt, QTimer
-from qgis.PyQt.QtGui import QColor, QFont, QImage, QPalette, QTextDocument
+from qgis.PyQt.QtGui import QColor, QFont, QIcon, QImage, QPalette, QTextCursor, QTextDocument
 from qgis.PyQt.QtTest import QSignalSpy, QTest
 from qgis.PyQt.QtWidgets import (QApplication, QFileDialog, QInputDialog, QLabel, QMessageBox,
                                QStyle, QStyleOptionComboBox)
@@ -32,6 +32,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from caumax_consulta import basin_hydrology_widget as hydrology
 from caumax_consulta.hidromet_dialog import HidrometDialog
 from caumax_consulta.hidromet_rainfall import load_package, quantiles
+from caumax_consulta.rational_precipitation_link import LOGO_PATH
 
 
 PERIODS = (2, 5, 10, 25, 100, 500)
@@ -109,6 +110,21 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.widget.close()
         self.widget.deleteLater()
         self.app.processEvents()
+
+    def assert_regular_query_text(self, label, highlighted=()):
+        self.assertFalse(label.font().bold())
+        for html in (label.text(), label.toolTip()):
+            document = QTextDocument()
+            document.setDefaultFont(label.font())
+            document.setHtml(html)
+            self.assertTrue(document.toPlainText())
+            cursor = QTextCursor(document)
+            while cursor.movePosition(QTextCursor.NextCharacter):
+                self.assertEqual(cursor.charFormat().font().weight(), QFont.Normal, document.toPlainText())
+            for value in highlighted:
+                match = document.find(value)
+                self.assertFalse(match.isNull(), document.toPlainText())
+                self.assertEqual(match.charFormat().foreground().color(), QColor('#c00000'))
 
     def test_po_choices_are_exclusive_but_can_be_deselected_and_recalculated(self):
         widget=self.widget
@@ -1086,6 +1102,32 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
                          [f'{expected[str(period)]:.2f}'.replace('.', ',') for period in PERIODS])
         self.assertFalse(button.isEnabled())
 
+        for group in (panel.p0_group, panel.clc2000_widget, panel.igme_hydrogeology_widget):
+            group.hide()
+        panel.resize(460, 1100)
+        panel.show()
+        for width in (328, 374, 460):
+            with self.subTest(disabled_icon_at_width=width):
+                panel.setFixedWidth(width)
+                panel.fit_width(width)
+                QTest.qWait(70)
+                self.assertTrue(button.isVisible())
+                self.assertFalse(button.isEnabled())
+                icon = QIcon(str(LOGO_PATH))
+                source_image = icon.pixmap(button.iconSize(), QIcon.Normal).toImage()
+                disabled_image = button.icon().pixmap(button.iconSize(), QIcon.Disabled).toImage()
+                self.assertFalse(source_image.isNull())
+                self.assertEqual(disabled_image.convertToFormat(QImage.Format_ARGB32),
+                                 source_image.convertToFormat(QImage.Format_ARGB32))
+                pixels = (source_image.pixelColor(x, y)
+                          for y in range(source_image.height()) for x in range(source_image.width()))
+                source_colors = {color.name() for color in pixels if color.alpha() == 255 and color.saturation() > 100}
+                painted = button.grab().toImage()
+                displayed = {painted.pixelColor(x, y).name()
+                             for y in range(painted.height()) for x in range(painted.width())}
+                self.assertTrue(source_colors)
+                self.assertTrue(source_colors <= displayed, source_colors - displayed)
+
     def test_free_basin_hidromet_project_uses_the_selected_tabulated_quantiles(self):
         # Report fields from HydroMet_Distribuciones_Extremos_Anual.json in Hidromet-ESP.
         quantile_rows = [
@@ -1163,10 +1205,22 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         panel.resize(620, 1100)
         panel.show()
         table, button = panel.rainfall_table, panel.hidromet_button
+        selector = panel.pd_period_combo
+        raster_controls = (panel.pd_clip_button, selector, panel.pd_ramp_button,
+                           panel.pd_buffer_check, panel.pd_edit_button)
+        selector.setCurrentIndex(selector.findData(500))
+        self.assertIsNone(panel.pd_export_button)
+        self.assertEqual(self.widget.pd_export_button.text(), 'Exportar capa Pd-T')
+        self.assertEqual(panel.pd_clip_button.text(), 'Recortar')
+        self.assertEqual(panel.pd_ramp_button.text(), 'Rampa')
+        self.assertEqual(panel.pd_buffer_check.text(), 'Buffer')
+        self.assertTrue(panel.pd_edit_button.text().startswith('Editar'))
+        self.assertEqual(selector.currentData(), 500)
+        self.assertIn('500', selector.currentText())
         external = table.columnCount() - 1
         self.assertEqual(table.horizontalHeaderItem(external).text(), 'Pd-Externo (mm)')
-        self.assertTrue(panel._period_label.text().startswith('Consulta '))
-        self.assertTrue(panel._precipitation_label.text().startswith('Consulta '))
+        self.assertEqual(panel._period_label.text(), 'T → Pd-T')
+        self.assertEqual(panel._precipitation_label.text(), 'Pd-T → T')
         self.assertTrue(self.widget._period_label.text().startswith('Consultar '))
         self.assertTrue(self.widget._precipitation_label.text().startswith('Consultar '))
 
@@ -1197,12 +1251,19 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
                 self.assertLessEqual(reading.idealWidth(), result.contentsRect().width() + 1)
                 for value in values:
                     self.assertIn(value, result.text())
-                self.assertIn('Pd-CEDEX', result.toolTip())
-                self.assertIn('Pd-Externo', result.toolTip())
+                forward = result is panel.forward_label
+                source_prefix = 'Pd' if forward else 'T'
+                self.assertIn(f'{source_prefix}-CEDEX', result.toolTip())
+                self.assertIn(f'{source_prefix}-Externo', result.toolTip())
+                self.assert_regular_query_text(result, values if forward else ())
+                for text in (result.text(), result.toolTip()):
+                    self.assertNotIn('Pd(T', text)
+                    self.assertNotIn('T =', text)
             self.assertLess(bands[0].bottom(), bands[1].top())
 
             button_rect = bounds(button)
             self.assertTrue(button.isVisible())
+            self.assertFalse(button.icon().isNull())
             self.assertEqual(button.palette().color(QPalette.Button), QColor('#fff9e4'))
             self.assertEqual(table.horizontalHeaderItem(external).background().color(), QColor('#fff9e4'))
             self.assertGreaterEqual(button.width(), button.sizeHint().width())
@@ -1217,6 +1278,26 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
             self.assertTrue(panel.precipitation_export.isVisible())
             self.assertEqual(panel.precipitation_export.y() - panel._pd_rows.geometry().bottom() - 1,
                              spacing)
+
+            toolbar = [bounds(widget) for widget in raster_controls]
+            self.assertTrue(all(widget.isVisible() for widget in raster_controls))
+            centers = [rect.center().y() for rect in toolbar]
+            self.assertLessEqual(max(centers) - min(centers), 2)
+            self.assertTrue(all(left.right() < right.left() for left, right in zip(toolbar, toolbar[1:])))
+            viewport = bounds(panel._pd_toolbar.viewport())
+            self.assertTrue(all(viewport.contains(rect) for rect in toolbar))
+            self.assertLess(toolbar[-1].right() + panel.rainfall_group.mapTo(panel, QPoint()).x(), panel.width())
+            self.assertLess(max(rect.bottom() for rect in toolbar), bounds(panel.plots).top())
+            for control in raster_controls:
+                self.assertGreaterEqual(control.width(), control.minimumSizeHint().width())
+                self.assertGreaterEqual(control.height(), control.minimumSizeHint().height())
+            option = QStyleOptionComboBox()
+            option.initFrom(selector)
+            option.frame = selector.hasFrame()
+            option.currentText = selector.currentText()
+            text_field = selector.style().subControlRect(
+                QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxEditField, selector)
+            self.assertGreaterEqual(text_field.width(), selector.fontMetrics().horizontalAdvance(selector.currentText()))
 
         positions = []
         for width in (620, 460, 410, 374, 328, 620):
@@ -1242,9 +1323,9 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         state['rainfall_results']['25']['statistics'] = dict(
             median_mm=95., min_mm=81., max_mm=110., stddev_mm=7.)
 
-        def result_text(label):
+        def result_text(label, *, tooltip=False):
             document = QTextDocument()
-            document.setHtml(label.text())
+            document.setHtml(label.toolTip() if tooltip else label.text())
             return document.toPlainText()
 
         for widget in (legacy, panel):
@@ -1255,8 +1336,12 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertIn('Máx: 110 mm · Mín: 81 mm · Desv. típ. espacial: 7 mm',
                       result_text(legacy.forward_label))
         self.assertIn('T para Pd media = 99,25 mm: 29 años', result_text(legacy.inverse_label))
-        self.assertEqual(result_text(panel.forward_label), 'Pd(T25) = 96,76 mm')
-        self.assertEqual(result_text(panel.inverse_label), 'T = 29 años')
+        self.assertEqual(result_text(panel.forward_label), '96,76 mm')
+        self.assertEqual(result_text(panel.inverse_label), 'T-CEDEX = 29 años')
+        self.assertEqual(result_text(panel.forward_label, tooltip=True), '96,76 mm')
+        self.assertEqual(result_text(panel.inverse_label, tooltip=True), 'T-CEDEX = 29 años')
+        self.assert_regular_query_text(panel.forward_label, ('96,76',))
+        self.assert_regular_query_text(panel.inverse_label)
         self.assertEqual(legacy.snapshot(), panel.snapshot())
         self.assertEqual([panel.rainfall_table.item(3, col).text() for col in (2, 3)], ['81', '110'])
         _, _, direct, inverse = hydrology._precipitation_plot_inputs(panel.plots.state)
@@ -1288,7 +1373,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         state['rainfall_results']['25'].pop('statistics')
         panel.restore(state)
         forward = result_text(panel.forward_label)
-        self.assertTrue(forward.startswith('Pd(T25) = 96,76 mm'))
+        self.assertEqual(forward, '96,76 mm')
         self.assertNotRegex(forward.lower(), r'mediana|extremos|desviaci[oó]n|máx\.|mín\.')
 
         state['rainfall_results']['25']['statistics'] = dict(
@@ -1297,12 +1382,12 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         panel.setFixedWidth(620)
         panel.fit_width(620)
         panel.restore(state)
-        self.assertEqual(result_text(panel.forward_label), 'CEDEX 96,76 · Ext. 84,60 mm')
-        self.assertEqual(result_text(panel.inverse_label), 'CEDEX 29 · Ext. 69 años')
-        self.assertIn('Pd-CEDEX · Pd(T25)', panel.forward_label.toolTip())
-        self.assertIn('Pd-Externo · Pd(T25)', panel.forward_label.toolTip())
-        self.assertIn('Pd-CEDEX · T =', panel.inverse_label.toolTip())
-        self.assertIn('Pd-Externo · T =', panel.inverse_label.toolTip())
+        self.assertRegex(result_text(panel.forward_label), r'96,76.*84,60 mm')
+        self.assertRegex(result_text(panel.inverse_label), r'29.*69 años')
+        self.assertEqual(result_text(panel.forward_label, tooltip=True).splitlines(),
+                         ['Pd-CEDEX = 96,76 mm', 'Pd-Externo = 84,60 mm'])
+        self.assertEqual(result_text(panel.inverse_label, tooltip=True).splitlines(),
+                         ['T-CEDEX = 29 años', 'T-Externo = 69 años'])
 
     def test_free_basin_pd_plot_has_one_axis_and_clickable_right_legend(self):
         panel = hydrology.BasinHydrologyWidget(free_basin=True)

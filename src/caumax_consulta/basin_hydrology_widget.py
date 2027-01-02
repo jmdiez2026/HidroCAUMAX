@@ -368,24 +368,37 @@ def _external_precipitation_queries(state):
 
 def describe_precipitation_estimates(state, rich_text=False, *, rational_style=False, compact_queries=False):
     state = _normalise(state)
-    highlight = lambda text: '<b>'+text+'</b>' if rich_text else text
+    highlight = lambda text: '<b>'+text+'</b>' if rich_text and not compact_queries else text
     means = _means(state)
     forward, statistics = _precipitation_forward(state)
     inverse = _precipitation_inverse(state, means)
 
-    def rational_mean(value):
-        text = f'= {value:.2f} mm'.replace('.', ',')
-        if rich_text:
-            text = f'<span style="color:#C00000; font-weight:700">{text}</span>'
-        label = f"Pd(T{_years(state['input_period'])})"
-        return f'{label} {text}' if compact_queries else f'{label} media {text}'
+    def rainfall_color(text):
+        if not rich_text:
+            return text
+        weight = '' if compact_queries else '; font-weight:700'
+        return f'<span style="color:#C00000{weight}">{text}</span>'
 
-    if forward['flow'] is None:
-        direct_text = 'Pd(T): no disponible para este periodo con las medias calculadas.'
-    elif compact_queries:
-        direct_text = rational_mean(forward['flow'])
+    def rational_mean(value):
+        text = rainfall_color(f'= {value:.2f} mm'.replace('.', ','))
+        label = f"Pd(T{_years(state['input_period'])})"
+        return f'{label} media {text}'
+
+    def rainfall_value(value, units=''):
+        if value is None:
+            return '—'
+        return rainfall_color(f'{value:.2f}'.replace('.', ',') + units)
+
+    def by_source(source, text):
+        return f'{source} = {text}' if text != 'Sin estimación' else f'{source} · sin estimación'
+
+    if compact_queries:
+        direct_text = (rainfall_value(forward['flow'], ' mm') if forward['flow'] is not None
+                       else 'Sin estimación')
         if forward['extrapolated']:
             direct_text += ' (extrapolación)'
+    elif forward['flow'] is None:
+        direct_text = 'Pd(T): no disponible para este periodo con las medias calculadas.'
     else:
         kind = {'exact':'media del cuantil de la capa', 'interpolated':'interpolación',
                 'extrapolated':'extrapolación'}[forward['status']]
@@ -405,12 +418,11 @@ def describe_precipitation_estimates(state, rich_text=False, *, rational_style=F
         if state['input_precipitation'] is None:
             return 'Pendiente de P_Tc-T. También puedes introducir una precipitación.'
         if not parts:
-            return 'T sin estimación' if compact_queries else (
+            return 'Sin estimación' if compact_queries else (
                 'T(Pd): no disponible para esta precipitación con las medias calculadas.')
         multiple = result['status'] in ('multiple', 'interval')
         label = 'T posibles' if multiple else 'T'
-        prefix = (f'{label} = ' if compact_queries else
-                  f"{label} para Pd media = {_number(state['input_precipitation'])} mm: ")
+        prefix = '' if compact_queries else f"{label} para Pd media = {_number(state['input_precipitation'])} mm: "
         text = prefix + '; '.join(parts)
         if not compact_queries or multiple or result['extrapolated']:
             text += '.'
@@ -431,20 +443,13 @@ def describe_precipitation_estimates(state, rich_text=False, *, rational_style=F
             value = highlight(_years(result['solutions'][0]['period']))
             return f'≈{value}' if result['extrapolated'] else value
 
-        def rainfall_value(value):
-            if value is None:
-                return '—'
-            text = f'{value:.2f}'.replace('.', ',')
-            return f'<span style="color:#C00000; font-weight:700">{text}</span>' if rich_text else text
-
         if inverse['status'] in ('multiple', 'interval'):
-            inverse_inline = 'T = varias soluciones'
+            inverse_inline = 'Varias soluciones'
         elif inverse['extrapolated'] and inverse['solutions']:
-            inverse_inline = f'T {period_value(inverse)} años'
+            inverse_inline = f'{period_value(inverse)} años'
         else:
-            inverse_inline = inverse_text if state['input_precipitation'] is not None else 'T pendiente'
-        inline = dict(forward_inline=direct_text if forward['flow'] is not None else 'Pd sin estimación',
-                      inverse_inline=inverse_inline)
+            inverse_inline = inverse_text if state['input_precipitation'] is not None else 'Pendiente'
+        inline = dict(forward_inline=direct_text, inverse_inline=by_source('T-CEDEX', inverse_inline))
     note = ('Promedio espacial de los cuantiles puntuales de precipitación máxima diaria '
             'sobre la parte válida de la cuenca.')
     compare_sources = compact_queries and bool(state.get('rainfall_overrides'))
@@ -463,9 +468,9 @@ def describe_precipitation_estimates(state, rich_text=False, *, rational_style=F
     if any(result['status'] == 'partial' for result in state['rainfall_results'].values()):
         note += ' Hay coberturas parciales: las medias representan únicamente el área válida indicada.'
     if statistics is not None and forward['flow'] is not None:
-        direct_text = (rational_mean(statistics['mean_mm']) if rational_style or compact_queries else
-                       f"Pd({_years(state['input_period'])} años): media {highlight(_number(statistics['mean_mm']))} mm")
         if not compact_queries:
+            direct_text = (rational_mean(statistics['mean_mm']) if rational_style else
+                           f"Pd({_years(state['input_period'])} años): media {highlight(_number(statistics['mean_mm']))} mm")
             direct_text += f" · mediana {_number(statistics['median_mm'])} mm"
             maximum, minimum, deviation = (('Máx', 'Mín', 'Desv. típ. espacial') if rich_text else
                                            ('Máximo', 'Mínimo', 'Desviación típica espacial'))
@@ -479,24 +484,28 @@ def describe_precipitation_estimates(state, rich_text=False, *, rational_style=F
     if compare_sources:
         external_forward, external_inverse = _external_precipitation_queries(state)
         pd = external_forward['flow']
-        external_text = rational_mean(pd) if pd is not None else 'Pd sin estimación'
+        external_text = rainfall_value(pd, ' mm') if pd is not None else 'Sin estimación'
         external_period = describe_inverse(external_inverse)
+
         if any(value is not None for value in means):
-            cedex_text = direct_text if forward['flow'] is not None else 'Pd sin estimación'
-            direct_text = f'Pd-CEDEX · {cedex_text}\nPd-Externo · {external_text}'
-            inline['forward_inline'] = f"CEDEX {rainfall_value(forward['flow'])} · Ext. {rainfall_value(pd)} mm"
+            direct_text = by_source('Pd-CEDEX', direct_text) + '\n' + by_source('Pd-Externo', external_text)
+            inline['forward_inline'] = f"Pd-CEDEX = {rainfall_value(forward['flow'])} · Pd-Externo = {rainfall_value(pd)} mm"
             if state['input_precipitation'] is not None:
-                inverse_text = f'Pd-CEDEX · {inverse_text}\nPd-Externo · {external_period}'
-                inline['inverse_inline'] = f'CEDEX {period_value(inverse)} · Ext. {period_value(external_inverse)} años'
+                inverse_text = by_source('T-CEDEX', inverse_text) + '\n' + by_source('T-Externo', external_period)
+                inline['inverse_inline'] = f'T-CEDEX = {period_value(inverse)} · T-Externo = {period_value(external_inverse)} años'
         else:
-            direct_text = f'Pd-Externo · {external_text}'
-            inverse_text = f'Pd-Externo · {external_period}'
-            inline['forward_inline'] = f'Ext. · {external_text}'
+            direct_text = by_source('Pd-Externo', external_text)
+            inverse_text = by_source('T-Externo', external_period)
+            inline['forward_inline'] = direct_text
             if external_inverse['status'] in ('multiple', 'interval'):
-                inline['inverse_inline'] = 'Ext. · T = varias soluciones'
+                inline['inverse_inline'] = 'T-Externo · varias soluciones'
+            elif state['input_precipitation'] is None:
+                inline['inverse_inline'] = 'Pendiente'
             else:
-                inline['inverse_inline'] = f'Ext. · {external_period}'
+                inline['inverse_inline'] = inverse_text
         note += ' Pd-Externo se interpola en ln(T) entre sus propios valores disponibles.'
+    elif compact_queries and state['input_precipitation'] is not None:
+        inverse_text = by_source('T-CEDEX', inverse_text)
     if rich_text:
         direct_text = direct_text.replace('\n','<br/>')
         inverse_text = inverse_text.replace('\n','<br/>')
@@ -1099,7 +1108,7 @@ class BasinHydrologyWidget(QWidget):
             from .hidromet_controller import make_hidromet_button
 
             self.hidromet_button = make_hidromet_button(
-                self.rainfall_group, background=FREE_BASIN_EXTERNAL_COLOR)
+                self.rainfall_group, background=FREE_BASIN_EXTERNAL_COLOR, keep_icon_color=True)
             self.hidromet_button.setText('Abrir\nHidroMET')
             self.hidromet_button.setAccessibleName('Abrir HidroMET')
             self.hidromet_button.setObjectName('HidroCAUMAXBasinHidromet')
@@ -1107,7 +1116,6 @@ class BasinHydrologyWidget(QWidget):
             self.hidromet_button.setIconSize(QSize(14, 14))
             self.hidromet_button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
             self.hidromet_button.clicked.connect(self._open_hidromet)
-            self._query_import_icon = self.hidromet_button.icon()
         self.reference_notice = QLabel(self.rainfall_group)
         self.reference_notice.setWordWrap(True)
         self.reference_notice.setStyleSheet(
@@ -1141,8 +1149,8 @@ class BasinHydrologyWidget(QWidget):
             label.setFont(result_font)
             if free_basin:
                 label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self._period_label = QLabel('Consulta T → Pd-T' if free_basin else 'Consultar T -> Pd-T', self)
-        self._precipitation_label = QLabel('Consulta Pd-T → T' if free_basin else 'Consultar Pd-T -> T', self)
+        self._period_label = QLabel('T → Pd-T' if free_basin else 'Consultar T -> Pd-T', self)
+        self._precipitation_label = QLabel('Pd-T → T' if free_basin else 'Consultar Pd-T -> T', self)
         controls.addWidget(self._period_label,0,0)
         controls.addWidget(self.period_spin,0,1)
         controls.addWidget(self.forward_label,0,2)
@@ -1163,8 +1171,8 @@ class BasinHydrologyWidget(QWidget):
         self._pd_rows = QVBoxLayout()
         self._pd_rows.setSpacing(3)
         pd_row = QHBoxLayout()
-        pd_row.setSpacing(4)
-        self.pd_clip_button = QPushButton('Recorte capa Pd-T', self.rainfall_group)
+        pd_row.setSpacing(3 if free_basin else 4)
+        self.pd_clip_button = QPushButton('Recortar' if free_basin else 'Recorte capa Pd-T', self.rainfall_group)
         self.pd_period_combo = _ClipPeriodCombo(self.rainfall_group)
         self.pd_period_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         for period in PERIODS:
@@ -1172,14 +1180,18 @@ class BasinHydrologyWidget(QWidget):
         self.pd_period_combo.setCurrentIndex(self.pd_period_combo.findData(100))
         self.pd_period_combo.setToolTip(
             'Período de retorno de la capa ráster CEDEX que se utilizará para el recorte.')
-        self.pd_export_button = QPushButton('Exportar capa Pd-T', self.rainfall_group)
         self.pd_clip_button.setToolTip(
             'Recortar la capa CEDEX del período seleccionado con la divisoria activa.' + _CLIP_TOGGLE_TIP)
-        self.pd_export_button.setToolTip(
-            'Exportar el recorte Pd-T como GeoTIFF con su período de retorno en el nombre.')
-        for button, asset in (
-            (self.pd_clip_button, 'recorte_pd_modelo2.svg'),
-            (self.pd_export_button, 'exportar_pd_modelo3.svg')):
+        self.pd_export_button = None
+        raster_buttons = [(self.pd_clip_button, 'recorte_pd_modelo2.svg')]
+        if not free_basin:
+            self.pd_export_button = QPushButton('Exportar capa Pd-T', self.rainfall_group)
+            self.pd_export_button.setToolTip(
+                'Exportar el recorte Pd-T como GeoTIFF con su período de retorno en el nombre.')
+            self.pd_export_button.clicked.connect(
+                lambda checked=False: self.pd_export_requested.emit())
+            raster_buttons.append((self.pd_export_button, 'exportar_pd_modelo3.svg'))
+        for button, asset in raster_buttons:
             button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / asset)))
             button.setIconSize(QSize(16, 16))
             button.setEnabled(False)
@@ -1200,21 +1212,31 @@ class BasinHydrologyWidget(QWidget):
         self._attach_ramp_menu(self.pd_ramp_button, self.pd_ramp_requested, kind='pd')
         self.pd_clip_button.clicked.connect(
             lambda checked=False: self.pd_clip_requested.emit(self.selected_pd_period()))
-        self.pd_export_button.clicked.connect(
-            lambda checked=False: self.pd_export_requested.emit())
         self.pd_period_combo.currentIndexChanged.connect(self._pd_period_changed)
-        pd_row.addWidget(self.pd_clip_button)
-        pd_row.addWidget(self.pd_period_combo)
-        pd_row.addWidget(self.pd_ramp_button)
-        pd_row.addWidget(self.pd_export_button)
         self.pd_edit_button = self._edit_button(self.rainfall_group, self.pd_edit_requested)
         self.pd_edit_controls, self.pd_buffer_check = self._buffer_controls(
             self.pd_edit_button, 'pd', buffer_first=True)
-        pd_row.addWidget(self.pd_edit_controls)
-        pd_row.addStretch()
-        self._pd_rows.addLayout(pd_row)
         self._pd_buttons = (self.pd_clip_button, self.pd_period_combo, self.pd_ramp_button,
-                            self.pd_export_button, self.pd_edit_controls)
+                            *(() if free_basin else (self.pd_export_button,)), self.pd_edit_controls)
+        for control in self._pd_buttons:
+            pd_row.addWidget(control, 0, Qt.AlignVCenter)
+        pd_row.addStretch()
+        if free_basin:
+            from .storm_blocks_widget import _HorizontalControlArea
+
+            bar = QWidget(self.rainfall_group)
+            bar.setLayout(pd_row)
+            pd_row.setContentsMargins(0, 0, 0, 0)
+            self.pd_edit_controls.layout().setSpacing(3)
+            self.pd_edit_button.setText('Editar')
+            for button in (self.pd_clip_button, self.pd_ramp_button, self.pd_edit_button):
+                button.setIconSize(QSize(12, 12))
+                button.setStyleSheet('QPushButton { padding: 1px 2px; min-height: 0px; }')
+            self._pd_toolbar = _HorizontalControlArea(bar, self.rainfall_group)
+            self._pd_rows.addWidget(self._pd_toolbar)
+            self._pd_toolbar_fit_key = None
+        else:
+            self._pd_rows.addLayout(pd_row)
         self._pd_bands = (self._pd_buttons,)
         rainfall_layout.addLayout(self._pd_rows)
         self.method_label = QLabel(self)
@@ -1953,8 +1975,9 @@ class BasinHydrologyWidget(QWidget):
 
     def fit_width(self, width):
         """Reflow based on the visible dialog width, including inside a scroll area."""
+        pd_buttons = () if self._free_basin else (self.pd_edit_button, *self._pd_buttons)
         for control in (*self._po_buttons,
-                        self.pd_edit_button, *self._pd_buttons,
+                        *pd_buttons,
                         self.k_edit_button, *self._k_buttons,
                         self.r_edit_button, *self._r_buttons,
                         self.soil_groups_export_button,
@@ -2229,12 +2252,6 @@ class BasinHydrologyWidget(QWidget):
             return
         self._query_fit_key = fit_key
         button = self.hidromet_button
-        if button.icon().isNull():
-            button.setIcon(self._query_import_icon)
-        long_captions = ('Consulta T → Pd-T', 'Consulta Pd-T → T')
-        short_captions = ('Consulta T', 'Consulta Pd')
-        short_results = tuple(text.replace('CEDEX ', 'C ').replace(' · Ext. ', ' · E ')
-                              if text.startswith('CEDEX ') else text for text in full_results)
         document = QTextDocument()
         document.setDocumentMargin(0)
 
@@ -2251,44 +2268,30 @@ class BasinHydrologyWidget(QWidget):
                     control.setFont(font)
             document.setDefaultFont(font)
             fields = max(map(self._control_width, spins))
-            available = width - fields - button.sizeHint().width() - 3 * controls.horizontalSpacing() - 3
-            metrics = QFontMetrics(font)
-            long_width = max(map(metrics.horizontalAdvance, long_captions))
-            full_width = max(map(result_width, full_results))
-            if long_width + full_width <= available:
-                caption_texts, results = long_captions, full_results
-                remaining = available - long_width
+            names = max(map(self._control_width, captions))
+            remaining = max(1, width - fields - names - button.sizeHint().width() - 3 * controls.horizontalSpacing() - 3)
+            squeezed = tuple(text.replace(' = ', '=').replace(' · ', '·') for text in full_results)
+            if max(map(result_width, squeezed)) <= remaining:
                 break
-            caption_texts = short_captions
-            remaining = max(1, available - max(map(metrics.horizontalAdvance, short_captions)))
-            results = full_results if full_width <= remaining else short_results
             size = font.pointSizeF() if points else font.pixelSize()
-            if max(map(result_width, results)) <= remaining:
-                break
             if size <= minimum:
-                # Keep both values on screen before reserving room for the icon.
-                button_width = button.sizeHint().width()
-                button.setIcon(QIcon())
-                remaining += button_width - button.sizeHint().width()
-                if max(map(result_width, results)) > remaining:
+                if not font.stretch() or font.stretch() > QFont.SemiCondensed:
                     font.setStretch(QFont.SemiCondensed)
-                    document.setDefaultFont(font)
-                if max(map(result_width, results)) > remaining:
-                    results = tuple(text.removeprefix('CEDEX ').replace(' · Ext. ', '/')
-                                    if text.startswith('CEDEX ') else text for text in full_results)
+                    continue
                 break
             if points:
                 font.setPointSizeF(max(minimum, size - .5))
             else:
                 font.setPixelSize(max(minimum, size - 1))
 
-        for caption, text, full in zip(captions, caption_texts, long_captions):
-            if caption.text() != text:
-                caption.setText(text)
-            caption.setToolTip(full if text != full else '')
-
-        for label, text in zip((self.forward_label, self.inverse_label), results):
-            if result_width(text) > remaining:
+        for label, full, tight in zip((self.forward_label, self.inverse_label), full_results, squeezed):
+            names = tight.replace('Pd-CEDEX=', 'CEDEX=').replace('Pd-Externo=', 'Externo=')
+            short = tight.replace('-CEDEX=', '-C=').replace('-Externo=', '-E=')
+            values = re.sub(r'(?:Pd|T)-[CE]=', '', short).replace('·', '/')
+            for text in (full, tight, names, short, values):
+                if result_width(text) <= remaining:
+                    break
+            else:
                 text = escape(QFontMetrics(font).elidedText(document.toPlainText(), Qt.ElideRight, remaining))
             if label.font() != font:
                 label.setFont(font)
@@ -2296,6 +2299,9 @@ class BasinHydrologyWidget(QWidget):
                 label.setText(text)
 
     def _fit_pd_buttons(self, width):
+        if self._free_basin:
+            self._fit_free_pd_toolbar(width)
+            return
         bands, band, used = [], [], 0
         for control in self._pd_buttons:
             minimum = self._control_width(control)
@@ -2321,6 +2327,40 @@ class BasinHydrologyWidget(QWidget):
                 row.addWidget(control)
             row.addStretch()
             self._pd_rows.addLayout(row)
+
+    def _fit_free_pd_toolbar(self, width):
+        font = QFont(self.font())
+        font.setBold(False)
+        fit_key = (width, font.key(), self.style().objectName())
+        if self._pd_toolbar_fit_key == fit_key:
+            return
+        self._pd_toolbar_fit_key = fit_key
+        controls = (self.pd_clip_button, self.pd_period_combo, self.pd_ramp_button,
+                    self.pd_buffer_check, self.pd_edit_button)
+        points = font.pointSizeF() > 0
+        minimum = min(8., font.pointSizeF()) if points else min(11, font.pixelSize())
+        while True:
+            for control in controls:
+                if control.font() != font:
+                    control.setFont(font)
+            sizes = [control.sizeHint() for control in controls]
+            if sum(size.width() for size in sizes) + 12 <= width:
+                break
+            size = font.pointSizeF() if points else font.pixelSize()
+            if size <= minimum:
+                if not font.stretch() or font.stretch() > QFont.SemiCondensed:
+                    font.setStretch(QFont.SemiCondensed)
+                    continue
+                break
+            if points:
+                font.setPointSizeF(max(minimum, size - .5))
+            else:
+                font.setPixelSize(max(minimum, size - 1))
+        height = max(20, *(size.height() for size in sizes))
+        for control, size in zip(controls, sizes):
+            control.setFixedHeight(height)
+            control.setMinimumWidth(size.width())
+        self._pd_toolbar.fit_contents()
 
     def resizeEvent(self,event):
         super().resizeEvent(event)
@@ -2799,7 +2839,8 @@ class BasinHydrologyWidget(QWidget):
         self.pd_clip_button.setEnabled(available and not self._busy and not self._pd_clipping)
         enabled = (self._pd_export_ready and self._pd_export_period == period
                    and not self._busy and not self._pd_clipping)
-        self.pd_export_button.setEnabled(enabled)
+        if self.pd_export_button is not None:
+            self.pd_export_button.setEnabled(enabled)
         self.pd_buffer_check.setEnabled(enabled and self._buffer_available['pd'])
         self.pd_ramp_button.setEnabled(enabled)
         self.pd_edit_button.setEnabled(enabled)

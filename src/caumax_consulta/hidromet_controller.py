@@ -3,7 +3,7 @@
 from html import escape
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QEvent, QLocale, QObject, Qt
+from qgis.PyQt.QtCore import QEvent, QLocale, QObject, QSize, Qt
 from qgis.PyQt.QtGui import QDoubleValidator, QIcon, QIntValidator
 from qgis.PyQt.QtWidgets import QDialog, QLabel, QMessageBox, QPushButton
 
@@ -72,8 +72,13 @@ def restore_hidromet(native, state):
         controller.refresh()
 
 
-def make_hidromet_button(parent, *, background='#edf8fb'):
-    button = QPushButton(QIcon(str(LOGO_PATH)), 'HidroMET', parent)
+def make_hidromet_button(parent, *, background='#edf8fb', keep_icon_color=False):
+    logo = str(LOGO_PATH)
+    icon = QIcon(logo)
+    if keep_icon_color:
+        for mode in (QIcon.Disabled, QIcon.Active, QIcon.Selected):
+            icon.addFile(logo, QSize(), mode)
+    button = QPushButton(icon, 'HidroMET', parent)
     button.setAccessibleName('Importar desde HidroMET')
     button.setAutoDefault(False)
     button.setCursor(Qt.PointingHandCursor)

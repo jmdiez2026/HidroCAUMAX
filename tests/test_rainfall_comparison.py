@@ -123,11 +123,11 @@ class RainfallComparisonTests(unittest.TestCase):
                          if source.lower() in line.lower()), '')
 
         self.assertEqual(result_line(panel.forward_label, 'CEDEX'),
-                         'Pd-CEDEX · Pd(T10) = 61,00 mm')
+                         'Pd-CEDEX = 61,00 mm')
         self.assertEqual(result_line(panel.forward_label, 'Externo'),
-                         'Pd-Externo · Pd(T10) = 66,53 mm')
-        self.assertEqual(result_line(panel.inverse_label, 'CEDEX'), 'Pd-CEDEX · T = 25 años')
-        self.assertEqual(result_line(panel.inverse_label, 'Externo'), 'Pd-Externo · T = 12 años')
+                         'Pd-Externo = 66,53 mm')
+        self.assertEqual(result_line(panel.inverse_label, 'CEDEX'), 'T-CEDEX = 25 años')
+        self.assertEqual(result_line(panel.inverse_label, 'Externo'), 'T-Externo = 12 años')
         self.assertEqual(panel.snapshot()['rainfall_results'], state['rainfall_results'])
         self.assertEqual(panel.snapshot()['rainfall_overrides'], external)
 
@@ -150,8 +150,8 @@ class RainfallComparisonTests(unittest.TestCase):
         panel.precipitation_spin.setValue(42.)
         self.assertIn('42,00 mm', result_line(panel.forward_label, 'CEDEX'))
         self.assertIn('2 años', result_line(panel.inverse_label, 'CEDEX'))
-        self.assertEqual(result_line(panel.forward_label, 'Externo'), 'Pd-Externo · Pd sin estimación')
-        self.assertEqual(result_line(panel.inverse_label, 'Externo'), 'Pd-Externo · T sin estimación')
+        self.assertEqual(result_line(panel.forward_label, 'Externo'), 'Pd-Externo · sin estimación')
+        self.assertEqual(result_line(panel.inverse_label, 'Externo'), 'T-Externo · sin estimación')
 
         panel.restore(saved_state((None,) * 6, rainfall_overrides=external,
                                   input_period=25., input_precipitation=95.))
