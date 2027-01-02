@@ -1024,18 +1024,26 @@ class BasinHydrologyWidget(QWidget):
         self.rainfall_table.horizontalHeader().sectionResized.connect(lambda *_:self._rainfall_rows_timer.start(0))
         self.rainfall_table.resized.connect(self.rainfall_table.fit_columns)
         self.rainfall_table.resized.connect(lambda: self._rainfall_rows_timer.start(0))
-        rainfall_layout.addWidget(self.rainfall_table)
         self.hidromet_button = None
         if free_basin:
             from .hidromet_controller import make_hidromet_button
 
-            self.hidromet_button = make_hidromet_button(self.rainfall_group)
-            self.hidromet_button.setText('Abrir proyecto HidroMET')
+            table_container = QWidget(self.rainfall_group)
+            table_container.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+            table_layout = QVBoxLayout(table_container)
+            table_layout.setContentsMargins(0, 0, 0, 0)
+            table_layout.setSpacing(rainfall_layout.spacing())
+            table_layout.addWidget(self.rainfall_table)
+            self.hidromet_button = make_hidromet_button(table_container)
+            self.hidromet_button.setText('Abrir HidroMET')
             self.hidromet_button.setAccessibleName(self.hidromet_button.text())
             self.hidromet_button.setObjectName('HidroCAUMAXBasinHidromet')
             self.hidromet_button.setToolTip('Importar un archivo .hidromet a las celdas vacías de Pd-Externo.')
             self.hidromet_button.clicked.connect(self._open_hidromet)
-            rainfall_layout.addWidget(self.hidromet_button, 0, Qt.AlignLeft)
+            table_layout.addWidget(self.hidromet_button, 0, Qt.AlignRight)
+            rainfall_layout.addWidget(table_container)
+        else:
+            rainfall_layout.addWidget(self.rainfall_table)
         self.reference_notice = QLabel(self.rainfall_group)
         self.reference_notice.setWordWrap(True)
         self.reference_notice.setStyleSheet(
@@ -1143,6 +1151,7 @@ class BasinHydrologyWidget(QWidget):
         self.method_label = QLabel(self)
         self.method_label.setWordWrap(True)
         rainfall_layout.addWidget(self.method_label)
+        self.method_label.setVisible(not free_basin)
         self.plots = _PrecipitationPlots(self, show_cedex_legend=not free_basin, compare_sources=free_basin)
         self.precipitation_export = ChartExport(self.plots, self.plots.export_dataset, 'Cuantiles Pd-T',
                                                 render=lambda: self.plots._render_image(scale=3),
@@ -1850,6 +1859,8 @@ class BasinHydrologyWidget(QWidget):
             group.setToolTip('' if fits else self._rainfall_title)
         metrics=table.fontMetrics()
         table.fit_columns()
+        if self.hidromet_button is not None:
+            self.hidromet_button.parentWidget().setMaximumWidth(table.maximumWidth())
         minimum=max(metrics.height(),metrics.lineSpacing())+2
         table.verticalHeader().setMinimumSectionSize(minimum)
         table.verticalHeader().setDefaultSectionSize(minimum)

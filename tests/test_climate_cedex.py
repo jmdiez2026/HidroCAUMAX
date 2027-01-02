@@ -460,6 +460,13 @@ class ClimateCedexTests(unittest.TestCase):
                 self.assertGreater(panel.application_controls.y(), panel.layer_tools.geometry().bottom())
         self.assertEqual(directions, {QBoxLayout.LeftToRight, QBoxLayout.TopToBottom})
 
+    def test_catalogue_method_can_be_omitted_from_the_note(self):
+        owner = QDialog()
+        panel = ClimateCedexPanel(owner, owner, show_catalogue_method=False)
+        self.addCleanup(panel.dispose)
+        self.assertEqual(panel.catalogue_note.text(),
+                         'Tasas de cambio de cuantil por Cambio Climático (Ccc) del CEDEX')
+
     def test_snczi_mode_shows_the_comparison_without_rational_or_layer_actions(self):
         owner = QDialog()
         owner.query = SimpleNamespace(period=100, rational_context=None)

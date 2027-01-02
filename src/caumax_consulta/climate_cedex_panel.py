@@ -130,7 +130,7 @@ class ClimateAlternativesTask(QgsTask):
 
 class ClimateCedexPanel(QGroupBox):
     """Show CEDEX alternatives and, in the rational dialog, apply one explicitly."""
-    def __init__(self, owner, parent=None, *, rational_application=True):
+    def __init__(self, owner, parent=None, *, rational_application=True, show_catalogue_method=True):
         super().__init__(TITLE, parent)
         self.setObjectName('HidroCAUMAXClimateCedex')
         self.owner = owner
@@ -160,9 +160,10 @@ class ClimateCedexPanel(QGroupBox):
         self.context = QLabel(self)
         self.context.setWordWrap(True)
         layout.addWidget(self.context)
-        self.catalogue_note = QLabel(
-            'Tasas de cambio de cuantil por Cambio Climático (Ccc) del CEDEX (SQRT, alfa=0,10)',
-            self)
+        catalogue_note = 'Tasas de cambio de cuantil por Cambio Climático (Ccc) del CEDEX'
+        if show_catalogue_method:
+            catalogue_note += ' (SQRT, alfa=0,10)'
+        self.catalogue_note = QLabel(catalogue_note, self)
         self.catalogue_note.setObjectName('HidroCAUMAXClimateCccCatalogueNote')
         self.catalogue_note.setWordWrap(True)
         layout.addWidget(self.catalogue_note)

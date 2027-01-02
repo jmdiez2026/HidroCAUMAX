@@ -621,7 +621,7 @@ class BasinDialog(QDialog):
         hydrology = self.basin_hydrology_widget
         self._climate_panel = ClimateCedexPanel(
             self, hydrology.rainfall_group,
-            rational_application=self._responsive_rational)
+            rational_application=self._responsive_rational, show_catalogue_method=not free_basin)
         rainfall_layout = hydrology.rainfall_group.layout()
         rainfall_layout.insertWidget(rainfall_layout.indexOf(hydrology.precipitation_export) + 1,
                                      self._climate_panel)

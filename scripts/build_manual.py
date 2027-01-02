@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.406'
+REVISION = '1.0.407'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -192,7 +192,7 @@ CHAPTERS = [
    ('Escenario de partida', 'En el modo manual se inicia el cálculo con <b>Sin cambio climático</b>. Al elegir un escenario del CEDEX con punto de estudio se consulta la tasa de cambio del cuantil de precipitación, Ccc, para el periodo indicado. También puedes escribirla a mano.'),
    ('Escenarios y horizontes', 'Compara <b>RCP4.5</b> y <b>RCP8.5</b> para 2011-2040, 2041-2070 o 2071-2100. La tasa expresa un cambio porcentual respecto a la precipitación histórica. Revisa que el horizonte y el periodo de retorno sean los de tu estudio.'),
    ('Aplicar un escenario en modo normal', 'Abre <b>Lluvias Máximas (Pd-T)</b> en el análisis IC-5.2 y selecciona una alternativa. Pulsa <b>Aplicar Ccc al Método Racional</b> y comprueba el porcentaje en la fila de cambio climático. Para volver al dato histórico usa <b>Restaurar Ccc = 0,00 %</b>. En SNCZI la tabla sirve de consulta.'),
-   ('Cobertura y procedencia', 'Comprueba la superficie con datos oficiales significativos, la superficie con tasas no significativas y la parte estimada en los bordes. Una celda sin datos no equivale a una tasa cero. Por debajo de T = 10 años se evita extrapolar la tasa del CEDEX. Si falta una tasa, documenta el valor que utilices.'),
+   ('Cobertura y procedencia', 'Las tasas proceden de los rásteres SQRT-R del CEDEX (α = 0,10). Revisa la superficie con tasas significativas y no significativas y la parte estimada en los bordes. Las celdas sin dato se excluyen y solo se consulta el CEDEX a partir de T = 10 años.'),
    ('Ejemplo con HidroMET y un periodo intermedio', 'En el Método Racional, escribe <b>T = 37,5 años</b>. Abre el <b>.hidromet</b> (pág. 10). HidroCAUMAX evalúa las funciones ajustadas para ese periodo, sin interpolar entre los valores tabulados. Compara la Pd-T de <b>Gumbel</b> con la <b>Media</b> y pulsa <b>Aplicar</b> con tu opción marcada.'),
    ('Editar la celda Pd-T y guardar', 'Puedes editar la celda <b>Pd-T</b> en mm para ese periodo. El proyecto <b>.hidrocuenca</b> guarda los ajustes importados, la selección, el periodo y el valor manual, si lo hay.'),
    ('Aplica la reducción de área una sola vez', 'El Método Racional ya aplica el factor de reducción de área (FRA). Escribe <b>80 mm</b> en Pd-T y <b>10</b> en Ccc (%). Con FRA = 0,95, la lluvia corregida es <b>80 × 0,95 × 1,10 = 83,60 mm</b>. La intensidad diaria es 83,60 / 24 = <b>3,48 mm/h</b>.'),
@@ -396,7 +396,7 @@ CHAPTERS = [
    ('Ejemplo de tres periodos', None),
    ('Cómo introducir tus datos', 'En <b>Pd-Externo (mm)</b>, selecciona el primer periodo y escribe un valor o pega la columna en orden con <b>Ctrl+V</b>. Usa coma o punto decimal. Las celdas externas son de color azul claro en IC-5.2 y SNCZI y amarillo muy claro en <b>Cuenca delineado</b>. Las Pd-T del Método Racional se registran por periodo para la misma cuenca.'),
    ('Qué lluvia se utiliza', 'En el ejemplo, el cálculo de 100 años usa <b>86,90 mm</b> y conserva los 77,87 mm del CEDEX como referencia. Para 25 y 500 años se usan 61,07 y 99,67 mm. Selecciona la celda externa y pulsa <b>Supr</b> para volver a usar la lluvia del CEDEX en ese periodo.'),
-   ('Consultar la lluvia o el periodo', 'En IC-5.2 y SNCZI, las consultas usan <b>Pd-CEDEX</b> como referencia. En cierre libre, al disponer de datos externos, las consultas y las gráficas comparan ambas series por separado. La interpolación se hace en ln(T). Para la serie externa, el intervalo de consulta va de su primer a su último cuantil.'),
+   ('Consultar la lluvia o el periodo', 'En IC-5.2 y SNCZI, las consultas usan <b>Pd-CEDEX</b> como referencia. Los estadísticos espaciales de Pd(T) se obtienen interpolando por celda en ln(T) sobre la superficie válida común. En cierre libre, las consultas y las gráficas comparan las dos series disponibles. La consulta externa se limita al intervalo entre su primer y su último cuantil.'),
    ('Gráficas Pd vs. T y T vs. Pd', 'Ambas muestran los datos del CEDEX y los puntos externos disponibles. Pulsa el nombre de una serie en la leyenda para ocultarla o volver a verla. El cálculo sigue dando prioridad a la lluvia externa en cada periodo.'),
    ('Factor de torrencialidad K (I1/Id)', 'En la cuenca, K es la media del ráster ponderada por superficie válida. Se excluyen las celdas sin dato o con valores no positivos. <b>Recortar capa K</b> crea una copia. <b>Buffer</b> muestra la franja exterior, excluida de la media. <b>Editar ráster</b> actualiza la media y el caudal en IC-5.2. <b>Exportar capa K</b> guarda la copia con su simbología.'),
  ]),
@@ -919,7 +919,7 @@ ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('Usa la divisoria activa para comparar la lluvia histórica y los escenarios de cambio climático antes de abrir el Método racional.'),
     para('1. Revisa la precipitación de la cuenca', 'h2'),
     para('En <b>Lluvias Máximas (Pd-T)</b>, elige T para consultar la media, por ejemplo <b>Pd(T25) = 96,76 mm</b>, y la mediana del CEDEX. Introduce una lluvia para consultar T, por ejemplo <b>T = 29 años</b>. La tabla conserva los extremos. Haz clic derecho sobre el gráfico para <b>Exportar XLS</b>.'),
-    para('Pulsa <b>Abrir proyecto HidroMET</b> y elige el ajuste. Los cuantiles rellenan las celdas vacías de <b>Pd-Externo (mm)</b>, en amarillo claro. Las consultas y las gráficas comparan CEDEX y Externo, con una estimación independiente para cada fuente.'),
+    para('Pulsa <b>Abrir HidroMET</b> debajo de la columna amarilla <b>Pd-Externo (mm)</b> y elige el ajuste. Los cuantiles rellenan las celdas vacías de esa columna. Las consultas y las gráficas comparan CEDEX y Externo por separado.'),
     para('2. Compara las alternativas de cambio climático', 'h2'),
     para('Para un periodo de 10 a 500 años, compara los dos escenarios RCP y los tres horizontes de la tabla Ccc. Comprueba qué superficie tiene dato oficial y en qué zonas se estima. Selecciona una fila y pulsa <b>Aplicar Ccc al Método Racional</b>. Si cambias de periodo, vuelve a elegir el escenario.'),
     para('3. Calcula y contrasta el resultado', 'h2'),

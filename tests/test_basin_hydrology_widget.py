@@ -1033,7 +1033,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.addCleanup(panel.close)
         self.assertIsNone(self.widget.hidromet_button)
         button = panel.hidromet_button
-        self.assertEqual(button.text(), 'Abrir proyecto HidroMET')
+        self.assertEqual(button.text(), 'Abrir HidroMET')
         self.assertFalse(button.isEnabled())
         panel.set_analysis(self.analysis)
         existing = {'2': 0., '25': 96.7654321}
@@ -1075,6 +1075,53 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertEqual([table.item(row, 4).text() for row in range(table.rowCount())],
                          [f'{expected[str(period)]:.2f}'.replace('.', ',') for period in PERIODS])
         self.assertFalse(button.isEnabled())
+
+    def test_free_basin_import_follows_the_external_column_and_plots_follow_controls(self):
+        panel = hydrology.BasinHydrologyWidget(free_basin=True)
+        self.addCleanup(panel.deleteLater)
+        self.addCleanup(panel.close)
+        panel.setFont(QFont(panel.font().family(), 9))
+        panel.set_analysis(self.analysis)
+        panel.restore(saved_state())
+        for group in (panel.p0_group, panel.clc2000_widget, panel.igme_hydrogeology_widget):
+            group.hide()
+        panel.resize(620, 1100)
+        panel.show()
+        table, button = panel.rainfall_table, panel.hidromet_button
+        header = table.horizontalHeader()
+        external = table.columnCount() - 1
+        self.assertEqual(table.horizontalHeaderItem(external).text(), 'Pd-Externo (mm)')
+
+        def verify_layout():
+            column_start = header.viewport().mapTo(
+                panel, QPoint(header.sectionViewportPosition(external), 0)).x()
+            column_end = column_start + header.sectionSize(external)
+            button_start = button.mapTo(panel, QPoint())
+            table_bottom = table.mapTo(panel, QPoint(0, table.height())).y()
+            self.assertTrue(button.isVisible())
+            self.assertGreaterEqual(button.width(), button.sizeHint().width())
+            self.assertAlmostEqual(button_start.x() + button.width(), column_end, delta=2)
+            self.assertGreaterEqual(button_start.y(), table_bottom)
+            spacing = panel.rainfall_group.layout().spacing()
+            self.assertLessEqual(button_start.y(), table_bottom + spacing + 2)
+            note = getattr(panel, 'method_label', None)
+            self.assertTrue(note is None or note.isHidden())
+            self.assertTrue(panel.precipitation_export.isVisible())
+            self.assertEqual(panel.precipitation_export.y() - panel._pd_rows.geometry().bottom() - 1,
+                             spacing)
+            return button_start.x()
+
+        positions = []
+        for width in (620, 460, 374, 620):
+            with self.subTest(width=width):
+                panel.fit_width(width)
+                panel.setFixedWidth(width)
+                QTest.qWait(70)
+                panel.fit_width(width)
+                QTest.qWait(70)
+                positions.append(verify_layout())
+        self.assertGreater(max(positions), min(positions))
+        self.assertEqual(positions[0], positions[-1])
 
     def test_free_basin_pd_queries_are_compact_fit_and_keep_reference_values(self):
         legacy = self.widget
