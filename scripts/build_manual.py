@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.397'
+REVISION = '1.0.398'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [

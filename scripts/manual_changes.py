@@ -235,7 +235,7 @@ def pages():
               'R y N distinguen el laboreo a favor de la pendiente y según curvas de nivel. Revisa las hectáreas y el porcentaje '
               'con P₀ igual a cero en cada grupo y pendiente. Un cero válido es distinto de una celda sin datos.'),
             h('Qué hacer si quedan huecos'),
-            p('El control de cobertura utiliza un umbral del 99 %. Pulsa <b>Ver celdas sin P₀</b> para localizar las causas. '
+            p('En <b>Umbral Po</b>, pulsa <b>Ver celdas sin P₀</b> para localizar las causas. El control de cobertura utiliza un umbral del 99 %. '
               'Si aparece <b>Autorizar media parcial</b>, comprueba el área válida. La autorización permite usar esa media en el '
               'Método Racional y en Clark. ModClark completa los huecos en la malla de cálculo por rondas con vecinas D8 válidas. Revisa la cobertura y las celdas completadas en el resumen.'),
         ]),

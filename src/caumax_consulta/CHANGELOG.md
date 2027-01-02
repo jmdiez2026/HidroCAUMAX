@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.398** reduce la altura del botón **Ver celdas sin P₀** en **Umbral Po** de **Cuenca delineado**.
+
 - La revisión **1.0.397** muestra **Umbral inicio de cauce** solo en **Morfología**. En **Lluvias Máximas (Pd-T)** de **Cuenca delineado**, el gráfico libera el espacio del rótulo Pd-CEDEX y ofrece **Exportar XLS** en el menú contextual.
 
 - La revisión **1.0.396** compacta **Amplitud**, **Auto** y **Transp.** en Rásteres de Morfología y Drenaje y refuerza hasta un 50 % el contraste de los extremos de las rampas numéricas. El **Visor 3D** muestra el ráster completo y QGIS aísla la franja seleccionada.

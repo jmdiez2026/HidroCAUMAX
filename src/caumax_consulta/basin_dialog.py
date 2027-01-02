@@ -638,6 +638,8 @@ class BasinDialog(QDialog):
         from .internal_po_controller import InternalPoController
         self.basin_hydrology_widget.enable_internal_po()
         if free_basin:
+            hydrology.siose_controls.coverage_map.setStyleSheet(
+                'QPushButton { padding: 3px 14px; min-height: 0px; }')
             self._soil_basin_controller.restrict_map_selection(hydrology.group_comparison)
         self._internal_po_controller = InternalPoController(self)
         from .internal_po_highlight import InternalPoHighlight
