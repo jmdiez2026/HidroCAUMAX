@@ -135,19 +135,25 @@ class ProjectMapPickerTests(unittest.TestCase):
         labels = [label.text() for label in d.findChildren(QLabel)]
         self.assertIn('<b>Paso 1.</b>', labels)
         self.assertIn('<b>Paso 2.</b>', labels)
+        self.assertIn('Localiza en el mapa principal de QGIS el sector de estudio.', labels)
+        self.assertEqual(d.point_button.text(), 'SHP punto')
         instruction = next(text for text in labels if text.startswith('Ubica el punto de cierre'))
+        pan_hint = 'Desplazamiento activo. Pulsa el botón "Con el ratón" para marcar el cierre'
         self.assertEqual(instruction.splitlines(), [
             'Ubica el punto de cierre con el ratón, por las coordenadas o cargando shape-punto.',
-            'Finalizado el delineado se abrirá "Análisis cuenca", donde podrás cambiar la resolución del MDT',
+            pan_hint,
         ])
+        self.assertTrue(d.status.isHidden())
         overview = next(button for button in d.findChildren(QPushButton) if button.text() == 'Vista inicial')
         self.assertFalse(overview.icon().isNull())
         with patch.object(d, '_frame') as frame:
             overview.click()
         frame.assert_called_once_with(QgsRectangle(*picker.PENINSULA), self.working)
         d.pick_button.click()
+        self.assertNotIn(pan_hint, d._outlet_step.text())
         QTest.keyClick(d,Qt.Key_Escape)
         self.assertIs(self.canvas.mapTool(),d._pan_tool)
+        self.assertIn(pan_hint, d._outlet_step.text())
         self.assertTrue(d.isVisible())
         d.pick_button.click()
         QTest.keyClick(self.canvas.viewport(),Qt.Key_Escape)

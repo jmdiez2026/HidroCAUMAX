@@ -60,7 +60,7 @@ class CourseTerrainTablesTest(unittest.TestCase):
         QApplication.sendEvent(central.viewport(), QEvent(QEvent.Leave))
         self.assertAlmostEqual(self.profile._display_selection()[1], .1)
 
-    def test_table_toggles_reduce_only_the_button_height_by_ten_percent(self):
+    def test_table_toggles_use_ninety_percent_of_the_previous_compact_height(self):
         distribution = self.hypso.distribution
         profile = self.profile.profile_tables
         self.basin.wait_for(self.hypso, lambda: bool(distribution.rows))
@@ -86,7 +86,8 @@ class CourseTerrainTablesTest(unittest.TestCase):
                         QApplication.processEvents()
                         self.assertEqual(button.arrowType(), arrow)
                         self.assertEqual(button.width(), reference.sizeHint().width())
-                        self.assertEqual(button.height(), round(.9 * reference.sizeHint().height()))
+                        previous_height = round(.9 * reference.sizeHint().height())
+                        self.assertEqual(button.height(), round(.9 * previous_height))
                         self.assertEqual(panel.isVisible(), opened)
                         self.assertEqual(panel.maximumHeight(), maximum_height)
 

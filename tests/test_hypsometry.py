@@ -29,6 +29,37 @@ class HypsometryTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QgsApplication.instance() or QgsApplication([], False)
 
+    def test_altimetry_amplitude_is_ninety_percent_of_the_native_height(self):
+        from qgis.PyQt.QtCore import Qt
+        from qgis.PyQt.QtTest import QTest
+        from qgis.PyQt.QtWidgets import QDoubleSpinBox, QStyle, QStyleOptionSpinBox
+        from caumax_consulta.hypsometry_distribution_widget import HypsometryDistributionWidget
+
+        widget = HypsometryDistributionWidget()
+        self.addCleanup(widget.close)
+        widget.resize(600, 400)
+        widget.set_amplitude(50.)
+        spin = widget.amplitude_spin
+        widget.show()
+        for points in (10, 14):
+            font = widget.font()
+            font.setPointSize(points)
+            widget.setFont(font)
+            self.app.processEvents()
+            native = QDoubleSpinBox.sizeHint(spin)
+            self.assertEqual(spin.height(), round(.9 * native.height()))
+            self.assertEqual(spin.width(), native.width())
+            self.assertEqual(spin.text(), '50,0 m')
+
+        option = QStyleOptionSpinBox()
+        spin.initStyleOption(option)
+        for control, value in ((QStyle.SC_SpinBoxUp, 51.), (QStyle.SC_SpinBoxDown, 50.)):
+            button = spin.style().subControlRect(QStyle.CC_SpinBox, option, control, spin)
+            self.assertFalse(button.isEmpty())
+            QTest.mouseClick(spin, Qt.LeftButton, pos=button.center())
+            self.assertEqual(spin.value(), value)
+        self.assertTrue(widget.outlet_minimum_check.isChecked())
+
     def test_free_curve_menu_copies_tables_and_the_current_graph(self):
         from qgis.PyQt.QtCore import QPoint, Qt
         from qgis.PyQt.QtGui import QContextMenuEvent

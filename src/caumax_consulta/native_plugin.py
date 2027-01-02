@@ -301,7 +301,7 @@ class NativeCaumaxPlugin(QObject):
                 (self.clark_action, 'Hidrograma ModClark', 'Calcular hidrogramas de avenida con P₀, isocronas y pluviograma de la cuenca activa'),
                 (self.satellite_action, 'Satélite', 'Abrir Satélite para consultar imágenes o recuperar un archivo guardado'),
                 (self.open_action, 'Abrir',
-                 'Limpiar las capas de HidroCAUMAX y elegir un JSON o un paquete .hidrocuenca. '
+                 'Limpiar las capas de HidroCAUMAX y abrir una cuenca incluida o un archivo propio. '
                  'Si cancelas, el mapa queda limpio y los archivos se conservan.'),
                 (self.layers_action, 'Capas', 'Cargar las capas de CAUMAX y las referencias de HidroCAUMAX'),
                 (self.clear_layers_action, 'Limpiar', CLEAR_TOOLBAR_TOOLTIP),
@@ -1009,6 +1009,7 @@ class NativeCaumaxPlugin(QObject):
         self._updates.check()
         from .storage_layout import results_root
         from .consultation_paths import consultation_directory, application_directory
+        from .example_projects import choose_project_file
         root = results_root()
         # Preparar y migrar antes de enseñar el selector, nunca por extensión.
         try:
@@ -1018,9 +1019,8 @@ class NativeCaumaxPlugin(QObject):
         except (OSError, ValueError) as error:
             QMessageBox.critical(self.iface.mainWindow(), 'Abrir proyecto', str(error))
             return
-        source, _ = QFileDialog.getOpenFileName(
-            self.iface.mainWindow(), 'Abrir proyecto HidroCAUMAX', str(root),
-            'Proyectos HidroCAUMAX (*.json *.hidrocuenca);;'
+        source = choose_project_file(
+            self.iface.mainWindow(), root, 'Proyectos HidroCAUMAX (*.json *.hidrocuenca);;'
             'Consultas SNCZI y aplicaciones IC-5.2 (*.json);;'
             'Cuenca completa HidroCAUMAX (*.hidrocuenca)')
         if not source:

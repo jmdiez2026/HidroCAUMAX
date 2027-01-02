@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.391** añade los proyectos de Basturs, Arroyo Berrocal y Arroyo Villalobón al menú **Abrir**, con una ficha de referencia y datos de cálculo desplegables. **Abrir otro archivo…** recupera los proyectos propios. **Cuenca delineado** acorta el **Paso 1**, renombra **SHP punto** y muestra el aviso de desplazamiento bajo el **Paso 2**. En **Análisis de cuenca**, el contenido aprovecha un único marco exterior. El recuadro **Amplitud** de Altimetría y los tres botones de tablas se reducen al 90 % de su altura anterior. La interpretación hipsométrica deja de repetir el rango de elevaciones.
+
 - La revisión **1.0.390** extiende el formato de **Pendiente (D8)** a los siete **Rásteres Morfología y Drenaje** de **Cuenca delineado**. Cada variable tiene su rampa, gráfico y tabla copiable. El puntero previsualiza la clase y el clic la fija en el gráfico, la tabla, QGIS y el **Visor 3D**. El visor abierto desde estos gráficos dedica el espacio al dibujo 2D/3D y sus controles.
 
 - La revisión **1.0.389** compacta los controles de **Rásteres Morfología y Drenaje** y sitúa **Visor 3D** en la esquina superior derecha del gráfico. **Pendiente (D8)** comparte una rampa verde–roja en la tabla, el gráfico, QGIS y el visor. El eje horizontal usa marcas enteras y amplía el tramo más frecuente cuando hay pendientes extremas. El clic fija el intervalo en las cuatro vistas.

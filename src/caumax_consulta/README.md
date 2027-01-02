@@ -49,8 +49,8 @@ Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. Incluye procesamient
 - En **Satélite → Lluvia radar**, elige AEMET, OPERA o EURADCLIM. Se indican la institución, la unidad, la malla y el intervalo. OPERA descarga rásteres numéricos. Para EURADCLIM importa un archivo descargado desde Copernicus CDS.
 - En **Satélite → Secuencia**, reúne de 3 a 120 imágenes. Puedes animar el mapa y la media de la cuenca, guardar los GeoTIFF y el CSV, exportar MP4 con FFmpeg y solicitar una interpretación por imagen y otra global.
 
-- En el **Paso 2** de **Cuenca delineado**, puedes usar **Con el ratón**, introducir **Coordenadas** con su SRC o elegir un registro en **SHP de puntos** y pulsar **Delinear cuenca**.
-- En **Cuenca delineado**, **SHP de puntos** se abre dentro del selector. El cierre elegido se muestra con un marcador temporal en el mapa, sin incorporar capas ni grupos de referencia. Al abrir proyectos QGIS, se retiran los grupos antiguos **HidroCAUMAX · Referencias del cierre** creados por el selector y se conservan los archivos de origen.
+- En el **Paso 2** de **Cuenca delineado**, puedes usar **Con el ratón**, introducir **Coordenadas** con su SRC o elegir un registro en **SHP punto** y pulsar **Delinear cuenca**.
+- En **Cuenca delineado**, **SHP punto** se abre dentro del selector. El cierre elegido se muestra con un marcador temporal en el mapa, sin incorporar capas ni grupos de referencia. Al abrir proyectos QGIS, se retiran los grupos antiguos **HidroCAUMAX · Referencias del cierre** creados por el selector y se conservan los archivos de origen.
 - En el modo oficial MITECO, el mapa distingue el clic exacto con una cruz roja y el cauce D8 cercano con un círculo azul. Puedes conservar el clic o aceptar la propuesta. En **Análisis de cuenca → Resolución MDT**, elige una malla más fina según la cobertura.
 - **Oficial MITECO** consulta por bloques el [D8 oficial de MITECO y CEDEX](https://www.miteco.gob.es/es/cartografia-y-sig/ide/descargas/agua/mdd-25x25.html) a 25 m y obtiene después las cotas de la cuenca y un halo de una celda. La cobertura pública D8 se limita a territorio español. Si el clic tiene poca aportación, puedes conservarlo o probar un cauce cercano.
 - **Cuencas pequeñas, a partir de MDT05** calcula la red a 5 m con cotas nativas del IGN/CNIG. Amplía el terreno si la divisoria alcanza un borde. Pulsa la **i** de **MDT de base** para comparar los tres procedimientos.
@@ -163,6 +163,8 @@ El [manual de usuario](docs/manual/Manual_HidroCAUMAX_v1.0.pdf) explica Satélit
 ## Barra de herramientas HidroCAUMAX
 
 **HidroCAUMAX v.1.0** busca actualizaciones, carga las capas oficiales de CAUMAX y completa las referencias de HidroCAUMAX que faltan. Elige la consulta de cuenca según su superficie o entra directamente en **Hidrograma ModClark** o **Satélite**. La barra también permite abrir proyectos, limpiar el mapa, actualizar el complemento y consultar la ayuda.
+
+**Abrir**, en la barra y en **Análisis de cuenca** de cierre libre, ofrece los proyectos incluidos de Basturs, Arroyo Berrocal y Arroyo Villalobón. Las tarjetas muestran datos de referencia. **Ver los valores de cálculo de los proyectos** muestra las magnitudes guardadas. **Abrir otro archivo…** permite seleccionar un `.hidrocuenca` o JSON propio.
 
 En Windows, al minimizar una consulta de máximos, el Método racional o su análisis de cuenca, la barra compacta se sitúa junto a la otra ventana. Arrastra el título para moverla. La chincheta fija la posición y el doble clic restaura la ventana.
 

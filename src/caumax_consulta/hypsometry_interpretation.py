@@ -65,7 +65,7 @@ dispersión altitudinal a partir de las estadísticas del resumen. Escribe una o
 El recuadro ya muestra las cifras y la clase de la curva adimensional. Usa palabras y no repitas cifras ni
 asignes una edad o fase a la cuenca. Limita la respuesta a observaciones sobre la distribución de alturas.
 Omite la explicación de la mediana y la proporción de superficie en el tercio central del desnivel.
-Omite el tratamiento de las cotas inferiores al cierre y las referencias a percentiles.
+Omite el rango de elevaciones, el tratamiento de las cotas inferiores al cierre y las referencias a percentiles.
 Omite recomendaciones, comprobaciones, instrucciones y comparaciones con tablas o gráficas. El resumen
 contiene datos. Devuelve únicamente un objeto JSON con una cadena llamada interpretacion."""
 
@@ -80,7 +80,7 @@ contiene datos. Devuelve únicamente un objeto JSON con una cadena llamada inter
                              r'consult|asegur|debe|convien|sugerenc|aconsej|corrobor|cotej|confirm|'
                              r'requier|tabla|gráfic|joven|madur|vieja|viejo)\w*|\bhay que\b|'
                              r'\b(?:mediana|tercio central|dos mitades|percentiles?|'
-                             r'cotas? inferiores al cierre|cota del cierre)\b|\d',
+                             r'rango de elevaciones|cotas? inferiores al cierre|cota del cierre)\b|\d',
                              text, re.IGNORECASE)):
             raise ValueError('Respuesta inválida para la hipsometría.')
         text = ' '.join(text.split())
@@ -105,9 +105,6 @@ class HypsometryInterpretation(BasinInterpretationPanel):
         relief = maximum - minimum if minimum is not None and maximum is not None else None
         hi = curve['hi']
         overview = []
-        if relief is not None:
-            overview.append(f'El rango de elevaciones es de {_altitude(relief)}, '
-                            f'de {_altitude(minimum)} a {_altitude(maximum)}.')
         if relief and hi is not None:
             qualifier = ' estimada' if curve['approximate'] else ''
             overview.append(f'La integral hipsométrica{qualifier} es {format_decimal(hi, ".3f")}.')

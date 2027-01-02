@@ -133,7 +133,7 @@ class MorphologyAITests(unittest.TestCase):
         self.assertTrue(local_text.startswith(
             'Altitud media 980,4 m · Altitud mediana 960 m · Mínimo 502 m · Máximo 1802 m'
             ' · Percentil 90 1356 m · Percentil 25 737 m'))
-        self.assertIn('El rango de elevaciones es de 1300 m, de 502 m a 1802 m.', local_text)
+        self.assertNotIn('El rango de elevaciones', local_text)
         self.assertIn('La integral hipsométrica es 0,368.', local_text)
         self.assertIn('Cuenca de transición con tendencia aluvial', local_text)
         self.assertNotIn('separa las dos mitades', local_text)
@@ -146,6 +146,7 @@ class MorphologyAITests(unittest.TestCase):
         self.assertNotIn('porcentaje_area_tercio_central', summary)
         self.assertNotIn('SECRET', json.dumps(payload))
         for text in ('La mediana divide la distribución.', 'La superficie del tercio central predomina.',
+                     'El rango de elevaciones es amplio.',
                      'Las cotas inferiores al cierre se contabilizan en la cota del cierre.',
                      'La distancia entre los percentiles es amplia.'):
             with self.assertRaises(ValueError):
@@ -201,9 +202,10 @@ class MorphologyAITests(unittest.TestCase):
 
         panel.reset(analysis)
         text = panel.answer.text()
-        for expected in ('Mínimo 700 m', 'Percentil 90', 'Percentil 25', 'El rango de elevaciones',
+        for expected in ('Mínimo 700 m', 'Percentil 90', 'Percentil 25',
                          'La integral hipsométrica', 'Curva adimensional'):
             self.assertIn(expected, text)
+        self.assertNotIn('El rango de elevaciones', text)
         self.assertNotIn('Las cotas inferiores al cierre se contabilizan', text)
         self.assertNotIn('El intervalo entre los percentiles', text)
 

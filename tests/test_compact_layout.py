@@ -9,7 +9,8 @@ from qgis.PyQt.QtCore import QPoint, QPointF, Qt
 from qgis.PyQt.QtGui import QFontMetrics, QWheelEvent
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import (
-    QAbstractItemView, QGroupBox, QStyle, QStyleOptionGroupBox, QTableWidget, QTableWidgetSelectionRange,
+    QAbstractItemView, QAbstractSlider, QFrame, QGroupBox, QStyle, QStyleOptionGroupBox,
+    QStyleOptionTabWidgetFrame, QTableWidget, QTableWidgetSelectionRange,
 )
 
 import test_drainage_dialog as fixture
@@ -74,6 +75,30 @@ class CompactLayoutTests(unittest.TestCase):
         for box in boxes:
             self.assertGreaterEqual(box.width(),box.minimumSizeHint().width())
             self.assertLessEqual(box.geometry().right(),widget.width())
+
+    def test_free_basin_analysis_uses_the_tab_frame_and_keeps_vertical_scrolling(self):
+        query = replace(self.fixture.query, flow=None, period=None, source_kind='free_basin')
+        with patch.object(BasinDialog, '_start'), patch.object(BasinDialog, '_setup_resolutions'):
+            dialog = BasinDialog(query, self.fixture.iface)
+        self.fixture.dialogs.append(dialog)
+        dialog.setAttribute(Qt.WA_DontShowOnScreen)
+        dialog._initial_placement_done = True
+        dialog.resize(430, 560)
+        dialog.show()
+        QTest.qWait(100)
+        tabs = dialog.analysis_tabs
+        option = QStyleOptionTabWidgetFrame()
+        tabs.initStyleOption(option)
+        self.assertGreater(option.lineWidth, 0)
+        self.assertEqual(dialog.analysis_content.geometry(), tabs.currentWidget().rect())
+        self.assertEqual(dialog.body_scroll.frameShape(), QFrame.NoFrame)
+        self.assertEqual(dialog.body_scroll.viewport().x(), 0)
+        scrollbar = dialog.body_scroll.verticalScrollBar()
+        self.assertGreater(scrollbar.maximum(), scrollbar.minimum())
+        scrollbar.triggerAction(QAbstractSlider.SliderPageStepAdd)
+        self.assertGreater(scrollbar.value(), scrollbar.minimum())
+        self.assertNotEqual(self.dialog.body_scroll.frameShape(), QFrame.NoFrame)
+        self.assertEqual(self.dialog.analysis_tabs.currentWidget().layout().contentsMargins().left(), 4)
 
     def test_free_basin_contour_controls_fit_with_the_resolution_choices(self):
         query = replace(self.fixture.query, flow=None, period=None, source_kind='free_basin')

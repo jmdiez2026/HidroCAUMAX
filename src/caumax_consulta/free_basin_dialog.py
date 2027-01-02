@@ -46,6 +46,8 @@ D8_CHOICES = (
     ('Cuencas pequeñas, a partir de MDT05', 'mdt5'),
 )
 ICON_DIR = Path(__file__).parent / 'assets' / 'outlet'
+_OUTLET_INSTRUCTION = 'Ubica el punto de cierre con el ratón, por las coordenadas o cargando shape-punto.'
+_PAN_INSTRUCTION = 'Desplazamiento activo. Pulsa el botón "Con el ratón" para marcar el cierre'
 
 
 def picker_icon(name):
@@ -158,8 +160,7 @@ class FreeBasinDialog(QDialog):
         self.messages = QgsMessageBar(self)
         layout.addWidget(self.messages)
         if project_canvas:
-            step_one = self._add_step(layout, 1, 'Localiza en el mapa principal de QGIS el sector de estudio '
-                                      'haciendo uso si lo necesitas de las herramientas de abajo')
+            step_one = self._add_step(layout, 1, 'Localiza en el mapa principal de QGIS el sector de estudio.')
         row = QHBoxLayout()
         if project_canvas:
             row.setSpacing(4)
@@ -207,10 +208,8 @@ class FreeBasinDialog(QDialog):
         if project_canvas:
             self.sentinel_date_row = self._date_controls()
             layout.addWidget(self.sentinel_date_row)
-            step_two = self._add_step(layout, 2, 'Ubica el punto de cierre con el ratón, '
-                                      'por las coordenadas o cargando shape-punto.\n'
-                                      'Finalizado el delineado se abrirá "Análisis cuenca", '
-                                      'donde podrás cambiar la resolución del MDT')
+            self._outlet_step = self._add_step(layout, 2, _OUTLET_INSTRUCTION)
+            self._outlet_step.setWordWrap(True)
         self.methods = QWidget(self)
         modes = QHBoxLayout(self.methods)
         modes.setContentsMargins(0, 0, 0, 0)
@@ -222,7 +221,7 @@ class FreeBasinDialog(QDialog):
             modes.addWidget(QLabel('<b>Punto de cierre</b>'))
         self.pick_button = QPushButton('Con el ratón', self)
         self.coord_button = QPushButton('Coordenadas', self)
-        self.point_button = QPushButton('SHP de puntos', self)
+        self.point_button = QPushButton('SHP punto' if project_canvas else 'SHP de puntos', self)
         self.pan_button = QPushButton('Desplazar', self)
         self._modes = QButtonGroup(self)
         outlet_buttons = (self.pick_button, self.coord_button, self.point_button)
@@ -444,7 +443,6 @@ class FreeBasinDialog(QDialog):
             self._initial_extent()
         else:
             step_one.setWordWrap(True)
-            step_two.setWordWrap(True)
             self._fit_project_dropdowns()
             width = layout.minimumSize().width()
             self.resize(width, layout.totalHeightForWidth(width))
@@ -753,6 +751,7 @@ class FreeBasinDialog(QDialog):
         self._refresh_layers()
         if self.project_canvas:
             self.instruction.setVisible(manual or shape)
+            self._update_outlet_step(self.canvas.mapTool())
         if manual:
             self.instruction.setText('Indica el SRC y las dos coordenadas. «Localizar» permite comprobar el punto. '
                                      '«Delinear cuenca» usa los valores escritos sin tener que pulsar en el mapa.')
@@ -771,8 +770,13 @@ class FreeBasinDialog(QDialog):
         else:
             self.instruction.setText('Arrastra para desplazarte y usa la rueda para acercarte. '
                                      'Vuelve a «Con el ratón» para elegir el cierre.')
-            self._set_status('Desplazamiento activo. Pulsa «Con el ratón» para marcar el cierre.'
-                                if self.project_canvas else 'Desplazamiento activo.')
+            self._set_status('' if self.project_canvas else 'Desplazamiento activo.')
+
+    def _update_outlet_step(self, tool):
+        instruction = _OUTLET_INSTRUCTION
+        if self.pan_button.isChecked() and tool is self._pan_tool:
+            instruction += '\n' + _PAN_INSTRUCTION
+        self._outlet_step.setText(instruction)
 
     def _set_tool(self, tool):
         current = self.canvas.mapTool()
@@ -781,6 +785,7 @@ class FreeBasinDialog(QDialog):
         self.canvas.setMapTool(tool)
 
     def _tool_changed(self, current, previous):
+        self._update_outlet_step(current)
         if (previous is self._pick_tool and current not in (self._pick_tool, self._pan_tool)
                 and not self.busy and not self._disposed):
             self._set_status('Pulsa «Con el ratón» para volver a seleccionar en QGIS.')

@@ -249,7 +249,7 @@ def pages():
                   ('Guardar punto', 'GeoPackage', 'Punto de estudio, coordenadas y sistema de referencia.'),
                   ('Guardar Divisoria', 'GeoPackage o Shapefile', 'Polígonos de la divisoria. Traslada juntos los archivos del Shapefile.')),
             h('Antes de abrir un proyecto'),
-            p('Guarda tus cambios. <b>Abrir</b> en la barra general limpia las capas de HidroCAUMAX antes de pedir el <b>.hidrocuenca</b> o JSON, incluso si cancelas. Los archivos se conservan. Cada proyecto guarda la última malla. Usa nombres distintos para comparar resoluciones o episodios.'),
+            p('Guarda tus cambios. <b>Abrir</b> limpia las capas de HidroCAUMAX y muestra las tres cuencas incluidas. Usa <b>Abrir otro archivo…</b> para elegir un <b>.hidrocuenca</b> o JSON propio. Los archivos se conservan. Cada proyecto guarda la última malla.'),
             h('Cómo recuperar una ventana minimizada en Windows'),
             p('Al minimizar la consulta o el análisis, arrastra la barra por el título. Usa la chincheta para fijarla o soltarla. Haz doble clic en el título para restaurar la ventana.'),
             h('Vista 3D y cálculo hidráulico'),

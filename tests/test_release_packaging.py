@@ -220,6 +220,19 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertLess(sum(path.stat().st_size for path in files.values()) + len(files) * 1024,
                         150 * 1024 * 1024)
 
+    def test_actual_package_contains_all_included_projects(self):
+        files = builder.source_files(ROOT / 'src/caumax_consulta')
+        projects = (
+            ('BarrancBasturs', 'basturs', 'c550f78408f000d54d5209193ded4fe0fff2c55ecde5540d025c825c9b6b7f85'),
+            ('ArroyoBerrocal', 'berrocal', 'ed46e823c7378c48ef8a14011cf2d1b92aa017988176d06d5382ed493264d411'),
+            ('ArroyoVillalobon', 'villalobon', '246288948a3de0f641ad72859ceadeb0ce789da83c074e024e3e552817b0c78d'),
+        )
+        for name, icon, checksum in projects:
+            with self.subTest(project=name):
+                path = files[f'caumax_consulta/data/example_projects/{name}.hidrocuenca']
+                self.assertEqual(builder.sha256(path), checksum)
+                self.assertIn(f'caumax_consulta/assets/example_basins/{icon}.svg', files)
+
     def test_offline_climate_module_requires_complete_unchanged_sources_before_build(self):
         (self.source / 'climate_cedex.py').write_text('# Offline climate module\n', encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'CEDEX climate catalogue is missing'):

@@ -402,10 +402,11 @@ class BasinDialog(QDialog):
         # The six section IDs are also stored in .hidrocuenca. The free
         # outlet keeps the flow and storm models, but has no tabs for them.
         self.analysis_tab_ids = (0, 1, 3, 5) if is_free_basin_query(query) else tuple(range(len(analysis_titles)))
+        page_inset = 0 if free_basin else 4
         for section in self.analysis_tab_ids:
             page = QWidget(self.analysis_tabs)
             page_layout = QVBoxLayout(page)
-            page_layout.setContentsMargins(4, 4, 4, 4)
+            page_layout.setContentsMargins(page_inset, page_inset, page_inset, page_inset)
             self.analysis_tabs.addTab(page, analysis_titles[section])
             self._tab_scroll_positions[section] = (0, 0)
         outer.addWidget(self.analysis_tabs, 1)
@@ -413,6 +414,8 @@ class BasinDialog(QDialog):
         content_layout = QVBoxLayout(self.analysis_content)
         content_layout.setContentsMargins(0, 0, 0, 0)
         self.body_scroll = QScrollArea(self.analysis_content)
+        if free_basin:
+            self.body_scroll.setFrameShape(QFrame.NoFrame)
         self.body_scroll.setWidgetResizable(True)
         for bar in (self.body_scroll.horizontalScrollBar(), self.body_scroll.verticalScrollBar()):
             bar.rangeChanged.connect(self._queue_analysis_scroll_restore)
@@ -6496,8 +6499,12 @@ class BasinDialog(QDialog):
             return
         # *.json includes historic *.caumax.json sessions; the session's
         # source_kind is validated before any window is modified.
-        source, _ = QFileDialog.getOpenFileName(
-            self, title, str(folder), OPEN_PROJECT_FILTER)
+        if free:
+            from .example_projects import choose_project_file
+
+            source = choose_project_file(self, folder, OPEN_PROJECT_FILTER, title=title)
+        else:
+            source, _ = QFileDialog.getOpenFileName(self, title, str(folder), OPEN_PROJECT_FILTER)
         if source:
             try:
                 self.load_project(source)

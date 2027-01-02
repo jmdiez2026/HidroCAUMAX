@@ -1339,6 +1339,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
                 patch('caumax_consulta.consultation_paths.consultation_directory', return_value=folder), \
                 patch('caumax_consulta.storage_layout.results_root', return_value=folder), \
                 patch.object(QFileDialog, 'getSaveFileName', return_value=(filename, '')), \
+                patch('caumax_consulta.example_projects.choose_portable_project',
+                      return_value=('other', None)), \
                 patch.object(QFileDialog, 'getOpenFileName', return_value=(filename, '')), \
                 patch.object(project_native_restore, '_native_action', return_value=action) as route, \
                 patch.object(project_native_restore, '_show_restored_basin') as basin, \

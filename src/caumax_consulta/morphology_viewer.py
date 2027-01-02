@@ -8,11 +8,12 @@ MORPHOLOGY_VIEWER_NAME = 'Visor 3D'
 
 
 class CompactTableToggle(QToolButton):
-    """Keep the native width and use 90% of the native button height."""
+    """Keep the native width and reduce the previous compact height by 10%."""
 
     def sizeHint(self):
         size = super().sizeHint()
-        size.setHeight(round(.9 * size.height()))
+        previous_height = round(.9 * size.height())
+        size.setHeight(round(.9 * previous_height))
         return size
 
     def minimumSizeHint(self):

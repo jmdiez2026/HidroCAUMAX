@@ -97,7 +97,8 @@ class TerrainRasterControlsTests(unittest.TestCase):
 
         table_button = widget.table_button
         self.assertEqual(table_button.text(), 'Tabla de resultados')
-        self.assertEqual(table_button.height(), round(.9 * QToolButton.sizeHint(table_button).height()))
+        previous_height = round(.9 * QToolButton.sizeHint(table_button).height())
+        self.assertEqual(table_button.height(), round(.9 * previous_height))
         table_button.click()
         self.assertTrue(widget.table.isVisible())
 

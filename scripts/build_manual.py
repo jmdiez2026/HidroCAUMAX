@@ -32,8 +32,8 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.390'
-REVIEW_DATE = '01/01/2027'
+REVISION = '1.0.391'
+REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
     (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/arialbd.ttf')),
@@ -79,7 +79,7 @@ CHAPTERS = [
  ]),
  ('Primeros pasos en QGIS', [
    ('Coordenadas y encuadre', 'QGIS conserva el encuadre y el SRC al pulsar una tabla, un gráfico o un resultado. Los cierres se transforman al SRC de cálculo, normalmente <b>EPSG:25830</b>. Para mover el mapa, usa la mano, el zoom, <b>Vista inicial</b> o <b>Buscar localidad</b>.'),
-   ('Delimitar desde el terreno', 'Pulsa <b>Cuenca delineado</b> en la barra. Se abre en la esquina superior derecha de QGIS. Localiza la zona de estudio y pulsa <b>Con el ratón</b> para marcar la salida. <b>Esc</b> recupera la mano. Al terminar, el selector se oculta y <b>Análisis de cuenca</b> ocupa su posición con el mismo ancho. Se extiende hasta el límite del área útil, por encima de la barra de tareas.'),
+   ('Delimitar desde el terreno', 'Pulsa <b>Cuenca delineado</b> en la barra. Se abre en la esquina superior derecha de QGIS. Localiza en el mapa principal de QGIS el sector de estudio. En el <b>Paso 2</b>, pulsa <b>Con el ratón</b> para marcar la salida. <b>Esc</b> recupera la mano. Al terminar, el selector se oculta y <b>Análisis de cuenca</b> ocupa su posición con el mismo ancho. Se extiende hasta el límite del área útil, por encima de la barra de tareas.'),
    ('Analizar una consulta de caudales máximos', 'Carga la cartografía de CAUMAX. Abre <b>Consulta de capas de caudales máximos</b>, elige un período y sitúa el punto mediante sus coordenadas o sobre el mapa. Pulsa <b>Consultar</b> y abre <b>SNZI-Análisis Cuenca</b>. Allí puedes revisar el cierre, delinear y obtener los productos de cuenca.'),
    ('Analizar una aplicación IC-5.2', 'Abre <b>Método Racional</b> y elige el periodo. Para una sección de cierre fuera de la red negra, marca <b>Cuenca pequeña · MDT25</b> (pág. 9). Pulsa <b>Seleccionar en mapa</b> y señala el cierre. El programa calcula las variables intermedias, aplica el corrector regional medio de P₀ y obtiene el caudal punta. Comprueba la divisoria en <b>IC-5.2 Análisis Cuenca</b>.'),
    ('Trabajar con las ventanas y el mapa', 'Las consultas de Máximos y Método racional se abren a la derecha de QGIS, a la altura del borde superior del mapa. La ventana de <b>Análisis Cuenca</b> se sitúa justo debajo del título de la consulta. Puedes moverla y cambiar su tamaño. Si minimizas una ventana, usa la chincheta para fijar su barra y haz doble clic en el título para restaurarla.'),
@@ -96,7 +96,7 @@ CHAPTERS = [
    ('Cuenca', 'Abre el mapa de caudales máximos para más de 50 km². El Método Racional de CAUMAX 3.0 requiere un área inferior a 50 km².'),
    ('Hidrograma ModClark', 'Abre una cuenca, elige lluvia sintética o manual y guarda el episodio de Clark, ModClark o ambos en el mismo archivo .hidrocuenca.'),
    ('Satélite', 'Pulsa «Indicar con ratón (500x500m)» o «Abrir proyecto». Puedes trabajar sin abrir Análisis Cuenca.'),
-   ('Abrir', 'Limpia el mapa antes de elegir el proyecto. Si cancelas, los archivos se conservan.'),
+   ('Abrir', 'Limpia el mapa antes de mostrar las cuencas de ejemplo y <b>Abrir otro archivo…</b>. Los archivos se conservan.'),
    ('Limpiar','Conserva los dos grupos de inicio y el fondo activo, sea Google Terrain o el relieve del IGN. Pide confirmación para retirar las demás capas y borrar sus archivos locales.'),
    ('Actualizar','Comprueba si hay una versión compatible y permite instalarla.'),
    ('Ayuda','Abre el manual sin conexión o consulta Acerca de HidroCAUMAX.'),
@@ -289,7 +289,7 @@ CHAPTERS = [
  ('Hipsometría y curvas de nivel', [
    ('Altimetría', 'En <b>Cuenca delineado</b>, <b>Altitud mínima en cierre</b> aparece junto a <b>Amplitud</b> y empieza marcada. Agrupa las cotas inferiores en la cota del cierre. Desmárcala para usar las cotas originales del MDT. El mínimo elegido se aplica a los parámetros morfométricos, al histograma, a la curva, al visor y al informe PDF. El proyecto guarda la elección.'),
    ('Amplitud y curvas de nivel', 'Ajusta <b>Amplitud</b> con pasos de 1 m o escribe un decimal. Se sincroniza con <b>Intervalo</b> de <b>Curvas de Nivel</b>. <b>Etiquetas</b> rotula cada quinta curva o una intermedia. La primera clase empieza en el mínimo. La última termina en el máximo y puede ser más estrecha.'),
-   ('Tabla hipsometría', 'Abre la tabla con el botón compacto para copiar clases y áreas en km² y %. Los extremos se muestran con un decimal y los límites interiores como enteros. Las áreas se centran. La tabla desplegada tiene una altura máxima de 189 px.'),
+   ('Tabla hipsometría', 'Pulsa el botón compacto para copiar clases y áreas en km² y %. Los extremos tienen un decimal y los límites interiores son enteros. Las áreas se centran. La tabla desplegada alcanza 189 px.'),
    ('Seleccionar una franja', 'Pasa el puntero por una barra o una fila para señalar su franja exacta en la curva y en QGIS. El mapa usa el color de la barra. Un clic fija el intervalo y otro clic en la misma barra lo libera. La selección de la franja y la mancha amarilla de la curva son independientes.'),
    ('Curva Hipsométrica', 'La curva relaciona la cota con el área acumulada por encima. Pulsa una cota para ver altitud, área por encima y abscisado. Debajo, <b>Interpretación IA</b> resume las cotas, los percentiles, el índice y la forma de la cuenca.'),
    ('Accesos 3D', 'Desde <b>Altimetría</b> o <b>Curva Hipsométrica</b>, el visor dedica toda la zona de resultados al mapa y ofrece controles 2D/3D. El histograma conserva su rampa y la curva resalta el terreno bajo la cota. Usa <b>Desplazar mapa</b> en QGIS para previsualizar o fijar la misma selección en las tres vistas. <b>Seleccionar en QGIS</b> pausa el enlace.'),
@@ -425,7 +425,7 @@ CHAPTERS = [
  ]),
  ('Abrir proyecto: identificación automática', [
    ('Primero se limpia el mapa', 'Guarda el trabajo que quieras recuperar. En cuanto pulses <b>Abrir</b>, HidroCAUMAX ejecutará <b>Limpiar capas</b>. Retirará sus resultados y referencias de QGIS antes de mostrar el selector. Se conservan las capas oficiales de CAUMAX, las capas ajenas y los archivos en disco.'),
-   ('Elige el archivo', 'Selecciona el archivo <b>.hidrocuenca</b> de la consulta SNCZI o de la aplicación IC-5.2, automática o manual. El programa identifica su contenido y recupera las capas, los estilos y el encuadre guardados.'),
+   ('Elige el proyecto', 'Desde <b>Abrir</b> de la barra o de <b>Análisis de cuenca</b> de cierre libre, elige <b>Basturs</b>, <b>Arroyo Berrocal</b> o <b>Arroyo Villalobón</b>. Despliega sus valores de cálculo o recupera un <b>.hidrocuenca</b> o <b>.json</b> con <b>Abrir otro archivo…</b>.'),
    ('Cómo recuperar un cálculo manual', 'Selecciona la aplicación en <b>Abrir</b> de la barra superior. HidroCAUMAX reconoce el contenido, abre el formulario manual y recalcula con los datos guardados. Si elegiste un punto, vuelve a dibujar el círculo de 500 m. Pulsa <b>IC-5.2 Análisis Cuenca</b> para retomar el aguacero. Las consultas cartográficas auxiliares se actualizan al entrar en sus pestañas.'),
    ('Consultas SNCZI y aplicaciones con cuenca', 'Con el punto y el periodo recuperados, el <b>Método racional</b> calcula primero las variables intermedias y después el caudal. <b>Máximos</b> consulta el caudal del periodo seleccionado. Si el cálculo falla, revisa las capas. En una consulta vacía, elige el punto en el mapa.'),
    ('Qué abre cada ventana', 'En <b>Análisis Cuenca</b> recuperas las pestañas de la cuenca y el aguacero sintético. En <b>Hidrograma ModClark</b> recuperas los datos de cuenca necesarios para simular y el episodio guardado (pág. 76). En <b>Satélite → Abrir proyecto</b>, elige un <b>.hidrocuenca</b> para usar su divisoria o un <b>.hidrosatelite</b> para recuperar las imágenes.'),
@@ -848,16 +848,16 @@ class Guide(Flowable):
 ADDITIONS = application_pages() + hydrograph_pages() + hydraulics_pages() + siose_pages()
 ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
     para('<b>Supervisado · Resolución adaptativa</b> explora a 100 m o pasa a 200 o 500 m según el coste. Hasta 50 km² propone el cierre a 25 m. Por encima usa la malla explorada.'),
-    para('1. Localiza la zona y marca el punto de cierre', 'h2'),
-    para('Abre <b>Cuenca delineado</b> y localiza la zona en QGIS. <b>Vista inicial</b> encuadra la Península.'),
+    para('Paso 1. Localiza en el mapa principal de QGIS el sector de estudio.', 'h2'),
+    para('Abre <b>Cuenca delineado</b>. <b>Vista inicial</b> encuadra la Península.'),
     para('<b>Clasificación Cuencas</b> empieza en <b>No</b>. Tramos en cian y subcuencas en rosa. Si falla <b>Google Terrain</b>, se activa <b>Relieve sombreado · Topónimos IGN</b> sin mover la vista en <b>EPSG:25830</b>.'),
     para('En <b>Sentinel-2</b>, fija la <b>Fecha final</b> y los <b>Días de búsqueda</b> hacia atrás (1 a 90, por defecto 15). <b>Imagen</b> propone la fecha UTC más reciente. El catálogo se actualiza al cambiar el intervalo o la zona visible (hasta 400 km de lado).'),
-    para('Ubica el punto de cierre con el ratón, por las coordenadas o cargando shape-punto.<br/>Finalizado el delineado se abrirá "Análisis cuenca", donde podrás cambiar la resolución del MDT'),
-    para('<b>Esc</b> activa <b>Desplazar</b> y <b>Borrar</b> prepara otro cierre. Con una cuenca delineada, <b>Análisis Cuenca</b> reabre el análisis tras pulsar <b>Cerrar</b>. <b>SHP de puntos</b> marca el cierre temporalmente.'),
-    Image(str(FIGURES / 'cierre-libre-qgis.png'), width=225, height=225*904/1536),
-    para('2. Revisa el cauce y confirma', 'h2'),
+    para('<b>Paso 2.</b> Usa <b>Con el ratón</b>, <b>Coordenadas</b> o <b>SHP punto</b>.<br/>«Desplazamiento activo. Pulsa el botón "Con el ratón" para marcar el cierre»'),
+    para('<b>Esc</b> activa <b>Desplazar</b> y <b>Borrar</b> prepara otro cierre. Con una cuenca delineada, <b>Análisis Cuenca</b> reabre el análisis tras pulsar <b>Cerrar</b>. <b>SHP punto</b> marca el cierre temporalmente.'),
+    Image(str(FIGURES / 'cierre-libre-qgis.png'), width=360, height=360*502/1466),
+    para('Revisa el cauce y confirma', 'h2'),
     para('Desde una celda lateral, el D8 busca un cauce con mayor aporte. <b>Revisar cierre</b> abre bajo la barra de avance, a la derecha. Arrastra sus bordes o esquinas para redimensionar. La línea amarilla une el clic y el cierre. Ajusta con <b>Aguas arriba</b> o <b>Aguas abajo</b> y pulsa <b>Aceptar cierre</b>.'),
-    para('3. Cambia la resolución en Análisis de cuenca', 'h2'),
+    para('Cambia la resolución en Análisis de cuenca', 'h2'),
     para('Elige <b>500x500m, 100x100m, 25x25m, 5x5m o 2x2m</b>, o <b>200x200m</b> si partes de MDT500. Los 100 m promedian <b>4 × 4</b> celdas del MDT25. El refinado exige al menos ocho celdas. A 25 m, una ventana fina requiere cobertura completa y un solape del 90 % de ambas divisorias.'),
     para('En <b>MDT de base</b>, <b>Cuencas pequeñas, a partir de MDT05</b> calcula el D8 con cotas nativas de 5 m. Pulsa <b>i</b> para comparar métodos en la guía compacta.'),
     para('QGIS muestra la divisoria y el curso principal del MDT activo, también al reabrir una cuenca antigua. El complemento retira el relieve heredado y reintenta borrar sus archivos bloqueados.'),
@@ -865,7 +865,7 @@ ADDITIONS.append(('Cuenca hidrográfica con cierre libre', [
 closing_analysis_note_style = ParagraphStyle(
     'closing-analysis-note', parent=styles['body'], fontSize=10.4, leading=14, spaceAfter=6)
 closing_analysis_notes = [para(text, closing_analysis_note_style) for text in (
-    'El análisis se abre a la derecha junto al mapa. Recorre la tabla con la rueda. <b>Ctrl+C</b> copia la selección y <b>Copiar tabla</b> incluye encabezados.',
+    'El análisis se abre a la derecha junto al mapa, con un único marco alrededor de las pestañas. Recorre la tabla con la rueda. <b>Ctrl+C</b> copia la selección y <b>Copiar tabla</b> incluye encabezados.',
     '<b>Automático Pfastetter MITECO</b> suma los tramos D8 desde las cabeceras oficiales, cuenta una vez los comunes y divide por el área. Si falla el ajuste, usa el umbral recomendado. Con <b>Umbral inicio de cauce</b> puedes fijar un área en km² con dos decimales.',
     'Bajo <b>Tabla perfil longitudinal</b>, marca un ráster para ver su distribución. Su rampa se comparte entre el gráfico, la tabla, QGIS y el <b>Visor 3D</b>. El clic fija la clase en las cuatro vistas.',
     '<b>Nuevo cierre</b> retira el delineado y abre el selector. Conserva exportaciones y capas compartidas. <b>Escena 3D</b> está junto a <b>2x2m</b>.',

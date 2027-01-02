@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -15,7 +16,8 @@ from qgis.core import QgsApplication
 import test_internal_po_dialog as internal
 import test_project_calculation_settings as native
 from caumax_consulta import project_calculation_settings as settings
-from caumax_consulta.portable_project import save_basin, unpack_project
+from caumax_consulta.example_projects import example_path
+from caumax_consulta.portable_project import PortableProject, save_basin, unpack_project
 from caumax_consulta.project_files import MANIFEST, is_portable
 from caumax_consulta.rational_manual_dialog import ManualRationalPanel
 
@@ -94,6 +96,25 @@ class PortableProjects(unittest.TestCase):
         self.assertNotEqual(second.folder, bundle.folder)
         for role, raw in second.settings['layers'].items():
             self.assertEqual(hashlib.sha256(Path(raw).read_bytes()).hexdigest(), self.digests[role])
+
+    def test_included_example_is_never_the_destination_for_live_changes(self):
+        episode = self.root / 'episodio'
+        episode.mkdir()
+        (episode / 'estado.json').write_text('{}', encoding='utf-8')
+        path = str(example_path('basturs'))
+        bundle = PortableProject(None, self.root, {}, {}, {}, -1, source_path=path)
+        dialog = SimpleNamespace()
+        with (patch('caumax_consulta.portable_project.restore_map'),
+              patch('caumax_consulta.portable_project.restore_panels')):
+            bundle.restore_view(dialog)
+            self.assertIsNone(dialog._portable_project_path)
+            self.assertIsNone(dialog._clark_project_path)
+            self.assertEqual(dialog._clark_episode_dir, episode)
+
+            bundle.source_path = str(self.output)
+            bundle.restore_view(dialog)
+            self.assertEqual(dialog._portable_project_path, str(self.output))
+            self.assertEqual(dialog._clark_project_path, str(self.output))
 
     def test_failed_save_keeps_existing_project_and_never_uses_an_external_path(self):
         panel, _ = self.make_manual()

@@ -248,7 +248,8 @@ class NativeWiringTests(unittest.TestCase):
         query = SimpleNamespace(x=1, y=2, period=100, flow=3, directions_path='d', dem_path='m',
                                 crs=SimpleNamespace(toWkt=lambda:'crs'))
         parent = object()
-        previous = SimpleNamespace(query=query, show=Mock(), raise_=Mock(), activateWindow=Mock())
+        previous = SimpleNamespace(query=query, show=Mock(), raise_=Mock(), activateWindow=Mock(),
+                                   isMinimized=lambda: False)
         self.plugin._dialogs[parent] = previous
         self.notifier.check.reset_mock()
         self.plugin._open_basin(parent, query)
@@ -260,10 +261,27 @@ class NativeWiringTests(unittest.TestCase):
     def test_opening_saved_project_checks_even_before_file_dialog_choice(self):
         self.notifier.check.reset_mock()
         with patch.object(self.plugin, '_clear_generated_layers') as clean, \
-                patch.object(native.QFileDialog, 'getOpenFileName', return_value=('', '')):
+                patch('caumax_consulta.example_projects.choose_portable_project', return_value=None), \
+                patch.object(native.QFileDialog, 'getOpenFileName') as files:
             self.plugin._open_saved_project()
         clean.assert_called_once_with()
         self.notifier.check.assert_called_once_with()
+        files.assert_not_called()
+
+    def test_toolbar_opens_an_included_project_with_the_native_restore(self):
+        project = SimpleNamespace(saved=object())
+        with patch.object(self.plugin, '_clear_generated_layers'), \
+                patch('caumax_consulta.example_projects.choose_portable_project',
+                      return_value=('sample', 'basturs')) as picker, \
+                patch.object(native.QFileDialog, 'getOpenFileName') as files, \
+                patch('caumax_consulta.portable_project.unpack_project', return_value=project) as unpack, \
+                patch('caumax_consulta.project_native_restore.open_native_session') as restore:
+            self.plugin.open_action.trigger()
+        files.assert_not_called()
+        self.assertEqual([example.key for example in picker.call_args.args[1]],
+                         ['basturs', 'berrocal', 'villalobon'])
+        self.assertEqual(Path(unpack.call_args.args[0]).name, 'BarrancBasturs.hidrocuenca')
+        restore.assert_called_once_with(self.plugin, project.saved, project=project)
 
     def test_disable_cancels_and_unload_disposes_update_checker_and_menu(self):
         self.plugin.set_enabled(False)

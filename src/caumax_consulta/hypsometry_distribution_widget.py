@@ -8,6 +8,18 @@ from .morphology_viewer import CompactTableToggle
 from .native_decimal import format_decimal
 
 
+class _AmplitudeSpinBox(QDoubleSpinBox):
+    def sizeHint(self):
+        size = super().sizeHint()
+        size.setHeight(round(.9 * size.height()))
+        return size
+
+    def minimumSizeHint(self):
+        size = super().minimumSizeHint()
+        size.setHeight(self.sizeHint().height())
+        return size
+
+
 class HypsometryDistributionWidget(BasinDistributionWidget):
     interval_clicked = pyqtSignal(object)
     amplitude_changed = pyqtSignal(float)
@@ -31,7 +43,7 @@ class HypsometryDistributionWidget(BasinDistributionWidget):
         controls.setContentsMargins(3, 0, 3, 0)
         controls.setSpacing(6)
         label = QLabel('Amplitud', self)
-        self.amplitude_spin = QDoubleSpinBox(self)
+        self.amplitude_spin = _AmplitudeSpinBox(self)
         locale = QLocale(QLocale.Spanish, QLocale.Spain)
         locale.setNumberOptions(QLocale.OmitGroupSeparator)
         self.amplitude_spin.setLocale(locale)

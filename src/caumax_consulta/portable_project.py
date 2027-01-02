@@ -232,6 +232,8 @@ class PortableProject:
         return previous
 
     def restore_view(self, dialog):
+        from .example_projects import is_included_example
+
         project = QgsProject.instance()
         data = self.map_data
         if getattr(getattr(dialog, 'query', None), 'source_kind', '') == 'free_basin':
@@ -246,10 +248,12 @@ class PortableProject:
         if self.tab in ids:
             tabs.setCurrentIndex(ids.index(self.tab))
         episode = self.folder / 'episodio'
-        dialog._portable_project_path = self.source_path
+        # A bundled teaching project is a template for the user's own work.
+        source = None if is_included_example(self.source_path) else self.source_path
+        dialog._portable_project_path = source
         dialog._clark_episode_cache = None
         dialog._clark_episode_dir = episode if (episode / 'estado.json').is_file() else None
-        dialog._clark_project_path = self.source_path if dialog._clark_episode_dir else None
+        dialog._clark_project_path = source if dialog._clark_episode_dir else None
 
 
 def unpack_project(path, *, allow_manual=True):
