@@ -6,8 +6,8 @@ import math
 import re
 from sys import float_info
 
-from qgis.PyQt.QtCore import QAbstractTableModel, QModelIndex, QSignalBlocker, Qt, pyqtSignal
-from qgis.PyQt.QtGui import QColor, QKeySequence
+from qgis.PyQt.QtCore import QAbstractTableModel, QModelIndex, QSignalBlocker, Qt, QTimer, pyqtSignal
+from qgis.PyQt.QtGui import QColor, QFont, QKeySequence
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QGridLayout, QHeaderView, QLabel,
     QLineEdit, QMenu, QSizePolicy, QSpinBox, QTableView, QVBoxLayout, QWidget,
@@ -19,7 +19,8 @@ from .storm_blocks import StormBlock
 from .storm_blocks_state import (
     USER_RAINFALL_MAX_INTERVALS, USER_RAINFALL_MIN_INTERVAL_MINUTES, normalise_user_rainfall,
 )
-from .storm_blocks_widget import StormBlocksPlot, _PlotControls
+from .storm_blocks_widget import StormBlocksPlot, _HorizontalControlArea, _PlotControls
+from .storm_runoff_interpretation import StormRunoffInterpretation
 
 
 _DURATION, _RAIN = 2, 3
@@ -212,8 +213,34 @@ class _RainTable(QTableView):
         self.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
         self.verticalHeader().setDefaultSectionSize(self.fontMetrics().height() + 6)
         self.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
+        self.horizontalHeader().setMinimumSectionSize(24)
+        self.horizontalHeader().setSectionsClickable(True)
+        self._rain_header_paste = False
+        self.horizontalHeader().sectionClicked.connect(self._select_rain_header)
+        self.clicked.connect(self._clear_header_paste)
+        self.selectionModel().currentChanged.connect(self._clear_header_paste)
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+
+    def _clear_header_paste(self):
+        self._rain_header_paste = False
+
+    def _select_rain_header(self, column):
+        self._clear_header_paste()
+        if column == _RAIN and self.model().rowCount():
+            self.setCurrentIndex(self.model().index(0, _RAIN))
+            self.setFocus()
+            self._rain_header_paste = True
+
+    @staticmethod
+    def _text_header(line):
+        if not line or line[0] in '+-.,0123456789' or '\t' in line or ';' in line:
+            return False
+        try:
+            float(canonical_numeric(line))
+        except ValueError:
+            return any(char.isalpha() for char in line)
+        return False
 
     def paste_text(self, text):
         index = self.currentIndex()
@@ -221,8 +248,12 @@ class _RainTable(QTableView):
         anchor = _DURATION if index.column() == _DURATION else _RAIN
         changes = []
         rows = text.splitlines()
-        if rows and rows[0].strip().casefold() in ('p', 'p (mm)', 'precipitación', 'precipitación (mm)'):
-            rows = rows[1:]
+        if rows:
+            rows[0] = rows[0].lstrip('\ufeff')
+            first = rows[0].strip()
+            known_header = first.casefold() in ('p', 'p (mm)', 'precipitación', 'precipitación (mm)')
+            if known_header or (self._rain_header_paste and self._text_header(first)):
+                rows = rows[1:]
         if start + len(rows) > self.model().rowCount():
             raise ValueError('Hay más filas que intervalos disponibles. Ajusta el número de intervalos.')
         for row, line in enumerate(rows, start):
@@ -291,11 +322,12 @@ class UserRainfallWidget(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(5)
         layout.setAlignment(Qt.AlignTop)
-        controls = QGridLayout()
+        control_row = QWidget(self)
+        controls = QGridLayout(control_row)
+        controls.setContentsMargins(0, 0, 0, 0)
         controls.setHorizontalSpacing(5)
         controls.setVerticalSpacing(3)
         controls.setColumnStretch(3, 1)
-        layout.addLayout(controls)
 
         self.interval_count = QSpinBox(self)
         self.interval_count.setRange(1, USER_RAINFALL_MAX_INTERVALS)
@@ -309,16 +341,17 @@ class UserRainfallWidget(QWidget):
             self.moisture_combo.addItem(label, key)
             self.moisture_combo.setItemData(self.moisture_combo.count() - 1,
                                            f'Po de cálculo = Po básico × {_shown(factor)}.', Qt.ToolTipRole)
-        for text, widget, column in (('N.º intervalos', self.interval_count, 0),
-                                     ('Δt común (min)', self.common_duration, 2)):
-            label = QLabel(text, self)
+        self._interval_controls = []
+        for column, (text, widget) in enumerate((('N.º intervalos', self.interval_count),
+                                                 ('Δt común (min)', self.common_duration),
+                                                 ('Humedad antecedente', self.moisture_combo))):
+            label = QLabel(text, control_row)
             label.setBuddy(widget)
-            controls.addWidget(label, 0, column)
-            controls.addWidget(widget, 0, column + 1, Qt.AlignLeft)
-        moisture_label = QLabel('Humedad antecedente', self)
-        moisture_label.setBuddy(self.moisture_combo)
-        controls.addWidget(moisture_label, 1, 0, 1, 2)
-        controls.addWidget(self.moisture_combo, 1, 2, 1, 2, Qt.AlignLeft)
+            controls.addWidget(label, 0, column, Qt.AlignLeft)
+            controls.addWidget(widget, 1, column, Qt.AlignLeft | Qt.AlignVCenter)
+            self._interval_controls.extend((label, widget))
+        self._interval_scroll = _HorizontalControlArea(control_row, self)
+        layout.addWidget(self._interval_scroll)
         self.po_label = QLabel(self)
         self.po_label.setWordWrap(True)
         layout.addWidget(self.po_label)
@@ -349,6 +382,8 @@ class UserRainfallWidget(QWidget):
         self.chart_controls = chart_controls
         layout.addWidget(chart_controls)
         layout.addWidget(self.plot)
+        self.interpretation = StormRunoffInterpretation(self)
+        layout.addWidget(self.interpretation)
 
         self.interval_count.valueChanged.connect(self._resize_draft)
         self.common_duration.editingFinished.connect(self._apply_common_duration)
@@ -489,6 +524,7 @@ class UserRainfallWidget(QWidget):
         self.plot.set_runoff(runoff)
         self._show_status(status)
         self._update_summary(runoff)
+        self.interpretation.refresh(runoff, self.moisture_combo.currentText())
         self._fit_table()
 
     def _update_summary(self, runoff):
@@ -530,17 +566,43 @@ class UserRainfallWidget(QWidget):
     def _fit_table(self):
         table = self.table
         metrics = table.fontMetrics()
+        widths = []
         for column, label in enumerate(_HEADERS):
             width = max(metrics.horizontalAdvance(line) for line in label.splitlines()) + 5
             if column == 1:
                 width = max(width, metrics.horizontalAdvance('000–000') + 4)
-            table.setColumnWidth(column, max(24, width))
+            widths.append(max(24, width))
         visible = min(7, self.model.rowCount())
+        available = self.width() - 2 * table.frameWidth()
+        if self.model.rowCount() > visible:
+            available -= table.verticalScrollBar().sizeHint().width()
+        required = sum(widths)
+        if available > required:
+            extra, spare = divmod(available - required, len(widths))
+            widths = [width + extra + (column < spare) for column, width in enumerate(widths)]
+        for column, width in enumerate(widths):
+            table.setColumnWidth(column, width)
         scrollbar = (table.horizontalScrollBar().sizeHint().height()
-                     if table.horizontalHeader().length() > table.viewport().width() else 0)
+                     if required > available else 0)
+        table.verticalHeader().setDefaultSectionSize(metrics.height() + 6)
         height = table.horizontalHeader().sizeHint().height() + table.verticalHeader().defaultSectionSize() * visible
-        table.setFixedHeight(height + scrollbar + 2 * table.frameWidth())
+        table.setFixedHeight(height + scrollbar + 2 * table.frameWidth() + 1)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        font = QFont(self.font())
+        if self.width() <= 460 and font.pointSizeF() > 10:
+            font.setPointSizeF(10)
+        for control in self._interval_controls:
+            if control.font() != font:
+                control.setFont(font)
+        editors = self.interval_count, self.common_duration, self.moisture_combo
+        control_height = max(control.sizeHint().height() for control in editors)
+        for control in editors:
+            control.setFixedHeight(control_height)
+        for control in (self.table, self.table.horizontalHeader()):
+            if control.font() != font:
+                control.setFont(font)
+        self._interval_scroll.fit_contents()
         self._fit_table()
+        QTimer.singleShot(0, self._fit_table)

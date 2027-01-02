@@ -45,28 +45,28 @@ class ManualAnalysisTests(unittest.TestCase):
     def test_all_five_tabs_without_point_and_live_form(self):
         w = self.window
         self.assertEqual([self.tabs.tabText(i) for i in range(self.tabs.count())], [
-            'Lluvias Máximas (Pd-T)', 'Caudales Máximos (Qp-T)', 'Umbral Po',
-            'Aguacero Bloques', 'Agroclimático'])
-        self.assertEqual((w.RAIN, w.DISCHARGE), (0, 1))
-        self.assertEqual(self.tabs.currentIndex(), 3)
+            'Lluvias Máximas (Pd-T)', 'Agroclimático', 'Caudales Máximos (Qp-T)',
+            'Umbral Po', 'Aguacero Bloques'])
+        self.assertEqual((w.RAIN, w.AGRO), (0, 1))
+        self.assertEqual(self.tabs.currentIndex(), w.STORM)
         self.assertIn('30,10', w.header.text())
         self.show_page(w.DISCHARGE)
         self.assertEqual(w.discharge.frequency.model.known, ((100, result().flow),))
-        self.show_page(2)
+        self.show_page(w.THRESHOLD)
         self.assertTrue(w.hydrology.threshold_table.isVisible())
         self.assertIn('8,27', w.hydrology.summary.text())
         self.show_page(w.RAIN)
         self.assertTrue(w.hydrology.basin_hydrology_widget.rainfall_group.isVisible())
         self.assertFalse(w.hydrology.threshold_table.isVisible())
         self.assertEqual(w.hydrology._curve.known, ((100, 86.81),))
-        self.show_page(4)
+        self.show_page(w.AGRO)
         self.assertFalse(w.agro.widget.isEnabled())
-        self.show_page(2)
+        self.show_page(w.THRESHOLD)
         w.update_result(result(p0=14, period=37.5))
         self.assertIn('14,00', w.hydrology.summary.text())
         self.assertEqual(w.discharge.frequency.model.accepted_period, 37.5)
         self.assertEqual(w.hydrology._curve.known, ((37.5, 86.81),))
-        self.show_page(3)
+        self.show_page(w.STORM)
         w.storm_blocks_widget.recalculate()
         self.assertEqual(w.storm_blocks_widget.runoff_snapshot().threshold_mm, 14)
         w.update_result(result(pd='-'))
@@ -80,13 +80,13 @@ class ManualAnalysisTests(unittest.TestCase):
             self.app.processEvents()
             bar = self.tabs.tabBar()
             self.assertIn((self.tabs.tabText(0), self.tabs.tabText(1)), (
-                ('Lluvias Máximas (Pd-T)', 'Caudales Máximos (Qp-T)'),
-                ('Lluvias', 'Caudales'), ('Pd-T', 'Qp-T')))
+                ('Lluvias Máximas (Pd-T)', 'Agroclimático'),
+                ('Lluvias', 'Agroclimático'), ('Pd-T', 'Agroclima')))
             for i, label in enumerate(self.window.TAB_TITLES):
                 self.assertEqual(self.tabs.tabToolTip(i), label)
                 self.assertGreaterEqual(bar.tabRect(i).left(), 0)
                 self.assertLess(bar.tabRect(i).right(), self.tabs.width())
-            self.assertEqual(self.tabs.currentIndex(), 3)
+            self.assertEqual(self.tabs.currentIndex(), self.window.STORM)
 
     def test_series_editor_validates_all_edits_and_never_replaces_selected_event(self):
         w = self.window

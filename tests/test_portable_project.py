@@ -160,15 +160,16 @@ class PortableProjects(unittest.TestCase):
         d = fx.dialog
         before = d.rational_p0_input()
         self.assertGreater(before[2], 8)
-        d.analysis_tabs.setCurrentIndex(3)
+        d.analysis_tabs.setCurrentIndex(d.analysis_tab_ids.index(3))
         with patch.object(settings, 'capture_settings', return_value={}):
             save_basin(d, self.output, d.analysis, d.query, d.get_smoothing_state())
         self.assertTrue(is_portable(self.output))
         bundle = unpack_project(self.output)
+        self.assertEqual(bundle.tab, 3)
         reopened = fx.case.make_dialog(bundle.saved, query=bundle.saved.query)
         bundle.restore_view(reopened)
         self.assertEqual(reopened.rational_p0_input(), before)
-        self.assertEqual(reopened.analysis_tabs.currentIndex(), 3)
+        self.assertEqual(reopened.analysis_tabs.currentIndex(), reopened.analysis_tab_ids.index(3))
         clip = Path(reopened._po_internal_clip_path)
         self.assertTrue(clip.is_relative_to(bundle.folder))
         self.assertTrue(clip.is_file())

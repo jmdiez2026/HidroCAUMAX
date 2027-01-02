@@ -3,7 +3,8 @@ from pathlib import Path
 from uuid import uuid4
 from weakref import ref
 
-from qgis.PyQt.QtCore import Qt, QSignalBlocker
+from qgis.PyQt import sip
+from qgis.PyQt.QtCore import QObject, QSignalBlocker, QTimer, Qt
 from qgis.PyQt.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLabel, QSizePolicy
 from qgis.core import QgsApplication, QgsGeometry
 
@@ -18,6 +19,11 @@ class SmallBasinController:
     def __init__(self, bridge, binding, group):
         self.bridge, self.binding, self.dialog = bridge, binding, binding.dialog
         self._source = None
+        self._source_connections = []
+        self._source_pending = self._source_climate_changed = False
+        self._source_timer = QTimer(self.dialog)
+        self._source_timer.setSingleShot(True)
+        self._source_timer.timeout.connect(self._refresh_source_inputs)
         self.task = None
         self.check = QCheckBox('Cuenca pequeña · MDT25', group)
         self.check.setObjectName('HidroCAUMAXSmallBasin')
@@ -80,7 +86,7 @@ class SmallBasinController:
 
     def clear(self):
         self.cancel()
-        self._source = None
+        self._disconnect_source()
         self.dialog._hidrocaumax_small_terrain = None
         self._show_terrain_controls(True)
         self.check.setText('Cuenca pequeña · MDT25')
@@ -177,11 +183,58 @@ class SmallBasinController:
         if self._source is not None:
             owner, analysis, terrain = self._source
             basin = owner()
-            if (basin is not None and not basin._disposed and basin.analysis is analysis
+            if (basin is not None and not sip.isdeleted(basin) and not basin._disposed
+                    and basin.analysis is analysis
                     and not basin._resolution_pending and not basin._surface_pending
                     and not basin._delineation_cleared and basin._surface_valid
                     and terrain_for(self.dialog) is terrain and self.check.isChecked()):
                 return basin
+
+    def _watch_source(self, source):
+        hydrology = source.basin_hydrology_widget
+        for owner, name, slot in (
+                (hydrology, 'changed', self._source_inputs_changed),
+                (source, 'torrentiality_changed', self._source_inputs_changed),
+                (source, 'free_climate_changed', self._source_ccc_changed)):
+            signal = getattr(owner, name, None) if isinstance(owner, QObject) else None
+            if signal is not None:
+                signal.connect(slot)
+                self._source_connections.append((signal, slot))
+
+    def _disconnect_source(self):
+        self._source = None
+        self._source_pending = self._source_climate_changed = False
+        if not sip.isdeleted(self._source_timer):
+            self._source_timer.stop()
+        for signal, slot in self._source_connections:
+            try:
+                signal.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+        self._source_connections.clear()
+
+    def _source_ccc_changed(self):
+        self._source_climate_changed = True
+        self._source_inputs_changed()
+
+    def _source_inputs_changed(self, *_):
+        self._source_pending = True
+        self.resume_source_refresh()
+
+    def resume_source_refresh(self):
+        if self._source_pending and not (self.binding.calculating or self.binding.automatic_running
+                                         or self.binding.period_editing or self.binding.recalculate_parameters):
+            self._source_timer.start()
+
+    def _refresh_source_inputs(self):
+        source = self.source_basin()
+        if (self.binding.calculating or self.binding.automatic_running or self.binding.period_editing
+                or self.binding.recalculate_parameters):
+            return
+        self._source_pending = False
+        climate, self._source_climate_changed = self._source_climate_changed, False
+        if source is not None:
+            self.bridge.sync_free_basin_inputs(self.binding, source, climate=climate)
 
     def use_delineation(self, terrain, *, period, po, source=None):
         """Start the native calculation on the already validated local pair."""
@@ -193,6 +246,7 @@ class SmallBasinController:
         self.dialog.txtY.setText(repr(float(terrain.y)))
         if self.bridge._study_point(self.binding)[:2] != (terrain.x, terrain.y):
             raise ValueError('El formulario no conserva el cierre elegido.')
+        self._disconnect_source()
         self._activate(terrain)
         self._source = (ref(source), source.analysis, terrain) if source is not None else None
         self._show_terrain_controls(source is None)
@@ -200,19 +254,24 @@ class SmallBasinController:
             self.dialog.comboReturnPeriod.setCurrentText(str(int(period)))
         self.binding.recalculation_timer.stop()
         self.binding.coordinates_edited = False
-        if po is not None:
+        # A live source transfers these inputs after CAUMAX establishes its
+        # native references, so deselecting a layer can restore the defaults.
+        if po is not None and not callable(getattr(source, 'rational_p0_input', None)):
             self.dialog.txtP0.setText(f'{po:.2f}')
             self.dialog.txtP0.hasBeenEdited = True
-        if source is not None:
+        if source is not None and not callable(getattr(source, 'rational_torrentiality_input', None)):
             factor = source._torrentiality_controller.rational_input()
             if factor is not None and factor[2] is not None:
                 self.dialog.txtI1Id.setText(f'{factor[2]:.2f}')
                 self.dialog.txtI1Id.hasBeenEdited = True
-        return self.bridge.calculate_restored_flow(self.dialog)
+        result = self.bridge.calculate_restored_flow(self.dialog)
+        if source is not None:
+            self._watch_source(source)
+        return result
 
     def restore(self, context):
         self.cancel()
-        self._source = None
+        self._disconnect_source()
         self.dialog._hidrocaumax_small_terrain = None
         self._show_terrain_controls(True)
         with QSignalBlocker(self.check):
@@ -228,6 +287,7 @@ class SmallBasinController:
 
     def dispose(self, destroying):
         self.cancel()
+        self._disconnect_source()
         if destroying:
             return
         if self.check.isChecked():

@@ -37,17 +37,20 @@ class FreeClimate:
         self.panel.refresh_context()
 
     def select(self, record):
+        previous = self.record
         if record is None:
             self.record = self.analysis = None
-            text = 'Elige una fila y pulsa «Aplicar Ccc al Método Racional» antes de abrir el método. '
+            text = 'Elige una fila y pulsa «Aplicar Ccc al Método Racional». '
             text += 'Sin selección se usa Ccc = 0 %.'
         else:
             data = climate_record(self.basin.analysis, self.period.value(), record)
             self.record, self.analysis = data, self.basin.analysis
             change = f"{100 * (data['factor']-1):+.2f}".replace('.', ',')
             text = (f"{data['rcp']} · {data['horizon']} · T = {data['period']:g} años. "
-                    f"Se aplicará Ccc = {change} % al abrir el Método racional.")
+                    f"Ccc = {change} % para el Método racional.")
         self.panel.application_hint.setText(text)
+        if previous != self.record:
+            self.basin.free_climate_changed.emit()
 
     def selection(self):
         if self.record and self.basin.analysis is not self.analysis:

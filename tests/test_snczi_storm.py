@@ -59,7 +59,7 @@ class SNCZIStormTests(unittest.TestCase):
         result = self.widget.result
         self.assertIsNotNone(result, self.widget.status_label.text())
         self.assertEqual(self.dialog.analysis_tabs.count(), 6)
-        self.assertEqual(self.dialog.analysis_tabs.tabText(4), 'Aguacero Bloques')
+        self.assertEqual(self.dialog.analysis_tabs.tabText(self.dialog.analysis_tab_ids.index(4)), 'Aguacero Bloques')
         self.assertEqual(result.inputs.area_km2, self.dialog.analysis.values['area_km2'])
         self.assertEqual(result.inputs.concentration_time_h, self.dialog.analysis.values['tc_h'])
         self.assertNotEqual(result.inputs.concentration_time_h,

@@ -119,7 +119,7 @@ class DialogLayoutTests(unittest.TestCase):
             dialog = self.fixture.make_dialog()
             dialog.show()
             app.processEvents()
-        dialog.analysis_tabs.setCurrentIndex(5)
+        dialog.analysis_tabs.setCurrentIndex(dialog.analysis_tab_ids.index(5))
         buttons=(dialog.save_project_button,dialog.open_project_button,dialog.report_button,dialog.close_button)
         group=dialog.report_button.parentWidget()
         self.assertTrue(group.isAncestorOf(dialog.close_button))

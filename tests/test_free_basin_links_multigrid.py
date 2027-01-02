@@ -63,7 +63,7 @@ class MultiGridLinks(unittest.TestCase):
         f._wait(d)
         self.assertEqual(d._active_resolution_key, str(step), d.status.text())
         self.assertEqual((d.query.x, d.query.y), f.click)
-        self.assertEqual(d.analysis_tabs.count(), 4)
+        self.assertEqual(d.analysis_tabs.count(), 5)
         with patch.object(d._po_auto_preview, 'enter'), patch.object(d._agroclimate_controller, 'enter'):
             d.analysis_tabs.setCurrentIndex(tab)
             self.assertTrue(d.hydrograph_button.isVisible() and d.satellite_button.isVisible())
@@ -87,7 +87,7 @@ class MultiGridLinks(unittest.TestCase):
         d = self.plugin._free_basin_ready(free_basin_products.build_layers(grids[0], f.directory))
         links, saved = {}, {}
         with patch.object(free_basin, 'build_free_basin', side_effect=grids[1:]) as build:
-            for step, tab in ((25, 0), (5, 1), (2, 2)):
+            for step, tab in ((25, 0), (5, 1), (2, 3)):
                 if step != 25:
                     d.resolution_checkboxes[str(step)].click()
                 links[step] = self.check_links(d, step, tab, toolbar=step == 5)
@@ -101,7 +101,7 @@ class MultiGridLinks(unittest.TestCase):
             for path in (grid.dem_path, grid.directions_path):
                 Path(path).rename(str(path) + '.original')
         with patch.object(free_basin, 'build_free_basin', side_effect=AssertionError('unexpected download')) as build:
-            for step, tab in ((2, 2), (5, 1), (25, 0)):
+            for step, tab in ((2, 3), (5, 1), (25, 0)):
                 with self.subTest(step=step):
                     satellite = read_basin_project(saved[step])
                     project = portable_project.unpack_project(saved[step])
@@ -112,6 +112,6 @@ class MultiGridLinks(unittest.TestCase):
                     d = open_native_session(self.plugin, project.saved, project=project)
                     f._wait(d)
                     self.assertEqual(d.analysis_tabs.currentIndex(), tab)
-                    self.assertEqual(self.check_links(d, step, 3, toolbar=step != 5), links[step])
+                    self.assertEqual(self.check_links(d, step, 2, toolbar=step != 5), links[step])
                     self.close_study()
             build.assert_not_called()

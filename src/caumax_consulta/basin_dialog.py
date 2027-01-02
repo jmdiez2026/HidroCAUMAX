@@ -233,6 +233,7 @@ class FlowAnimationTask(QgsTask):
 class BasinDialog(QDialog):
     active_resolution_changed = pyqtSignal(str)
     torrentiality_changed = pyqtSignal()
+    free_climate_changed = pyqtSignal()
 
     def __init__(self, query, iface, parent=None, saved_session=None, *, rational_d8_handler=None, initial_analysis=None):
         # Independent title bars, but keep IC-5.2 in QGIS's window group so
@@ -403,7 +404,7 @@ class BasinDialog(QDialog):
         analysis_titles = ['Morfología' if free_basin else 'Morfometría', 'Lluvias Máximas (Pd-T)', discharge_tab,
                            'Umbral Po', 'Escorrentía SCS' if free_basin else 'Aguacero Bloques', 'Agroclimático']
         # Stable section IDs are also stored in .hidrocuenca projects.
-        self.analysis_tab_ids = (0, 1, 3, 5, 4) if free_basin else tuple(range(len(analysis_titles)))
+        self.analysis_tab_ids = (0, 1, 5, 3, 4) if free_basin else (0, 1, 5, 2, 3, 4)
         page_inset = 0 if free_basin else 4
         for section in self.analysis_tab_ids:
             page = QWidget(self.analysis_tabs)
@@ -2119,7 +2120,7 @@ class BasinDialog(QDialog):
         return state['basin_fingerprint'], identity, series
 
     def rational_torrentiality_input(self):
-        if not is_rational_query(self.query):
+        if not (is_rational_query(self.query) or is_free_basin_query(self.query)):
             return None
         return self._torrentiality_controller.rational_input()
 
@@ -6344,8 +6345,11 @@ class BasinDialog(QDialog):
         self._drainage_state = deepcopy(state.get('drainage_state'))
         self._base_drainage_state = deepcopy(state.get('base_drainage_state') or self._drainage_state)
         self._display_analysis(quantile_snapshot=state.get('flow_quantiles'))
-        self._apply_smoothing_snapshot(state)
+        self._apply_smoothing_snapshot(state, restore_user_rainfall=False)
         self._setup_resolutions(getattr(saved,'resolution_state',None))
+        if self.scs_calculation_widget is not None:
+            controls = (state.get('storm_blocks') or {}).get('controls', {})
+            self.scs_calculation_widget.restore_user_rainfall(controls.get('user_rainfall'))
         # Restoring a resolution binds its analysis again and cancels prior
         # workers. Recover legacy areas only after that final active binding.
         self._start_legacy_area_recovery()
@@ -6384,8 +6388,6 @@ class BasinDialog(QDialog):
         storm = state.get('storm_blocks')
         controls = dict(storm['controls']) if storm is not None else {}
         user_rainfall = controls.pop('user_rainfall', None)
-        if restore_user_rainfall and self.scs_calculation_widget is not None:
-            self.scs_calculation_widget.restore_user_rainfall(user_rainfall)
         if self.storm_blocks_widget is not None and storm is not None:
             self.storm_blocks_widget.restore(controls)
             # A cached MDT's saved inputs cannot replace fields currently
@@ -6407,6 +6409,8 @@ class BasinDialog(QDialog):
                     runoff_context = saved_native_runoff_context(self.query, period=effective['return_period'])
                 self._storm_input_message = ''
                 self.storm_blocks_widget.set_inputs(self._storm_inputs, runoff_context=runoff_context)
+        if restore_user_rainfall and self.scs_calculation_widget is not None:
+            self.scs_calculation_widget.restore_user_rainfall(user_rainfall)
         selected_pd = state.get('pd_clip_period', 100)
         index = self.basin_hydrology_widget.pd_period_combo.findData(selected_pd)
         if index >= 0:

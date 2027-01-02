@@ -1106,7 +1106,7 @@ class FreeBasinChain(unittest.TestCase):
         self.assertNotIn('Con un tiempo de concentración L de ', interpretation.answer.text())
         self.assertNotIn('Lectura local ·', interpretation.answer.text())
         self.assertEqual([tabs.tabText(i) for i in range(tabs.count())],
-                         ['Morfología', 'Lluvias Máximas (Pd-T)', 'Umbral Po', 'Agroclimático', 'Escorrentía SCS'])
+                         ['Morfología', 'Lluvias Máximas (Pd-T)', 'Agroclimático', 'Umbral Po', 'Escorrentía SCS'])
         self.assertTrue(all(tabs.isTabVisible(i) for i in range(tabs.count())))
         hydrology = dialog.basin_hydrology_widget
         with patch.object(dialog._po_auto_preview, 'enter') as preview, \
@@ -1120,19 +1120,20 @@ class FreeBasinChain(unittest.TestCase):
                 self.assertEqual(interpretation.isVisible(), index == 0)
                 self.assertEqual(hypsometry.isVisible(), index == 0)
                 self.assertEqual(hydrology.rainfall_group.isVisible(), index == 1)
-                self.assertEqual(hydrology.p0_group.isVisible(), index == 2)
-                self.assertEqual(dialog._agroclimate_controller.widget.isVisible(), index == 3)
+                self.assertEqual(hydrology.p0_group.isVisible(), index == 3)
+                self.assertEqual(dialog._agroclimate_controller.widget.isVisible(), index == 2)
                 self.assertFalse(dialog.rational_frequency_widget.isVisible())
                 self.assertEqual(dialog.storm_blocks_widget.isVisible(), index == 4)
                 for button in (dialog.free_rational_button, dialog.maximum_button,
                                dialog.satellite_button, dialog.hydrograph_button, dialog.hydraulics_button):
                     self.assertTrue(button.isVisible())
-                if index == 2:
+                if index == 3:
                     preview.assert_called_once()
                     clear.reset_mock()
-                if index == 3:
-                    clear.assert_called_once()
+                if index == 2:
                     climate.assert_called_once()
+                if index == 4:
+                    clear.assert_called_once()
 
     def _caumax_network(self, *segments):
         layer = QgsVectorLayer('LineString?crs=EPSG:25830&field=sup:integer', 'Red 10 km²', 'memory')
@@ -1648,10 +1649,9 @@ class FreeBasinChain(unittest.TestCase):
                 d.maximum_button.click()
                 d._maximum_dialog.view.period_spin.setValue(35)
                 d._maximum_dialog.close()
-            # Keep the existing .hidrocuenca ID for Umbral Po even though
-            # the visible position has moved from fourth to third.
+            # Keep the existing .hidrocuenca ID for Umbral Po.
             with patch.object(d._po_auto_preview, 'enter'):
-                d.analysis_tabs.setCurrentIndex(2)
+                d.analysis_tabs.setCurrentIndex(3)
             saved = d.save_project(self.directory / 'cuenca.hidrocuenca')
             plugin._release_satellite()
             plugin._close_dialogs()
@@ -1665,7 +1665,7 @@ class FreeBasinChain(unittest.TestCase):
             self._wait(d)
             self.assertFalse(d.hypsometry_widget.use_outlet_minimum)
             self.assertFalse(d.cell_grid_check.isChecked())
-            self.assertEqual(d.analysis_tabs.currentIndex(), 2)
+            self.assertEqual(d.analysis_tabs.currentIndex(), 3)
             self.assertTrue(d.basin_hydrology_widget.p0_group.isVisible())
             self._check_free_tabs(d)
             # Section IDs retain their meaning after tabs are reordered.
@@ -1673,7 +1673,7 @@ class FreeBasinChain(unittest.TestCase):
             with patch('caumax_consulta.portable_project.restore_map'), \
                     patch('caumax_consulta.portable_project.restore_panels'), \
                     patch.object(d._agroclimate_controller, 'enter'):
-                for code, position in ((2, 0), (4, 4), (5, 3), (0, 0)):
+                for code, position in ((2, 0), (4, 4), (5, 2), (0, 0)):
                     replace(project, tab=code, po_previews=()).restore_view(d)
                     self.assertEqual(d.analysis_tabs.currentIndex(), position)
             self.assertEqual((d.query.x, d.query.y), self.click)
@@ -1686,7 +1686,7 @@ class FreeBasinChain(unittest.TestCase):
             self.assertEqual(d._free_climate.selection()['factor'],1.1)
             self.assertEqual(d._saved_hidromet,station)
             self.assertEqual(d._storm_inputs['precipitation_mm'],110.)
-            self.assertIn('HidroMET',d.storm_blocks_widget.source_label.text())
+            self.assertEqual(d.storm_blocks_widget.source_label.text(), 'IDF genérica 5.2-IC')
             with patch('caumax_consulta.basin_maximum._sample', return_value=None) as sample:
                 d.maximum_button.click()
                 sample.assert_not_called()

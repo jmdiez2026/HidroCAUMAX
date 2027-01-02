@@ -87,7 +87,7 @@ with TemporaryDirectory() as td:
         assert w.po_source_checks['miteco500'].isChecked()
         assert sum(c.isChecked() for c in w.po_source_checks.values()) == 1
         assert not crops()
-        dlg.analysis_tabs.setCurrentIndex(3)
+        dlg.analysis_tabs.setCurrentIndex(dlg.analysis_tab_ids.index(3))
         wait(lambda: only('po500'))
         assert w.selected_po_source()=='miteco500'
         assert dlg._active_resolution_key=='500'

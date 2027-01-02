@@ -8,13 +8,15 @@ from copy import deepcopy
 from html import escape
 import math
 
-from qgis.PyQt.QtCore import QEvent, QLocale, QPointF, QRect, QRectF, QSize, QSignalBlocker, Qt, QTimer, pyqtSignal
-from qgis.PyQt.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen
+from qgis.PyQt.QtCore import (
+    QEvent, QItemSelectionModel, QLocale, QPointF, QRect, QRectF, QSize, QSignalBlocker, Qt, QTimer, pyqtSignal,
+)
+from qgis.PyQt.QtGui import QBrush, QColor, QFont, QKeySequence, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (
-    QAbstractItemView, QBoxLayout, QCheckBox, QComboBox,
+    QAbstractItemView, QAction, QApplication, QBoxLayout, QCheckBox, QComboBox,
     QDoubleSpinBox, QGridLayout, QGroupBox,
     QHBoxLayout, QHeaderView, QLabel, QPushButton, QSizePolicy, QSpinBox,
-    QScrollArea, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QToolButton,
+    QScrollArea, QShortcut, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QToolButton,
     QStyle, QStyleOptionComboBox, QStylePainter, QToolTip, QVBoxLayout, QWhatsThis, QWidget,
 )
 
@@ -28,6 +30,8 @@ from .storm_blocks_state import DURATION_TC_L10_85
 
 
 PATTERNS = STORM_PATTERNS
+_BLOCK_DETAILS_HEADERS = ('Bloque', 'Intervalo (min)', 'P (mm)', 'I (mm/h)', 'ΣP (mm)',
+                          'ΣEi (mm)', 'Escorrentía Ei (mm)', 'Coeficiente Ci (adim.)')
 
 SNCZI_DURATION_WARNING = (
     'Para cuencas de tamaño >50 km² el escenario D=Tc no necesariamente es '
@@ -724,6 +728,7 @@ class StormBlocksPlot(_StormPlot):
             secondary_title = metrics.elidedText(secondary_title, Qt.ElideRight, int(rect.height()))
         self._axes(painter, ticks, maximum, ytitle, self._time_ticks(), 'Tiempo (min)')
         h = metrics.height()
+        decimals = 1 if self.compact_axes else 2
         painter.save()
         painter.setClipRect(rect.adjusted(-5, -5, 5, 5))
         selection = None
@@ -758,13 +763,13 @@ class StormBlocksPlot(_StormPlot):
                     else:
                         runoff_y = max(rain_y + h + 1, runoff_bar.top() + 1)
             if self.show_precipitation:
-                text = _number(getattr(row, key))
+                text = _number(getattr(row, key), decimals)
                 label_width = max(bar.width() + 4, self.fontMetrics().horizontalAdvance(text) + 5)
                 painter.setPen(QColor('#284c60'))
                 painter.drawText(QRectF((x1 + x2 - label_width) / 2, rain_y,
                                        label_width, h), Qt.AlignCenter, text)
             if runoff_bar is not None:
-                text = _number(e)
+                text = _number(e, decimals)
                 label_width = max(width + 4, self.fontMetrics().horizontalAdvance(text) + 5)
                 painter.setPen(QColor(RUNOFF_CUMULATIVE_COLOR))
                 painter.drawText(QRectF((x1 + x2 - label_width) / 2, runoff_y,
@@ -965,7 +970,7 @@ class StormBlocksWidget(QWidget):
         self._control_rows.setContentsMargins(0, 0, 0, 0)
         self._control_rows.setSpacing(4)
         self.controls_layout = QGridLayout()
-        choices = QGridLayout()
+        choices = self._choice_layout = QGridLayout()
         for grid in (self.controls_layout, choices):
             grid.setContentsMargins(0, 0, 0, 0)
             grid.setHorizontalSpacing(4)
@@ -1063,6 +1068,16 @@ class StormBlocksWidget(QWidget):
         self.moisture_label.setBuddy(self.moisture_combo)
         self.controls_scroll = _HorizontalControlArea(self.controls, self)
         self.main_layout.addWidget(self.controls_scroll)
+        self.runoff_controls = QWidget(self)
+        self._runoff_conditions = QGridLayout(self.runoff_controls)
+        self._runoff_conditions.setContentsMargins(0, 0, 0, 0)
+        self._runoff_conditions.setHorizontalSpacing(5)
+        self._runoff_conditions.setVerticalSpacing(3)
+        self._runoff_conditions.setColumnStretch(2, 1)
+        self.runoff_po_label = QLabel(self.runoff_controls)
+        self.runoff_po_label.setWordWrap(True)
+        self._runoff_conditions.addWidget(self.runoff_po_label, 1, 0, 1, 3)
+        self.main_layout.addWidget(self.runoff_controls)
         self.status_label = QLabel(self)
         self.status_label.setWordWrap(True)
         self.status_label.setTextFormat(Qt.PlainText)
@@ -1118,6 +1133,12 @@ class StormBlocksWidget(QWidget):
         self.block_table.horizontalHeaderItem(0).setToolTip('Número de bloque')
         self.block_table.horizontalHeaderItem(1).setToolTip('Intervalo de tiempo (min)')
         self.block_table.horizontalHeaderItem(4).setToolTip('Precipitación acumulada (mm)')
+        self._copy_details_shortcut = QShortcut(QKeySequence.Copy, self.block_table)
+        self._copy_details_shortcut.setContext(Qt.WidgetWithChildrenShortcut)
+        self._copy_details_shortcut.activated.connect(self._copy_block_details)
+        copy_details = QAction('Copiar tabla', self.block_table)
+        copy_details.triggered.connect(lambda: self._copy_block_details(complete=True))
+        self.block_table.addAction(copy_details)
         self.pluviogram_disclosure = self._disclosure(
             self.block_table_section, 'Detalles del cálculo', self.block_table)
         self.idf_disclosure = self._disclosure(
@@ -1315,7 +1336,7 @@ class StormBlocksWidget(QWidget):
         table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
 
     def _moisture_changed(self):
-        if self._disposed or self._restoring or self._source_context == 'free_basin':
+        if self._disposed or self._restoring:
             return
         # Switching the soil condition only changes runoff. Preserve the rain,
         # time step, graph zoom and interval selected by the user.
@@ -1327,28 +1348,42 @@ class StormBlocksWidget(QWidget):
         self.block_plot.show_scs_runoff = available and self._show_scs_runoff
         self.block_plot.show_runoff_coefficient = available and self._show_runoff_coefficient
 
+    def show_runoff_on_entry(self):
+        """Show runoff when opening the synthetic rainfall page."""
+        self._show_scs_runoff = True
+        self._sync_runoff_visibility()
+        self.block_plot.update()
+
     def _update_scs_runoff(self, refresh_table=True):
         available = self._scs_runoff_available()
+        free = self._source_context == 'free_basin'
         tip = (self.moisture_combo.currentData(Qt.ToolTipRole)
                + '\nSCS utiliza el Po básico sin aplicar βm ni FT. El caudal racional conserva sus correcciones.')
-        self.moisture_combo.setEnabled(self._source_context == 'rational')
+        self.moisture_combo.setEnabled(free or self._source_context == 'rational')
         self._runoff_data = None
-        if available and self.result is not None:
+        base = self._runoff_context['threshold_mm'] if available else None
+        threshold = None
+        if available:
             try:
-                base = self._runoff_context['threshold_mm']
-                threshold = (base if self._source_context == 'free_basin'
-                             else antecedent_threshold_mm(base, self.moisture_combo.currentData()))
-                self._runoff_data = storm_runoff(self.result.blocks, threshold)
+                threshold = antecedent_threshold_mm(base, self.moisture_combo.currentData())
+                if self.result is not None:
+                    self._runoff_data = storm_runoff(self.result.blocks, threshold)
                 tip += f'\nPo-II = {_number(base)} mm · Po de cálculo = {_number(threshold)} mm'
             except (ValueError, TypeError, ArithmeticError):
                 pass
-        if not available and self._source_context == 'free_basin':
+        if not available and free:
             tip = 'Para calcular la escorrentía SCS, elige una capa con datos en Umbral Po.'
         elif not available:
             tip = 'Se necesita el umbral básico Po del Método racional.'
-        if self._source_context == 'free_basin' and self.result is not None:
-            self.status_label.setText('' if available else tip)
-            self.status_label.setVisible(not available)
+        if free:
+            basic_text = f'{_number(base)} mm' if base is not None else '—'
+            effective_text = f'{_number(threshold)} mm' if threshold is not None else '—'
+            self.runoff_po_label.setText(f'Po básico: {basic_text} · Po de cálculo: {effective_text}')
+            if self.result is not None:
+                status = (tip if not available else 'No se pudo calcular la escorrentía SCS.'
+                          if self._runoff_data is None else '')
+                self.status_label.setText(status)
+                self.status_label.setVisible(bool(status))
         self.moisture_combo.setToolTip(tip)
         self.moisture_label.setToolTip(tip)
         self._sync_runoff_visibility()
@@ -1376,15 +1411,47 @@ class StormBlocksWidget(QWidget):
             'La escorrentía SCS-MOPU corresponde al aguacero completo de duración D; C = E/P.')
 
     def _select_table_interval(self, index):
-        if 0 <= index < self.block_table.rowCount():
-            self.block_table.selectRow(index)
-            item = self.block_table.item(index, 0)
+        table = self.block_table
+        if 0 <= index < table.rowCount():
+            if self._source_context == 'free_basin':
+                table.selectionModel().setCurrentIndex(
+                    table.model().index(index, 0), QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+            else:
+                table.selectRow(index)
+            item = table.item(index, 0)
             if item is not None:
-                self.block_table.scrollToItem(item)
+                table.scrollToItem(item)
 
     def _select_plot_interval(self):
-        selected = self.block_table.selectionModel().selectedRows()
+        table = self.block_table
+        if self._source_context == 'free_basin':
+            selected = table.selectedIndexes()
+            current = table.currentIndex()
+            if current in selected:
+                self.block_plot.select_interval(current.row())
+                return
+        else:
+            selected = table.selectionModel().selectedRows()
         self.block_plot.select_interval(selected[0].row() if selected else -1)
+
+    def _copy_block_details(self, *, complete=False):
+        table = self.block_table
+        if not table.rowCount():
+            return
+        cells = {(index.row(), index.column()) for index in table.selectedIndexes()}
+        if cells and not complete:
+            selected_rows, selected_columns = zip(*cells)
+            rows = range(min(selected_rows), max(selected_rows) + 1)
+            columns = range(min(selected_columns), max(selected_columns) + 1)
+        else:
+            cells = set()
+            rows = range(table.rowCount())
+            columns = range(table.columnCount())
+        headers = [_BLOCK_DETAILS_HEADERS[column] for column in columns]
+        lines = ['\t'.join(headers)]
+        lines.extend('\t'.join(table.item(row, column).text() if not cells or (row, column) in cells else ''
+                               for column in columns) for row in rows)
+        QApplication.clipboard().setText('\n'.join(lines))
 
     def _accumulation_mode_changed(self, checked):
         if checked:
@@ -1415,12 +1482,26 @@ class StormBlocksWidget(QWidget):
             self._runoff_context = None
             if self._source_context == 'free_basin':
                 self._set_duration_controls_font(QFont())
+                self._choice_layout.addWidget(self.moisture_label, 0, 1)
+                self._choice_layout.addWidget(self.moisture_combo, 1, 1)
+            if context == 'free_basin':
+                self._runoff_conditions.addWidget(self.moisture_label, 0, 0)
+                self._runoff_conditions.addWidget(self.moisture_combo, 0, 1)
         self._source_context = context
         free = context == 'free_basin'
         self.block_plot.compact_axes = free
         self._basin_label = 'cuenca de cierre libre' if free else 'cuenca SNCZI'
-        self.moisture_label.setVisible(not free)
-        self.moisture_combo.setVisible(not free)
+        margin = 0 if free else 7
+        self.block_panel.layout().setContentsMargins(margin, margin, margin, margin)
+        self.block_panel.setStyleSheet('QGroupBox { border: none; }' if free else '')
+        self.export_button.setVisible(not free)
+        self.block_export_button.setVisible(not free)
+        self.block_table.setSelectionBehavior(QAbstractItemView.SelectItems if free else QAbstractItemView.SelectRows)
+        self.block_table.setSelectionMode(QAbstractItemView.ExtendedSelection if free else QAbstractItemView.SingleSelection)
+        self._copy_details_shortcut.setEnabled(free)
+        self.block_table.setContextMenuPolicy(Qt.ActionsContextMenu if free else Qt.DefaultContextMenu)
+        self.runoff_controls.setVisible(free)
+        self.moisture_label.setText('Humedad antecedente' if free else 'Humedad Antecedente')
         self.pluviogram_disclosure.setStyleSheet('QToolButton { padding: 1px 3px; }' if free else '')
         self.block_table_section.layout().setSpacing(2 if free else 3)
         self._details_row.setAlignment(self.block_export_button, Qt.AlignRight | Qt.AlignVCenter
@@ -1493,17 +1574,22 @@ class StormBlocksWidget(QWidget):
                 'Pd-T, Id-T y Tc son los valores efectivos del cálculo del Método racional.')
             return
         parts = []
+        period = values.get('return_period')
+        free = self._source_context == 'free_basin'
         for key, label, unit in (('area_km2', 'A', 'km²'), ('precipitation_mm', 'Pd', 'mm'),
                                  ('concentration_time_h', 'Tc', 'h'), ('torrentiality', 'I1/Id', '')):
             value = values.get(key)
             formatted = _number(value) if _finite(value, zero=True) else '—'
-            if key == 'concentration_time_h' and _finite(value, zero=True):
+            if free and key == 'precipitation_mm' and _finite(period):
+                rainfall = f'{formatted}mm' if _finite(value, zero=True) else formatted
+                parts.append(f'Pd-T{_compact(period)}={rainfall}')
+            elif key == 'concentration_time_h' and _finite(value, zero=True):
                 formatted = f'{formatted} h ({_number(float(value) * 60)} min)'
                 parts.append(f'{label} = {formatted}')
             else:
                 parts.append(f'{label} = {formatted}' + (f' {unit}' if unit else ''))
-        if _finite(values.get('return_period')):
-            parts.append(f'T = {_compact(values["return_period"])} años')
+        if not free and _finite(period):
+            parts.append(f'T = {_compact(period)} años')
         prefix = 'Cuenca SNCZI: ' if self._source_context == 'snczi' else ''
         self.inputs_label.setText(prefix + ' · '.join(parts))
         self.inputs_label.setToolTip(
@@ -1649,11 +1735,13 @@ class StormBlocksWidget(QWidget):
         self.status_label.hide()
         self._update_scs_runoff(refresh_table=False)
         self._fill_tables()
+        intensity, duration, precipitation = (('I', 'D', 'P') if self._source_context == 'free_basin'
+                                              else ('Intensidad', 'Duración', 'Precipitación'))
         self.summary_label.setText(
-            f'Aguacero de cálculo: Intensidad = {_number(result.average_intensity_mm_h)} mm/h -- '
-            f'Duración = {_number(result.duration_minutes / 60)} h = '
+            f'Aguacero de cálculo: {intensity} = {_number(result.average_intensity_mm_h)} mm/h -- '
+            f'{duration} = {_number(result.duration_minutes / 60)} h = '
             f'{_number(result.duration_minutes)} min -- '
-            f'Precipitación = {_number(result.total_depth_mm)} mm.')
+            f'{precipitation} = {_number(result.total_depth_mm)} mm.')
         self._update_runoff_comparison()
         self.export_button.setEnabled(True)
         self.block_export_button.setEnabled(True)
@@ -1736,8 +1824,7 @@ class StormBlocksWidget(QWidget):
             block_minutes=self._block_minutes_exact,
             # Keep the required session key even for files saved with labels disabled.
             pattern=self.pattern_combo.currentData(), labels=True,
-            antecedent_moisture=('normal' if self._source_context == 'free_basin'
-                                 else self.moisture_combo.currentData()),
+            antecedent_moisture=self.moisture_combo.currentData(),
             grid=self._grid, show_accumulated=self.accumulated_check.isChecked(),
             show_scs_runoff=self._show_scs_runoff,
             show_runoff_coefficient=self._show_runoff_coefficient,
@@ -1777,9 +1864,7 @@ class StormBlocksWidget(QWidget):
             self.duration_hours.setVisible(mode == 'custom')
             if self._custom_duration_hours is not None:
                 self.duration_hours.setValue(self._custom_duration_hours)
-            moisture_mode = ('normal' if self._source_context == 'free_basin'
-                             else config.get('antecedent_moisture', 'normal'))
-            moisture = self.moisture_combo.findData(moisture_mode)
+            moisture = self.moisture_combo.findData(config.get('antecedent_moisture', 'normal'))
             self.moisture_combo.setCurrentIndex(max(0, moisture))
             for combo, key in ((self.pattern_combo, 'pattern'), (self.ordinate_combo, 'ordinate')):
                 index = combo.findData(config.get(key))
@@ -1928,7 +2013,8 @@ class StormBlocksWidget(QWidget):
     def _set_duration_controls_font(self, font):
         for control in (self.duration_label, self.duration_mode_combo, self.duration_hours,
                         self.count_label, self.block_count, self.minutes_label, self.block_minutes,
-                        self.pattern_label, self.pattern_combo):
+                        self.pattern_label, self.pattern_combo, self.moisture_label, self.moisture_combo,
+                        self.runoff_po_label):
             if control.font() != font:
                 control.setFont(font)
 
@@ -1969,10 +2055,10 @@ class StormBlocksWidget(QWidget):
                 for index in range(self.pattern_combo.count())) + 30
             minimum_pattern_width = self.pattern_label.fontMetrics().horizontalAdvance(
                 self.pattern_label.text()) + 4
-            moisture_width = max(self.moisture_combo.sizeHint().width(),
-                                 self.moisture_label.fontMetrics().horizontalAdvance(
-                                     self.moisture_label.text()) + 4)
-            self.moisture_combo.setFixedWidth(moisture_width)
+            moisture_choice_width = self.moisture_combo.sizeHint().width()
+            moisture_label_width = self.moisture_label.fontMetrics().horizontalAdvance(self.moisture_label.text()) + 4
+            moisture_width = max(moisture_choice_width, moisture_label_width)
+            self.moisture_combo.setFixedWidth(moisture_choice_width if free else moisture_width)
             preferred_pattern_width = min(full_pattern_width, max(240,
                 self.pattern_combo.fontMetrics().horizontalAdvance('Bloques alternos · máximo central') + 30))
             self.pattern_combo.view().setMinimumWidth(full_pattern_width)
@@ -2012,7 +2098,7 @@ class StormBlocksWidget(QWidget):
                 self.pattern_combo.update()
             self.pattern_combo.setFixedWidth(pattern_width)
             self.pattern_label.setFixedWidth(pattern_width)
-            self.moisture_label.setFixedWidth(moisture_width)
+            self.moisture_label.setFixedWidth(moisture_label_width if free else moisture_width)
             labels = (self.duration_label, self.count_label, self.minutes_label,
                       self.pattern_label, self.moisture_label)
             label_height = max(label.fontMetrics().height() + 1 for label in labels)

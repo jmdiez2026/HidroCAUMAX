@@ -218,6 +218,76 @@ class RationalLayersBridgeTests(unittest.TestCase):
         QTest.qWait(20)
         self.assertEqual(stages, [])
 
+    def test_editable_return_period_runs_only_after_the_user_commits(self):
+        native = self.dialog
+        combo = native.comboReturnPeriod
+        combo.setEditable(True)
+        native.body.layout().addWidget(combo)
+        combo.show()
+        combo.setCurrentText('')
+        stages = self.native_automatic_calculation()
+        binding = self.attach()
+        binding.recalculation_timer.setInterval(10)
+        inputs = []
+        native.btnCalculateParameters.clicked.connect(
+            lambda: inputs.append((combo.currentText(), native.chkOrdinaryMaxFlood.isChecked())))
+        native.activateWindow()
+        editor = combo.lineEdit()
+        editor.setFocus()
+
+        with patch.object(self.bridge, '_native_inputs_ready', return_value=True), \
+                patch('caumax_consulta.recommended_p0.apply_recommended_mean',
+                      side_effect=lambda dialog, point: dialog.txtP0Corrector.setText('0.8')):
+            QTest.keyClick(editor, Qt.Key_2)
+            QTest.qWait(40)
+            self.bridge.scan()
+            self.assertTrue(binding.period_editing)
+            self.assertEqual(stages, [])
+            QTest.keyClick(editor, Qt.Key_5)
+            QTest.qWait(40)
+            self.assertEqual(stages, [])
+            QTest.keyClick(editor, Qt.Key_Return)
+            QTest.qWait(40)
+            self.assertFalse(binding.period_editing)
+            self.assertEqual([stage[0] for stage in stages], ['parameters', 'flow'])
+            self.assertEqual(inputs, [('25', False)])
+
+            native.chkOrdinaryMaxFlood.setChecked(True)
+            QTest.qWait(40)
+            self.assertEqual([stage[0] for stage in stages], ['parameters', 'flow'] * 2)
+            self.assertEqual(inputs, [('25', False), ('25', True)])
+            native.chkOrdinaryMaxFlood.setChecked(False)
+            combo.setCurrentIndex(combo.findText('5'))
+            QTest.qWait(40)
+            self.assertEqual([stage[0] for stage in stages], ['parameters', 'flow'] * 3)
+            self.assertEqual(inputs[-1], ('5', False))
+
+    def test_entered_coordinates_require_a_complete_committed_point(self):
+        native = self.dialog
+        native.txtX.clear()
+        native.txtY.clear()
+        stages = self.native_automatic_calculation()
+        binding = self.attach()
+        binding.recalculation_timer.setInterval(10)
+        x = native.findChild(QLineEdit, 'hidrocaumax_decimal_txtX')
+        y = native.findChild(QLineEdit, 'hidrocaumax_decimal_txtY')
+        native.activateWindow()
+        x.setFocus()
+
+        with patch.object(self.bridge, '_native_inputs_ready', return_value=True), \
+                patch('caumax_consulta.recommended_p0.apply_recommended_mean',
+                      side_effect=lambda dialog, point: dialog.txtP0Corrector.setText('0.8')):
+            QTest.keyClicks(x, '342400,10')
+            y.setFocus()
+            QTest.qWait(40)
+            self.assertEqual(stages, [])
+            QTest.keyClicks(y, '4709600,80')
+            QTest.qWait(40)
+            self.assertEqual(stages, [])
+            QTest.keyClick(y, Qt.Key_Return)
+            QTest.qWait(40)
+        self.assertEqual(stages, [('parameters', '342400.10', '4709600.80'), ('flow', '0.8')])
+
     def test_map_pick_calculates_parameters_regional_p0_and_flow_once(self):
         stages = self.native_automatic_calculation(complete_on_release=True)
         binding = self.attach()

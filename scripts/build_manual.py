@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.412'
+REVISION = '1.0.413'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -75,7 +75,7 @@ CHAPTERS = [
    ('Dos procesos hidrológicos', 'La <b>consulta de capas de caudales máximos</b> utiliza la cartografía oficial de caudales y sus periodos de retorno. El <b>Método Racional</b> determina el caudal de cálculo a partir de las variables del emplazamiento. Cada proyecto identifica el método y conserva sus resultados.'),
    ('Archivos', 'Los datos originales se conservan. Se generan aparte el MDT, las direcciones D8, la red y la divisoria. Consulta <b>Carpetas y organización de resultados</b> para localizar los proyectos y las exportaciones.'),
    ('Escoge el modo de trabajo', 'En el <b>modo normal</b> puedes marcar un cierre en la red o activar <b>Cuenca pequeña · MDT25</b> para delimitar la cuenca de un arroyo fuera de la red negra. Para introducir tus propios datos, pulsa <b>Modo Manual</b> bajo el logotipo GEA. Puedes calcular sin punto o consultar los datos de su entorno. Prueba el <b>Ejemplo con seis bloques de cinco minutos</b>.'),
-   ('Pestañas de análisis', 'El cierre libre abre <b>Morfología</b>, Lluvias Máximas, Umbral Po y Agroclimático. Para consultar caudales, pulsa <b>Método Racional</b> o <b>Consulta de máximos</b> cuando proceda.'),
+   ('Pestañas de análisis', 'En cierre libre, IC-5.2 normal y manual, y SNCZI, <b>Agroclimático</b> está justo a la derecha de <b>Lluvias Máximas (Pd-T)</b>. En cierre libre también puedes abrir <b>Escorrentía SCS</b>.'),
  ]),
  ('Primeros pasos en QGIS', [
    ('Coordenadas y encuadre', 'QGIS conserva el encuadre y el SRC al pulsar una tabla, un gráfico o un resultado. Los cierres se transforman al SRC de cálculo, normalmente <b>EPSG:25830</b>. Para mover el mapa, usa la mano, el zoom, <b>Vista inicial</b> o <b>Buscar localidad</b>.'),
@@ -140,11 +140,11 @@ CHAPTERS = [
  ]),
  ('Método Racional IC-5.2 en modo normal', [
    ('1. Elige el periodo y el tipo de cierre', 'Elige un periodo de <b>2 a 500 años</b> permitido en la región. Si abres el formulario sin cuenca enlazada y el cierre queda fuera de la red negra, marca <b>Cuenca pequeña · MDT25</b>.'),
-   ('2. Marca la sección de cierre', 'Pulsa <b>Seleccionar en mapa</b> y marca el cauce o escribe X e Y en metros (EPSG:25830) y pulsa <b>Calcular variables intermedias</b>. <b>Punto de cálculo</b> muestra dos decimales y conserva las coordenadas exactas. Verifica lluvia, torrencialidad y P₀.'),
+   ('2. Marca la sección de cierre', 'Pulsa <b>Seleccionar en mapa</b> y marca el cauce o escribe las coordenadas X e Y en metros (EPSG:25830). Al confirmarlas se calculan las variables y el caudal. <b>Punto de cálculo</b> muestra dos decimales y conserva las coordenadas exactas.'),
    ('Qué hace la opción de cuenca pequeña', 'Descarga el MDT25 del IGN, delimita por D8 y amplía la zona si la divisoria toca el borde. Admite áreas inferiores al mínimo de CAUMAX. Desmárcala para volver al modo habitual.'),
    ('3. Comprueba el área y el tiempo de concentración', 'Se exige <b>A &lt; 50 km²</b> y pendiente positiva. Si solo aporta una celda, revisa el cierre. Con <b>Tc ≤ 0,25 h</b> se requiere un cálculo por tramos y se detiene el cálculo automático.'),
    ('Ejemplo en Artana', 'Con X = 734615, Y = 4420838 y T = 25 años, la prueba con MDT25 dio 1.226 celdas, <b>0,76625 km²</b> y Tc de unos 43 minutos. Con las capas originales de CAUMAX, FRA = 1 y Q = 17,42 m³/s.'),
-   ('4. Revisa las variables y abre IC-5.2 Análisis Cuenca', 'Cada edición recalcula el caudal. Borra un valor en verde para recuperar el automático. Cambiar de punto descarta las ediciones. Para <b>HidroMET</b>, ve a la pág. 10.'),
+   ('4. Revisa las variables y abre IC-5.2 Análisis Cuenca', 'Al editar las variables, confirmar T o activar MCO se recalcula el caudal. Si escribes T, confirma con <b>Intro</b> o sal del campo. Borra un valor en verde para recuperar el automático. Cambiar de punto descarta las ediciones.'),
    ('Al cambiar el MDT o la capa de P₀', 'Se recalculan las variables y el caudal. Con mallas más finas que 500 m se aplican el área y <b>Tc(L)</b>. El uso de <b>Tc(L10-85)</b> requiere confirmación.'),
    ('Botones junto al logotipo de GEA', None),
    ('5. Guarda el trabajo', 'Pulsa <b>Guardar</b> para conservar la opción y los rásteres locales en <b>.hidrocuenca</b>. Genera el informe desde Análisis Cuenca. <b>Guardar Cierre</b> exporta a SHP.'),
@@ -220,12 +220,12 @@ CHAPTERS = [
    ('SNCZI', 'A y Tc proceden de Morfometría. Pd corresponde al T consultado en Caudales Máximos. Se aplica KA y se utiliza la torrencialidad media de la cuenca.'),
  ]),
  ('Escorrentía SCS y humedad antecedente', [
-   ('Elige el pluviograma de cálculo', 'En <b>Escorrentía SCS</b>, el modo <b>Sintético</b> usa la IDF y el P₀ básico. En <b>Definido por Usuario</b>, indica el número de intervalos y <b>Δt común</b>. Puedes editar la duración en cada fila. Pega en <b>P (mm)</b> la lluvia incremental y escribe 0 en los intervalos secos.'),
-   ('Qué umbral utilizar', 'En el modo definido por el usuario, elige la <b>Humedad antecedente</b> y compara el P₀ básico con el de cálculo. En IC-5.2, abre <b>Aguacero Bloques</b> y elige la humedad junto a <b>Patrón temporal</b>.'),
+   ('Elige el pluviograma de cálculo', 'En <b>Escorrentía SCS</b>, <b>Sintético</b> distribuye la lluvia de la IDF por bloques. En <b>Definido por Usuario</b>, ajusta los intervalos, el <b>Δt común</b> y la humedad en una fila. Pulsa el encabezado <b>P (mm)</b> y usa <b>Ctrl+V</b> para pegar desde el primer intervalo. Se omite el encabezado de origen si es texto. Escribe 0 en los intervalos secos.'),
+   ('Qué umbral utilizar', 'En ambos modos de <b>Escorrentía SCS</b>, elige la <b>Humedad antecedente</b> y compara el P₀ básico con el de cálculo. El gráfico y la tabla se actualizan con ese umbral. En IC-5.2, elige la humedad en <b>Aguacero Bloques</b>.'),
    ('Umbral SCS según la humedad', None),
    ('Cómo se calcula la escorrentía acumulada', 'Llama <b>H</b> al umbral de la tabla y <b>P</b> a la lluvia acumulada hasta el final de cada intervalo, en mm. Cuando P ≤ H, la escorrentía acumulada es cero. Si P supera el umbral, aplica la expresión<br/><b>E = (P − H)² / (P + 4 × H)</b>.'),
    ('Qué representa cada columna', '<b>ΣP</b> suma la lluvia hasta el intervalo actual. <b>ΣEi</b> recoge la escorrentía acumulada E. La diferencia entre dos acumulados consecutivos da la escorrentía <b>Ei</b> del bloque. Para Pi positiva, el coeficiente <b>Ci = Ei / Pi</b> expresa qué fracción de la lluvia del intervalo se convierte en escorrentía.'),
-   ('Leer el resumen', 'El inicio corresponde al comienzo del primer intervalo con escorrentía positiva. El coeficiente del aguacero es la escorrentía total dividida por la precipitación total. En el Método Racional, el cálculo de Q utiliza <b>P₀′ = P₀ × βm × FT</b>, salvo edición del usuario.'),
+   ('Leer el resumen', 'El inicio corresponde al comienzo del primer intervalo con escorrentía positiva. En <b>Definido por Usuario</b>, debajo del gráfico, <b>Interpretación IA</b> relaciona el P₀ aplicado y el porcentaje de lluvia que genera escorrentía. Usa una lectura local cuando el servicio no está disponible.'),
  ], [
    ('Normal Po-II', 'H = P₀ básico. Es la opción inicial.'),
    ('Suelo seco Po -I', 'H = 2,4191 × P₀ básico. Se necesita más lluvia para iniciar la escorrentía.'),
@@ -238,13 +238,13 @@ CHAPTERS = [
    ('4. Interpreta el inicio de la escorrentía', 'En suelo seco, la lluvia acumulada a los 20 minutos supera por muy poco el umbral. El primer incremento positivo se muestra como <b>0,00 mm</b> por redondeo. El programa conserva su valor completo y sitúa el inicio en el intervalo de 15 a 20 minutos.'),
  ]),
  ('Aguacero Bloques: gráficas y exportación', [
-   ('Pluviograma e hietograma', 'Cuando hay datos de escorrentía, el recuadro azul aparece bajo <b>Pluviograma Sintético</b> y ocupa todo el ancho del gráfico. En la fila siguiente encontrarás <b>Tipo de gráfico</b>, el desplegable y la casilla <b>Acumulada</b>.'),
-   ('Mostrar y ocultar las columnas rojas', 'Pulsa <b>Escorrentía (Ei)</b> en la leyenda. El <b>Pluviograma</b> muestra la lluvia y la escorrentía de cada intervalo en mm. En el <b>Hietograma</b> ambas se expresan en mm/h. Para obtener la intensidad de escorrentía se multiplica Ei por 60 y se divide entre los minutos del bloque. La tabla y las curvas acumuladas conservan los valores en mm.'),
+   ('Pluviograma e hietograma', 'El resumen sobre el gráfico muestra la precipitación, el umbral aplicado y la escorrentía. Usa <b>Tipo de gráfico</b> para elegir la unidad y activa <b>Acumulada</b> para consultar la evolución de los totales.'),
+   ('Mostrar y ocultar las columnas rojas', 'La serie <b>Escorrentía (Ei)</b> aparece activa al abrir el modo <b>Sintético</b> de <b>Escorrentía SCS</b>. Pulsa su entrada en la leyenda para ocultarla o mostrarla. El <b>Pluviograma</b> muestra los incrementos en mm. En el <b>Hietograma</b>, multiplica Ei por 60 y divide entre los minutos del bloque para obtener la intensidad en mm/h.'),
    ('Leer escorrentías pequeñas', 'Si las columnas rojas apenas se distinguen, pulsa la serie azul en la leyenda para ocultarla. Los ejes se ajustan a las series visibles. En los intervalos con Ei = 0 no aparece columna roja. El marcador amarillo indica el inicio de la escorrentía y los puntos negros representan Ci.'),
    ('Usar el eje derecho', 'Marca <b>Acumulada</b> para ver los acumulados. En <b>Escorrentía SCS</b>, pulsa <b>Coeficiente Ci</b> para ver el coeficiente en el eje derecho y <b>Umbral Po</b> para mostrar u ocultar el inicio de la escorrentía. La vista del coeficiente alterna con los acumulados.'),
-   ('Comprobar un intervalo', 'En <b>Escorrentía SCS</b>, el eje del tiempo muestra minutos enteros. Selecciona una fila de <b>Detalles del cálculo</b> para localizar el intervalo con sus decimales. Al pasar el ratón por las barras del hietograma puedes consultar la escorrentía y su intensidad.'),
+   ('Comprobar y copiar intervalos', 'En <b>Escorrentía SCS</b>, el eje muestra minutos enteros y las etiquetas de las barras llevan un decimal. En <b>Detalles del cálculo</b>, selecciona celdas con el ratón y pulsa <b>Ctrl+C</b>. Usa <b>Copiar tabla</b> en el menú contextual para copiarla entera. Ambas opciones incluyen los encabezados.'),
    ('Función IDF', 'Debajo de los bloques se representa la intensidad frente a la duración en escala logarítmica. Los marcadores indican <b>Tc</b> y <b>D</b>. Despliega <b>Valores de la curva IDF</b> para consultar las duraciones, intensidades y precipitaciones. Usa la rueda para ampliar, arrastra para desplazarte y haz doble clic para recuperar el encuadre.'),
-   ('Exportar XLS', 'Pulsa <b>Exportar XLS</b> junto a <b>Detalles del cálculo</b>. El libro contiene la hoja <b>IDF y Pluviograma</b> con las tablas, dos gráficos y las series visibles. En el libro interactivo, B6 selecciona el punto IDF y O6 el bloque. Usa 0 para quitar el resaltado. Los formatos adicionales dependen del conversor y de Excel. También puedes exportar las figuras en PNG, SVG o PDF.'),
+   ('Guardar y exportar el aguacero', 'En <b>Escorrentía SCS</b>, pulsa <b>Guardar pluviograma</b> para abrir el CSV en ModClark. En <b>Aguacero Bloques</b> de IC-5.2 y SNCZI, <b>Exportar XLS</b> guarda la hoja <b>IDF y Pluviograma</b> con las tablas y los gráficos. En el libro interactivo, B6 selecciona el punto IDF y O6 el bloque. Usa 0 para quitar el resaltado.'),
  ]),
  ('Resolución MDT y hojas nativas de 2 m', [
    ('Elegir la resolución', 'En <b>Resolución MDT</b> elige la malla de CAUMAX o cambia a <b>100, 25, 5 o 2 m</b>. SNCZI parte de 500 m. Comprueba el cierre y la nueva divisoria.'),
@@ -626,7 +626,7 @@ GUIDES = {
     ],
     'Tabla Q-T e interpolación': [
         ('Distinguir el caudal de cálculo y la consulta',
-         'Abre la pestaña contigua <b>Caudales Máximos (Qp-T)</b>. Busca las dos filas con fondo azul. Todas las entradas del método son las mismas que en el ejemplo de 3 km². Solo cambia la precipitación de cada serie.',
+         'Abre <b>Caudales Máximos (Qp-T)</b> y busca las dos filas con fondo azul. Todas las entradas del método son las mismas que en el ejemplo de 3 km². Solo cambia la precipitación de cada serie.',
          [('ic-09-caudales', 'En T = 10 años, las lluvias de 51 y 60 mm producen <b>13,03</b> y <b>17,07 m³/s</b>. En T = 100 años, las lluvias de 79 y 86,81 mm producen <b>26,19</b> y <b>30,10 m³/s</b>.')],
          'Para 100 años se adopta <b>30,10 m³/s</b>. La consulta sobre Qp-CEDEX sigue devolviendo 26,19 m³/s. Ocultar los rombos desde la leyenda solo cambia la representación.'),
     ],
@@ -923,7 +923,7 @@ ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('2. Compara las alternativas de cambio climático', 'h2'),
     para('Para un periodo de 10 a 500 años, compara los dos escenarios RCP y los tres horizontes Ccc. Comprueba la superficie con dato oficial y la parte estimada. Selecciona una fila y pulsa <b>Aplicar Ccc al Método Racional</b>, junto a <b>Restaurar Ccc</b>. Si cambias de periodo, elige de nuevo el escenario.'),
     para('3. Calcula y contrasta el resultado', 'h2'),
-    para('Pulsa <b>Método Racional</b> si la red negra habilita el botón o elige <b>Qp · Método Racional → Usar cuenca delineada</b> en la barra. Comprueba el porcentaje Ccc, la lluvia corregida y el caudal. Para obtener el resultado histórico, vuelve al análisis, pulsa <b>Restaurar Ccc = 0,00 %</b> y abre otra vez el método.'),
+    para('Pulsa <b>Método Racional</b> si la red negra habilita el botón o elige <b>Qp · Método Racional → Usar cuenca delineada</b> en la barra. Comprueba Ccc, la lluvia corregida y el caudal. El formulario vinculado se actualiza al recibir cambios válidos en Pd, P₀, I1/Id o Ccc. Para volver al dato histórico, pulsa <b>Restaurar Ccc = 0,00 %</b>.'),
     para('Ejemplo de Artana con MDT25', 'h2'),
     para('Con cierre en X = 734615 m e Y = 4420838 m (ETRS89 / UTM 30N), la divisoria tiene 0,76625 km². Para T = 25 años y P₀ = 8,10 mm, la lluvia de partida es 175,64 mm y el caudal es 17,42 m³/s.'),
     para('Al elegir RCP8.5 para 2071–2100, la tasa de la prueba es +13,16 %. La lluvia corregida alcanza 198,74 mm y el caudal asciende a 20,20 m³/s. Este escenario sirve para practicar la comparación. Elige el que corresponda a tu estudio.'),

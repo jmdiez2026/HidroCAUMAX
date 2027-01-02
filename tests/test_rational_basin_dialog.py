@@ -934,7 +934,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                         assert_contained(section)
                 assert_contained(dialog.hypsometry_widget.canvas)
                 assert_contained(dialog.course_terrain_widget.plot)
-                dialog.analysis_tabs.setCurrentIndex(3)
+                dialog.analysis_tabs.setCurrentIndex(dialog.analysis_tab_ids.index(3))
                 QTest.qWait(20)
                 for section in (hydrology.p0_group, hydrology.p0_label,
                                 hydrology.p0_statistics_label, *crop_controls[:4]):
@@ -968,7 +968,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                                                  - second.geometry().center().y()), 1)
                     else:
                         self.assertLess(first.geometry().bottom(), second.y())
-                dialog.analysis_tabs.setCurrentIndex(5)
+                dialog.analysis_tabs.setCurrentIndex(dialog.analysis_tab_ids.index(5))
                 QTest.qWait(20)
                 footer_group = dialog.report_button.parentWidget()
                 assert_contained(footer_group)

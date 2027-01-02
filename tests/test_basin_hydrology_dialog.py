@@ -173,7 +173,7 @@ class BasinHydrologyDialogTests(unittest.TestCase):
                          pos=QPoint(round(pixel.x()), round(pixel.y())))
         self.assertEqual(profile.selected, 3)
 
-        dialog.analysis_tabs.setCurrentIndex(2)
+        dialog.analysis_tabs.setCurrentIndex(dialog.analysis_tab_ids.index(2))
         self.app.processEvents()
         quantiles = dialog.quantiles_widget
         self.assertTrue(quantiles.table.isVisible())
@@ -406,7 +406,7 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         selected_resolution = dialog._active_resolution_key
         with patch.object(dialog, '_start_official_crop') as crop, patch.object(
                 dialog, '_select_resolution') as resolution:
-            dialog.analysis_tabs.setCurrentIndex(3)
+            dialog.analysis_tabs.setCurrentIndex(dialog.analysis_tab_ids.index(3))
             dialog._po_auto_preview.sync()
             crop.assert_not_called()
             resolution.assert_not_called()

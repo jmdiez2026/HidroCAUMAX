@@ -14,7 +14,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import numpy as np
 from osgeo import osr
 from qgis.PyQt import sip, uic
-from qgis.PyQt.QtCore import QSettings, Qt
+from qgis.PyQt.QtCore import QObject, QSettings, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QIcon, QIntValidator
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QApplication, QMainWindow, QSizePolicy
@@ -267,6 +267,82 @@ class SmallRationalIntegrationTest(unittest.TestCase):
         self.binding.basin_button.click()
         self.assertTrue(source.isVisible())
         self.assertEqual(self.queries,[])
+
+    def test_free_origin_recalculates_when_the_active_basin_inputs_change(self):
+        from qgis.PyQt.QtWidgets import QDialog, QSpinBox
+        from caumax_consulta.basin_hydrology import basin_fingerprint
+
+        class Hydrology(QObject):
+            changed = pyqtSignal()
+
+        class Source(QDialog):
+            torrentiality_changed = pyqtSignal()
+            free_climate_changed = pyqtSignal()
+
+        source = Source(self.window)
+        source.analysis = self.terrain.analysis
+        source._disposed = source._delineation_cleared = False
+        source._resolution_pending = source._surface_pending = False
+        source._surface_valid = True
+        source._saved_hidromet = None
+        source.basin_hydrology_widget = Hydrology(source)
+        source.basin_hydrology_widget.period_spin = QSpinBox(source)
+        source.basin_hydrology_widget.period_spin.setRange(2, 500)
+        source.set_free_flow = Mock()
+        fingerprint = basin_fingerprint(source.analysis)
+        po, i1id = 16.25, 9.5
+        rain = {period: 40. + 10 * i for i, period in enumerate(PERIODS)}
+        selection = None
+        source.rational_p0_input = lambda: (fingerprint, 'miteco500', po)
+        source.rational_torrentiality_input = lambda: (fingerprint, 'I1/Id', i1id)
+        source.rational_precipitation_input = lambda period: (fingerprint, 'CEDEX', rain.get(period))
+        source.rational_precipitation_series = lambda **_: (fingerprint, 'CEDEX', rain)
+        source._free_climate = SimpleNamespace(selection=lambda: selection)
+
+        terrain = SmallTerrain.from_result(*self.point, self.terrain)
+        self.assertTrue(self.binding.small.use_delineation(terrain, period=25, po=po, source=source),
+                        self.binding.error.text())
+        initial = self.binding.flow_result['flow']
+        self.assertAlmostEqual(float(self.dialog.txtP0.text()), 16.25)
+        self.assertAlmostEqual(float(self.dialog.txtI1Id.text()), 9.5)
+        source.set_free_flow.reset_mock()
+        po, i1id = 7.5, 11.25
+        rain[25] = 90.
+        source.basin_hydrology_widget.changed.emit()
+        source.torrentiality_changed.emit()
+        self._wait_until(lambda: self.binding.flow_result is not None
+                         and self.binding.flow_result['flow'] > initial)
+        self.assertEqual(source.set_free_flow.call_count, 1)
+        self.assertEqual(float(self.dialog.txtP0.text()), 7.5)
+        self.assertEqual(float(self.dialog.txtI1Id.text()), 11.25)
+        self.assertEqual(float(self.dialog.txtRainfall.text()), 90.)
+
+        previous = self.binding.flow_result['flow']
+        selection = dict(period=25., factor=1.1, fingerprint=fingerprint,
+                         rcp='RCP4.5', horizon='2041-2070', valid_fraction=1.,
+                         sources=[self.fine[0]] * 2)
+        source.free_climate_changed.emit()
+        self._wait_until(lambda: self.binding.flow_result is not None
+                         and self.binding.flow_result['flow'] > previous)
+        self.assertEqual(self.binding.flow_result['climate_change']['factor'], 1.1)
+
+        po = None
+        source.basin_hydrology_widget.changed.emit()
+        self._wait_until(lambda: self.binding.p0_blocked is not None)
+        self.assertIsNone(self.binding.flow_result)
+        self.assertFalse(self.dialog.txtResultFlow.text())
+        self.assertFalse(self.dialog.btnCalculate.isEnabled())
+        po = 8.25
+        source.basin_hydrology_widget.changed.emit()
+        self._wait_until(lambda: self.binding.flow_result is not None and self.binding.p0_blocked is None)
+        self.assertEqual(float(self.dialog.txtP0.text()), 8.25)
+
+        self.dialog.comboReturnPeriod.setCurrentText('100')
+        self._wait_until(lambda: self.binding.flow_result is not None
+                         and self.binding.flow_result['period'] == 100)
+        self.assertEqual(float(self.dialog.txtP0.text()), 8.25)
+        self.assertEqual(float(self.dialog.txtI1Id.text()), 11.25)
+        self.assertEqual(float(self.dialog.txtRainfall.text()), rain[100])
 
     def test_entered_point_keeps_regional_limit(self):
         self.zone = 72

@@ -11,6 +11,7 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtWidgets import QDialog, QFileDialog, QMessageBox
 from qgis.core import QgsApplication, QgsPointXY
 
+from caumax_consulta.portable_project import unpack_project
 from caumax_consulta.rational_manual_dialog import ManualRationalPanel
 from caumax_consulta.rational_manual_session import FORMAT, manual_document
 from caumax_consulta.session_store import load_session
@@ -55,6 +56,8 @@ class ManualSessionTests(unittest.TestCase):
             p.fields[key].setText(text)
         result = p.result
         self.assertIsNotNone(result.flow)
+        p.open_storm()
+        p._storm.analysis_tabs.setCurrentIndex(p._storm.AGRO)
         self.dialog.return_value = (str(self.path.with_suffix('')), '')
         self.assertEqual(p.save_application(), self.path)
         self.warning.assert_not_called()
@@ -64,8 +67,12 @@ class ManualSessionTests(unittest.TestCase):
         self.assertNotIn('analysis', document)
         with self.assertRaises(ValueError):
             load_session(self.path)
+        project = unpack_project(self.path)
+        self.assertEqual(project.panels['manual']['tab'], 4)
         p.fields['area'].setText('6')
         p.restore_application(document)
+        project.restore_view(p)
+        self.assertEqual(p._storm.analysis_tabs.currentIndex(), p._storm.AGRO)
         self.assertEqual(p.result, result)
         self.assertEqual(p.fields['fra'].text(), '0,9728')
         self.assertEqual(p.period_combo.currentText(), '73,25')

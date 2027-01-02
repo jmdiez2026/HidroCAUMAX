@@ -23,11 +23,13 @@ class ManualStormDialog(QDialog):
     """Retain the live pages and user settings for the lifetime of the manual form."""
 
     active_rainfall_edited = pyqtSignal(object)
-    RAIN, DISCHARGE, THRESHOLD, STORM, AGRO = range(5)
-    TAB_TITLES = ('Lluvias Máximas (Pd-T)', 'Caudales Máximos (Qp-T)', 'Umbral Po',
-                  'Aguacero Bloques', 'Agroclimático')
-    SHORT_TITLES = ('Lluvias', 'Caudales', 'Umbral Po', 'Aguacero Bloques', 'Agroclimático')
-    MINI_TITLES = ('Pd-T', 'Qp-T', 'Po', 'Bloques', 'Agroclima')
+    RAIN, AGRO, DISCHARGE, THRESHOLD, STORM = range(5)
+    # Older portable projects used the original tab positions as section IDs.
+    analysis_tab_ids = (0, 4, 1, 2, 3)
+    TAB_TITLES = ('Lluvias Máximas (Pd-T)', 'Agroclimático', 'Caudales Máximos (Qp-T)',
+                  'Umbral Po', 'Aguacero Bloques')
+    SHORT_TITLES = ('Lluvias', 'Agroclimático', 'Caudales', 'Umbral Po', 'Aguacero Bloques')
+    MINI_TITLES = ('Pd-T', 'Agroclima', 'Qp-T', 'Po', 'Bloques')
 
     def __init__(self, parent=None, *, iface=None, series=None):
         super().__init__(parent)

@@ -1,5 +1,9 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.413** automatiza el cálculo del **Método racional** al confirmar un periodo o las coordenadas y al cambiar los datos de la cuenca vinculada. El pluviograma sintético de **Escorrentía SCS** muestra el Po básico y el aplicado, permite elegir la humedad antecedente y abre con la serie de escorrentía visible. El panel gana anchura y la tabla de detalles se copia con encabezados.
+  En **Definido por Usuario**, los controles se alinean en una fila, la tabla ocupa el ancho del gráfico y debajo se interpreta el episodio. El encabezado **P (mm)** permite pegar una columna omitiendo su rótulo de origen si es texto. Las etiquetas de las barras muestran un decimal en ambos modos.
+  **Agroclimático** queda a la derecha de **Lluvias Máximas (Pd-T)** en los análisis de cuenca.
+
 - La revisión **1.0.412** presenta **Pd vs. T** en **Lluvias Máximas** del análisis de cierre libre. La leyenda permite mostrar y ocultar las series desde una columna a la derecha. El resultado de Pd(T) muestra la media de cada fuente disponible. **Abrir HidroMET** comparte el fondo de la columna **Pd-Externo**.
 
 - La revisión **1.0.411** sitúa **Abrir** junto a **HidroCAUMAX v.1.0** y **Satélite** junto a **Delineado Cuenca**. Cambian los rótulos del acceso al delineado y de la consulta **Qci-n · SNCZI**. El manual incorpora la barra actualizada.

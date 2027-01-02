@@ -1304,7 +1304,11 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
                 box = next(box for box, series in plot.legend_items() if series == key)
                 point = box.center().toPoint()
                 QTest.mouseMove(plot, point)
-                QTest.qWait(10)
+                # X11 delivers the first enter and move after the cursor warp.
+                for _ in range(50):
+                    if plot.hovered_legend == key:
+                        break
+                    QTest.qWait(20)
                 self.assertEqual(plot.hovered_legend, key)
                 self.assertEqual(plot.cursor().shape(), Qt.PointingHandCursor)
                 self.assertEqual(plot.toolTip(), f'Ocultar {name}')

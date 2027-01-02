@@ -34,7 +34,7 @@ class AgroclimateDialogTests(TestCase):
         self.widget = self.controller.widget
         self.folder = self.ui.fixture.folder
         self.ui._show(self.dialog)
-        self.ui._select_tab(self.dialog, 5)
+        self.ui._select_tab(self.dialog, self.dialog.analysis_tab_ids.index(5))
 
     def source(self, key, *_args, **_kwargs):
         classes = (AgroClass(1, 'Primera clase'), AgroClass(2, 'Segunda clase')) if key == 'papadakis' else ()
@@ -170,7 +170,7 @@ class AgroclimateDialogTests(TestCase):
             with self.subTest(source=dialog.query.source_kind):
                 self.dialog = dialog
                 self.ui._show(dialog)
-                self.ui._select_tab(dialog, 5)
+                self.ui._select_tab(dialog, dialog.analysis_tab_ids.index(5))
                 self.controller = controller = dialog._agroclimate_controller
                 self.prepare()
                 widget = controller.widget

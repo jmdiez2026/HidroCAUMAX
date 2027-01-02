@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from qgis.PyQt.QtCore import QSignalBlocker, Qt, pyqtSignal
+from qgis.PyQt.QtCore import QEvent, QSignalBlocker, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QIcon
 from qgis.PyQt.QtWidgets import QBoxLayout, QComboBox, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
@@ -48,17 +48,30 @@ class SCSCalculationWidget(QWidget):
         self.save_button.clicked.connect(self._save)
         self.synthetic.result_changed.connect(self._refresh_save)
         self.manual.changed.connect(self._manual_changed)
+        self.mode_combo.installEventFilter(self)
+        self._fit_actions()
         self._set_page()
+
+    def eventFilter(self, watched, event):
+        if watched is self.mode_combo and event.type() in (QEvent.FontChange, QEvent.StyleChange, QEvent.Polish):
+            QTimer.singleShot(0, self._fit_actions)
+        return super().eventFilter(watched, event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._fit_actions()
+
+    def _fit_actions(self):
+        self.save_button.setFixedHeight(self.mode_combo.sizeHint().height())
         needed = (self.mode_combo.sizeHint().width() + self.save_button.sizeHint().width()
                   + self._actions.spacing())
-        self._actions.setDirection(QBoxLayout.LeftToRight if event.size().width() >= needed
+        self._actions.setDirection(QBoxLayout.LeftToRight if self.width() >= needed
                                    else QBoxLayout.TopToBottom)
 
     def _set_page(self):
         manual = self.mode_combo.currentData() == 'manual'
+        if not manual:
+            self.synthetic.show_runoff_on_entry()
         self.synthetic.setVisible(not manual)
         self.manual.setVisible(manual)
         self._refresh_save()

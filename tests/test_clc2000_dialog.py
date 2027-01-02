@@ -153,7 +153,7 @@ class CLCDialogTests(TestCase):
                 controller = dialog._clc2000_controller
                 controller._cancel()
                 self.ui._show(dialog)
-                self.ui._select_tab(dialog, 3)
+                self.ui._select_tab(dialog, dialog.analysis_tab_ids.index(3))
                 task = _ClipTask(controller.analysis, None, controller._finished)
                 task.error = 'Los servicios CLC2000 no responden.'
                 controller._task = task
@@ -350,8 +350,9 @@ class CLCDialogTests(TestCase):
                 widget = dialog.basin_hydrology_widget.clc2000_widget
                 self.ui._select_tab(dialog, 1)
                 self.assertFalse(widget.isVisible())
-                self.ui._select_tab(dialog, 3)
-                self.assertEqual(dialog.analysis_tabs.tabText(3), 'Umbral Po')
+                threshold_tab = dialog.analysis_tab_ids.index(3)
+                self.ui._select_tab(dialog, threshold_tab)
+                self.assertEqual(dialog.analysis_tabs.tabText(threshold_tab), 'Umbral Po')
                 self.assertTrue(widget.isVisible())
                 basin_shape = replace(dialog.analysis.basin, area_m2=30000,
                                       geometry_wkb=self.wkb((500000, 4699800, 500150, 4700000)))
@@ -461,7 +462,7 @@ class CLCDialogTests(TestCase):
             for dialog in self.ui.dialogs:
                 with self.subTest(method=dialog.query.source_kind):
                     self.ui._show(dialog)
-                    self.ui._select_tab(dialog, 3)
+                    self.ui._select_tab(dialog, dialog.analysis_tab_ids.index(3))
                     canvas.setExtent(extent)
                     basin = replace(dialog.analysis.basin, area_m2=30000,
                                     geometry_wkb=self.wkb((500000, 4699800, 500150, 4700000)))
@@ -530,7 +531,7 @@ class CLCDialogTests(TestCase):
                     previous = self.selected_code(igme.widget.table)
                     click(lower_left)
                     self.assertEqual(self.selected_code(igme.widget.table), previous)
-                    self.ui._select_tab(dialog, 3)
+                    self.ui._select_tab(dialog, dialog.analysis_tab_ids.index(3))
                     click(upper_right)
                     self.assertIsNotNone(igme._map_link.selection._highlight)
 

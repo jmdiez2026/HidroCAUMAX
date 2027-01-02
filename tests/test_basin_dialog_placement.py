@@ -343,7 +343,7 @@ class BasinDialogPlacementTests(unittest.TestCase):
                 chosen = dialog.geometry()
                 source.setGeometry(100, 40, 560, 420)
                 self.host.setGeometry(25, 35, 720, 510)
-                dialog.analysis_tabs.setCurrentIndex(4)
+                dialog.analysis_tabs.setCurrentIndex(dialog.analysis_tab_ids.index(4))
                 dialog._resolution_status('Actualización de la cuenca.')
                 dialog.hide()
                 dialog.show()

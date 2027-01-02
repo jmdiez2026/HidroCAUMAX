@@ -305,7 +305,8 @@ class CropEditDialogTests(unittest.TestCase):
         for kind, mean in (('po', 10), ('po500', 20), ('pd', 40)):
             with self.subTest(kind=kind):
                 if snczi:
-                    self.dialog.analysis_tabs.setCurrentIndex(3 if kind in ('po', 'po500') else 1)
+                    section = 3 if kind in ('po', 'po500') else 1
+                    self.dialog.analysis_tabs.setCurrentIndex(self.dialog.analysis_tab_ids.index(section))
                     self.case.fixture.app.processEvents()
                 check = self.control(kind, 'buffer_check')
                 self.assertFalse(check.isChecked())

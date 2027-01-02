@@ -1,8 +1,10 @@
 """Manual SCS entry and the irregular event shared with ModClark."""
 
 import unittest
+from unittest.mock import patch
 
-from qgis.PyQt.QtCore import QItemSelectionModel, Qt
+from qgis.PyQt.QtCore import QItemSelectionModel, QPoint, Qt
+from qgis.PyQt.QtGui import QFont
 from qgis.PyQt.QtTest import QSignalSpy, QTest
 from qgis.PyQt.QtWidgets import QApplication
 from qgis.core import QgsApplication
@@ -18,11 +20,68 @@ class UserRainfallWidgetTests(unittest.TestCase):
         cls.app.initQgis()
 
     def setUp(self):
+        self.enterContext(patch('caumax_consulta.storm_runoff_interpretation.StormRunoffRequest.start'))
         self.widget = UserRainfallWidget()
         self.widget.resize(420, 710)
         self.widget.show()
         self.app.processEvents()
         self.addCleanup(self.widget.close)
+
+    def test_manual_controls_share_a_row_table_fills_plot_and_interpretation_is_adjacent(self):
+        w = self.widget
+        font = QFont(w.font())
+        font.setPointSize(12)
+        w.setFont(font)
+        w.restore(dict(durations_minutes=[5., 10.], depths_mm=[2., 8.], antecedent_moisture='normal'))
+        w.set_runoff_context({'threshold_mm': 3.})
+        for width in (410, 458, 620, 410):
+            with self.subTest(width=width):
+                w.resize(width, 710)
+                QTest.qWait(70)
+                editors = w.interval_count, w.common_duration, w.moisture_combo
+                self.assertEqual(len({control.mapTo(w, QPoint()).y() for control in editors}), 1)
+                for label in w._interval_controls[::2]:
+                    self.assertGreaterEqual(label.width(), label.fontMetrics().horizontalAdvance(label.text()))
+                self.assertEqual(w._interval_scroll.horizontalScrollBar().maximum(), 0)
+                self.assertEqual(w.table.width(), w.plot.width())
+                self.assertAlmostEqual(w.table.horizontalHeader().length(), w.table.viewport().width(), delta=2)
+                self.assertEqual(w.interpretation.y() - w.plot.geometry().bottom() - 1, w.layout().spacing())
+        self.assertEqual(w.interpretation.title(), 'Interpretación IA')
+        reading = w.interpretation.answer.text()
+        for expected in ('Normal Po-II', '3,00 mm', '10,00 mm de lluvia', '2,23 mm', '5,00 min'):
+            self.assertIn(expected, reading)
+
+    def test_rainfall_header_pastes_from_first_row_and_only_skips_a_text_header(self):
+        w = self.widget
+        w.interval_count.setValue(3)
+        header = w.table.horizontalHeader()
+        clipboard = QApplication.clipboard()
+        self.addCleanup(clipboard.setText, clipboard.text())
+
+        def paste_from_header(text):
+            w.table.setCurrentIndex(w.model.index(2, 3))
+            point = QPoint(header.sectionViewportPosition(3) + header.sectionSize(3) // 2,
+                           header.height() // 2)
+            QTest.mouseClick(header.viewport(), Qt.LeftButton, pos=point)
+            self.assertEqual((w.table.currentIndex().row(), w.table.currentIndex().column()), (0, 3))
+            clipboard.setText(text)
+            QTest.keyClick(w.table, Qt.Key_V, Qt.ControlModifier)
+
+        paste_from_header('0\n0,25\n1,6')
+        self.assertEqual(w.snapshot()['depths_mm'], [0., .25, 1.6])
+        paste_from_header('Lluvia medida en mm\n2,2\n0\n4,1')
+        self.assertEqual(w.snapshot()['depths_mm'], [2.2, 0., 4.1])
+        paste_from_header('Estimación\n3,2\n\n0')
+        self.assertEqual(w.snapshot()['depths_mm'], [3.2, None, 0.])
+        self.assertIsNone(w.rainfall())
+
+        before = w.snapshot()
+        for bad in ('-1\n2\n0', 'NaN\n2\n0', 'Inf\n2\n0', '1e999\n2\n0',
+                    'Medición\n2,4\nsin dato\n0'):
+            with self.subTest(data=bad):
+                paste_from_header(bad)
+                self.assertEqual(w.snapshot(), before)
+                self.assertIn('no negativa', w.status_label.text())
 
     def test_irregular_intervals_produce_exact_rain_intensity_and_SCS(self):
         w = self.widget

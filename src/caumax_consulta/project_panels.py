@@ -280,7 +280,7 @@ def _manual(panel):
     storm = panel._storm
     if storm is None:
         return data
-    data['tab'] = storm.analysis_tabs.currentIndex()
+    data['tab'] = storm.analysis_tab_ids[storm.analysis_tabs.currentIndex()]
     hydro = storm.hydrology
     if hydro and hydro.analysis is not None:
         data['hydrology'] = dict(panels=_capture(hydro), po=deepcopy(hydro._po_records),
@@ -328,7 +328,7 @@ def _restore_manual(panel, data):
     if 'agroclimate' in data:
         storm._enter_page(storm.AGRO)
         _restore_agro(storm.agro.controller, data['agroclimate'])
-    storm.analysis_tabs.setCurrentIndex(data['tab'])
+    storm.analysis_tabs.setCurrentIndex(storm.analysis_tab_ids.index(data['tab']))
 
 
 def remember_panels(dialog):
