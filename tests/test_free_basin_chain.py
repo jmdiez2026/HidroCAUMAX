@@ -431,14 +431,14 @@ class FreeBasinChain(unittest.TestCase):
             self.app.processEvents()
             for control in (advanced.map, advanced.view, advanced.background, advanced.rotate,
                             advanced.mode, advanced.threshold_filter, advanced.show_contours,
-                            advanced.show_buffer, advanced.qgis, advanced.pick, advanced.save_image):
+                            advanced.contour_labels, advanced.show_buffer, advanced.qgis, advanced.save_image):
                 self.assertTrue(control.isVisible())
             hipsometry = advanced.mode.currentText() == 'Hipsometría'
             self.assertEqual(advanced.relative.isVisible(), hipsometry)
             self.assertEqual(advanced.interval.isVisible(), not hipsometry)
             for panel in (advanced.results_pane, advanced.results_toggle, advanced.table,
                           advanced.statistics_box, advanced.chart, advanced.interpretation.panel,
-                          advanced.plot_metric, advanced.status):
+                          advanced.plot_metric, advanced.status, advanced.pick):
                 self.assertFalse(panel.isVisible())
             self.assertEqual(advanced.map.width(), advanced.split.width())
             self.assertGreater(advanced.map.height(), .85 * advanced.split.height())
@@ -494,9 +494,12 @@ class FreeBasinChain(unittest.TestCase):
         layer = self.project.mapLayer(link.layer_id)
         self.addCleanup(lambda: self.project.removeMapLayer(link.layer_id))
         self.assertTrue(link.visible)
+        self.assertTrue(advanced.show_contours.isChecked())
+        self.assertIsNotNone(advanced.contours)
+        interval = format(advanced.contours.interval, 'g').replace('.', ',')
         for mode in ('Altitud', 'Hipsometría'):
             advanced.mode.setCurrentText(mode)
-            name = 'Morfología · ' + mode
+            name = f'Morfología · {mode} · Curvas cada {interval} m'
             for _ in range(150):
                 if layer.name() == name:
                     break
@@ -524,11 +527,97 @@ class FreeBasinChain(unittest.TestCase):
         self.assertTrue(link.visible)
         self.assertIs(advanced.link, link)
 
+    def test_switching_raster_stays_at_the_profile_edge_during_and_after_loading(self):
+        from threading import Event
+
+        from qgis.PyQt.QtCore import QPoint, QRect, Qt
+        from qgis.PyQt.QtWidgets import QAbstractSlider
+
+        from caumax_consulta import terrain_raster_panel
+
+        plugin, window, held = self._free_analysis_plugin()
+        self.addCleanup(lambda: self.project.removeMapLayers(list(set(self.project.mapLayers()) - held)))
+        self.addCleanup(window.close)
+        self.addCleanup(plugin._close_dialogs)
+        window.show()
+        dialog = plugin._free_basin_ready(free_basin_products.build_layers(self.source, self.directory))
+        self._wait(dialog)
+        dialog.resize(540, 710)
+        self.app.processEvents()
+        panel = dialog.terrain_raster_panel
+        viewport = dialog.body_scroll.viewport()
+        scrollbar = dialog.body_scroll.verticalScrollBar()
+        profile = dialog.course_terrain_widget
+        frame = QRect(dialog.frameGeometry())
+
+        def wait_for(predicate):
+            for _ in range(250):
+                QTest.qWait(20)
+                if predicate():
+                    return
+            self.fail(f'Tiempo agotado: {panel.status.text()} {panel.distribution_status.text()}')
+
+        def ready(key):
+            return (panel._distribution is not None and panel._distribution.data.key == key
+                    and panel.distribution_widget.isVisible())
+
+        def panel_y():
+            return panel.mapTo(viewport, QPoint()).y()
+
+        def assert_position(expected):
+            self.assertEqual(panel_y(), expected)
+            self.assertEqual(dialog.frameGeometry(), frame)
+            profile_bottom = profile.mapTo(viewport, QPoint(0, profile.height() - 1)).y()
+            self.assertTrue(0 <= profile_bottom < viewport.height())
+
+        self.enterContext(patch.object(terrain_raster_panel, 'results_directory', return_value=self.directory))
+        panel.checkboxes['slope'].click()
+        wait_for(lambda: ready('slope'))
+        panel.distribution_widget.table_button.click()
+        self.app.processEvents()
+        bottom = profile.mapTo(dialog.body_scroll.widget(), QPoint(0, profile.height() - 1)).y()
+        scrollbar.setValue(bottom - 65)
+        self.app.processEvents()
+        read_distribution = terrain_raster_panel._read_distribution
+
+        for key in ('tri', 'slope'):
+            with self.subTest(key=key):
+                started, release = Event(), Event()
+                self.addCleanup(release.set)
+
+                def delayed(task, *args, **kwargs):
+                    started.set()
+                    release.wait(5.)
+                    return read_distribution(task, *args, **kwargs)
+
+                offset = panel_y()
+                assert_position(offset)
+                with patch.object(terrain_raster_panel, '_read_distribution', delayed):
+                    if key == 'tri':
+                        QTest.mouseClick(panel.checkboxes[key], Qt.LeftButton)
+                    else:
+                        panel.active_raster.setCurrentIndex(panel.active_raster.findData(key))
+                    wait_for(started.is_set)
+                    self.assertIsNotNone(panel._distribution_task)
+                    self.assertTrue(panel.distribution_widget.isHidden())
+                    assert_position(offset)
+                    if key == 'tri':
+                        target = min(scrollbar.maximum(), scrollbar.value() + scrollbar.singleStep())
+                        self.assertGreater(target, scrollbar.value())
+                        scrollbar.triggerAction(QAbstractSlider.SliderSingleStepAdd)
+                        self.assertEqual(scrollbar.value(), target)
+                        # Qt can still lay out the loading status before repainting.
+                        self.app.processEvents()
+                        offset = panel_y()
+                    release.set()
+                    wait_for(lambda: ready(key))
+                assert_position(offset)
+
     def test_terrain_distributions_and_raster_view_share_the_active_class(self):
         from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, Qt
         from qgis.PyQt.QtGui import QMouseEvent
         from qgis.PyQt.QtWidgets import QApplication
-        from qgis.core import QgsCoordinateTransform, QgsPalettedRasterRenderer
+        from qgis.core import QgsCoordinateTransform, QgsMapLayerStyle, QgsPalettedRasterRenderer
         from qgis.gui import QgsMapToolPan
 
         from caumax_consulta import terrain_raster_panel
@@ -616,9 +705,10 @@ class FreeBasinChain(unittest.TestCase):
             self.assertTrue(viewer.status.isHidden())
             if row.code is not None:
                 self.assertIn(row.label.partition(' · ')[2], viewer.legend.text())
-            overlay = self.project.mapLayer(panel._raster_hover._overlay_id)
-            self.assertIsNotNone(overlay)
-            self.assertEqual(renderer_colors(overlay.renderer()), [colors[index]])
+            source = state['layer']
+            filtered = source.clone()
+            QgsMapLayerStyle(canvas.layerStyleOverrides()[source.id()]).writeToLayer(filtered)
+            self.assertEqual(renderer_colors(filtered.renderer()), [colors[index]])
 
         def verify_raster_layout():
             self.app.processEvents()
@@ -663,15 +753,15 @@ class FreeBasinChain(unittest.TestCase):
 
         for key in panel.checkboxes:
             with self.subTest(product=key):
-                previous_overlay = panel._raster_hover._overlay_id
+                previous_source = panel.active_raster_node().layerId()
+                choice_changed = key != panel._active_key
                 panel.active_raster.setCurrentIndex(panel.active_raster.findData(key))
                 wait_for(lambda: panel._distribution is not None and panel._distribution.data.key == key)
                 self.assertEqual(viewer.current_terrain_raster()['key'], key)
                 self.assertIsNone(panel._pinned_index)
                 self.assertIsNone(widget.active_index)
-                self.assertIsNone(panel._raster_hover._overlay_id)
-                if previous_overlay:
-                    self.assertIsNone(self.project.mapLayer(previous_overlay))
+                if choice_changed:
+                    self.assertNotIn(previous_source, canvas.layerStyleOverrides())
                 self.assertEqual({name: panel._node(name).itemVisibilityChecked()
                                   for name in panel.checkboxes}, checked)
                 self.assertTrue(all(check.isChecked() for check in panel.checkboxes.values()))
@@ -709,6 +799,8 @@ class FreeBasinChain(unittest.TestCase):
 
                 table_index = next((index for index in occupied if index != chart_index), chart_index)
                 cell = widget.table.item(table_index, 0)
+                if table_index == chart_index:
+                    panel._clear_distribution_selection()
                 dialog.body_scroll.ensureWidgetVisible(widget.table)
                 widget.table.scrollToItem(cell)
                 self.app.processEvents()

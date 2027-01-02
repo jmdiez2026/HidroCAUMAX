@@ -71,6 +71,37 @@ class MorphologyPerspectiveTests(unittest.TestCase):
                 self.assertIsNone(mesh.locate(float(x)+.5, float(y)+.5))
         self.assertGreater(sizes[1], 2*sizes[0])
 
+    def test_concave_terrain_has_brown_cut_walls_with_empty_gaps(self):
+        bounds = (0., 0., 640., 640.)
+        heights = np.full((64, 64), np.nan, np.float32)
+        heights[6:23, 6:58] = 30.
+        heights[38:58, 6:58] = 0.
+        heights[6:58, 6:20] = np.linspace(30., 0., 52)[:, None]
+        surface = np.broadcast_to(np.array([20, 55, 98, 255], np.uint8), heights.shape + (4,))
+        terrain = Terrain(bounds, heights, surface)
+
+        for angle in (0, 25, 175):
+            with self.subTest(angle=angle):
+                continuous = Perspective(terrain, bounds, angle, resolution=440, tilt=40)
+                mesh = Perspective(terrain, bounds, angle, resolution=440, tilt=40, cut_walls=True)
+                left, top, width, height = mesh.clip
+                result = pixels(mesh.render(image(surface)))
+                ground = np.zeros((height, width), dtype=bool)
+                ground[mesh.dest[0]-top, mesh.dest[1]-left] = True
+                walls = ~ground & (result[:, :, 3] == 255)
+                self.assertGreater(np.count_nonzero(walls), 500)
+                brown = result[walls, :3]
+                self.assertTrue(np.all((brown[:, 0] > brown[:, 1]) & (brown[:, 1] > brown[:, 2])))
+                np.testing.assert_array_equal(result[ground], np.broadcast_to(surface[0, 0], result[ground].shape))
+
+                old_ground = np.zeros((440, 440), dtype=bool)
+                old_ground[continuous.dest] = True
+                gap = old_ground[top:top+height, left:left+width] & ~ground
+                self.assertGreater(np.count_nonzero(gap & walls), 100)
+                self.assertGreater(np.count_nonzero(gap & (result[:, :, 3] == 0)), 30)
+                y, x = np.argwhere(gap & walls)[0]
+                self.assertIsNone(mesh.locate(x, y))
+
     def test_passing_the_zenith_keeps_screen_orientation_and_ground_coordinates(self):
         poses = []
         for inclination in (89.99,90.01):

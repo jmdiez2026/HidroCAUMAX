@@ -2,13 +2,11 @@
 
 import math
 
-from qgis.PyQt.QtCore import QEvent, QLocale, QSignalBlocker, pyqtSignal
-from qgis.PyQt.QtWidgets import QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QWidget
+from qgis.PyQt.QtCore import QEvent, QLocale, QSignalBlocker, Qt, pyqtSignal
+from qgis.PyQt.QtWidgets import QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from .basin_distribution_widget import BasinDistributionWidget, interval_label
-from .chart_export import chart_image
-from .morphology_viewer import (CompactTableToggle, chart_control_font, chart_viewer_button,
-                                place_chart_button)
+from .morphology_viewer import CompactTableToggle, chart_control_font, chart_viewer_button
 from .native_decimal import format_decimal
 
 
@@ -43,16 +41,40 @@ class TerrainDistributionWidget(BasinDistributionWidget):
     amplitude_changed = pyqtSignal(float)
     amplitude_visibility_changed = pyqtSignal()
     interval_clicked = pyqtSignal(object)
+    area_alignment = Qt.AlignHCenter
     preview_table_click = False
+    whole_area_ticks = True
     table_button_type = CompactTableToggle
 
     def __init__(self, parent=None, *, controls_parent=None):
-        super().__init__(parent, chart_title='Distribución del ráster', axis_label='Valor', palette=_BLUES)
+        super().__init__(parent, chart_title='Distribución del ráster', axis_label='Valor',
+                         palette=_BLUES, show_export_button=False)
+        for column in (1, 2):
+            self.table.horizontalHeaderItem(column).setTextAlignment(Qt.AlignCenter)
         self.view_3d_button = chart_viewer_button(self.plot, 'Mostrar en el relieve 3D la variable activa del gráfico.')
+        plot_controls = QVBoxLayout(self.plot)
+        plot_controls.setContentsMargins(5, 3, 3, 0)
+        plot_controls.setAlignment(Qt.AlignTop)
+        plot_controls.addWidget(self.view_3d_button, alignment=Qt.AlignRight)
         self.plot.installEventFilter(self)
         self.view_3d_button.installEventFilter(self)
-        self.chart_menu.render = lambda: chart_image(self.plot, draw_children=False)
         self.table.row_chosen.connect(self.interval_clicked.emit)
+        self._range_controls = QWidget(self)
+        self._range_controls.setStyleSheet('font-size: 11px;')
+        range_row = QHBoxLayout(self._range_controls)
+        range_row.setContentsMargins(0, 0, 0, 0)
+        range_row.setSpacing(8)
+        self.full_range_check = QCheckBox('Rango completo', self._range_controls)
+        self.full_range_check.setToolTip('Mostrar todos los intervalos de pendiente.')
+        self.full_range_check.toggled.connect(self.set_full_range)
+        self.range_caption = QLabel(self._range_controls)
+        self.range_caption.setTextFormat(Qt.PlainText)
+        self.range_caption.setWordWrap(True)
+        range_row.addWidget(self.full_range_check)
+        range_row.addWidget(self.range_caption, 1)
+        self.layout().insertWidget(0, self._range_controls)
+        self.range_changed.connect(self._sync_range_controls)
+        self._sync_range_controls()
         self._manual_amplitude = 0.
         self._calculated_amplitude = 0.
         self._amplitude_ready = False
@@ -74,21 +96,27 @@ class TerrainDistributionWidget(BasinDistributionWidget):
         self.automatic_check.toggled.connect(self._toggle_automatic)
         self.amplitude_spin.valueChanged.connect(self._edit_amplitude)
         self._sync_amplitude()
-        self._place_viewer_button()
+        self._size_viewer_button()
 
     def eventFilter(self, watched, event):
         if watched is self.plot and event.type() in (QEvent.Resize, QEvent.FontChange, QEvent.StyleChange):
-            self._place_viewer_button()
+            self._size_viewer_button()
         elif watched is self.view_3d_button and event.type() == QEvent.Enter:
             self._hover_interval(None)
         return super().eventFilter(watched, event)
 
-    def _place_viewer_button(self):
+    def _size_viewer_button(self):
         button = self.view_3d_button
         button.setFont(chart_control_font(self.plot, self.plot.width() < 500))
-        box = self.plot.chart_rect()
-        place_chart_button(button, box)
-        self.viewer_clearance = max(0., button.geometry().bottom() + 8 - box.top())
+        size = button.sizeHint()
+        button.setFixedSize(size)
+        self.chart_title_right_inset = size.width() + 9
+
+    def _sync_range_controls(self):
+        self._range_controls.setVisible(self.has_focused_range)
+        with QSignalBlocker(self.full_range_check):
+            self.full_range_check.setChecked(self.full_range)
+        self.range_caption.setText(self.range_note())
 
     def _click_interval(self, index, _position):
         if index is not None:
@@ -111,7 +139,7 @@ class TerrainDistributionWidget(BasinDistributionWidget):
         self._replace_distribution(((lower, upper, self._row_label(lower, upper, label), area, percent)
                                     for lower, upper, label, area, percent in rows), colors=colors)
         self.set_amplitude_available(True)
-        self._place_viewer_button()
+        self._size_viewer_button()
 
     def _row_label(self, lower, upper, label):
         if label is not None:

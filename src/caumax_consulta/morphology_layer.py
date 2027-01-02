@@ -266,7 +266,8 @@ class MorphologyLayer:
         # Separate files keep layers already saved in a project usable on Windows.
         transparency = f'_{d.highlight_transparency.value()}' if selected>=0 or threshold else ''
         threshold_id = f'_T{d.plot_metric.currentIndex()}_{threshold.value:.3f}' if threshold else ''
-        path = self.folder/f'{mode}_{d.mode.currentIndex()}_{selected}_{interval}{transparency}{threshold_id}.tif'
+        labels = '_labels' if d.contours and d.contours.show_labels else ''
+        path = self.folder/f'{mode}_{d.mode.currentIndex()}_{selected}_{interval}{labels}{transparency}{threshold_id}.tif'
         if not path.exists():
             self.folder.mkdir(parents=True,exist_ok=True)
             temp = self.folder/(uuid4().hex+'.tif')

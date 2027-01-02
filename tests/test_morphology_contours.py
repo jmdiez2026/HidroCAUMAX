@@ -93,6 +93,30 @@ class MorphologyContourTests(unittest.TestCase):
             self.assertEqual(canvas.pixelColor(x, 5).alpha(), 0)
         self.assertGreater(canvas.pixelColor(340, 50).alpha(), canvas.pixelColor(220, 50).alpha())
 
+    def test_opt_in_labels_draw_over_the_basin_in_plan_and_perspective(self):
+        z = np.tile(np.arange(12) * 10 + 5, (8, 1))
+        paths = contours.build_contours(terrain(z), 10, show_labels=False)
+        rect = QRectF(30, 30, 360, 240)
+
+        def draw(visible, perspective):
+            paths.show_labels = visible
+            image = QImage(420, 300, QImage.Format_ARGB32)
+            image.fill(Qt.transparent)
+            painter = QPainter(image)
+            try:
+                contours.draw_contours(painter, rect, paths, basin_rect=rect, perspective=perspective)
+            finally:
+                painter.end()
+            return image
+
+        for perspective in (False, True):
+            with self.subTest(perspective=perspective):
+                plain = draw(False, perspective)
+                labelled = draw(True, perspective)
+                self.assertNotEqual(plain, labelled)
+                self.assertEqual(plain, draw(False, perspective))
+                self.assertEqual(plain.pixelColor(180, 90), labelled.pixelColor(180, 90))
+
     def test_invalid_empty_and_expensive_requests_are_explained_before_gdal(self):
         low = terrain(np.array([[5., 8.], [6., 9.]]))
         noisy = terrain(np.indices((100, 100)).sum(axis=0) % 2 * 100.)

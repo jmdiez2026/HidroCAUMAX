@@ -6,7 +6,8 @@ import math
 
 import numpy as np
 from qgis.PyQt.QtCore import QPointF, QRectF, Qt
-from qgis.PyQt.QtGui import (QColor, QFont, QImage, QPainter, QPdfWriter, QPen, QPolygonF, QTransform)
+from qgis.PyQt.QtGui import (QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath,
+                            QPdfWriter, QPen, QPolygonF, QTransform)
 
 from .basin_morphology import hypsometric_curve
 from .hypsometry import curve_plot_data
@@ -234,15 +235,105 @@ def map_key_rectangles(box):
             QRectF(box.right()-legend_width,y,legend_width,40))
 
 
+def _vertical_key_box(box, width, height):
+    top = box.bottom()-height-8.
+    right = box.right()-8.
+    if top < box.top()+52.:
+        right -= 44.  # Leave the compass clear on very short viewports.
+    return QRectF(right-width, top, width, height)
+
+
+def _map_key_text(painter, x, y, text):
+    """Outline only the letters so the terrain stays visible around them."""
+    path = QPainterPath()
+    path.addText(QPointF(x, y), painter.font(), text)
+    painter.strokePath(path, QPen(QColor('white'), 2., Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    painter.fillPath(path, QColor(_INK))
+
+
+def draw_vertical_ramp(painter, box, colors, minimum, maximum, *, title='', positions=None,
+                       interpolate=False):
+    """Place the low end at the bottom, with the numbers beside the ramp."""
+    painter.save()
+    painter.setRenderHint(QPainter.Antialiasing)
+    _font(painter, 11)
+    metrics = painter.fontMetrics()
+    line_height = metrics.height()
+    labels_width = max(metrics.horizontalAdvance(label) for label in (minimum, maximum))
+    width = max(labels_width + 19., metrics.horizontalAdvance(title) + 2.)
+    area = _vertical_key_box(box, width, min(160., box.height()-60.))
+    start = area.top() + (line_height if title else 0.)
+    bar = QRectF(area.left()+1., start+line_height/2., 11., area.bottom()-start-line_height)
+    if interpolate:
+        gradient = QLinearGradient(bar.bottomLeft(), bar.topLeft())
+        for position, color in zip(positions, colors, strict=True):
+            gradient.setColorAt(position, color)
+        painter.fillRect(bar, gradient)
+    else:
+        if positions is None:
+            positions = [index / len(colors) for index in range(len(colors)+1)]
+        for index, (lower, upper) in enumerate(zip(positions, positions[1:])):
+            y = bar.bottom()-upper*bar.height()
+            height = (upper-lower)*bar.height()
+            # A discrete class can contain only the exact maximum.
+            height = max(2., height) if index == len(colors)-1 else height+.2
+            painter.fillRect(QRectF(bar.left(), y, bar.width(), height), colors[index])
+    painter.setPen(QPen(QColor('#78909a'), .65))
+    painter.setBrush(Qt.NoBrush)
+    painter.drawRect(bar)
+    baseline_offset = (metrics.ascent()-metrics.descent())/2.
+    label_x = bar.right()+5.
+    if minimum:
+        _map_key_text(painter, label_x, bar.bottom()+baseline_offset, minimum)
+    _map_key_text(painter, label_x, bar.top()+baseline_offset, maximum)
+    if title:
+        _map_key_text(painter, area.left(), area.top()+metrics.ascent(), title)
+    painter.restore()
+    return area
+
+
+def draw_vertical_classes(painter, box, entries, *, title='', selected=None):
+    painter.save()
+    painter.setRenderHint(QPainter.Antialiasing)
+    labels = len(entries) + bool(title)
+    available = box.height()-60.
+    for size in (11, 10, 9, 8):
+        _font(painter, size)
+        metrics = painter.fontMetrics()
+        row_height = metrics.height()+1.
+        if row_height*labels <= available:
+            break
+    width = max([metrics.horizontalAdvance(title)+2.,
+                 *(metrics.horizontalAdvance(label)+17. for label, _ in entries)])
+    area = _vertical_key_box(box, width, row_height*labels)
+    y = area.top()
+    if title:
+        _map_key_text(painter, area.left(), y+metrics.ascent(), title)
+        y += row_height
+    for index, (label, color) in enumerate(entries):
+        swatch = QRectF(area.left()+1., y+(row_height-8.)/2., 9., 8.)
+        painter.fillRect(swatch, color)
+        if index == selected:
+            painter.setPen(QPen(QColor(_INK), 1.))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(swatch.adjusted(-.5, -.5, .5, .5))
+        _map_key_text(painter, swatch.right()+4., y+metrics.ascent(), label)
+        y += row_height
+    painter.restore()
+    return area
+
+
 def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle=0,*,draw_legend=None,
             class_key=None, free_basin=False):
     field = field or data.distributions[0]
+    compass, ruler, legend = map_key_rectangles(box)
     if backdrop:
-        compass, ruler, legend = map_key_rectangles(box)
         p.fillRect(compass,QColor(255,255,255,215))
         shade = QColor(255,255,255,225)
-        p.fillRect(ruler,shade)
-        p.fillRect(legend,shade)
+        if not free_basin or perspective is None:
+            p.fillRect(ruler,shade)
+        if not free_basin:
+            p.fillRect(legend,shade)
     p.setPen(QPen(QColor(_INK),2))
     center = QPointF(box.right()-28,box.top()+26)
     bearing = math.radians(angle)
@@ -257,38 +348,54 @@ def map_key(p,box,data,field,network,scale,perspective=None,backdrop=False,angle
     label = center+QPointF(15*math.sin(bearing),-15*math.cos(bearing))
     p.drawText(QRectF(label.x()-6,label.y()-7,12,14),Qt.AlignCenter,'N')
     x,y = box.left()+12,box.bottom()-18
-    if perspective is not None:
-        p.drawText(QRectF(x,y-15,box.width()*.5,22),Qt.AlignLeft,
-                   'MDT 3D · Z × '+fmt(perspective,2))
-    else:
+    if perspective is None:
         target = box.width()*.21/scale
         unit = 10**math.floor(math.log10(target))
         dist = max(x*unit for x in (1,2,5) if x*unit<=target)
         p.drawLine(QPointF(x,y),QPointF(x+dist*scale,y))
         p.drawText(QRectF(x,y-20,110,17),Qt.AlignLeft,fmt(dist)+' m')
+    elif not free_basin:
+        p.drawText(QRectF(x,y-15,box.width()*.5,22),Qt.AlignLeft,
+                   'MDT 3D · Z × '+fmt(perspective,2))
     if draw_legend is not None:
         _font(p, 11)
-        draw_legend(p, map_key_rectangles(box)[2])
+        drawn = draw_legend(p, box if free_basin else legend)
+        if free_basin:
+            legend = drawn
     elif network:
         _font(p,11,True)
-        p.drawText(QRectF(box.center().x(),y-12,box.width()*.5-10,23),
-                   Qt.AlignRight|Qt.AlignVCenter,'Pfafstetter · MITECO')
+        text = 'Pfafstetter · MITECO'
+        if free_basin:
+            legend = draw_vertical_classes(p, box, (), title=text)
+        else:
+            p.drawText(QRectF(box.center().x(),y-12,box.width()*.5-10,23),
+                       Qt.AlignRight|Qt.AlignVCenter,text)
     elif field.name==GEOMORPHONS:
-        p.drawText(QRectF(box.center().x(),y-12,box.width()*.5-10,23),
-                   Qt.AlignRight|Qt.AlignVCenter,GEOMORPHONS)
+        if free_basin:
+            entries = tuple((name, QColor(color)) for name, color in zip(LANDFORMS, LANDFORM_COLORS, strict=True))
+            legend = draw_vertical_classes(p, box, entries, title=GEOMORPHONS)
+        else:
+            p.drawText(QRectF(box.center().x(),y-12,box.width()*.5-10,23),
+                       Qt.AlignRight|Qt.AlignVCenter,GEOMORPHONS)
     else:
         if class_key is None:
             colors, minimum, maximum = _ramp(len(field.area), False), field.edges[0], field.edges[-1]
         else:
             colors, minimum, maximum = class_key
-        start = box.right()-box.width()*.42
-        step = box.width()*.38/len(colors)
-        for i,col in enumerate(colors):
-            p.fillRect(QRectF(start+i*step,y-10,step+.2,8),col)
-        _font(p,11)
         minimum_label = format_decimal(minimum, '.2f') if free_basin and field.name == 'Altitud' else fmt(minimum)
-        p.drawText(QRectF(start,y,84,17),Qt.AlignLeft,minimum_label)
-        p.drawText(QRectF(start,y,step*len(colors),17),Qt.AlignRight,fmt(maximum)+' '+field.unit)
+        maximum_label = f'{fmt(maximum)} {field.unit}'
+        if free_basin:
+            legend = draw_vertical_ramp(p, box, colors, minimum_label, maximum_label)
+        else:
+            start = box.right()-box.width()*.42
+            step = box.width()*.38/len(colors)
+            for i,col in enumerate(colors):
+                p.fillRect(QRectF(start+i*step,y-10,step+.2,8),col)
+            _font(p,11)
+            p.drawText(QRectF(start,y,84,17),Qt.AlignLeft,minimum_label)
+            p.drawText(QRectF(start,y,step*len(colors),17),Qt.AlignRight,maximum_label)
+    return tuple(rect for rect in (compass, ruler if not free_basin or perspective is None else None, legend)
+                 if rect is not None)
 
 
 

@@ -392,6 +392,7 @@ class BasinDialog(QDialog):
         self._tab_scroll_positions = {}
         self._active_analysis_tab = -1
         self._analysis_scroll_pending = False
+        self._raster_scroll_anchor = None
         self._analysis_scroll_restore = QTimer(self)
         self._analysis_scroll_restore.setSingleShot(True)
         self._analysis_scroll_restore.timeout.connect(self._restore_analysis_scroll)
@@ -593,6 +594,8 @@ class BasinDialog(QDialog):
         if free_basin:
             layout.addWidget(self.runoff_interpretation)
             layout.addWidget(self.terrain_raster_panel)
+            self.terrain_raster_panel.installEventFilter(self)
+            self.terrain_raster_panel.distribution_layout_changing.connect(self._preserve_raster_scroll)
             self.terrain_raster_panel.view_3d_button.clicked.connect(lambda: self._open_morphology(raster=True))
         from .flow_quantiles import FlowQuantileWidget
         self.quantiles_widget = FlowQuantileWidget(self, show_rational_summary=False)
@@ -1260,6 +1263,7 @@ class BasinDialog(QDialog):
                 self._internal_po_highlight.clear()
         if previous >= 0 and not self._analysis_scroll_restore.isActive():
             self._tab_scroll_positions[previous] = (horizontal.value(), vertical.value())
+        self._raster_scroll_anchor = None
         self._active_analysis_tab = index
         self._analysis_scroll_pending = True
         # Both views use the same live controls, including when a page
@@ -1341,20 +1345,45 @@ class BasinDialog(QDialog):
         self._restored = False
         self._cache_variant_state()
 
+    def _preserve_raster_scroll(self):
+        panel = self.terrain_raster_panel
+        if self._disposed or self._active_analysis_tab != 0 or not panel.isVisible():
+            return
+        if self._raster_scroll_anchor is None:
+            self._raster_scroll_anchor = panel.mapTo(self.body_scroll.viewport(), QPoint()).y()
+        self._analysis_scroll_pending = True
+        self._queue_analysis_scroll_restore()
+
     def _queue_analysis_scroll_restore(self, *_):
         if self._analysis_scroll_pending and not self._disposed:
             self._analysis_scroll_restore.start(0)
 
     def _stop_analysis_scroll_restore(self, *_):
         self._analysis_scroll_pending = False
+        self._raster_scroll_anchor = None
         self._analysis_scroll_restore.stop()
 
     def _restore_analysis_scroll(self):
         if self._disposed:
             return
+        if self._raster_scroll_anchor is not None:
+            self.body_scroll.widget().layout().activate()
+            self._restore_raster_scroll()
+            if not self.terrain_raster_panel.distribution_loading:
+                self._stop_analysis_scroll_restore()
+            return
         x, y = self._tab_scroll_positions[self._active_analysis_tab]
         self.body_scroll.horizontalScrollBar().setValue(x)
         self.body_scroll.verticalScrollBar().setValue(y)
+
+    def _restore_raster_scroll(self):
+        offset = self._raster_scroll_anchor
+        if offset is None or self._disposed:
+            return
+        viewport = self.body_scroll.viewport()
+        current = self.terrain_raster_panel.mapTo(viewport, QPoint()).y()
+        vertical = self.body_scroll.verticalScrollBar()
+        vertical.setValue(vertical.value() + current - offset)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1402,6 +1431,9 @@ class BasinDialog(QDialog):
         super().done(result)
 
     def eventFilter(self, watched, event):
+        if watched is getattr(self, 'terrain_raster_panel', None) and event.type() == QEvent.Move:
+            # The panel may move even when Qt leaves the scrollbar range unchanged.
+            self._restore_raster_scroll()
         if (watched is getattr(self, 'resolution_group', None)
                 and event.type() in (QEvent.Resize, QEvent.Show)):
             # Use the free end of the group title, above the explanatory text.

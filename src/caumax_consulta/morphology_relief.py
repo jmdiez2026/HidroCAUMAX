@@ -117,7 +117,8 @@ class Perspective:
         gain = min(3.,.44*span/max(.01,float(high-low)))
         return finite, np.where(finite,z-base,0).astype(np.float32), gain
 
-    def __init__(self, terrain, extent, angle, *, resolution=900, tilt=DEFAULT_TILT, prepared=None):
+    def __init__(self, terrain, extent, angle, *, resolution=900, tilt=DEFAULT_TILT, prepared=None,
+                 cut_walls=False):
         west,south,east,north = terrain.extent
         h,w = terrain.heights.shape
         left,bottom,right,top = extent
@@ -156,20 +157,32 @@ class Perspective:
             valid &= finite[nearest_j,nearest_i]
             profile = (depth*ground_scale-altitude*height_scale*self.gain)/factor
             for c in range(horizontal.shape[1]):
-                idx = np.flatnonzero(valid[:,c])
+                covered = valid[:,c]
+                idx = np.flatnonzero(covered)
                 if not idx.size:
                     continue
                 projected = profile[idx,c]
                 visible = idx[projected <= np.minimum.accumulate(projected[::-1])[::-1]]
-                rows, far, near, mix = _screen_rows(axis,profile[visible,c],visible,valid[:,c])
+                rows, far, near, mix = _screen_rows(axis, profile[visible,c], visible, covered,
+                                                    exclude_gaps=cut_walls)
                 column = start+c
                 screen_u[rows,column] = (u[far,c]+mix*(u[near,c]-u[far,c])+.5)/w
                 screen_v[rows,column] = (v[far,c]+mix*(v[near,c]-v[far,c])+.5)/h
 
-                front = idx[-1]
-                color = terrain.pixels[nearest_j[front,c],nearest_i[front,c],:3]
-                wall_depth = .05 * height_scale * span / factor[front,0]
-                _draw_edge(self.back[:,column],axis,profile[front,c],wall_depth,color)
+                occlusion = None
+                fronts = idx[-1:]
+                if cut_walls:
+                    # Every valid run can expose a cut face, especially on the
+                    # inner edges of a concave watershed. Draw far to near.
+                    fronts = idx[(idx == n-1) | ~covered[np.minimum(idx+1,n-1)]]
+                    ground_depth = np.full(n, -1., np.float32)
+                    ground_depth[rows] = far + mix*(near-far)
+                    occlusion = ground_depth, screen_u[:,column]
+                for front in fronts:
+                    color = terrain.pixels[nearest_j[front,c],nearest_i[front,c],:3]
+                    wall_depth = .05 * height_scale * span / factor[front,0]
+                    _draw_edge(self.back[:,column], axis, profile[front,c], wall_depth, color,
+                               occlusion=occlusion, depth_index=front)
         ground = screen_u >= 0
         r,c = np.nonzero(ground)
         if not r.size:
@@ -264,7 +277,7 @@ def _terrain_height(z,valid,x,y):
     return np.divide(height,weight,out=height,where=weight>0)
 
 
-def _screen_rows(axis,profile,visible,valid):
+def _screen_rows(axis,profile,visible,valid,*,exclude_gaps=False):
     start = np.searchsorted(axis,profile[0])
     end = np.searchsorted(axis,profile[-1],side='right')
     rows = np.arange(start,end)
@@ -279,21 +292,40 @@ def _screen_rows(axis,profile,visible,valid):
     # Pick the closer visible sample there, without stretching hidden ground.
     mix = np.where(gap>3,mix>=.5,mix)
     shown = valid[np.rint(far+mix*gap).astype(np.int32)]
+    if exclude_gaps:
+        # A true NoData break is not an occluded slope. The basin outline in
+        # the draped texture must not be extended across that empty space.
+        outside = np.cumsum(~valid)
+        half_pixel = (axis[1]-axis[0])*.5
+        at_edge = np.minimum(values-profile[before], profile[after]-values) <= half_pixel
+        shown &= (outside[far] == outside[near]) | at_edge
     return rows[shown],far[shown],near[shown],mix[shown]
 
 
-def _draw_edge(target,axis,front,depth,color):
+def _draw_edge(target,axis,front,depth,color,*,occlusion=None,depth_index=None):
     spacing = axis[1]-axis[0]
     first = np.searchsorted(axis,front,side='right')
     last = np.searchsorted(axis,front+depth+spacing*.5)
     if first >= last:
         return
     offset = axis[first:last]-front
-    material = .34*color+.66*np.array([112,95,76])
+    pixels = target[first:last]
+    if occlusion is None:
+        material = .34*color+.66*np.array([112,95,76])
+    else:
+        # A cut face uses earth tones even when its top carries a map overlay.
+        material = np.array([139,115,89]) * (.80 + .32 * np.mean(color) / 255)
     shade = 1-.24*np.clip(offset/depth,0,1)
     alpha = np.clip((depth-offset)/spacing+.5,0,1)
-    target[first:last,:3] = np.rint(material*(shade*alpha)[:,None])
-    target[first:last,3] = np.rint(255*alpha)
+    if occlusion is None:
+        pixels[:,:3] = np.rint(material*(shade*alpha)[:,None])
+        pixels[:,3] = np.rint(255*alpha)
+        return
+    ground_depth, ground_u = occlusion
+    shown = (ground_depth[first:last] < depth_index) & (alpha > 0)
+    pixels[shown,:3] = np.rint(material*(shade[shown]*alpha[shown])[:,None])
+    pixels[shown,3] = np.rint(255*alpha[shown])
+    ground_u[first:last][shown] = -1.
 
 
 def _texture_pixels(colors,w,h,u,v):

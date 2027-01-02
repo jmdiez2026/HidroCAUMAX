@@ -33,6 +33,12 @@ def _bin_colors(count, palette):
     return tuple(colors)
 
 
+def _bin_icon(color):
+    swatch = QPixmap(12, 12)
+    swatch.fill(color)
+    return QIcon(swatch)
+
+
 def interval_label(lower, upper):
     start = format_decimal(lower, '.12g')
     return start if lower == upper else f'{start}–{format_decimal(upper, ".12g")}'
@@ -69,6 +75,23 @@ def _area_percentile(rows, fraction):
     return rows[-1][1]
 
 
+def _focused_slope_count(rows):
+    """Keep whole intervals covering 99.5% of the area when the tail dominates the scale."""
+    target = .995 * math.fsum(row[4] for row in rows)
+    if target <= 0.:
+        return len(rows)
+    minimum = rows[0][0]
+    span = rows[-1][1] - minimum
+    accumulated = 0.
+    for count, (_, upper, _, _, percent) in enumerate(rows, 1):
+        accumulated += percent
+        if accumulated >= target:
+            if 0. < upper - minimum < span / 1.5:
+                return count
+            break
+    return len(rows)
+
+
 class _RasterAxis:
     """Give the common raster values room while retaining all original classes."""
 
@@ -89,9 +112,12 @@ class _RasterAxis:
             bulk = max(-_area_percentile(rows, .05), _area_percentile(rows, .95))
             self._anchor = 0.
             span = radius
+        elif key == 'slope':
+            span = bulk = upper - lower
+            self._anchor = lower
         else:
             span = upper - lower
-            self._anchor, bulk = self._body(rows, key, lower, upper)
+            self._anchor, bulk = self._body(rows, lower, upper)
         self.softness = bulk / 10. if 0 < 3 * bulk < span else 0.
         self.whole_numbers = whole_only or (
             math.floor(self.maximum) - math.ceil(self.minimum) >= 3 and bulk >= 3.)
@@ -103,10 +129,10 @@ class _RasterAxis:
         self._extent = self._transform(self.maximum) - self._start
 
     @staticmethod
-    def _body(rows, key, lower, upper):
+    def _body(rows, lower, upper):
         span = upper - lower
         from_left = _area_percentile(rows, .9) - lower
-        if 0 < 3 * from_left < span or key == 'slope':
+        if 0 < 3 * from_left < span:
             return lower, from_left
         from_right = upper - _area_percentile(rows, .1)
         if 0 < 3 * from_right < span:
@@ -221,16 +247,22 @@ class _DistributionPlot(QWidget):
 
     def _index_at(self, position):
         chart = self.chart_rect()
-        count = len(self.owner.rows)
-        if not count or chart.width() <= 0 or not chart.contains(position):
+        if not self.owner.rows or chart.width() <= 0 or not chart.contains(position):
             return None
         positions = self._positions(chart)
         if not positions[0] <= position.x() <= positions[-1]:
             return None
-        return min(count - 1, bisect_right(positions, position.x()) - 1)
+        count = len(positions) - 1
+        index = bisect_right(positions, position.x()) - 1
+        if index == count and count < len(self.owner.rows):
+            # The exact upper edge belongs to the first bin off the chart.
+            return None
+        return min(count - 1, index)
 
     def _positions(self, chart):
         rows = self.owner.rows
+        if not rows:
+            return ()
         if self.owner.categorical or rows[0][0] == rows[-1][1]:
             step = chart.width() / len(rows)
             return tuple(chart.left() + index * step for index in range(len(rows))) + (chart.right(),)
@@ -244,6 +276,17 @@ class _DistributionPlot(QWidget):
     def _value_height(self, chart):
         return max(1., chart.height() - self.owner.viewer_clearance)
 
+    def _value_ticks(self, chart, count):
+        maximum = max(row[4] for row in self.owner.rows[:count])
+        if not self.owner.whole_area_ticks:
+            return _area_ticks(maximum)
+        top = max(1, math.ceil(maximum))
+        spacing = QFontMetrics(self._chart_font()).height() + 2
+        intervals = max(1, math.floor(self._value_height(chart) / spacing))
+        step = math.ceil(top / intervals)
+        # Reserve a full label gap for the upper bound when it is off-step.
+        return [*range(0, top - step + 1, step), top]
+
     def _bar_rect(self, chart, index, maximum, positions):
         left, right = positions[index:index + 2]
         step = right - left
@@ -254,9 +297,13 @@ class _DistributionPlot(QWidget):
         return QRectF(left + inset, chart.bottom() - height, step - 2 * inset, height)
 
     def bar_contains(self, index, position):
-        maximum = _area_ticks(max(row[4] for row in self.owner.rows))[-1]
         chart = self.chart_rect()
-        bar = self._bar_rect(chart, index, maximum, self._positions(chart))
+        positions = self._positions(chart)
+        count = len(positions) - 1
+        if not 0 <= index < count:
+            return False
+        maximum = self._value_ticks(chart, count)[-1]
+        bar = self._bar_rect(chart, index, maximum, positions)
         return not bar.isEmpty() and bar.contains(position)
 
     def mouseMoveEvent(self, event):
@@ -291,8 +338,9 @@ class _DistributionPlot(QWidget):
             heading.setPixelSize(font.pixelSize() + 2)
             painter.setFont(heading)
             painter.setPen(QColor('#253342'))
-            title = painter.fontMetrics().elidedText(self.owner.chart_title, Qt.ElideRight, self.width() - 10)
-            painter.drawText(QRectF(5, 3, self.width() - 10, 19), Qt.AlignCenter, title)
+            width = self.width() - 5 - self.owner.chart_title_right_inset
+            title = painter.fontMetrics().elidedText(self.owner.chart_title, Qt.ElideRight, width)
+            painter.drawText(QRectF(5, 3, width, 19), Qt.AlignCenter, title)
         painter.setFont(font)
         if self.owner.rows:
             self._paint_distribution(painter)
@@ -302,18 +350,18 @@ class _DistributionPlot(QWidget):
         painter.end()
 
     def _paint_distribution(self, painter):
-        rows = self.owner.rows
         chart = self.chart_rect()
         if chart.width() <= 0 or chart.height() <= 0:
             return
         positions = self._positions(chart)
+        rows = self.owner.rows[:len(positions)-1]
 
-        ticks = _area_ticks(max(row[4] for row in rows))
+        ticks = self._value_ticks(chart, len(rows))
 
         def y(percent):
             return chart.bottom() - percent / ticks[-1] * self._value_height(chart)
 
-        if self.owner.active_index is not None:
+        if self.owner.active_index is not None and self.owner.active_index < len(rows):
             left, right = positions[self.owner.active_index:self.owner.active_index + 2]
             painter.fillRect(QRectF(left, chart.top(), right - left, chart.height()),
                              self.owner._row_highlight(self.owner.active_index))
@@ -340,9 +388,15 @@ class _DistributionPlot(QWidget):
         painter.drawLine(chart.bottomLeft(), chart.bottomRight())
         self._paint_labels(painter, chart, positions)
 
+        metrics = painter.fontMetrics()
+        title = self.owner.axis_title
         suffix = f' · {axis.note}' if axis is not None and axis.note else ''
-        available = max(0, int(chart.width()) - painter.fontMetrics().horizontalAdvance(suffix))
-        x_title = painter.fontMetrics().elidedText(self.owner.axis_title, Qt.ElideRight, available) + suffix
+        if self.owner.has_focused_range and not self.owner.full_range:
+            partial = ' · rango parcial'
+            if metrics.horizontalAdvance(title + partial) <= chart.width():
+                suffix = partial
+        available = max(0, int(chart.width()) - metrics.horizontalAdvance(suffix))
+        x_title = metrics.elidedText(title, Qt.ElideRight, available) + suffix
         painter.drawText(QRectF(chart.left(), self.height() - 20, chart.width(), 17),
                          Qt.AlignCenter, x_title)
         painter.save()
@@ -415,10 +469,13 @@ class BasinDistributionWidget(QWidget):
     """Keep the bar chart, table and an external map highlight in the same interval."""
 
     interval_hovered = pyqtSignal(object)
+    range_changed = pyqtSignal()
     area_alignment = Qt.AlignRight
     table_height_limit = 210
     table_button_type = QToolButton
     preview_table_click = True
+    whole_area_ticks = False
+    chart_title_right_inset = 5
 
     def __init__(self, parent=None, *, chart_title, axis_label, unit='', table_title='Tabla de resultados',
                  empty_text='Sin datos', palette=_STOPS, show_heading=True, show_export_button=True):
@@ -432,6 +489,8 @@ class BasinDistributionWidget(QWidget):
         self.raster_key = None
         self.viewer_clearance = 0.
         self._raster_axis = None
+        self._focused_row_count = 0
+        self._show_full_range = False
         self._palette_stops = tuple(palette)
         self.rows = ()
         self._colors = ()
@@ -507,19 +566,19 @@ class BasinDistributionWidget(QWidget):
         self.set_active_index(None)
         self.rows, self._colors = rows, colors
         self._tint_selected_row = tint_selected_row
-        self._raster_axis = _RasterAxis(rows, self.raster_key) if (
-            rows and self.raster_key and not self.categorical) else None
+        self._focused_row_count = (_focused_slope_count(rows)
+                                   if rows and self.raster_key == 'slope' and not self.categorical else len(rows))
+        self._show_full_range &= self.has_focused_range
+        self._update_raster_axis()
         self.table.setHorizontalHeaderLabels(self.headers)
         self.table.setRowCount(len(self.rows))
         self.table.clearSelection()
         for index, row in enumerate(self.rows):
-            swatch = QPixmap(12, 12)
-            swatch.fill(self._colors[index])
             for column, value in enumerate(self._table_values(index, row)):
                 item = QTableWidgetItem(value)
                 item.setTextAlignment((Qt.AlignLeft if column == 0 else self.area_alignment) | Qt.AlignVCenter)
                 if column == 0:
-                    item.setIcon(QIcon(swatch))
+                    item.setIcon(_bin_icon(self._colors[index]))
                     if value != row[2]:
                         item.setToolTip(f'{row[2]} {self.unit}'.rstrip())
                 self.table.setItem(index, column, item)
@@ -532,12 +591,65 @@ class BasinDistributionWidget(QWidget):
             self.export.set_available(bool(self.rows))
         self.plot.setToolTip('')
         self.plot.update()
+        self.range_changed.emit()
+
+    @property
+    def has_focused_range(self):
+        return self._focused_row_count < len(self.rows)
+
+    @property
+    def full_range(self):
+        return self._show_full_range
+
+    def _update_raster_axis(self):
+        rows = self.rows if self.full_range else self.rows[:self._focused_row_count]
+        self._raster_axis = _RasterAxis(rows, self.raster_key) if (
+            rows and self.raster_key and not self.categorical) else None
+
+    def set_full_range(self, enabled):
+        enabled = bool(enabled and self.has_focused_range)
+        if self.full_range != enabled:
+            self._show_full_range = enabled
+            self._update_raster_axis()
+            self.plot.setToolTip('')
+            self.plot.update()
+            self.range_changed.emit()
+
+    def reveal_index(self, index):
+        if index is not None and self._focused_row_count <= index < len(self.rows):
+            self.set_full_range(True)
+
+    def range_note(self):
+        if not self.has_focused_range or self.full_range:
+            return ''
+        if self.active_index is not None and self.active_index >= self._focused_row_count:
+            lower, upper = self.rows[self.active_index][:2]
+            return f'{interval_label(lower, upper)} {self.unit} fuera del gráfico'
+        visible = self.rows[:self._focused_row_count]
+        share = 100. * math.fsum(row[4] for row in visible) / math.fsum(row[4] for row in self.rows)
+        limit = format_decimal(visible[-1][1], '.12g')
+        percent = format_decimal(share, '.2f')
+        return f'Hasta {limit} {self.unit} · {percent} % del área'
 
     def _table_values(self, _index, row):
         return _display_row(row)
 
     def color_for_index(self, index):
         return self._colors[index].name() if index is not None and 0 <= index < len(self._colors) else None
+
+    def set_interval_colors(self, colors):
+        colors = tuple(QColor(color) for color in colors)
+        if len(colors) != len(self.rows):
+            raise ValueError('Cada intervalo debe tener un color.')
+        self._colors = colors
+        self._tint_selected_row = True
+        for index, color in enumerate(colors):
+            self.table.item(index, 0).setIcon(_bin_icon(color))
+        if self.active_index is not None:
+            highlight = QBrush(self._row_highlight(self.active_index))
+            for col in range(self.table.columnCount()):
+                self.table.item(self.active_index, col).setData(Qt.BackgroundRole, highlight)
+        self.plot.update()
 
     def _row_highlight(self, index):
         if not self._tint_selected_row:
@@ -561,6 +673,9 @@ class BasinDistributionWidget(QWidget):
         if index is not None and self.table.isVisible():
             self.table.scrollToItem(self.table.item(index, 0))
         self.plot.update()
+        if self.has_focused_range and not self.full_range and any(
+                row is not None and row >= self._focused_row_count for row in (old, index)):
+            self.range_changed.emit()
 
     def _hover_interval(self, index):
         if index != self._hover_index:

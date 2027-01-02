@@ -34,18 +34,38 @@ class MorphologyChartClasses(unittest.TestCase):
         relief = SimpleNamespace(distributions=[altitude])
         image = QImage(450, 210, QImage.Format_ARGB32)
         frame = QRectF(image.rect())
-        with CapturePainter(image) as painter:
+        with CapturePainter(image) as painter, patch.object(
+                charts, '_map_key_text', wraps=charts._map_key_text) as legend:
             charts.map_key(painter, frame, relief, None, False, 1.)
             self.assertEqual(labels[-2:], ['620,889', '1350,946 m'])
             charts.map_key(painter, frame, relief, None, False, 1., free_basin=True)
-            self.assertEqual(labels[-2:], ['620,89', '1350,946 m'])
+            self.assertEqual([call.args[-1] for call in legend.call_args_list[-2:]], ['620,89', '1350,946 m'])
             self.assertEqual(altitude.edges, (low, high))
             classes = ([QColor('blue')], 620.9, high)
             charts.map_key(painter, frame, relief, altitude, False, 1., 1.96, class_key=classes, free_basin=True)
-            self.assertEqual(labels[-2:], ['620,90', '1350,946 m'])
+            self.assertEqual([call.args[-1] for call in legend.call_args_list[-2:]], ['620,90', '1350,946 m'])
             tri = SimpleNamespace(name='TRI de Riley', area=[1.], edges=(.12345, 28.6781), unit='m')
             charts.map_key(painter, frame, relief, tri, False, 1., free_basin=True)
-            self.assertEqual(labels[-2:], ['0,123', '28,678 m'])
+            self.assertEqual([call.args[-1] for call in legend.call_args_list[-2:]], ['0,123', '28,678 m'])
+
+    def test_free_3d_key_is_vertical_without_its_old_background_or_mdt_box(self):
+        low_color, high_color = QColor('#207c9c'), QColor('#aa4927')
+        terrain = QColor('#67643d')
+        image = QImage(450, 240, QImage.Format_ARGB32)
+        image.fill(terrain)
+        box = QRectF(image.rect())
+        altitude = SimpleNamespace(name='Altitud', unit='m')
+        data = SimpleNamespace(distributions=[altitude])
+        with QPainter(image) as painter:
+            compass, legend = charts.map_key(painter, box, data, None, False, 1., 1.96, True,
+                                             class_key=((low_color, high_color), 500., 920.), free_basin=True)
+        self.assertGreater(legend.height(), legend.width())
+        self.assertFalse(legend.intersects(compass))
+        x = round(legend.left()+5.)
+        self.assertEqual(image.pixelColor(x, round(legend.top()+15.)), high_color)
+        self.assertEqual(image.pixelColor(x, round(legend.bottom()-15.)), low_color)
+        self.assertEqual(image.pixelColor(round(legend.right()-2.), round(legend.center().y())), terrain)
+        self.assertEqual(image.pixelColor(10, image.height()-8), terrain)
 
     def test_large_class_indices_preserve_color_transparency_and_selection(self):
         grid = np.array([[0,1,255,256,257,4096]],np.uint16)

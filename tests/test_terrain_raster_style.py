@@ -1,5 +1,6 @@
 """Verify that the native QGIS classes and relief legend share each raster palette."""
 
+from itertools import groupby
 import math
 from pathlib import Path
 import tempfile
@@ -13,7 +14,8 @@ from qgis.PyQt.QtCore import QPoint, QRectF
 from qgis.PyQt.QtGui import QColor, QImage, QPainter
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QWidget
-from qgis.core import QgsApplication, QgsProject, QgsRectangle, QgsRasterLayer
+from qgis.core import (QgsApplication, QgsMapLayerStyle, QgsMapRendererSequentialJob,
+                       QgsProject, QgsRectangle, QgsRasterLayer)
 from qgis.gui import QgsMapCanvas
 
 from caumax_consulta.delineation_cleanup import TERRAIN_RASTER_OWNER
@@ -21,7 +23,7 @@ from caumax_consulta.morphology_raster_view import RasterDrape, draw_raster_lege
 from caumax_consulta.terrain_distribution import DistributionRow, RasterData
 from caumax_consulta.terrain_raster_hover import TerrainRasterHover, _selection_renderer
 from caumax_consulta.terrain_raster_style import (apply_raster_style, category_palette, provisional_raster_gradient,
-                                                 raster_class_colors, slope_gradient)
+                                                 raster_class_colors, raster_palettes, slope_gradient)
 
 
 class TerrainRasterStyleTests(unittest.TestCase):
@@ -69,26 +71,25 @@ class TerrainRasterStyleTests(unittest.TestCase):
                 self.assertEqual([pixel(i, 0).name() for i in range(1, 6)],
                                  [colors[i].name() for i in (0, 0, 1, 2, 2)])
 
-    def test_legend_draws_the_same_stepped_colors_with_their_native_widths(self):
+    def test_vertical_legend_keeps_the_stepped_colors_and_proportions(self):
         apply_raster_style(self.layer, self.rows, self.colors)
         categorical, entries = legend_colors(self.layer.renderer())
         self.assertFalse(categorical)
         self.assertEqual(tuple(color for _, color, _ in entries), self.colors)
         self.assertEqual(tuple(label for _, _, label in entries), tuple(row.label for row in self.rows))
-        picture = QImage(320, 40, QImage.Format_RGB32)
+        picture = QImage(320, 240, QImage.Format_RGB32)
         picture.fill(QColor('white'))
-        painter = QPainter(picture)
-        try:
-            draw_raster_legend(painter, QRectF(0, 0, 320, 40),
-                               dict(layer=self.layer, title='Pendiente D8', unit='%'))
-        finally:
-            painter.end()
-        self.assertTrue(any(picture.pixelColor(x, y) != QColor('white')
-                            for y in range(1, 15) for x in range(8, 180)))
-        # The legend stretches the widths [5, 15, 30] over its 304 px bar.
-        for index, positions in enumerate(((15, 34), (45, 122), (134, 303))):
-            for x in positions:
-                self.assertEqual(picture.pixelColor(x, 19), self.colors[index])
+        with QPainter(picture) as painter:
+            area = draw_raster_legend(painter, QRectF(picture.rect()),
+                                      dict(layer=self.layer, title='Pendiente D8', unit='%'))
+        x = round(area.left()+5)
+        names = [color.name() for color in self.colors]
+        pixels = [picture.pixelColor(x, y).name() for y in range(picture.height())]
+        runs = [(name, len(list(run))) for name, run in groupby(pixels) if name in names]
+        self.assertEqual([name for name, _ in runs], names[::-1])
+        heights = np.array([height for _, height in runs])
+        # The three classes occupy 30, 15 and 5 percentage points from the top down.
+        np.testing.assert_allclose(heights/heights.sum(), [.6, .3, .1], atol=.02)
 
     def test_selected_class_retains_its_color_without_painting_an_adjacent_class(self):
         color = self.colors[1]
@@ -98,24 +99,23 @@ class TerrainRasterStyleTests(unittest.TestCase):
         self.assertEqual(image.pixelColor(3, 0), color)
         self.assertEqual([image.pixelColor(i, 0).alpha() for i in (2, 4)], [0, 0])
 
-    def test_flat_view_visibly_emphasizes_only_the_class_even_over_its_opaque_color(self):
+    def test_flat_view_blends_only_the_selected_palette_class_over_the_terrain(self):
         bounds = (100., 199., 102., 200.)
         values = np.array([[5., 20.]])
         data = RasterData('slope', '%', bounds, values, np.ones_like(values, dtype=bool), None, 5., 20., 1.)
-        selected, neighbor = self.colors[1:]
+        selected, relief = self.colors[1], QColor('#a5bba6')
         image = QImage(100, 50, QImage.Format_RGB32)
-        image.fill(selected)
+        image.fill(relief)
         painter = QPainter(image)
         try:
-            painter.fillRect(QRectF(50, 0, 50, 50), neighbor)
             RasterDrape().flat_highlight(painter, QRectF(0, 0, 100, 50), data,
-                                        (5., 20., False), selected, .64, emphasize=True)
+                                        (5., 20., False), selected, .5)
         finally:
             painter.end()
         accent = image.pixelColor(25, 25)
-        self.assertNotEqual(accent, selected)
-        self.assertGreater(accent.green(), accent.red())
-        self.assertEqual(image.pixelColor(75, 25), neighbor)
+        for actual, color, base in zip(accent.getRgb(), selected.getRgb(), relief.getRgb()):
+            self.assertAlmostEqual(actual, (color + base) / 2, delta=1)
+        self.assertEqual(image.pixelColor(75, 25), relief)
 
     def test_flat_slope_is_green_and_the_largest_class_is_red_in_either_unit(self):
         flat = (DistributionRow('0', 1., 100., 0., 0.),)
@@ -126,6 +126,62 @@ class TerrainRasterStyleTests(unittest.TestCase):
             self.assertEqual(colors[0], green)
             self.assertGreater(colors[-1].red(), colors[-1].green())
             self.assertEqual(len(set(color.name() for color in colors)), len(self.rows))
+
+    def test_menu_swatches_match_native_ramps_and_keep_original_defaults(self):
+        samples = {
+            'slope': (0., 25., 50., 100., 500.),
+            'tri': (0., 1., 4., 9., 16.),
+            'accumulation': (1., 10., 100., 1000., 10000.),
+            'hillshade': (0., 63.75, 127.5, 191.25, 255.),
+            'tpi': (-8., -2., 0., 2., 8.),
+        }
+        for key, values in samples.items():
+            rows = tuple(DistributionRow('', 1., 20., v, v) for v in values)
+            options = raster_palettes(key)
+            self.assertEqual(options[0][0], 'default')
+            self.assertEqual(len({name for name, _, _ in options}), 5)
+            self.assertEqual(len({label for _, label, _ in options}), 5)
+            variants = set()
+            for name, label, swatches in options:
+                with self.subTest(key=key, palette=name):
+                    self.assertTrue(label)
+                    colors = raster_class_colors(key, rows, palette=name)
+                    self.assertTrue(all(c.isValid() and c.alpha() == 255 for c in colors))
+                    variants.add(tuple(c.name() for c in colors))
+                    self.assertEqual((colors[0], colors[-1]), (QColor(swatches[0]), QColor(swatches[-1])))
+                    if name == 'default':
+                        self.assertEqual(colors, raster_class_colors(key, rows))
+                        self.assertEqual(colors, raster_class_colors(key, rows, palette='unknown'))
+                    if key == 'tpi':
+                        self.assertEqual(colors[2], QColor(swatches[2]))
+                        self.assertLess(colors[2].saturation(), 20)
+                        self.assertGreater(colors[2].lightness(), max(colors[1].lightness(), colors[3].lightness()))
+                    elif key != 'slope':
+                        levels = [c.lightness() for c in colors]
+                        self.assertEqual(levels, sorted(levels, reverse=key != 'hillshade'))
+                    if key != 'hillshade' or name != 'default':
+                        stops = provisional_raster_gradient(key, values[0], values[-1], values[-1], palette=name)
+                        self.assertEqual(tuple(color for _, color in stops), swatches)
+            self.assertEqual(len(variants), 5)
+
+    def test_alternate_palettes_keep_category_codes_across_sparse_basins(self):
+        for key in ('direction', 'geomorphons'):
+            categories = category_palette(key)
+            self.assertEqual(len(raster_palettes(key)), 5)
+            for name, _, swatches in raster_palettes(key):
+                with self.subTest(key=key, palette=name):
+                    palette = category_palette(key, palette=name)
+                    self.assertEqual([(i, label) for i, label, _ in palette],
+                                     [(i, label) for i, label, _ in categories])
+                    self.assertEqual(tuple(s for _, _, s in palette), swatches)
+                    self.assertEqual(len(set(swatches)), len(categories))
+                    codes = [entry[0] for entry in categories]
+                    rows = [DistributionRow('', 1., 25., code, code, code) for code in codes[::-3]]
+                    colors = raster_class_colors(key, rows, palette=name)
+                    self.assertEqual(colors, tuple(QColor(s) for s in swatches[::-3]))
+                    apply_raster_style(self.layer, rows, colors, categorical=True)
+                    self.assertEqual({entry.value: entry.color for entry in self.layer.renderer().classes()},
+                                     dict(zip(codes[::-3], colors, strict=True)))
 
     def test_provisional_gradient_spreads_colors_by_physical_angle(self):
         stops = slope_gradient(2000.)
@@ -184,34 +240,37 @@ class TerrainRasterStyleTests(unittest.TestCase):
                 self.assertEqual([color.name() for _, color, _ in entries], [palette[code][1] for code in chosen])
                 self.assertEqual([label for _, _, label in entries], [row.label for row in rows])
 
-    def test_selected_category_name_fits_in_the_same_legend_key(self):
+    def test_selected_category_marks_one_swatch_in_the_same_vertical_legend(self):
         palette = category_palette('direction')
         rows = [DistributionRow(f'{code} · {label}', 1., 10., code, code, code)
                 for code, label, _ in palette]
         colors = raster_class_colors('direction', rows)
         apply_raster_style(self.layer, rows, colors, categorical=True)
-        width = 140
+        width, height = 310, 220
 
         def capture(selection):
-            image = QImage(width, 40, QImage.Format_RGB32)
+            image = QImage(width, height, QImage.Format_RGB32)
             image.fill(QColor('white'))
-            painter = QPainter(image)
-            try:
-                draw_raster_legend(painter, QRectF(0, 0, width, 40),
-                                   dict(layer=self.layer, title='Dirección D8', selection=selection))
-            finally:
-                painter.end()
-            return image
+            with QPainter(image) as painter:
+                area = draw_raster_legend(painter, QRectF(image.rect()),
+                                          dict(layer=self.layer, title='Dirección D8', selection=selection))
+            return image, area
 
-        idle = capture(None)
-        selected = capture((4, 4, True))
-        self.assertNotEqual(idle.copy(0, 0, width, 15), selected.copy(0, 0, width, 15))
-        self.assertEqual(idle.copy(0, 16, width, 24), selected.copy(0, 16, width, 24))
+        idle, idle_area = capture(None)
+        selected, area = capture((4, 4, True))
+        self.assertEqual(area, idle_area)
+        self.assertNotEqual(idle, selected)
+        row_height = area.height()/(len(colors)+1)
+        selected_index = next(index for index, (code, _, _) in enumerate(palette) if code == 4)
+        top = math.floor(area.top()+row_height*(selected_index+1))
+        bottom = math.ceil(top+row_height)
+        self.assertEqual(idle.copy(0, 0, width, top), selected.copy(0, 0, width, top))
+        self.assertEqual(idle.copy(0, bottom, width, height-bottom), selected.copy(0, bottom, width, height-bottom))
         for index, color in enumerate(colors):
-            x = round(8 + (index + .5) * (width - 16) / len(colors))
-            self.assertEqual(selected.pixelColor(x, 19), color)
+            self.assertEqual(selected.pixelColor(round(area.left()+5),
+                             round(area.top()+row_height*(index+1.5))), color)
 
-    def test_map_pin_and_visibility_keep_the_selection_local_to_the_visible_raster(self):
+    def test_qgis_canvas_renders_only_the_interval_and_restores_layer_styles(self):
         project = QgsProject.instance()
         group = project.layerTreeRoot().addGroup('Pendiente de prueba')
         self.addCleanup(project.layerTreeRoot().removeChildNode, group)
@@ -221,10 +280,16 @@ class TerrainRasterStyleTests(unittest.TestCase):
         project.addMapLayer(layer, False)
         self.addCleanup(project.removeMapLayer, layer.id())
         node = group.addLayer(layer)
+        sibling = layer.clone()
+        project.addMapLayer(sibling, False)
+        self.addCleanup(project.removeMapLayer, sibling.id())
+        group.addLayer(sibling)
         canvas = QgsMapCanvas()
         self.addCleanup(canvas.close)
         canvas.resize(500, 300)
         canvas.setDestinationCrs(layer.crs())
+        canvas.setCanvasColor(QColor('white'))
+        canvas.setLayers([layer, sibling])
         canvas.setExtent(QgsRectangle(98., 197., 110., 202.))
         canvas.show()
         owner = QWidget()
@@ -234,6 +299,7 @@ class TerrainRasterStyleTests(unittest.TestCase):
         owner._distribution = object()
         owner._distribution_layer_id = ''
         owner.active_raster_node = lambda: node
+        owner.checked_layer_ids = lambda: {layer.id(), sibling.id()}
         clicks = []
         owner._distribution_point = lambda point, source, pin=False: clicks.append((point, source, pin))
         hover = TerrainRasterHover(owner, SimpleNamespace(mapCanvas=lambda: canvas))
@@ -261,19 +327,43 @@ class TerrainRasterStyleTests(unittest.TestCase):
         self.assertAlmostEqual(point.y(), 199.5, delta=canvas.mapUnitsPerPixel())
         self.assertEqual((source, pinned), ('map', True))
 
+        def rendered_color(x):
+            settings = canvas.mapSettings()
+            point = settings.mapToPixel().transform(x, 199.5)
+            job = QgsMapRendererSequentialJob(settings)
+            job.start()
+            job.waitForFinished()
+            return job.renderedImage().pixelColor(round(point.x()), round(point.y()))
+
         layer.renderer().setOpacity(.42)
+        original = QgsMapLayerStyle()
+        original.readFromLayer(sibling)
+        canvas.setLayerStyleOverrides({sibling.id(): original.xmlData()})
+        self.assertNotEqual(rendered_color(101.5), QColor('white'))
+        layer_ids = set(project.mapLayers())
+        dirty = project.isDirty()
         hover.show(node, (5., 20., False), False, color=self.colors[1])
-        overlay = project.mapLayer(hover._overlay_id)
-        self.assertEqual(overlay.blendMode(), QPainter.CompositionMode_HardLight)
+        self.assertEqual(rendered_color(101.5), QColor('white'))
+        self.assertEqual(rendered_color(104.5), QColor('white'))
+        self.assertNotEqual(rendered_color(103.5), QColor('white'))
+        self.assertEqual(set(project.mapLayers()), layer_ids)
+        self.assertEqual(project.isDirty(), dirty)
         self.assertEqual(layer.renderer().opacity(), .42)
-        self.assertAlmostEqual(overlay.renderer().opacity(), .64 * .42)
+        self.assertEqual(sibling.renderer().opacity(), 1.)
+        self.assertEqual(len(legend_colors(layer.renderer())[1]), len(self.colors))
         layer.renderer().setOpacity(.5)
         hover.sync_source_opacity()
-        self.assertAlmostEqual(overlay.renderer().opacity(), .32)
+        filtered = layer.clone()
+        QgsMapLayerStyle(canvas.layerStyleOverrides()[layer.id()]).writeToLayer(filtered)
+        self.assertEqual(filtered.renderer().opacity(), .5)
         group.setItemVisibilityChecked(False)
         QTest.qWait(20)
         self.assertEqual(cleared, [True])
-        self.assertIsNone(hover._overlay_id)
+        self.assertEqual(canvas.layerStyleOverrides(), {sibling.id(): original.xmlData()})
+        self.assertNotEqual(rendered_color(101.5), QColor('white'))
+        ramp = layer.renderer().shader().rasterShaderFunction()
+        self.assertEqual([item.value for item in ramp.colorRampItemList()],
+                         [math.nextafter(value, -math.inf) for value in (0., 5., 20.)] + [50.])
         self.assertFalse(hover.has_visible_distribution())
         self.assertEqual((canvas.extent(), canvas.scale(), canvas.rotation(),
                           canvas.mapSettings().destinationCrs()), old_view)

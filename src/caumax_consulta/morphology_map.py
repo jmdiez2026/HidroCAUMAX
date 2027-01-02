@@ -57,6 +57,8 @@ class BasinMap(QWidget):
     def __init__(self, dialog):
         super().__init__(dialog)
         self.dialog = dialog
+        self._background_color = QColor('white' if getattr(dialog, '_free_basin', False) else '#edf3f5')
+        self._map_key_areas = ()
         self._raster_drape = RasterDrape()
         self._raster_hover_panel = None
         self.setMinimumSize(310,185)
@@ -233,7 +235,8 @@ class BasinMap(QWidget):
         d = self.dialog
         box = QRectF(self.rect())
         pos = QPointF(pos)
-        if not d.data or not box.contains(pos) or any(panel.contains(pos) for panel in map_key_rectangles(box)):
+        key_areas = self._map_key_areas if getattr(d, '_free_basin', False) else map_key_rectangles(box)
+        if not d.data or not box.contains(pos) or any(panel.contains(pos) for panel in key_areas):
             return
         scale,center = self.frame()
         if self._is_3d() and self.target is not None and self.mesh:
@@ -452,7 +455,7 @@ class BasinMap(QWidget):
             output.setDevicePixelRatio(factor)
             output.setDotsPerMeterX(11811)
             output.setDotsPerMeterY(11811)
-            output.fill(QColor('#edf3f5'))
+            output.fill(view._background_color)
             with QPainter(output) as painter:
                 view.render(painter)
             if view is not self and view._flat_fallback:
@@ -594,7 +597,7 @@ class BasinMap(QWidget):
         self.message = message
         self.update()
 
-    def scene(self, terrain, data, args, *, transient_highlight=False, classes=None):
+    def scene(self, terrain, data, args, *, transient_highlight=False, classes=None, drape=None):
         _,extent = self._scope()
         if self.prepared is None or self.prepared[0] is not terrain or self.prepared[1] != extent:
             self.prepared = terrain,extent,Perspective.prepare(terrain,extent)
@@ -609,27 +612,26 @@ class BasinMap(QWidget):
         if self.mesh is None or self.mesh.resolution < resolution:
             azimuth,tilt,_ = camera_pose(self.angle,self.tilt,self.roll)
             self.mesh = Perspective(terrain,extent,azimuth,resolution=resolution,
-                                    tilt=tilt,prepared=self.prepared[2])
+                                    tilt=tilt,prepared=self.prepared[2],cut_walls=self.dialog._free_basin)
             self.cache = None
             self._hypsometry_projection = self._hypsometry_image = None
         contours = self.dialog.contours
         opacity = self.dialog.highlight_opacity
         raster_mode = self.dialog.mode.currentText() == RASTER_MODE
-        raster = self._terrain_raster()
         threshold = None if transient_highlight or raster_mode else self.dialog.threshold_filter.overlay
         threshold_key = (threshold.metric, threshold.value) if threshold else None
         profile = self._profile()
         profile_key = (id(profile.rows), len(profile.relief_routes()[1])) if profile is not None else None
         key = (self.dialog.mode.currentIndex(),args[3],id(contours),id(args[0]),id(data.official),
                id(self.base),id(self.photo),threshold_key,opacity if args[3]>=0 or threshold else None,
-               profile_key, raster_style_key(raster['layer']) if raster is not None else None,
+               profile_key, raster_style_key(drape['layer']) if drape is not None else None,
                id(classes))
         if not self.cache or self.cache[0]!=key:
             if self.rotating and self.preview_texture is not None and self.preview_texture[0] == key:
                 texture = self.preview_texture[1]
             else:
                 texture = self._draped_texture(terrain, data, args, contours, opacity, threshold,
-                                               raster_mode, raster, classes)
+                                               raster_mode, drape, classes)
                 if self.rotating:
                     self.preview_texture = key,texture
             self.cache = key,self.mesh.render(texture)
@@ -737,7 +739,7 @@ class BasinMap(QWidget):
             self._base_key = key
         return self.base
 
-    def _draw_perspective(self, painter, box, photo, preview=None, *, emphasize=False, opacity=1.):
+    def _draw_perspective(self, painter, box, photo, preview=None, *, opacity=1.):
         azimuth,tilt,roll = camera_pose(self.angle,self.tilt,self.roll)
         theta = radians(roll)
         c,s = abs(cos(theta)),abs(sin(theta))
@@ -753,8 +755,7 @@ class BasinMap(QWidget):
         if preview is not None:
             painter.setOpacity(opacity)
             painter.setRenderHint(QPainter.SmoothPixmapTransform, False)
-            if emphasize:
-                painter.setCompositionMode(QPainter.CompositionMode_HardLight)
+            painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
             painter.drawImage(target, preview)
         painter.restore()
         direction = radians(azimuth)
@@ -843,6 +844,7 @@ class BasinMap(QWidget):
     def paintEvent(self,event):
         d = self.dialog
         if d.data is None:
+            self._map_key_areas = ()
             return
         data = d.data
         terrain = self._capture_terrain if self._capture_terrain is not None else d.map_terrain
@@ -854,7 +856,7 @@ class BasinMap(QWidget):
             return mapped_rect(bounds,box,scale,center)
         p = QPainter(self)
         try:
-            p.fillRect(box,QColor('#edf3f5'))
+            p.fillRect(box,self._background_color)
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             gain = self.target = None
             north = self.plan_angle if not perspective else 0.
@@ -865,13 +867,12 @@ class BasinMap(QWidget):
             raster = self._terrain_raster()
             raster_data = raster.get('data') if raster is not None else None
             raster_selection = raster.get('selection') if raster_data is not None else None
-            raster_color = raster.get('selection_color') if raster_selection is not None else None
-            emphasize_raster = raster_color is not None
-            raster_color = raster_color or d.highlight_color
+            # While filtering, cache the uncoloured terrain once. The native
+            # cell mask and colour change independently of the 3D projection.
+            drape = raster if raster_selection is None else None
             preview_opacity = d.highlight_opacity
-            if raster is not None and raster['layer'].renderer().opacity() <= 0.:
-                raster_selection = None
-            elif emphasize_raster:
+            if raster_selection is not None:
+                raster_color = raster.get('selection_color') or d.highlight_color
                 preview_opacity *= raster['layer'].renderer().opacity()
             classes, class_key = self._altimetry_style(data)
             highlight = d.chart_highlight()
@@ -885,7 +886,7 @@ class BasinMap(QWidget):
                 try:
                     self._local_image(terrain,mode)
                     photo = self.scene(terrain,data,args, transient_highlight=highlight is not None,
-                                       classes=classes)
+                                       classes=classes, drape=drape)
                 except ValueError as exc:
                     if self._capture_terrain is None:
                         d.status.setText(str(exc)+' Se muestra el mapa en planta.')
@@ -897,8 +898,7 @@ class BasinMap(QWidget):
                     if raster_selection is not None and preview_opacity > 0:
                         preview = self._raster_drape.projected_highlight(
                             self.mesh, terrain.extent, raster_data, raster_selection, raster_color)
-                    north = self._draw_perspective(
-                        p, box, photo, preview, emphasize=emphasize_raster, opacity=preview_opacity)
+                    north = self._draw_perspective(p, box, photo, preview, opacity=preview_opacity)
                     if profile is not None:
                         self._draw_profile_points(p, profile, self._profile_point)
             if gain is None:
@@ -906,10 +906,10 @@ class BasinMap(QWidget):
                     p.drawImage(place(self.photo.bounds),self.photo.image)
                 elif terrain is not None and mode != 'plain':
                     p.drawImage(place(terrain.extent),self._local_image(terrain,mode))
-                if raster is not None:
-                    bounds = raster['layer'].extent()
+                if drape is not None:
+                    bounds = drape['layer'].extent()
                     extent = bounds.xMinimum(), bounds.yMinimum(), bounds.xMaximum(), bounds.yMaximum()
-                    self._raster_drape.paint(p, place(extent), extent, raster['layer'])
+                    self._raster_drape.paint(p, place(extent), extent, drape['layer'])
                 p.setRenderHint(QPainter.SmoothPixmapTransform,False)
                 backdrop = mode != 'plain' and (self.photo is not None or terrain is not None)
                 paint_layers(p,place(data.extent),data,*args,backdrop=backdrop,contours=d.contours,
@@ -926,15 +926,16 @@ class BasinMap(QWidget):
                 if raster_selection is not None and preview_opacity > 0:
                     self._raster_drape.flat_highlight(
                         p, place(raster_data.extent), raster_data, raster_selection, raster_color,
-                        preview_opacity, emphasize=emphasize_raster)
+                        preview_opacity)
                 if profile is not None:
                     self._draw_profile_points(p, profile, lambda xy: QPointF(
                         box.center().x() + scale * (xy[0] - center[0]),
                         box.center().y() - scale * (xy[1] - center[1])))
             p.restore()
             legend = (lambda painter, rect: draw_raster_legend(painter, rect, raster)) if raster_mode else None
-            map_key(p,box,data,d.field,args[2],scale,gain,True,north,draw_legend=legend,class_key=class_key,
-                    free_basin=d._free_basin)
+            self._map_key_areas = map_key(
+                p,box,data,d.field,args[2],scale,gain,True,north,draw_legend=legend,class_key=class_key,
+                free_basin=d._free_basin)
             label = self.message or (self.photo.attribution if self.photo else '')
             if mode in _REMOTE and label:
                 p.fillRect(QRectF(0,0,min(self.width()-38,p.fontMetrics().horizontalAdvance(label)+16),21),

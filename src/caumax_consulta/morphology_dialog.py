@@ -3,11 +3,12 @@ from pathlib import Path
 
 from qgis.core import QgsApplication, QgsTask
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QDate, QEvent, QLocale, QRectF, Qt
+from qgis.PyQt.QtCore import QDate, QEvent, QLocale, QRectF, QSignalBlocker, QSize, Qt
 from qgis.PyQt.QtGui import QColor, QPainter
 from qgis.PyQt.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog,
     QDoubleSpinBox, QFileDialog, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QMessageBox,
-    QPushButton, QSizePolicy, QSlider, QSplitter, QTableWidgetItem, QToolTip,
+    QPushButton, QSizePolicy, QSlider, QSplitter, QStyle, QStyleOptionComboBox, QStyleOptionSpinBox,
+    QStylePainter, QTableWidgetItem, QToolTip,
     QVBoxLayout, QWidget)
 
 from .basin_morphology import (
@@ -28,7 +29,7 @@ from .map_canvas import clear_selection_labels
 from .morphology_charts import FREE_BASIN_HIGHLIGHT, HIGHLIGHT, draw_plot, export, fmt, _ramp
 from .morphology_export_data import workbook_dataset
 from .morphology_map import BasinMap, PROFILE_MODE
-from .morphology_raster_view import RASTER_MODE, legend_colors
+from .morphology_raster_view import RASTER_MODE, legend_colors, raster_category_label
 from .morphology_sentinel import SentinelSearchRow
 from .morphology_table import MorphologyResultsTable
 from .morphology_threshold_ui import MorphologyThreshold
@@ -133,6 +134,33 @@ class _Interval(QDoubleSpinBox):
         return fmt(value)
 
 
+class _ContourInterval(_Interval):
+    """Keep the spin arrows and unit visible without reserving the entire numeric range."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.lineEdit().textChanged.connect(self.updateGeometry)
+        self.valueChanged.connect(self.updateGeometry)
+
+    def setValue(self, value):
+        super().setValue(value)
+        # Automatic values are assigned with the spin box signals blocked.
+        if self.signalsBlocked():
+            self.updateGeometry()
+
+    def sizeHint(self):
+        option = QStyleOptionSpinBox()
+        self.initStyleOption(option)
+        metrics = self.fontMetrics()
+        text = QSize(metrics.horizontalAdvance(self.text()) + 8, metrics.height())
+        width = self.style().sizeFromContents(QStyle.CT_SpinBox, option, text, self).width()
+        return QSize(width, super().sizeHint().height())
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+
 class _ViewerStatus(QLabel):
     """Reserve space for progress and errors only while they are displayed."""
     def setText(self, text):
@@ -143,7 +171,50 @@ class _ViewerStatus(QLabel):
         self.setText('')
 
 
-class _FooterButton(QPushButton):
+class _ViewerCombo(QComboBox):
+    """Keep the original mode and popup entries while fitting the selected title."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._caption = ''
+        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(6)
+
+    def set_caption(self, title):
+        if self._caption != title:
+            self._caption = title
+            self.setToolTip(title)
+            self.updateGeometry()
+            self.update()
+
+    def _label_width(self, option):
+        rect = self.style().subControlRect(QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxEditField, self)
+        return max(0, rect.width() - 3)
+
+    def sizeHint(self):
+        size = super().sizeHint()
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        trim = self.width() - self._label_width(option)
+        size.setWidth(self.fontMetrics().horizontalAdvance(self._caption or self.currentText()) + trim)
+        return size
+
+    def showPopup(self):
+        width = max((self.fontMetrics().horizontalAdvance(self.itemText(i)) for i in range(self.count())), default=0)
+        self.view().setMinimumWidth(width + 32)
+        super().showPopup()
+
+    def paintEvent(self, event):
+        painter = QStylePainter(self)
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        option.currentText = self.fontMetrics().elidedText(
+            self._caption or option.currentText, Qt.ElideRight, self._label_width(option))
+        painter.drawComplexControl(QStyle.CC_ComboBox, option)
+        painter.drawControl(QStyle.CE_ComboBoxLabel, option)
+
+
+class _CompactButton(QPushButton):
     def sizeHint(self):
         size = super().sizeHint()
         size.setHeight(round(.8 * size.height()))
@@ -253,12 +324,15 @@ class MorphologyDialog(QDialog):
             self.title.setStyleSheet('font-weight: bold; color:#064e64; font-size:15px;')
             root.addWidget(self.title)
         terrain_row = QHBoxLayout()
-        terrain_row.addWidget(QLabel('MDT de la vista' if self._free_basin else 'MDT del dibujo', self))
+        if self._free_basin:
+            terrain_row.setSpacing(2)
+        terrain_row.addWidget(QLabel('Resolución MDT' if self._free_basin else 'MDT del dibujo', self))
         self._parameters_panel = QWidget(self) if self._free_basin else None
         self.terrain_resolution_checks = {}
         self._terrain_buttons = QButtonGroup(self)
+        separator = 'x' if self._free_basin else ' × '
         for resolution in (25, 5, 2):
-            check = QCheckBox(f'{resolution} × {resolution} m', self)
+            check = QCheckBox(f'{resolution}{separator}{resolution} m', self)
             check.setToolTip('Resolución del relieve en 2D y 3D. Se comprueba la cobertura al elegirla.')
             check.clicked.connect(lambda _, step=resolution: self._select_display_terrain(step))
             check.setEnabled(False)
@@ -279,10 +353,12 @@ class MorphologyDialog(QDialog):
             terrain_row.addWidget(self._terrain_feedback, 1)
             root.addLayout(terrain_row)
             controls = QHBoxLayout()
-        self.mode = QComboBox(self)
+        toolbar_combo = _ViewerCombo if self._free_basin else QComboBox
+        self.mode = toolbar_combo(self)
         self._initial_mode = 'Altitud'
-        self.mode.setMinimumWidth(146)
-        self.mode.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        if not self._free_basin:
+            self.mode.setMinimumWidth(146)
+            self.mode.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.mode.currentIndexChanged.connect(self.render_data)
         if not self._free_basin:
             controls.addWidget(self.mode)
@@ -337,7 +413,7 @@ class MorphologyDialog(QDialog):
         self.highlight_transparency = QSlider(Qt.Horizontal,self)
         self.highlight_transparency.setRange(0,100)
         self.highlight_transparency.setValue(85 if self._free_basin else 15)
-        self.highlight_transparency.setFixedWidth(76 if self._free_basin else 104)
+        self.highlight_transparency.setFixedWidth(64 if self._free_basin else 104)
         self.highlight_transparency.setAccessibleName('Transparencia del resaltado')
         self.highlight_transparency.setToolTip('Con 0 % el resaltado es opaco. Con 100 % es invisible.')
         transparency_label.setBuddy(self.highlight_transparency)
@@ -351,16 +427,28 @@ class MorphologyDialog(QDialog):
                 settings.addWidget(control)
             settings.addStretch()
         self.show_contours = QCheckBox('Curvas de nivel',self)
-        self.show_contours.setToolTip('Curvas interpoladas en el MDT de la vista. Se rotula cada quinta cota.')
-        self.contour_interval = _Interval(self)
+        self.show_contours.setChecked(self._free_basin)
+        self.show_contours.setToolTip('Curvas interpoladas en el MDT de la vista.' if self._free_basin else
+                                      'Curvas interpoladas en el MDT de la vista. Se rotula cada quinta cota.')
+        self._manual_contour_geometry = None
+        self.contour_interval = _ContourInterval(self) if self._free_basin else _Interval(self)
         self.contour_interval.setAccessibleName('Equidistancia de curvas de nivel')
         self.contour_interval.setValue(5.)
-        self.contour_interval.valueChanged.connect(self.update_contours)
+        self.contour_interval.valueChanged.connect(self._edit_contour_interval)
         self.show_contours.toggled.connect(self.update_contours)
         contour_settings = terrain_row if self._free_basin else settings
         contour_settings.addWidget(self.show_contours)
-        contour_settings.addWidget(QLabel('cada',self))
+        contour_settings.addWidget(QLabel('Intervalo' if self._free_basin else 'cada',self))
         contour_settings.addWidget(self.contour_interval)
+        self.contour_labels = None
+        if self._free_basin:
+            self.contour_interval.setToolTip('Intervalo propuesto según el desnivel de la cuenca. '
+                                             'Escribe otra equidistancia en metros y pulsa Intro para cambiarla.')
+            self.contour_labels = QCheckBox('Etiquetas', self)
+            self.contour_labels.setToolTip('Mostrar la altitud en las curvas maestras, cada cinco intervalos.')
+            self.contour_labels.toggled.connect(self._label_contours)
+            self.contour_labels.setEnabled(False)
+            contour_settings.addWidget(self.contour_labels)
         if not self._free_basin:
             root.addLayout(settings)
         self.split = QSplitter(Qt.Horizontal,self)
@@ -372,8 +460,10 @@ class MorphologyDialog(QDialog):
         self.view.addItem('2D', '2d')
         self.view.addItem('3D', '3d')
         self.view.setCurrentIndex(1)
-        self.background = QComboBox(self)
+        self.background = toolbar_combo(self)
         self.background.setAccessibleName('Fondo del mapa')
+        if self._free_basin:
+            self.background.currentTextChanged.connect(self.background.set_caption)
         for label,key in _BACKGROUNDS:
             self.background.addItem(label,key)
         self.show_buffer = QCheckBox('Buffer', self)
@@ -404,21 +494,14 @@ class MorphologyDialog(QDialog):
         self.sentinel_search = SentinelSearchRow(self, self._date_label, self.sentinel_date) if self._free_basin else None
         self.chart = _Chart(self)
         tools = QHBoxLayout()
-        tools.setSpacing(4)
+        tools.setSpacing(2 if self._free_basin else 4)
         tools.addWidget(QLabel('Vista', self))
         tools.addWidget(self.view)
         if self._free_basin:
             tools.addWidget(self.mode)
         tools.addWidget(QLabel('Fondo', self))
-        tools.addWidget(self.background,1)
+        tools.addWidget(self.background,0 if self._free_basin else 1)
         if self._free_basin:
-            # Keep long titles readable in the popup without widening the toolbar.
-            self.background.view().setMinimumWidth(self.background.sizeHint().width())
-            self.background.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            self.background.setMinimumContentsLength(10)
-            self.background.setMaximumWidth(self.fontMetrics().horizontalAdvance('Relieve de la cuenca')+42)
-            self.background.setToolTip(self.background.currentText())
-            self.background.currentTextChanged.connect(self.background.setToolTip)
             tools.addWidget(transparency_label)
             tools.addWidget(self.highlight_transparency)
         self.rotate = QPushButton('Girar',self)
@@ -492,7 +575,7 @@ class MorphologyDialog(QDialog):
         right = QWidget(self.split)
         self.results_pane = right
         if self._free_basin:
-            self.results_toggle = QPushButton('Panel de resultados', self)
+            self.results_toggle = _CompactButton('Resultados', self)
             self.results_toggle.setCheckable(True)
             self.results_toggle.setChecked(True)
             self.results_toggle.setToolTip('Mostrar u ocultar la tabla, los estadísticos y la interpretación IA.')
@@ -551,42 +634,54 @@ class MorphologyDialog(QDialog):
             self.reset = QPushButton('Mostrar todo', self)
             self.reset.clicked.connect(self.clear_highlight)
             actions.addWidget(self.reset)
-        footer_button = _FooterButton if self._free_basin else QPushButton
-        self.qgis = footer_button('Ver en QGIS', self)
+        action_button = _CompactButton if self._free_basin else QPushButton
+        self.qgis = action_button('Ver en QGIS', self)
         self.qgis.setToolTip('Muestra u oculta la capa vinculada en el mapa de QGIS.')
         self.qgis.clicked.connect(self.show_qgis)
         self.qgis.setEnabled(False)
         actions.addWidget(self.qgis)
-        self.pick = footer_button('Seleccionar en QGIS', self)
+        self.pick = action_button('Seleccionar en QGIS', self)
         self.pick.setCheckable(True)
         self.pick.setEnabled(False)
         self.pick.setToolTip(_QGIS_PICK_TOOLTIP)
         self.pick.clicked.connect(self.pick_qgis)
-        actions.addWidget(self.pick)
+        if self._free_basin:
+            self.pick.hide()
+        else:
+            actions.addWidget(self.pick)
         actions.addStretch()
-        self.export_excel = footer_button('Exportar Excel', self)
+        export_actions = tools if self._free_basin else actions
+        self.export_excel = action_button('Exportar Excel', self)
         self.export_excel.setToolTip('Guarda la tabla, la gráfica vinculada y la vista de la cuenca en una hoja.')
         self.export_excel.clicked.connect(lambda: self._save_view('xlsx'))
-        self.save_image = footer_button('Guardar imagen', self)
+        self.save_image = action_button('Guardar imagen', self)
         self.save_image.setToolTip('Guarda la vista de la cuenca en PNG a triple resolución.')
         self.save_image.clicked.connect(lambda: self._save_view('png'))
         for button in (self.export_excel,self.save_image):
             button.setEnabled(False)
             button.setVisible(self._free_basin)
-            actions.addWidget(button)
+            export_actions.addWidget(button)
         if not self._free_basin:
             self.csv = QPushButton('Exportar CSV', self)
             self.csv.clicked.connect(lambda: self.save('csv'))
             actions.addWidget(self.csv)
-        self.pdf = footer_button('Informe PDF' if self._free_basin else 'Informe morfológico (PDF)', self)
+        self.pdf = action_button('Informe PDF' if self._free_basin else 'Informe morfológico (PDF)', self)
         padding = '5px 2px' if self._free_basin else '5px 10px'
         self.pdf.setStyleSheet(f'background:#086f62;color:white;padding:{padding};border-radius:3px;')
         self.pdf.clicked.connect(lambda: self.save('pdf'))
-        actions.addWidget(self.pdf)
+        export_actions.addWidget(self.pdf)
         if self._free_basin:
             actions.setSpacing(2)
             for button in (self.qgis, self.pick, self.export_excel, self.save_image):
                 button.setStyleSheet('padding: 5px 2px;')
+            toolbar_font = self.font()
+            if toolbar_font.pointSizeF() > 10:
+                toolbar_font.setPointSizeF(10)
+                for row in (terrain_row, tools):
+                    for index in range(row.count()):
+                        widget = row.itemAt(index).widget()
+                        if widget is not None and widget is not self.results_toggle:
+                            widget.setFont(toolbar_font)
         else:
             close = QPushButton('Cerrar', self)
             close.clicked.connect(self.close)
@@ -594,7 +689,7 @@ class MorphologyDialog(QDialog):
         root.addLayout(actions)
         for button in self.findChildren(QPushButton):
             button.setAutoDefault(False)
-            if isinstance(button, _FooterButton):
+            if isinstance(button, _CompactButton):
                 button.fit_height()
         install_dialog_edge_resize(self)
         self.finished.connect(self.stop)
@@ -1276,8 +1371,7 @@ class MorphologyDialog(QDialog):
             return None
         return raster
 
-    def _terrain_raster_legend(self):
-        raster = self.current_terrain_raster()
+    def _terrain_raster_legend(self, raster):
         if raster is None:
             return 'Selecciona un ráster en Morfología y Drenaje.'
         title = raster.get('title', raster['layer'].name())
@@ -1289,14 +1383,17 @@ class MorphologyDialog(QDialog):
         if categorical and lower == upper:
             label = next((name for value, _, name in colors if value == lower and name), '')
             if label:
-                return f'{title} · {fmt(lower)} · {label}'
+                return f'{title} · {raster_category_label(lower, label)}'
         interval = fmt(lower, 5) if lower == upper else f'{fmt(lower, 5)} a {fmt(upper, 5)}'
         unit = raster.get('unit', '')
         return f'{title} · {interval} {unit}'.rstrip()
 
     def _update_terrain_raster(self):
         if self.mode.currentText() == RASTER_MODE:
-            self.legend.setText(self._terrain_raster_legend())
+            raster = self.current_terrain_raster()
+            if self._free_basin:
+                self.mode.set_caption(raster.get('title') or raster['layer'].name() if raster else 'Ráster')
+            self.legend.setText(self._terrain_raster_legend(raster))
             self.map.update()
 
     def _set_raster_transparency(self, active):
@@ -1347,6 +1444,8 @@ class MorphologyDialog(QDialog):
         self.statistics_box.hide()
         self.show_contours.setEnabled(False)
         self.contour_interval.setEnabled(False)
+        if self.contour_labels is not None:
+            self.contour_labels.setEnabled(False)
         self.interval_controls(False)
         if not self.analysis:
             self.link = None
@@ -1429,9 +1528,12 @@ class MorphologyDialog(QDialog):
         self.interval_controls(True)
         self.show_contours.setEnabled(self.display_terrain is not None)
         self.contour_interval.setEnabled(self.display_terrain is not None)
-        if not self.show_contours.isChecked():
+        if self._manual_contour_geometry != self.analysis.geometry_wkb and (
+                self._free_basin or not self.show_contours.isChecked()):
+            self._manual_contour_geometry = None
             height = self.data.distributions[0]
-            self.contour_interval.setValue(suggest_contour_interval(height.minimum,height.maximum))
+            with QSignalBlocker(self.contour_interval):
+                self.contour_interval.setValue(suggest_contour_interval(height.minimum,height.maximum))
         self._update_background_controls()
         self._change_buffer()
         for control in (self.mode,self.reset,self.csv,self.pdf,self.relative):
@@ -1502,24 +1604,41 @@ class MorphologyDialog(QDialog):
         if not QgsApplication.taskManager().addTask(task):
             self._completed(task,False)
 
+    def _edit_contour_interval(self, interval):
+        self.update_contours()
+        if self._free_basin and self.data and self.contour_interval.value() == interval:
+            self._manual_contour_geometry = self.analysis.geometry_wkb
+
+    def _label_contours(self, checked):
+        if self.contours is None:
+            return
+        # Label visibility never requires a second pass over the terrain.
+        self.contours.show_labels = checked
+        self.map.cache = self.map.preview_texture = None
+        self.map.update()
+        if self.link:
+            self.link.schedule()
+
     def update_contours(self,*_):
         if not self.data:
             return
         interval = self.contour_interval.value()
         if self.show_contours.isChecked() and self.display_terrain is not None:
             try:
-                self.contours = build_contours(self.display_terrain,interval)
+                labels = self.contour_labels.isChecked() if self.contour_labels is not None else None
+                self.contours = build_contours(self.display_terrain, interval, show_labels=labels)
             except ValueError as exc:
                 if self.contours:
-                    self.contour_interval.blockSignals(True)
-                    self.contour_interval.setValue(self.contours.interval)
-                    self.contour_interval.blockSignals(False)
+                    with QSignalBlocker(self.contour_interval):
+                        self.contour_interval.setValue(self.contours.interval)
                 else:
                     self.show_contours.setChecked(False)
                 self.status.setText(str(exc))
                 return
         else:
             self.contours = None
+        if self.contour_labels is not None:
+            self.contour_labels.setEnabled(self.contours is not None)
         self.interpretation.schedule()
         self.status.setText(self.description)
         self.map.update()
@@ -1591,6 +1710,8 @@ class MorphologyDialog(QDialog):
         if not profile_mode:
             self.map.clear_profile_hover()
         if self._free_basin:
+            if not raster_mode:
+                self.mode.set_caption(mode)
             show_results = not self._map_only and not raster_mode
             self.results_toggle.setVisible(show_results)
             self.results_pane.setVisible(show_results and self.results_toggle.isChecked())
@@ -1599,7 +1720,6 @@ class MorphologyDialog(QDialog):
             self.legend.setVisible(not (self._map_only and raster_mode))
             for control in (self.qgis, self.threshold_filter):
                 control.setVisible(not linked_chart)
-            self.pick.setVisible(not linked_chart or self.qgis_chart_mode is not None)
         self._configure_chart_picker()
         self.relative.setVisible(mode == 'Hipsometría' and (not self._map_only or chart_mode == mode))
         self.plot_metric.setVisible(not self._map_only and not linked_chart and mode != 'Hipsometría')
@@ -1682,7 +1802,7 @@ class MorphologyDialog(QDialog):
                 self.status.setText(scale_description(self.analysis))
         elif raster_mode:
             self._rows(['Indicador','Valor','Unidad'], [])
-            self.legend.setText(self._terrain_raster_legend())
+            self._update_terrain_raster()
             self.status.setText('' if self._map_only else
                                 'Pasa el ratón sobre el relieve para localizar la clase o el intervalo del ráster.')
         elif profile_mode:

@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.391'
+REVISION = '1.0.392'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -272,9 +272,9 @@ CHAPTERS = [
    ('Retirar los dibujos del mapa', '<b>Borrar Delineado</b> retira los delineados generados de la sesión y conserva los cálculos disponibles en el diálogo. <b>Nueva selección</b> inicia una consulta sobre otro punto. Guarda o exporta los resultados que necesites antes de iniciar la nueva consulta.'),
  ]),
  ('Rásteres Morfología y Drenaje', [
-   ('Generar y mostrar capas', 'Marca un ráster para generarlo y mostrarlo en QGIS. En <b>Cuenca delineado</b>, la fila de controles reúne la unidad de pendiente, <b>Amplitud</b>, <b>Automática</b>, transparencia y <b>Exportar ráster</b> (GeoTIFF).'),
-   ('Distribución y tabla de áreas', 'Elige una variable entre las casillas marcadas. Desmarca <b>Automática</b> para fijar la amplitud de un ráster numérico. El eje se ajusta al rango e indica si la escala es no lineal. Copia las clases y áreas desde <b>Tabla de resultados</b>.'),
-   ('Visor 3D vinculado', 'Pulsa <b>Visor 3D</b> para ver el relieve 2D/3D y sus controles. Todas las variables comparten su rampa entre gráfico, tabla, QGIS y visor. Con <b>Desplazar mapa</b>, el puntero previsualiza la clase y el clic la fija en las cuatro vistas.'),
+   ('Rampa y transparencia', 'Marca un ráster y ajusta <b>Transparencia</b>. <b>Rampa</b> ofrece cinco paletas para la variable y actualiza sus cuatro vistas. El panel conserva su posición cuando cambias de ráster.'),
+   ('Distribución de pendientes', 'El eje de <b>Pendiente (D8)</b> es lineal. <b>Rango completo</b> muestra las clases extremas. Copia los datos desde la tabla o elige <b>Exportar XLS</b> con clic derecho sobre el gráfico.'),
+   ('Visor 3D vinculado', 'Pulsa <b>Visor 3D</b> arriba a la derecha. Pasa el puntero por una clase para ver únicamente sus celdas en QGIS y en el relieve. Haz clic en el gráfico o la tabla para fijarla y vuelve a pulsar la misma clase para restaurar el ráster completo.'),
    ('Casillas, de izquierda a derecha', None),
    ('Malla y divisoria activas', 'Al cambiar la malla, el cierre o el suavizado se recalculan las capas marcadas y la interpretación. Los GeoTIFF de trabajo se guardan en <b>C:\\HidroCAUMAX\\Morfologia_Drenaje</b> en Windows.'),
  ], [
@@ -292,7 +292,7 @@ CHAPTERS = [
    ('Tabla hipsometría', 'Pulsa el botón compacto para copiar clases y áreas en km² y %. Los extremos tienen un decimal y los límites interiores son enteros. Las áreas se centran. La tabla desplegada alcanza 189 px.'),
    ('Seleccionar una franja', 'Pasa el puntero por una barra o una fila para señalar su franja exacta en la curva y en QGIS. El mapa usa el color de la barra. Un clic fija el intervalo y otro clic en la misma barra lo libera. La selección de la franja y la mancha amarilla de la curva son independientes.'),
    ('Curva Hipsométrica', 'La curva relaciona la cota con el área acumulada por encima. Pulsa una cota para ver altitud, área por encima y abscisado. Debajo, <b>Interpretación IA</b> resume las cotas, los percentiles, el índice y la forma de la cuenca.'),
-   ('Accesos 3D', 'Desde <b>Altimetría</b> o <b>Curva Hipsométrica</b>, el visor dedica toda la zona de resultados al mapa y ofrece controles 2D/3D. El histograma conserva su rampa y la curva resalta el terreno bajo la cota. Usa <b>Desplazar mapa</b> en QGIS para previsualizar o fijar la misma selección en las tres vistas. <b>Seleccionar en QGIS</b> pausa el enlace.'),
+   ('Accesos 3D', 'Desde <b>Altimetría</b> o <b>Curva Hipsométrica</b>, el visor dedica la zona de resultados al mapa 2D/3D. El histograma conserva su rampa y la curva resalta el terreno bajo la cota. Usa <b>Desplazar mapa</b> en QGIS para previsualizar o fijar la selección. <b>Esc</b> pausa el enlace.'),
    ('Exportar las gráficas', 'Haz clic con el botón derecho sobre el histograma para acceder a <b>Exportar XLS</b>. En la curva, el menú contextual permite guardar, copiar, exportar o ampliar. <b>Tabla de resultados</b> muestra las dos escalas y permite copiar las columnas. <b>Exportar XLS</b> guarda las hojas Absoluta y Adimensional con sus gráficas vinculadas.'),
  ]),
  ('Perfil longitudinal y selecciones en el mapa', [
@@ -887,24 +887,23 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
 ]))
 ADDITIONS.append(('Visor 3D', [
-    para('Pulsa el mapa, la gráfica o la tabla. El amarillo de <b>Cuenca delineado</b> empieza al <b>85 % de transparencia</b>. Ajusta del 0 al 100 % con <b>Transparencia</b>. En SNCZI e IC-5.2 el rosa empieza al <b>15 %</b>. Arrastra los bordes o el separador para ampliar el visor o la gráfica.'),
-    Image(str(FIGURES / 'morfologia-avanzada.png'), width=275, height=275 * 900 / 1430),
-    para('<para align="center">Palencia · 54,85875 km². Entre <b>1085 y 1135 m</b> hay <b>1199,875 ha</b>, el <b>21,87 %</b> de la superficie válida.<br/>En <b>Cuenca delineado</b> se centran los encabezados y valores de las dos columnas derechas.<br/>Área con tres decimales y porcentaje con dos. Análisis MDT25, relieve 3D MDT5 y margen de 1 km.</para>', 'small'),
+    para('El resaltado parte del <b>85 % de transparencia</b> en Cuenca delineado y del <b>15 %</b> en SNCZI e IC-5.2. Arrastra los bordes o el separador para ampliar el mapa o la gráfica.'),
+    Image(str(FIGURES / 'morfologia-avanzada.png'), width=237, height=237 * 760 / 1060),
+    para('<para align="center">Basturs · Perfil longitudinal sobre un MDT de 5 m.<br/>El intervalo automático de las curvas de nivel es de 100 m.</para>', 'small'),
     para('Define las franjas y las curvas de nivel', 'h2'),
-    para('Elige <b>Amplitud</b> o <b>Auto</b> en Altitud, Pendiente D8 y TRI de Riley. Las depresiones se incluyen con pendiente D8 de 0 %. Activa <b>Curvas de nivel</b> en cualquier variable y ajusta su intervalo.'),
-    para('En <b>Cuenca delineado</b>, la fila <b>MDT de la vista</b> reúne la resolución, <b>Curvas de nivel</b> y <b>Buffer</b>. La siguiente fila reúne <b>Vista</b>, variable, <b>Fondo</b>, <b>Transparencia</b>, <b>Girar</b>, <b>+</b>, <b>−</b> y <b>Encajar</b>. Al 100 % de transparencia reaparece la rampa de clases.'),
+    para('Elige <b>Amplitud</b> o <b>Auto</b> en Altitud, Pendiente D8 y TRI de Riley. En <b>Cuenca delineado</b>, las <b>Curvas de nivel</b> empiezan activadas. El <b>Intervalo</b> inicial se calcula con el desnivel de la cuenca. Activa <b>Etiquetas</b> para rotular las cotas.'),
+    para('La primera fila reúne <b>Resolución MDT</b>, curvas, <b>Buffer</b> y <b>Resultados</b>. En la segunda están la vista, el fondo, la navegación y <b>Exportar Excel</b>, <b>Guardar imagen</b> e <b>Informe PDF</b>. La rampa vertical se dibuja sobre el fondo blanco del visor.'),
     para('Gira con el botón derecho o activa <b>Girar</b> y arrastra con el izquierdo. En 3D, el arrastre vertical inclina el modelo. Mantén <b>Mayús</b> y arrastra horizontalmente para girarlo sobre el eje de la vista.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),
     para('Abre el visor desde el gráfico y usa <b>Desplazar mapa</b> en QGIS para enlazar el resaltado en 2D y 3D. El clic fija el punto y conserva el encuadre. <b>Esc</b> pausa el enlace.'),
     para('En <b>Geomorphons</b>, compara las diez formas del relieve en ha, m² o porcentaje. El cálculo usa ocho direcciones, un radio de cinco celdas y 1° de planitud.'),
     para('En <b>Pfafstetter · MITECO</b>, <b>Entorno WMS</b> muestra los ríos cercanos. Las geometrías WFS se recortan a la divisoria para medir el tramo interior.'),
-    para('<b>Estadísticos</b> resume media, mediana, extremos, P90 y P25. En Cuenca delineado, Altitud e Hipsometría usan el mínimo elegido en <b>Altimetría</b>. Dimensiones resume anchuras.'),
-    para('<b>Interpretación IA</b> usa los resultados de la vista. Se actualiza al cambiar los intervalos o el MDT. Pollinations recibe automáticamente un resumen numérico, sin mapas, coordenadas ni archivos.'),
+    para('<b>Estadísticos</b> resume media, mediana, extremos, P90 y P25. Altitud e Hipsometría usan el mínimo de <b>Altimetría</b>. Para <b>Interpretación IA</b>, Pollinations recibe un resumen numérico.'),
 ]))
 ADDITIONS.append(('Umbrales y exportaciones de morfología', [
-    para('En <b>Cuenca delineado → Visor 3D</b>, <b>Panel de resultados</b> pliega la tabla, los estadísticos y la interpretación IA. Al abrirlo se recuperan el ancho y la selección.'),
-    Image(str(FIGURES / 'morfologia-umbrales.png'), width=415, height=415 * 900 / 1430),
-    para('<para align="center">Palencia · desde 1150 m se resaltan en amarillo claro 3364,375 ha, el 61,33 % de la superficie válida.</para>', 'small'),
+    para('En <b>Cuenca delineado → Visor 3D</b>, <b>Resultados</b> pliega la tabla, los estadísticos y la interpretación IA. Al abrirlo se recuperan el ancho y la selección.'),
+    Image(str(FIGURES / 'morfologia-umbrales.png'), width=360, height=360 * 760 / 1060),
+    para('<para align="center">Basturs · desde 1100 m se resaltan en amarillo claro 49,008 ha, el 15,76 % de la superficie válida.</para>', 'small'),
     para('1. Consulta una superficie o un elemento', 'h2'),
     para('Marca <b>Umbral ≥</b> e indica el valor. Al activarlo se limpia la selección de un intervalo. En <b>Altitud</b>, <b>Pendiente D8</b>, <b>TRI de Riley</b> e <b>Hipsometría</b> se comparan las celdas del MDT de análisis. El resumen da hectáreas y porcentaje de superficie válida. La amplitud de clase es independiente.'),
     para('En <b>Dimensiones</b>, el umbral compara anchuras. En <b>Geomorphons</b>, elige la superficie o el porcentaje válido por forma. En <b>Pfafstetter · MITECO</b>, elige el área de subcuenca o la longitud de cauce dentro de la divisoria.'),

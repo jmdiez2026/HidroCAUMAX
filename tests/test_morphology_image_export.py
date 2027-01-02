@@ -27,6 +27,8 @@ class MorphologyImageExportTests(unittest.TestCase):
 
     def test_lossless_view_at_triple_resolution_and_same_image_in_excel(self):
         d = self.dialog
+        # Check the class colour beneath the default isoline through cell (2, 1).
+        d.show_contours.setChecked(False)
         self.ui.threshold_at(d, 113.)
         d.highlight_transparency.setValue(0)
         expected = QColor(d.highlight_color)
@@ -45,6 +47,8 @@ class MorphologyImageExportTests(unittest.TestCase):
                     self.assertEqual((image.width(), image.height()),
                                      (3*d.map.width(), 3*d.map.height()))
                     self.assertEqual(image.pixelColor(point*3), expected)
+                    self.assertEqual(image.pixelColor(2, 2), QColor('white'))
+                    self.assertEqual(len(d.map._map_key_areas), 3 if view == '2d' else 2)
             source = Path(folder) / 'analisis.xlsx'
             exporter._write(source, 'xlsx')
             with ZipFile(source) as book:

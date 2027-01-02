@@ -3,7 +3,7 @@ import unittest
 
 from qgis.core import QgsApplication
 from qgis.PyQt.QtCore import QPointF, Qt
-from qgis.PyQt.QtGui import QColor, QImage, QPainter
+from qgis.PyQt.QtGui import QColor, QFontMetrics, QImage, QPainter
 
 from caumax_consulta.basin_distribution_widget import BasinDistributionWidget
 from caumax_consulta.terrain_distribution_widget import TerrainDistributionWidget
@@ -26,7 +26,7 @@ class RasterDistributionAxisTests(unittest.TestCase):
         self.plot = self.widget.plot
         self.plot.resize(520, 230)
 
-    def test_strong_tail_preserves_the_full_range_and_the_selected_interval(self):
+    def test_strong_tail_can_focus_complete_bins_and_reveal_any_interval_on_linear_axes(self):
         edges = [.125 + i * 10.5 for i in range(75)]
         percentages = [42., 30., 18., 8., 1.98] + [0.] * 68 + [.02]
         rows = _rows(edges, percentages)
@@ -34,26 +34,79 @@ class RasterDistributionAxisTests(unittest.TestCase):
         chart = self.plot.chart_rect()
         positions = self.plot._positions(chart)
         axis = self.widget._raster_axis
-        self.assertGreater(axis.softness, 0)
-        self.assertEqual((axis.minimum, axis.maximum), (edges[0], edges[-1]))
-        self.assertGreater(positions[3] - chart.left(), .4 * chart.width())
-        self.assertAlmostEqual(positions[-1], chart.right())
+        self.assertEqual(axis.softness, 0.)
+        self.assertTrue(self.widget.has_focused_range)
+        self.assertFalse(self.widget.full_range)
+        self.assertEqual((axis.minimum, axis.maximum), (edges[0], edges[5]))
+        self.assertEqual(self.widget.range_note(), 'Hasta 52,625 % · 99,98 % del área')
+        self.assertAlmostEqual(positions[3] - chart.left(), .6 * chart.width())
+        self.assertIsNone(self.plot._index_at(QPointF(chart.right(), chart.center().y())))
         self.assertEqual(self.widget.rows, rows)
+        self.assertEqual(self.widget.export_dataset()[1], tuple(row[2:] for row in rows))
+
+        last_index = len(rows) - 1
+        self.widget.set_active_index(last_index)
+        self.assertFalse(self.widget.full_range)
+        self.assertIn('fuera del gráfico', self.widget.range_note())
+        self.assertFalse(self.plot.bar_contains(last_index, chart.center()))
+        self.widget.reveal_index(last_index)
+        self.assertTrue(self.widget.full_range)
+        self.assertEqual(self.widget.range_note(), '')
+        self.assertEqual(self.widget.active_index, last_index)
+        chart = self.plot.chart_rect()
+        positions = self.plot._positions(chart)
+        axis = self.widget._raster_axis
+        self.assertEqual(axis.softness, 0.)
+        self.assertEqual((axis.minimum, axis.maximum), (edges[0], edges[-1]))
+        self.assertAlmostEqual(positions[3] - chart.left(), 3 / len(rows) * chart.width())
+        self.assertAlmostEqual(positions[-1], chart.right())
 
         for index, (left, right) in enumerate(zip(positions, positions[1:])):
             self.assertLess(left, right)
             point = QPointF((left + right) / 2, chart.center().y())
             self.assertEqual(self.plot._index_at(point), index)
             self.assertEqual(self.plot._index_at(QPointF(left, point.y())), index)
-        last = self.plot._bar_rect(chart, len(rows) - 1, 50., positions)
+        last = self.plot._bar_rect(chart, last_index, 50., positions)
         self.assertEqual(last.height(), 1.)
-        self.assertTrue(self.plot.bar_contains(len(rows) - 1, last.center()))
-        self.assertEqual(self.plot._index_at(last.center()), len(rows) - 1)
+        self.assertTrue(self.plot.bar_contains(last_index, last.center()))
+        self.assertEqual(self.plot._index_at(last.center()), last_index)
 
         for tick in axis.ticks(10):
             self.assertIsInstance(tick, int)
             self.assertLessEqual(edges[0], tick)
             self.assertLessEqual(tick, edges[-1])
+
+        self.widget.set_full_range(False)
+        self.widget.set_active_index(None)
+        self.assertFalse(self.widget.full_range)
+        self.assertEqual(self.widget._raster_axis.maximum, edges[5])
+        self.assertEqual(self.widget.range_note(), 'Hasta 52,625 % · 99,98 % del área')
+
+    def test_slope_preserves_a_wide_range_with_significant_area_in_steep_bins(self):
+        rows = _rows([0., 25., 50., 500., 780.], [50., 45., 2., 3.])
+        self.widget._replace_distribution(rows)
+        self.assertFalse(self.widget.has_focused_range)
+        self.assertEqual(self.widget._raster_axis.maximum, 780.)
+        self.assertEqual(self.widget._raster_axis.softness, 0.)
+        self.assertEqual(self.widget.range_note(), '')
+
+    def test_graph_image_marks_a_partial_slope_range(self):
+        self.widget._replace_distribution(_rows([0., 50., 150., 780.], [50., 49.52, .48]))
+        labels = []
+
+        class CapturePainter(QPainter):
+            def drawText(self, rect, flags, text):
+                labels.append(text)
+                return super().drawText(rect, flags, text)
+
+        for full, title in ((False, 'Pendiente (%) · rango parcial'), (True, 'Pendiente (%)')):
+            self.widget.set_full_range(full)
+            labels.clear()
+            image = QImage(self.plot.size(), QImage.Format_ARGB32)
+            with CapturePainter(image) as painter:
+                painter.setFont(self.plot._chart_font())
+                self.plot._paint_distribution(painter)
+            self.assertIn(title, labels)
 
     def test_balanced_degrees_keep_linear_positions_and_whole_number_ticks(self):
         self.widget.unit = '°'
@@ -102,6 +155,34 @@ class RasterDistributionAxisTests(unittest.TestCase):
         self.widget._replace_distribution(self.widget.rows)
         self.widget.set_active_index(1)
         self.assertEqual(self.widget.table.item(1, 0).data(Qt.BackgroundRole).color().name(), '#deeff9')
+
+    def test_raster_area_ticks_use_whole_percentages_and_share_the_bar_hit_scale(self):
+        rows = _rows(range(9), [13.] * 7 + [9.])
+        widget = TerrainDistributionWidget()
+        self.addCleanup(widget.deleteLater)
+        widget.set_distribution('Pendiente', '%', rows, raster_key='slope')
+        plot = widget.plot
+        plot.resize(520, 360)
+        chart = plot.chart_rect()
+        ticks = plot._value_ticks(chart, len(rows))
+        self.assertEqual(ticks, list(range(14)))
+        left, right = plot._positions(chart)[:2]
+        self.assertTrue(plot.bar_contains(0, QPointF((left + right) / 2, chart.top() + 1)))
+
+        plot.resize(520, 178)
+        chart = plot.chart_rect()
+        ticks = plot._value_ticks(chart, len(rows))
+        self.assertEqual((ticks[0], ticks[-1]), (0, 13))
+        self.assertGreater(len(ticks), 4)
+        self.assertLess(len(ticks), 14)
+        self.assertTrue(all(isinstance(value, int) for value in ticks))
+        spacing = QFontMetrics(plot._chart_font()).height()
+        for lower, upper in zip(ticks, ticks[1:]):
+            self.assertGreaterEqual(plot._value_height(chart)*(upper-lower)/ticks[-1], spacing)
+
+        self.widget._replace_distribution(rows)
+        native_chart = self.plot.chart_rect()
+        self.assertEqual(self.plot._value_ticks(native_chart, len(rows)), [0., 5., 10., 15.])
 
     def test_subunit_tri_labels_keep_precision_even_with_an_extreme_tail(self):
         self.widget.raster_key = 'tri'

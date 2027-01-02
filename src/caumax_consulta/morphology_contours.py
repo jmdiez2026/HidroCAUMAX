@@ -19,6 +19,8 @@ class Contours:
     minor: list
     major: list
     labels: dict
+    # None keeps the original automatic placement outside the basin.
+    show_labels: bool | None = None
 
 
 def _check_density(z, valid, levels, minimum):
@@ -82,7 +84,7 @@ def _paths(terrain, valid, levels, interval):
     return result
 
 
-def build_contours(terrain, interval):
+def build_contours(terrain, interval, *, show_labels=None):
     """Build once per terrain and interval. Only the display sample is read."""
     try:
         interval = float(interval)
@@ -103,12 +105,14 @@ def build_contours(terrain, interval):
         raise ValueError('No hay curvas de nivel con esa equidistancia en la vista del MDT.')
     _check_density(z, valid, levels, minimum)
     try:
-        return _paths(terrain, valid, levels, interval)
+        paths = _paths(terrain, valid, levels, interval)
+        paths.show_labels = show_labels
+        return paths
     except RuntimeError as error:
         raise ValueError('GDAL no ha podido generar las curvas de nivel.') from error
 
 
-def _draw_labels(painter, transform, labels, view, basin_rect, perspective):
+def _draw_labels(painter, transform, labels, view, basin_rect, perspective, over_basin):
     font = painter.font()
     font.setPixelSize(10 if perspective else 11)
     font.setBold(True)
@@ -122,7 +126,7 @@ def _draw_labels(painter, transform, labels, view, basin_rect, perspective):
         # Leave room for the north arrow and the bottom scale and colour key.
         view = view.adjusted(0, 0, 0, -40)
         occupied.append(QRectF(view.right()-40, view.top(), 40, 54))
-    if basin_rect and not basin_rect.contains(view):
+    if basin_rect and not over_basin and not basin_rect.contains(view):
         occupied.append(basin_rect.adjusted(-1, -1, 1, 1))
     view = view.adjusted(1, 1, -1, -1)
     if view.isEmpty() or not labels:
@@ -174,7 +178,9 @@ def _draw(painter, rect, contours, view, basin_rect, perspective):
             painter.setPen(QPen(color, stroke, Qt.SolidLine, Qt.RoundCap, Qt.BevelJoin))
             for line in lines:
                 painter.drawPolyline(line)
-    _draw_labels(painter, transform, contours.labels, view, basin_rect, perspective)
+    if contours.show_labels is not False:
+        _draw_labels(painter, transform, contours.labels, view, basin_rect, perspective,
+                     contours.show_labels)
 
 
 def draw_contours(painter, rect, contours, basin_rect=None, perspective=False):

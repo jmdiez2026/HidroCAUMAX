@@ -1,14 +1,17 @@
 """Verify compact raster controls and the chart's click and hover entry points."""
-import math
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from qgis.PyQt.QtCore import QPoint, Qt
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QToolButton, QWidget
+from qgis.PyQt.QtWidgets import QPushButton, QToolButton, QWidget
 from qgis.core import QgsApplication
 
 from caumax_consulta.course_terrain_widget import CourseTerrainWidget
+from caumax_consulta.terrain_distribution import DistributionRow
 from caumax_consulta.terrain_raster_panel import TerrainRasterPanel
+from caumax_consulta.terrain_raster_style import raster_class_colors, raster_palettes
 
 
 class TerrainRasterControlsTests(unittest.TestCase):
@@ -34,14 +37,18 @@ class TerrainRasterControlsTests(unittest.TestCase):
     def test_action_controls_fit_and_read_left_to_right(self):
         panel, widget = self.panel, self.widget
         self.assertTrue(panel.slope_units.isVisible())
-        self.assertFalse(panel.export_button.isEnabled())
-        self.assertEqual(panel.export_button.text(), 'Exportar ráster')
+        self.assertIsNone(panel.export_button)
+        self.assertFalse(any(button.text().startswith('Exportar ráster')
+                             for button in panel.findChildren(QPushButton)))
         self.assertLess(widget.amplitude_spin.width(), 100)
         self.show_distribution()
 
         self.assertIs(widget.amplitude_label.buddy(), widget.amplitude_spin)
+        self.assertEqual(panel.transparency_label.text(), 'Transparencia')
+        self.assertEqual(panel.ramp_button.text(), 'Rampa')
+        self.assertFalse(panel.ramp_button.icon().isNull())
         controls = (panel.slope_units, widget.amplitude_label, widget.amplitude_spin, widget.automatic_check,
-                    panel.transparency_slider, panel.export_button)
+                    panel.transparency_label, panel.transparency_slider, panel.ramp_button)
         for width in (320, 380, 420, 690):
             with self.subTest(width=width):
                 panel.resize(width, 560)
@@ -55,7 +62,9 @@ class TerrainRasterControlsTests(unittest.TestCase):
                         self.assertLessEqual(abs(left.center().y() - right.center().y()), 2)
                     else:
                         self.assertGreater(right.top(), left.bottom())
-                if width >= 420:
+                color_row = [rect.center().y() for rect in rectangles[-3:]]
+                self.assertLessEqual(max(color_row) - min(color_row), 2)
+                if width >= 690:
                     centers = [rect.center().y() for rect in rectangles]
                     self.assertLessEqual(max(centers) - min(centers), 2)
 
@@ -63,12 +72,72 @@ class TerrainRasterControlsTests(unittest.TestCase):
         widget.set_distribution('Dirección flujo D8', '', ((1., 1., 'Este', .3, 100.),), categorical=True)
         self.app.processEvents()
         self.assertFalse(widget.amplitude_controls.isVisible())
-        self.assertLessEqual(abs(panel.export_button.geometry().center().y()
+        self.assertLessEqual(abs(panel.slope_units.geometry().center().y()
                                  - panel.transparency_slider.geometry().center().y()), 2)
         self.show_distribution()
         self.app.processEvents()
         self.assertTrue(widget.amplitude_controls.isVisible())
-        self.assertTrue(panel._row.rect().contains(panel.export_button.geometry()))
+        self.assertTrue(panel._row.rect().contains(panel.transparency_slider.geometry()))
+
+    def test_change_ramp_updates_one_pinned_class_and_preserves_chart_table_state(self):
+        panel, widget = self.panel, self.widget
+        self.show_distribution()
+        key = 'slope'
+        layer = SimpleNamespace(id=lambda: 'slope-layer')
+        node = SimpleNamespace(layer=lambda: layer)
+        intervals = tuple(DistributionRow(f'{i}–{i+1}', .04, 4., i, i+1) for i in range(25))
+        colors = raster_class_colors(key, intervals, unit='%')
+        result = SimpleNamespace(rows=intervals, data=SimpleNamespace(unit='%'), categorical=False)
+        panel._active_key, panel._distribution = key, result
+        panel._distribution_layer_id, panel._distribution_colors = layer.id(), colors
+        widget.set_distribution('Pendiente', '%', ((row.low, row.high, row.label, row.area_km2, row.percent)
+                                                    for row in intervals), raster_key=key, colors=colors)
+        widget.set_amplitude(.5)
+        widget.table_button.click()
+        table = widget.table
+        self.app.processEvents()
+        with patch.object(panel, 'active_raster_node', return_value=node), patch.object(
+                panel._raster_hover, 'show') as mask, patch(
+                'caumax_consulta.terrain_raster_panel.apply_raster_style') as style:
+            panel._sync_ramp_choices()
+            self.assertTrue(panel.ramp_button.isEnabled())
+            actions = panel.ramp_button.menu().actions()
+            self.assertEqual([action.text() for action in actions], [row[1] for row in raster_palettes(key)])
+            self.assertTrue(actions[0].isChecked())
+            self.assertTrue(all(not action.icon().isNull() for action in actions))
+            panel._select_distribution(5, 'chart', pin=True)
+            table.selectRow(5)
+            scrollbar = table.verticalScrollBar()
+            scrollbar.setValue(scrollbar.maximum())
+            scroll = scrollbar.value()
+            self.assertGreater(scroll, 0)
+            row = table.item(5, 0)
+            rows_before = widget.rows
+            palette = actions[1].data()
+            actions[1].trigger()
+
+            expected = raster_class_colors(key, intervals, unit='%', palette=palette)
+            self.assertNotEqual(expected, colors)
+            style.assert_called_once_with(layer, intervals, expected, categorical=False)
+            mask.assert_called_with(node, (5, 6, False), False, color=expected[5])
+            self.assertEqual(panel._pinned_index, 5)
+            self.assertEqual(widget.active_index, 5)
+            self.assertEqual(widget.color_for_index(5), expected[5].name())
+            self.assertEqual(row.icon().pixmap(12, 12).toImage().pixelColor(5, 5), expected[5])
+            self.assertEqual(row.background().color().name(), expected[5].name())
+            self.assertTrue(row.isSelected())
+            self.assertIs(table.item(5, 0), row)
+            self.assertIs(widget.rows, rows_before)
+            self.assertEqual(scrollbar.value(), scroll)
+            self.assertEqual(widget.amplitude_spin.value(), .5)
+            self.assertEqual(panel.raster_3d_data()['selection_color'], expected[5])
+
+            panel._active_key = 'tri'
+            panel._sync_ramp_choices()
+            self.assertEqual(panel._ramp_actions.checkedAction().data(), 'default')
+            panel._active_key = 'slope'
+            panel._sync_ramp_choices()
+            self.assertEqual(panel._ramp_actions.checkedAction().data(), palette)
 
     def test_viewer_uses_profile_button_geometry_and_compact_table_control(self):
         self.show_distribution()
@@ -81,7 +150,7 @@ class TerrainRasterControlsTests(unittest.TestCase):
         self.assertIs(button, widget.view_3d_button)
         self.assertEqual(button.text(), profile.view_3d_button.text())
 
-        for width in (380, 470, 680, 1090):
+        for width in (320, 380, 470, 680, 1090, 1450):
             with self.subTest(width=width):
                 self.panel.resize(width, 560)
                 self.app.processEvents()
@@ -91,9 +160,11 @@ class TerrainRasterControlsTests(unittest.TestCase):
                 self.assertEqual(button.size(), profile.view_3d_button.size())
                 self.assertEqual(button.font().pixelSize(), profile.view_3d_button.font().pixelSize())
                 self.assertEqual(button.styleSheet(), profile.view_3d_button.styleSheet())
-                chart = widget.plot.chart_rect()
-                self.assertEqual(button.x() + button.width(), math.floor(chart.right() - 3))
-                self.assertEqual(button.y(), math.ceil(chart.top()) + 3)
+                self.assertEqual(button.x() + button.width(), widget.plot.width() - 3)
+                self.assertEqual(button.y(), 3)
+                self.assertLess(button.geometry().bottom(), widget.plot.chart_rect().top())
+                title_right = widget.plot.width() - widget.chart_title_right_inset
+                self.assertLess(title_right, button.x())
 
         table_button = widget.table_button
         self.assertEqual(table_button.text(), 'Tabla de resultados')
@@ -101,6 +172,65 @@ class TerrainRasterControlsTests(unittest.TestCase):
         self.assertEqual(table_button.height(), round(.9 * previous_height))
         table_button.click()
         self.assertTrue(widget.table.isVisible())
+
+    def test_chart_export_is_available_from_menu_and_area_columns_are_copyable(self):
+        self.show_distribution()
+        widget = self.widget
+        self.assertFalse(any(button.text() == 'Exportar XLS' for button in widget.findChildren(QPushButton)))
+        menu = widget.chart_menu.build_menu()
+        self.addCleanup(menu.deleteLater)
+        export = next(action for action in menu.actions() if action.text() == 'Exportar XLS')
+        self.assertTrue(export.isEnabled())
+
+        widget.table_button.click()
+        table = widget.table
+        for column, heading in ((1, 'Área (km²)'), (2, 'Área (%)')):
+            header = table.horizontalHeaderItem(column)
+            self.assertEqual(header.text(), heading)
+            self.assertEqual(header.textAlignment(), int(Qt.AlignCenter))
+            for row in range(table.rowCount()):
+                self.assertEqual(table.item(row, column).textAlignment(), int(Qt.AlignCenter))
+        table.selectRow(0)
+        QTest.keyClick(table, Qt.Key_C, Qt.ControlModifier)
+        expected = '\t'.join(table.item(0, column).text() for column in range(table.columnCount()))
+        self.assertEqual(self.app.clipboard().text(), expected)
+
+    def test_slope_range_control_and_off_chart_hover_or_pin(self):
+        panel, widget = self.panel, self.widget
+        self.show_distribution()
+        rows = ((0., 50., None, .5952, 59.52), (50., 100., None, .35, 35.),
+                (100., 150., None, .05, 5.), (150., 780., None, .0048, .48))
+        widget.set_distribution('Pendiente D8', '%', rows, raster_key='slope')
+        panel._distribution = SimpleNamespace(
+            rows=tuple(SimpleNamespace(low=row[0], high=row[1], code=None) for row in rows),
+            categorical=False)
+        self.app.processEvents()
+        self.assertTrue(widget.full_range_check.isVisible())
+        self.assertFalse(widget.full_range_check.isChecked())
+        self.assertEqual(widget.range_caption.text(), 'Hasta 150 % · 99,52 % del área')
+        self.assertLess(widget.full_range_check.mapTo(widget, QPoint()).y(), widget.plot.mapTo(widget, QPoint()).y())
+
+        panel._select_distribution(3, 'qgis')
+        self.assertFalse(widget.full_range)
+        self.assertFalse(widget.full_range_check.isChecked())
+        self.assertIn('fuera del gráfico', widget.range_caption.text())
+        panel._select_distribution(None, 'qgis')
+        self.assertEqual(widget.range_caption.text(), 'Hasta 150 % · 99,52 % del área')
+
+        widget.full_range_check.click()
+        self.assertTrue(widget.full_range)
+        self.assertEqual(widget.range_caption.text(), '')
+        widget.full_range_check.click()
+        self.assertFalse(widget.full_range)
+        panel._select_distribution(3, 'qgis', pin=True)
+        self.assertTrue(widget.full_range)
+        self.assertTrue(widget.full_range_check.isChecked())
+        self.assertEqual(widget.active_index, 3)
+        self.assertEqual(widget.range_caption.text(), '')
+
+        widget.set_distribution('TRI', 'm', rows, raster_key='tri')
+        self.assertFalse(widget.full_range_check.isVisible())
+        self.assertFalse(widget.full_range)
 
     def test_graph_and_table_clicks_emit_pins_separately_from_previews(self):
         panel, widget = self.panel, self.widget

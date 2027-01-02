@@ -104,6 +104,7 @@ class MorphologyExport:
         threshold = ((d.threshold_filter.spin.value(), d.threshold_filter.spin.suffix().strip())
                      if d.threshold_filter.active else None)
         interval = d.contours.interval if d.contours is not None else None
+        labels = d.contours.show_labels if d.contours is not None else None
         controller = getattr(d.basin, '_resolution_controller', None)
         existing = controller.variants.get(str(resolution)) if controller is not None else None
         progress = QProgressDialog(f'Recalculando la cuenca y la morfología con MDT de {resolution} m…',
@@ -120,7 +121,8 @@ class MorphologyExport:
             result = refine_export(analysis, query, resolution, mode, widths, drainage_threshold,
                                    distance, task.isCanceled, lambda _, percent: task.setProgress(percent),
                                    existing=existing, wide=wide, outlet_adjusted=outlet_adjusted)
-            contours = build_contours(result.terrain, interval) if interval and result.terrain else None
+            contours = (build_contours(result.terrain, interval, show_labels=labels)
+                        if interval and result.terrain else None)
             overlay = None
             if threshold:
                 field = (result.data.geomorphons if mode == GEOMORPHONS else

@@ -3,12 +3,12 @@
 import math
 
 import numpy as np
-from qgis.PyQt.QtCore import QPointF, QRectF, Qt
-from qgis.PyQt.QtGui import QColor, QLinearGradient, QPainter
+from qgis.PyQt.QtCore import QRectF
+from qgis.PyQt.QtGui import QColor, QPainter
 from qgis.core import (QgsColorRampShader, QgsPalettedRasterRenderer, QgsRectangle,
                        QgsSingleBandGrayRenderer, QgsSingleBandPseudoColorRenderer)
 
-from .morphology_charts import _raster, fmt
+from .morphology_charts import _raster, draw_vertical_classes, draw_vertical_ramp, fmt
 from .terrain_raster_style import RASTER_STYLE_REVISION
 
 
@@ -45,90 +45,46 @@ def legend_colors(renderer):
     return False, ()
 
 
+def raster_category_label(value, name):
+    code = fmt(value)
+    if not name:
+        return code
+    return name if name == code or name.startswith(f'{code} · ') else f'{code} · {name}'
+
+
 def draw_raster_legend(painter, box, raster):
     if raster is None:
-        return
+        return None
     title = str(raster.get('title') or '')
     unit = str(raster.get('unit') or '')
-    layer = raster['layer']
-    renderer = layer.renderer()
-    categorical, colors = legend_colors(renderer)
-    metrics = painter.fontMetrics()
-    bounds = box.adjusted(8, 0, -8, 0)
-    if not colors:
-        painter.drawText(bounds, Qt.AlignLeft | Qt.AlignVCenter,
-                         metrics.elidedText(title, Qt.ElideRight, int(bounds.width())))
-        return
-    if categorical and raster.get('selection') is not None:
-        selected = raster['selection'][0]
-        label = next((name for value, _, name in colors if value == selected), '')
-        if label:
-            title = f'{title} · {label}' if title else label
-    title_box = QRectF(bounds.left(), bounds.top() + 1, bounds.width(), 14)
-    bar = QRectF(bounds.left(), bounds.top() + 16, bounds.width(), 7)
-    labels = QRectF(bounds.left(), bar.bottom() + 1, bounds.width(), 15)
-    painter.save()
-    painter.setRenderHint(painter.Antialiasing, False)
-    painter.drawText(title_box, Qt.AlignLeft | Qt.AlignVCenter,
-                     metrics.elidedText(title, Qt.ElideRight, int(title_box.width())))
-    if categorical:
-        _draw_categories(painter, bar, labels, colors)
-    elif (isinstance(renderer, QgsSingleBandPseudoColorRenderer)
-          and renderer.shader().rasterShaderFunction().colorRampType() == QgsColorRampShader.Discrete):
+    renderer = raster['layer'].renderer()
+    categorical, stops = legend_colors(renderer)
+    if categorical or not stops:
+        entries = tuple((raster_category_label(value, name), color) for value, color, name in stops)
+        selection = raster.get('selection')
+        selected = next((index for index, (value, _, _) in enumerate(stops)
+                         if selection is not None and value == selection[0]), None)
+        return draw_vertical_classes(painter, box, entries, title=title, selected=selected)
+
+    discrete = (isinstance(renderer, QgsSingleBandPseudoColorRenderer)
+                and renderer.shader().rasterShaderFunction().colorRampType() == QgsColorRampShader.Discrete)
+    if discrete:
         low, high = renderer.classificationMin(), renderer.classificationMax()
-        if high > low:
-            start = bar.left()
-            for index, (edge, color, _) in enumerate(colors):
-                last = index == len(colors) - 1
-                upper = high if last else math.nextafter(edge, math.inf)
-                end = bar.left() + bar.width() * (upper - low) / (high - low)
-                if last and end <= start:
-                    # The last integer class can contain only the exact maximum.
-                    start = max(bar.left(), end - 2.)
-                painter.fillRect(QRectF(start, bar.top(), end - start + (0. if last else .15), bar.height()),
-                                 color)
-                start = end
-        else:
-            painter.fillRect(bar, colors[-1][1])
     else:
-        low, high = colors[0][0], colors[-1][0]
-        if high > low:
-            gradient = QLinearGradient(QPointF(bar.left(), 0), QPointF(bar.right(), 0))
-            for value, color, _ in colors:
-                gradient.setColorAt((value - low) / (high - low), color)
-            painter.fillRect(bar, gradient)
-        else:
-            painter.fillRect(bar, colors[-1][1])
-    if not categorical:
-        half_width = int(labels.width() / 2)
-        if high > low:
-            painter.drawText(labels, Qt.AlignLeft | Qt.AlignVCenter,
-                             metrics.elidedText(fmt(low), Qt.ElideRight, half_width))
-        painter.drawText(labels, Qt.AlignRight | Qt.AlignVCenter,
-                         metrics.elidedText(f'{fmt(high)} {unit}'.rstrip(), Qt.ElideLeft, half_width))
-    painter.restore()
+        low, high = stops[0][0], stops[-1][0]
+    upper_label = f'{fmt(high)} {unit}'.rstrip()
+    if high <= low:
+        return draw_vertical_ramp(painter, box, [stops[-1][1]], '', upper_label, title=title)
 
-
-def _draw_categories(painter, bar, labels, colors):
-    """Keep all swatches and leave room for their first and last readable codes."""
-    width = bar.width() / len(colors)
-    metrics = painter.fontMetrics()
-    codes = []
-    for index, (value, color, _) in enumerate(colors):
-        x = bar.left() + index * width
-        painter.fillRect(QRectF(x, bar.top(), width + .15, bar.height()), color)
-        text = fmt(value)
-        text_width = metrics.horizontalAdvance(text) + 2
-        left = min(max(labels.left(), x + (width - text_width) / 2), labels.right() - text_width)
-        codes.append((QRectF(left, labels.top(), text_width, labels.height()), text))
-    right_limit = codes[-1][0].left() - 2
-    previous_right = labels.left() - 2
-    for rect, text in codes[:-1]:
-        if rect.left() >= previous_right + 2 and rect.right() <= right_limit:
-            painter.drawText(rect, Qt.AlignCenter, text)
-            previous_right = rect.right()
-    rect, text = codes[-1]
-    painter.drawText(rect, Qt.AlignCenter, text)
+    colors = [color for _, color, _ in stops]
+    if discrete:
+        edges = [min(1., max(0., (math.nextafter(edge, math.inf)-low)/(high-low)))
+                 for edge, _, _ in stops[:-1]]
+        positions = [0., *edges, 1.]
+    else:
+        positions = [(value-low)/(high-low) for value, _, _ in stops]
+    return draw_vertical_ramp(painter, box, colors, fmt(low), upper_label, title=title,
+                              positions=positions, interpolate=not discrete)
 
 
 def native_values(data, extent, u, v):
@@ -192,7 +148,7 @@ class RasterDrape:
             self._highlight = key, _raster(pixels, [QColor(color)])
         return self._highlight[1]
 
-    def flat_highlight(self, painter, target, data, selection, color, opacity, *, emphasize=False):
+    def flat_highlight(self, painter, target, data, selection, color, opacity):
         if target.isEmpty():
             return
         width = min(1536, max(2, round(target.width())))
@@ -203,7 +159,6 @@ class RasterDrape:
         mask = selection_mask(values, selection).astype(np.uint8)
         painter.save()
         painter.setOpacity(opacity)
-        if emphasize:
-            painter.setCompositionMode(QPainter.CompositionMode_HardLight)
+        painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
         painter.drawImage(target, _raster(mask, [QColor(color)]))
         painter.restore()

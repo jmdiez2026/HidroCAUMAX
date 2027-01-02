@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.391",
+  "revision": "1.0.392",
   "titles": [
     "Portada",
     "Índice",
@@ -2203,9 +2203,9 @@
       }
     ]
   ],
-  "pdf_sha256": "1f8872074fe2e2c2c6d3139be986dcd531cd4eccfbf7823f44c15196f5402b0d",
+  "pdf_sha256": "ce96337484cf2a217dc2cb2e1f796d6949dd5f7d6df4f393b7cfad608f348ff0",
   "sources_sha256": {
-    "scripts/build_manual.py": "d23a94bd84880029d25d893e76b2029bd937874526f29a02112e7209a251cd12",
+    "scripts/build_manual.py": "06968b23c267571d3b86f06f82d84faddd135ae8eea7d40a4e6ba8ab7f64f992",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",
@@ -2224,7 +2224,7 @@
     "scripts/manual_assets/hipsometria-curso-libre.png": "4a57b1ef3cd1637700d4e9f3f1cf7a5b6df7d788a45875a62d4146731ebc6ee2",
     "scripts/manual_assets/hipsometria-interpretacion.png": "9b921549bdd8ea83ac61e7ee855ec7562c81d945478e3ae08d0f3cdbb5f81ace",
     "scripts/manual_assets/hipsometria-resaltado-vinculado.png": "3ec23d4dd5ad1290262925547242868f25e541216663d3a0f4e4295020b31e0a",
-    "scripts/manual_assets/hipsometria-vista-3d.png": "3cff824c97f688bac7593d9fcb20c111df7edd9acf8a205049c125e33f64cead",
+    "scripts/manual_assets/hipsometria-vista-3d.png": "c64688cbb14d1965c51612d6cb495f2a848659d032d3a63d37e161872295276e",
     "scripts/manual_assets/ic-01-circulo.png": "196aaad9201b5baafc5a93f596250f4f8088e4fd5da12937d15a7607a23ec2a7",
     "scripts/manual_assets/ic-02-racional.png": "1bd709e5c81203d9f9664aa077df6348a5491be2cfa453bcbeff9bb04cc7c064",
     "scripts/manual_assets/ic-03-bloques.png": "d9f8d99e93ac5a0b76191977d0f8dee8af3d1aad1ee4d48b978ecc205e9a7157",
@@ -2242,8 +2242,8 @@
     "scripts/manual_assets/mdt-06-pendientes.png": "a5ecc803a63040c80fe9aac6693d3abfe082586ab8cd5f2297a38324588b3177",
     "scripts/manual_assets/mdt-07-relieve.png": "ca83d56c2398008a4954f87723fafe6c66941c23199b4788afe4c47e38abd3dd",
     "scripts/manual_assets/mdt-08-capaspord8.png": "5d79c1202b9d69aca4f97457968bd5e14b859e074a90bd77345e60c8d4a128a0",
-    "scripts/manual_assets/morfologia-avanzada.png": "ed505c11ffec26770c09fb1bac4dfaf78d4a68a4eb9ad3112b0f274a99a63a0d",
-    "scripts/manual_assets/morfologia-umbrales.png": "7e0e0444f030ebf582db8f72bf9017b11c9b75acb56daec4d80599f004f2117c",
+    "scripts/manual_assets/morfologia-avanzada.png": "1fb1e82e15b008a078165eb7d8d576e579031444ef9fd389ea685f58dfd5df2e",
+    "scripts/manual_assets/morfologia-umbrales.png": "2f594fbc0a1823e5f0853d4cfe47f367d326f7d75c979738ef2a72e3c370a25c",
     "scripts/manual_assets/po-02-clases.png": "1a0a337bd10e9d9bbf8a36640044604bf3268015e6b53e3ff54862c224c02704",
     "scripts/manual_assets/po-03-interpretacion.png": "c2937df0cfc00c79d4b71839e7e0dc76dfe2fb44643bf6aa8a62a3fdd6cfde79",
     "scripts/manual_assets/po-04-selector.png": "a4ad37c52be4de4e6253ebe91592a7256bbf117d5e9e1c1516a734d4b71dd4dc",

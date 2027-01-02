@@ -150,6 +150,8 @@ class MorphologyThresholdDialogTests(unittest.TestCase):
 
     def test_altitude_threshold_for_both_maps_and_qgis_survives_new_intervals(self):
         dialog = self.free_viewer()
+        # This test samples the fill, not the isoline through cell (2, 1).
+        dialog.show_contours.setChecked(False)
         controls = dialog.threshold_filter
         f = self.viewer.fixture
         original_extent = QgsRectangle(f.canvas.extent())

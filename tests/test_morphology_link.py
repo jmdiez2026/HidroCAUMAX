@@ -297,6 +297,8 @@ class MorphologyLinkTests(unittest.TestCase):
         for basin in self.dialogs:
             with self.subTest(method=basin.query.source_kind):
                 d = self.open_viewer(basin)
+                self.assertFalse(d.show_contours.isChecked())
+                self.assertIsNone(d.contour_labels)
                 d.qgis.click()
                 self.assertIsNotNone(d.link,d.status.text())
                 layer = self.fixture.project.mapLayer(d.link.layer_id)
@@ -334,6 +336,133 @@ class MorphologyLinkTests(unittest.TestCase):
                 self.assertEqual(layer.id(),d.link.layer_id)
                 d.close()
                 basin.close()
+
+    def test_free_contours_follow_basin_relief_until_edited_and_reuse_lines_for_labels(self):
+        from caumax_consulta.contour_levels import suggest_contour_interval
+
+        f = self.fixture
+        f.query = replace(f.query, flow=None, period=None, source_kind='free_basin')
+        basin = f.make_dialog()
+        d = self.open_viewer(basin)
+        self.addCleanup(d.close)
+        self.assertTrue(d.show_contours.isChecked())
+        self.assertTrue(d.contour_labels.isEnabled())
+        self.assertFalse(d.contour_labels.isChecked())
+        self.assertFalse(d.contours.show_labels)
+        self.assertEqual(d.contours.interval, suggest_contour_interval(112., 118.))
+        layer = f.project.mapLayer(d.link.layer_id)
+        self.wait(d)
+        original_source = layer.source()
+        lines = d.contours
+        with patch('caumax_consulta.morphology_dialog.build_contours') as generate:
+            d.contour_labels.click()
+            self.wait(d)
+            self.assertTrue(d.contours.show_labels)
+            self.assertIs(d.contours, lines)
+            self.assertNotEqual(layer.source(), original_source)
+            d.contour_labels.click()
+            self.wait(d)
+            self.assertEqual(layer.source(), original_source)
+            generate.assert_not_called()
+        preference = basin.hypsometry_widget.distribution.outlet_minimum_check
+        preference.click()
+        self.wait(d)
+        self.assertEqual(d.contour_interval.value(), suggest_contour_interval(106., 118.))
+        d.contour_interval.setValue(2.5)
+        d.contour_labels.click()
+        d.show_contours.click()
+        self.assertFalse(d.contour_labels.isEnabled())
+        self.assertIsNone(d.contours)
+        preference.click()
+        self.wait(d)
+        self.assertEqual(d.contour_interval.value(), 2.5)
+        d.show_contours.click()
+        for action in (d.show_hypsometry, d.show_altitude, d.prepare_general_open):
+            action()
+            self.show_map(d, '2d', 'basin')
+            self.assertTrue(d.contours.show_labels)
+            self.assertEqual(d.contours.interval, 2.5)
+            self.assertEqual(d.contour_interval.value(), 2.5)
+
+    def test_selected_raster_cells_replace_the_full_drape_on_both_views(self):
+        from qgis.PyQt import sip
+        from qgis.core import QgsPalettedRasterRenderer, QgsRasterLayer
+        from caumax_consulta.terrain_distribution import RasterData
+        from caumax_consulta.terrain_raster_style import category_palette
+
+        f = self.fixture
+        f.query = replace(f.query, flow=None, period=None, source_kind='free_basin')
+        basin = f.make_dialog()
+        d = self.open_viewer(basin)
+        layer = QgsRasterLayer(str(f.directions), 'Dirección D8', 'gdal')
+        self.addCleanup(sip.delete, layer)
+        palette = category_palette('direction')
+        colors = {code: QColor(color) for code, _, color in palette}
+        layer.setRenderer(QgsPalettedRasterRenderer(layer.dataProvider(), 1, [
+            QgsPalettedRasterRenderer.Class(code, colors[code], name) for code, name, _ in palette]))
+        cells = gdal.Open(str(f.directions)).ReadAsArray()[1:4, 1:4]
+        data = RasterData('direction', '', d.data.extent, cells, np.ones_like(cells, bool), None, 0, 128, 625.)
+        state = dict(layer=layer, data=data, title=layer.name())
+        panel = basin.terrain_raster_panel
+        self.enterContext(patch.object(panel, 'raster_3d_data', return_value=state))
+        self.addCleanup(d.close)
+        d.show_terrain_raster(panel)
+
+        def display(code, transparency=0, layer_opacity=1.):
+            state.update(selection=(code, code, True) if code is not None else None,
+                         selection_color=colors.get(code))
+            layer.renderer().setOpacity(layer_opacity)
+            d.highlight_transparency.setValue(transparency)
+            panel.raster_3d_changed.emit()
+            image = d.map.grab().toImage()
+            return tuple(image.pixelColor(point * image.devicePixelRatio()) for point in points)
+
+        for camera in ('2d', '3d'):
+            with self.subTest(camera=camera):
+                self.show_map(d, camera, 'basin')
+                f.app.processEvents()
+                points = self.position(d, 0, 0), self.position(d, 2, 2)
+                full = display(None)
+                ground = display(2, 100)
+                self.assertNotEqual(full, ground)
+                filtered = d.map.cache
+                self.assertEqual(display(2), (colors[2], ground[1]))
+                self.assertEqual(display(32), (ground[0], colors[32]))
+                blended, other = display(2, 50, .5)
+                self.assertEqual(other, ground[1])
+                for actual, color, base in zip(blended.getRgb(), colors[2].getRgb(), ground[0].getRgb()):
+                    self.assertAlmostEqual(actual, .25 * color + .75 * base, delta=1)
+                self.assertEqual(display(2, layer_opacity=0.), ground)
+                if camera == '3d':
+                    self.assertIsNotNone(filtered)
+                    self.assertIs(d.map.cache, filtered)
+                self.assertEqual([data.value_at(*d.map._ground_at(point)[:2]) for point in points], [2, 32])
+                self.assertEqual(display(None), full)
+
+    def test_free_contour_editor_resizes_for_units_decimals_and_spin_arrows(self):
+        from qgis.PyQt.QtWidgets import QDoubleSpinBox, QStyle, QStyleOptionSpinBox
+
+        f = self.fixture
+        f.query = replace(f.query, flow=None, period=None, source_kind='free_basin')
+        d = self.open_viewer(f.make_dialog())
+        self.addCleanup(d.close)
+        d.show_contours.setChecked(False)
+        spin = d.contour_interval
+        for value in (1., 2.5, 99999.999, .001, 10.):
+            with self.subTest(value=value):
+                spin.setValue(value)
+                f.app.processEvents()
+                self.assertTrue(spin.text().endswith(' m'))
+                self.assertGreaterEqual(spin.lineEdit().width(), spin.fontMetrics().horizontalAdvance(spin.text())+4)
+                if value == 1.:
+                    self.assertLess(spin.width(), QDoubleSpinBox.sizeHint(spin).width())
+                option = QStyleOptionSpinBox()
+                spin.initStyleOption(option)
+                for arrow in (QStyle.SC_SpinBoxUp, QStyle.SC_SpinBoxDown):
+                    area = spin.style().subControlRect(QStyle.CC_SpinBox, option, arrow, spin)
+                    self.assertFalse(area.isEmpty())
+                    self.assertTrue(spin.rect().contains(area))
+                    self.assertFalse(spin.lineEdit().geometry().intersects(area))
 
     def test_free_altitude_reference_changes_classes_and_curve_but_not_terrain(self):
         from caumax_consulta.morphology_export_data import workbook_dataset
@@ -526,6 +655,8 @@ class MorphologyLinkTests(unittest.TestCase):
         view = qgis_view()
         bands = visible_bands()
         d = self.open_viewer(basin)
+        # Isolate the class fill: a default contour crosses the sample at (2, 1).
+        d.show_contours.setChecked(False)
         d.interval.setValue(2.)
         self.wait(d)
         self.assertIsNotNone(d.link, d.status.text())
