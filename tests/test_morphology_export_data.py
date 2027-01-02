@@ -20,7 +20,7 @@ def viewer(mode, metric, headers, rows, *, data=None, field=None, analysis=None,
                             horizontalHeaderItem=lambda i: item(headers[i]),
                             item=lambda row, col: item(rows[row][col]))
     return SimpleNamespace(data=data or SimpleNamespace(), table=table, field=field, analysis=analysis,
-                           mode=SimpleNamespace(currentText=lambda: mode),
+                           mode_key=mode,
                            plot_metric=SimpleNamespace(currentText=lambda: metric),
                            relative=SimpleNamespace(isChecked=lambda: relative))
 

@@ -24,7 +24,7 @@ def render_plan(dialog, destination):
     mode = dialog.background.currentData()
     west,south,east,north = data.extent
     span = max(east-west,north-south)
-    if dialog.mode.currentText()==MODE and data.official and data.official.picture:
+    if dialog.mode_key==MODE and data.official and data.official.picture:
         west,south,east,north = data.official.bounds
         span = max(east-west,north-south)
         margin = 0.
@@ -219,12 +219,12 @@ class MorphologyLayer:
         iface.mapCanvas().refresh()
 
     def schedule(self):
-        if self.visible:
+        if self.visible and not self.dialog.raster_mode:
             self.timer.start(160)
 
     def update(self):
         d = self.dialog
-        if d.link is self and d.data and self.visible:
+        if d.link is self and d.data and self.visible and not d.raster_mode:
             try:
                 self.show(False)
             except (RuntimeError, ValueError, OSError) as exc:
@@ -243,6 +243,7 @@ class MorphologyLayer:
         root = project.layerTreeRoot()
         layer = project.mapLayer(self.layer_id) if self.layer_id else None
         mode = d.background.currentData()
+        view_mode = d.mode_key
         name = 'Morfología · '+d.mode.currentText()
         threshold = d.threshold_filter.overlay
         selected = -1 if d.threshold_filter.active else d.selected
@@ -250,11 +251,11 @@ class MorphologyLayer:
             name += f' ≥ {threshold.value:g} {threshold.unit}'
         elif selected>=0:
             row = d.selected
-            if d.mode.currentText()=='Dimensiones':
+            if view_mode=='Dimensiones':
                 row += len(d.data.dimensions)
-            if d.mode.currentText()==MODE:
+            if view_mode==MODE:
                 name += ' · '+d.data.official.rows[row].code
-            elif d.mode.currentText()=='Hipsometría':
+            elif view_mode=='Hipsometría':
                 name += ' ≥ '+d.table.item(row,1).text()+' m'
             else:
                 name += ' · '+d.table.item(row,0).text()

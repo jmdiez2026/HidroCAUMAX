@@ -46,7 +46,7 @@ def _matching_selection(source, target):
     index = source.selected
     if index < 0:
         return -1
-    mode = source.mode.currentText()
+    mode = source.mode_key
     if mode == 'Dimensiones':
         station = source.data.sections[index][0]
         return min(range(len(target.data.sections)), key=lambda row: abs(target.data.sections[row][0] - station))
@@ -74,7 +74,8 @@ class MorphologyExport:
         if d.data is None or self._task is not None:
             return
         active = min(d.analysis.cell_width,d.analysis.cell_height)
-        finer = [step for step in (25, 5) if step < active]
+        # A raster view uses the product calculated on the active analysis grid.
+        finer = [] if d.raster_mode else [step for step in (25, 5) if step < active]
         resolution = None
         if finer:
             resolution, ok = _choose_resolution(d, active, finer)
@@ -95,7 +96,7 @@ class MorphologyExport:
     def _prepare(self, destination, suffix, resolution):
         d = self.dialog
         analysis, query, distance = d.analysis, d.basin.query, d.buffer_distance
-        mode, metric = d.mode.currentText(), d.plot_metric.currentText()
+        mode, metric = d.mode_key, d.plot_metric.currentText()
         widths, drainage_threshold = d.widths.copy(), d.data.threshold
         if d.linked_chart_mode == 'Altitud':
             widths['Altitud'] = d.interval.value()
@@ -182,7 +183,7 @@ class MorphologyExport:
                 view.official.bounds, view.official.picture = original.bounds, original.picture
             view.official.prepare()
         view.contours = contours
-        mode = source.mode.currentText()
+        mode = source.mode_key
         view.metrics[mode] = source.plot_metric.currentText()
         for control, source_control in ((view.view, source.view), (view.background, source.background)):
             with QSignalBlocker(control):
@@ -192,7 +193,7 @@ class MorphologyExport:
         with QSignalBlocker(view.highlight_transparency):
             view.highlight_transparency.setValue(source.highlight_transparency.value())
         with QSignalBlocker(view.mode):
-            view.mode.addItem(mode)
+            view.mode.addItem(source.mode.currentText(), mode)
         if mode not in ('Dimensiones', MODE, GEOMORPHONS, 'Hipsometría') and not any(
                 field.name == mode for field in view.data.distributions):
             raise ValueError(f'No hay datos válidos para {mode} con el MDT elegido.')

@@ -458,7 +458,7 @@ class FreeBasinChain(unittest.TestCase):
         histogram.click()
         self.assertIs(dialog._morphology_dialog, advanced)
         self.assertTrue(advanced.isVisible())
-        self.assertEqual(advanced.mode.currentText(), 'Altitud')
+        self.assertEqual(advanced.mode.currentText(), 'Altimetría')
         self.assertEqual(advanced.view.currentData(), '3d')
         self.assertEqual(set(self.project.mapLayers()), layer_ids)
 
@@ -466,11 +466,11 @@ class FreeBasinChain(unittest.TestCase):
         advanced.view.setCurrentIndex(0)
         self.assertEqual(advanced.view.currentData(), '2d')
         verify_map_only()
-        advanced.mode.setCurrentText('Pendiente D8')
+        advanced.select_mode('Pendiente D8')
         verify_map_only()
         advanced.view.setCurrentIndex(1)
         verify_map_only()
-        advanced.mode.setCurrentText('Altitud')
+        advanced.select_mode('Altitud')
         advanced.view.setCurrentIndex(0)
         advanced.hide()
         button.click()
@@ -486,7 +486,7 @@ class FreeBasinChain(unittest.TestCase):
         verify_map_only()
         advanced.hide()
         dialog.morphology_button.click()
-        self.assertEqual(advanced.mode.currentText(), 'Altitud')
+        self.assertEqual(advanced.mode.currentText(), 'Altimetría')
         self.assertTrue(all(w.isVisible() for w in (advanced.chart, advanced.table, advanced.results_toggle,
                         advanced.statistics_box, advanced.interpretation.panel, advanced.plot_metric, advanced.status)))
         link = advanced.link
@@ -498,8 +498,8 @@ class FreeBasinChain(unittest.TestCase):
         self.assertIsNotNone(advanced.contours)
         interval = format(advanced.contours.interval, 'g').replace('.', ',')
         for mode in ('Altitud', 'Hipsometría'):
-            advanced.mode.setCurrentText(mode)
-            name = f'Morfología · {mode} · Curvas cada {interval} m'
+            advanced.select_mode(mode)
+            name = f'Morfología · {advanced.mode.currentText()} · Curvas cada {interval} m'
             for _ in range(150):
                 if layer.name() == name:
                     break
@@ -755,8 +755,8 @@ class FreeBasinChain(unittest.TestCase):
         self.assertEqual(viewer.mode.toolTip(), direction_caption)
         for close in (False, True):
             with self.subTest(reopen=close):
-                viewer.mode.setCurrentText('Pendiente D8')
-                self.assertEqual(viewer.mode.currentText(), 'Pendiente D8')
+                viewer.select_mode('Pendiente D8')
+                self.assertEqual(viewer.mode.currentText(), 'Pendiente')
                 viewer.view.setCurrentIndex(viewer.view.findData('2d'))
                 if close:
                     viewer.close()
@@ -884,7 +884,7 @@ class FreeBasinChain(unittest.TestCase):
 
         dialog.morphology_button.click()
         self.assertIs(dialog._morphology_dialog, viewer)
-        self.assertEqual(viewer.mode.currentText(), 'Altitud')
+        self.assertEqual(viewer.mode.currentText(), 'Altimetría')
         self.assertTrue(all(control.isVisible() for control in (viewer.results_toggle, viewer.chart,
                                                                 viewer.table, viewer.statistics_box)))
         panel.view_3d_button.click()
@@ -892,6 +892,63 @@ class FreeBasinChain(unittest.TestCase):
         verify_raster_layout()
         self.assertEqual((canvas.extent(), canvas.scale(), canvas.rotation(),
                           canvas.mapSettings().destinationCrs()), bounds)
+
+    def test_free_viewer_direct_terrain_modes_load_and_follow_the_analysis_raster(self):
+        from caumax_consulta import terrain_raster_panel
+        from caumax_consulta.morphology_raster_view import RASTER_MODE
+
+        plugin, window, _ = self._free_analysis_plugin()
+        self.addCleanup(window.close)
+        self.addCleanup(plugin._close_dialogs)
+        dialog = plugin._free_basin_ready(free_basin_products.build_layers(self.source, self.directory))
+        self._wait(dialog)
+        panel = dialog.terrain_raster_panel
+        self.assertNotIn('hillshade', panel.checkboxes)
+        self.assertTrue(all(not checkbox.isChecked() for checkbox in panel.checkboxes.values()))
+
+        def wait_for(ready):
+            for _ in range(250):
+                if ready():
+                    return
+                QTest.qWait(20)
+            self.fail(f'No se completó el cambio de ráster. {panel.status.text()}')
+
+        dialog.morphology_button.click()
+        viewer = dialog._morphology_dialog
+        wait_for(lambda: viewer.data is not None)
+        self.assertEqual(viewer.mode.currentText(), 'Altimetría')
+        self.assertTrue(viewer.link.visible)
+
+        def drawn(key):
+            raster = viewer.current_terrain_raster()
+            return raster is not None and raster['key'] == key and raster['data'] is not None
+
+        with patch.object(terrain_raster_panel, 'results_directory', return_value=self.directory):
+            for key, label in (('tpi', 'TPI'), ('direction', 'Dirección flujo D8'),
+                               ('accumulation', 'Acumulación flujo')):
+                with self.subTest(key=key):
+                    viewer.mode.setCurrentText(label)
+                    self.assertEqual(viewer.mode_key, key)
+                    self.assertTrue(viewer.raster_mode)
+                    self.assertFalse(viewer.link.visible)
+                    self.assertTrue(panel.checkboxes[key].isChecked())
+                    self.assertEqual(panel.active_raster_key, key)
+                    wait_for(lambda: drawn(key))
+                    self.assertEqual(viewer.current_terrain_raster()['layer'].id(),
+                                     panel.active_raster_node().layerId())
+                    self.assertFalse(viewer.chart.isVisible())
+                    self.assertFalse(viewer.results_pane.isVisible())
+                    self.assertFalse(viewer.status.isVisible())
+                    self.assertFalse(viewer.map.grab().isNull())
+
+            panel.checkboxes['slope'].setChecked(True)
+            self.assertEqual(viewer.mode_key, RASTER_MODE)
+            wait_for(lambda: drawn('slope'))
+            viewer.mode.setCurrentText('Altimetría')
+            self.assertFalse(viewer.raster_mode)
+            self.assertTrue(viewer.link.visible)
+            self.assertEqual(viewer.mode_key, 'Altitud')
+            self.assertTrue(viewer.chart.isVisible())
 
     def test_free_scene_opens_the_html_without_loading_morphology_layers(self):
         from caumax_consulta import view3d_controller
@@ -1442,7 +1499,7 @@ class FreeBasinChain(unittest.TestCase):
                 self.assertIs(morph.analysis,d.analysis)
                 self.assertEqual(morph.data.area,d.analysis.area_m2)
             wait_for_morphology()
-            morph.mode.setCurrentText('TRI de Riley')
+            morph.select_mode('TRI de Riley')
             morph.table.selectRow(0)
             self.assertEqual(morph.selected,0)
             from caumax_consulta.morphology_charts import export
@@ -1471,7 +1528,7 @@ class FreeBasinChain(unittest.TestCase):
                 self.assertTrue(d.cell_grid_check.isChecked())
                 self.assertIsNotNone(d._grid)
                 wait_for_morphology()
-                self.assertEqual(morph.mode.currentText(),'TRI de Riley')
+                self.assertEqual(morph.mode.currentText(), 'TRI')
                 morph.close()
                 self.assertIsNone(d._free_flow)
                 self.assertFalse(any('Cierre libre' in q.label for q in sources(plugin)))

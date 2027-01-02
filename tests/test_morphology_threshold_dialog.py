@@ -96,7 +96,7 @@ class MorphologyThresholdDialogTests(unittest.TestCase):
         self.assertFalse(d.status.isVisible())
         self.assertNotIn('barra', d.legend.text())
         self.viewer.ai_request.assert_not_called()
-        d.mode.setCurrentText('Altitud')
+        d.select_mode('Altitud')
         d.close()
         distribution.amplitude_spin.setValue(3.)
         distribution.view_3d_button.click()

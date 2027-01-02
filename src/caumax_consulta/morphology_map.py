@@ -15,7 +15,7 @@ from .morphology_buffer import buffer_bounds, visible_extent
 from .morphology_charts import (_draw_mask, _highlight_color, _raster, mapped_rect, map_key,
                                 map_key_rectangles, paint_layers)
 from .morphology_relief import DEFAULT_TILT, MAX_TILT, MIN_TILT, Perspective, camera_pose, image, shade
-from .morphology_raster_view import (RASTER_MODE, RasterDrape, draw_raster_legend, raster_style_key,
+from .morphology_raster_view import (RasterDrape, draw_raster_legend, raster_style_key,
                                      selection_mask)
 from .pfafstetter import MODE
 
@@ -40,8 +40,8 @@ def satellite():
 
 
 def options(d, preview=False):
-    mode = d.mode.currentText()
-    selected = (-1 if mode in (PROFILE_MODE, RASTER_MODE)
+    mode = d.mode_key
+    selected = (-1 if mode == PROFILE_MODE or d.raster_mode
                 else (d.active_row if preview or d.threshold_filter.active else d.selected))
     section = selected if mode=='Dimensiones' and selected>=0 else None
     above = None
@@ -171,9 +171,9 @@ class BasinMap(QWidget):
         elif self.drag is None:
             if self.dialog.linked_chart_mode:
                 self._preview_altitude(event.pos())
-            elif self.dialog.mode.currentText() == PROFILE_MODE:
+            elif self.dialog.mode_key == PROFILE_MODE:
                 self._preview_profile(event.pos(), event.globalPos())
-            elif self.dialog.mode.currentText() == RASTER_MODE:
+            elif self.dialog.raster_mode:
                 self._preview_raster(event.pos())
             else:
                 row = self.row_at(event.pos())
@@ -215,10 +215,10 @@ class BasinMap(QWidget):
         if self.dialog.linked_chart_mode:
             self._preview_altitude(pos, pin=True)
             return
-        if self.dialog.mode.currentText() == PROFILE_MODE:
+        if self.dialog.mode_key == PROFILE_MODE:
             self.select_profile_at(pos)
             return
-        if self.dialog.mode.currentText() == RASTER_MODE:
+        if self.dialog.raster_mode:
             self._preview_raster(pos, pin=True)
             return
         row = self.row_at(pos)
@@ -285,13 +285,13 @@ class BasinMap(QWidget):
 
     def row_at_xy(self,x,y,tolerance):
         d = self.dialog
-        if d.mode.currentText() in (PROFILE_MODE, RASTER_MODE):
+        mode = d.mode_key
+        if mode == PROFILE_MODE or d.raster_mode:
             return None
         west,south,east,north = d.data.extent
         u,v = (x-west)/(east-west),(north-y)/(north-south)
         if not (0 <= u < 1 and 0 <= v < 1):
             return
-        mode = d.mode.currentText()
         field = d.field or d.data.distributions[0]
         if mode==MODE:
             if d.data.official:
@@ -617,12 +617,12 @@ class BasinMap(QWidget):
             self._hypsometry_projection = self._hypsometry_image = None
         contours = self.dialog.contours
         opacity = self.dialog.highlight_opacity
-        raster_mode = self.dialog.mode.currentText() == RASTER_MODE
+        raster_mode = self.dialog.raster_mode
         threshold = None if transient_highlight or raster_mode else self.dialog.threshold_filter.overlay
         threshold_key = (threshold.metric, threshold.value) if threshold else None
         profile = self._profile()
         profile_key = (id(profile.rows), len(profile.relief_routes()[1])) if profile is not None else None
-        key = (self.dialog.mode.currentIndex(),args[3],id(contours),id(args[0]),id(data.official),
+        key = (self.dialog.mode_key,args[3],id(contours),id(args[0]),id(data.official),
                id(self.base),id(self.photo),threshold_key,opacity if args[3]>=0 or threshold else None,
                profile_key, raster_style_key(drape['layer']) if drape is not None else None,
                id(classes))
@@ -802,12 +802,12 @@ class BasinMap(QWidget):
             profile.preview_relief_location(None)
 
     def _profile(self):
-        if self.dialog.mode.currentText() == PROFILE_MODE:
+        if self.dialog.mode_key == PROFILE_MODE:
             return getattr(self.dialog, 'course_profile', None)
         return None
 
     def _terrain_raster(self):
-        if self.dialog.mode.currentText() == RASTER_MODE:
+        if self.dialog.raster_mode:
             return self.dialog.current_terrain_raster()
         return None
 
@@ -863,7 +863,7 @@ class BasinMap(QWidget):
             self._flat_fallback = False
             args = options(d,preview=True)
             profile = self._profile()
-            raster_mode = d.mode.currentText() == RASTER_MODE
+            raster_mode = d.raster_mode
             raster = self._terrain_raster()
             raster_data = raster.get('data') if raster is not None else None
             raster_selection = raster.get('selection') if raster_data is not None else None

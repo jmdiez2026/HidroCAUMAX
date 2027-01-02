@@ -40,7 +40,8 @@ class QgisChartViewerLinkTests(unittest.TestCase):
         viewer = self.dialog._morphology_dialog
         self.assertTrue(viewer.isVisible())
         self.basin.wait_for(self.hypsometry, lambda: viewer.data is not None and viewer.task is None)
-        self.assertEqual(viewer.mode.currentText(), mode)
+        self.assertEqual(viewer.mode_key, mode)
+        self.assertEqual(viewer.mode.currentText(), 'Altimetría' if mode == 'Altitud' else mode)
         self.assertEqual(viewer.view.currentData(), '3d')
         viewer.background.setCurrentIndex(viewer.background.findData('plain'))
         self.assertTrue(viewer.pick.isEnabled())

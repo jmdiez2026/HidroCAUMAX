@@ -47,7 +47,7 @@ def summary(d, *, include_selection=True):
     if data is None or a is None:
         return ''
     i = d.selected if include_selection else -1
-    mode = d.mode.currentText()
+    mode = d.mode_key
     if mode not in ('Dimensiones', 'Hipsometría', MODE) and (not d.field or d.field.name != mode):
         return ''  # Controls are being repopulated for a different variable.
     metric = d.plot_metric.currentText()
@@ -223,11 +223,11 @@ def _local_reading(d):
     if field is not None and getattr(field, 'unit', '') and field.valid_m2:
         return (f'El área válida reúne el {fmt(100*field.valid_m2/d.data.area)} % de la cuenca. '
                 f'Las mediciones van de {fmt(field.minimum)} a {fmt(field.maximum)} {field.unit}.')
-    if d.mode.currentText() == MODE:
+    if d.mode_key == MODE:
         rows = d.data.official.rows
         return (f'La clasificación muestra {len(rows)} subcuencas de tramos de río. '
                 f'Dentro de la divisoria se miden {fmt(sum(row.length_m for row in rows))} m de cauce.')
-    if d.mode.currentText() == GEOMORPHONS:
+    if d.mode_key == GEOMORPHONS:
         area = d.data.geomorphons.area
         largest = int(area.argmax())
         return (f'{LANDFORMS[largest]} ocupa la mayor superficie clasificada. '

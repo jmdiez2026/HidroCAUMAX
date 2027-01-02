@@ -8,7 +8,6 @@ from qgis.PyQt.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QWidget
 
 from .basin_morphology import hypsometric_statistics, threshold_result
 from .morphology_charts import fmt
-from .morphology_raster_view import RASTER_MODE
 from .morphology_threshold_views import select_view_threshold, view_threshold_unit
 
 
@@ -113,7 +112,7 @@ class MorphologyThreshold(QWidget):
         d = self.dialog
         if not d._free_basin:
             return
-        data, mode, metric = d.data, d.mode.currentText(), d.plot_metric.currentText()
+        data, mode, metric = d.data, d.mode_key, d.plot_metric.currentText()
         field = data.distributions[0] if data is not None and mode == 'Hipsometría' else d.field
         unit = view_threshold_unit(mode, metric)
         is_view_threshold = unit is not None
@@ -122,7 +121,7 @@ class MorphologyThreshold(QWidget):
         self.check.setEnabled(data is not None and unit is not None)
         self.spin.setEnabled(self.active)
         self._show_summary()
-        show_legend = not (d._map_only and mode == RASTER_MODE)
+        show_legend = not (d._map_only and d.raster_mode)
         d.legend.setVisible(show_legend and not self.active and bool(d.legend.text()))
         if not self.active:
             self.cancel()

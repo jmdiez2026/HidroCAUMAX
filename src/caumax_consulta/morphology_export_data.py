@@ -99,7 +99,7 @@ def workbook_dataset(dialog):
     columns = range(table.columnCount())
     headers = [table.horizontalHeaderItem(i).text() for i in columns]
     rows = [[table.item(n, i).text() for i in columns] for n in range(table.rowCount())]
-    mode, metric = dialog.mode.currentText(), dialog.plot_metric.currentText()
+    mode, metric = dialog.mode_key, dialog.plot_metric.currentText()
     if mode == 'Dimensiones':
         charts = _dimensions(headers, rows, data, metric)
     elif mode == 'Hipsometría':

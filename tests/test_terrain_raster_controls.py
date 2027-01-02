@@ -34,6 +34,54 @@ class TerrainRasterControlsTests(unittest.TestCase):
         self.panel._distribution_area.show()
         self.widget.show()
 
+    def test_only_the_interactive_panel_omits_the_hillshade_check(self):
+        ordinary = TerrainRasterPanel()
+        self.addCleanup(ordinary.close)
+        self.addCleanup(ordinary.dispose)
+        self.assertIn('hillshade', ordinary.checkboxes)
+        self.assertEqual(tuple(self.panel.checkboxes),
+                         tuple(key for key in ordinary.checkboxes if key != 'hillshade'))
+        ordinary.set_context(object(), 'dem.tif', 'd8.tif')
+        self.assertFalse(ordinary.activate_raster('tpi'))
+        self.assertFalse(ordinary.checkboxes['tpi'].isChecked())
+
+    def test_viewer_uses_the_same_checks_and_chooser_even_while_products_are_pending(self):
+        panel = self.panel
+        self.assertFalse(panel.activate_raster('tpi'))
+        panel.set_context(object(), 'dem.tif', 'd8.tif')
+        self.assertFalse(panel.activate_raster('hillshade'))
+        panel.suspend(True)
+        self.assertFalse(panel.activate_raster('direction'))
+        panel.suspend(False)
+        self.assertIsNone(panel.active_raster_key)
+        self.assertFalse(panel._checked_keys())
+        events, tasks = [], []
+        panel.raster_3d_changed.connect(lambda: events.append(panel.active_raster_key))
+        manager = SimpleNamespace(addTask=tasks.append)
+        with patch.multiple('caumax_consulta.terrain_raster_panel',
+                            results_directory=lambda *args, **kwargs: '.',
+                            QgsApplication=SimpleNamespace(taskManager=lambda: manager)):
+            for key in ('tpi', 'direction', 'accumulation', 'tpi', 'tpi'):
+                self.assertTrue(panel.activate_raster(key))
+                self.assertTrue(panel.checkboxes[key].isChecked())
+                self.assertEqual(panel.active_raster.currentData(), key)
+                self.assertEqual(panel.active_raster_key, key)
+                self.assertEqual(events[-1], key)
+                self.assertIsNone(panel.raster_3d_data())
+            self.assertEqual([task.key for task in tasks], ['tpi'])
+            panel.active_raster.setCurrentIndex(panel.active_raster.findData('direction'))
+            self.assertEqual(events[-1], 'direction')
+            # A failed previous request leaves the newer choice intact.
+            tasks[0].finished(False)
+            self.assertEqual(panel.active_raster_key, 'direction')
+            tasks[1].finished(False)
+            self.assertEqual(events[-1], 'accumulation')
+            tasks[2].finished(False)
+            self.assertIsNone(events[-1])
+            self.assertIsNone(panel.active_raster_key)
+            self.assertFalse(panel._checked_keys())
+            self.assertEqual([task.key for task in tasks], ['tpi', 'direction', 'accumulation'])
+
     def test_action_controls_fit_and_read_left_to_right(self):
         panel, widget = self.panel, self.widget
         self.assertTrue(panel.slope_units.isVisible())

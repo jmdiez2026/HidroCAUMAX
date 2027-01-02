@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.393'
+REVISION = '1.0.394'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -274,9 +274,9 @@ CHAPTERS = [
  ('Rásteres Morfología y Drenaje', [
    ('Rampa y transparencia', 'Marca un ráster y ajusta <b>Transparencia</b>. <b>Rampa</b> ofrece cinco paletas para la variable y actualiza sus cuatro vistas. El panel conserva su posición cuando cambias de ráster.'),
    ('Distribución de pendientes', 'El eje de <b>Pendiente (D8)</b> es lineal. <b>Rango completo</b> muestra las clases extremas. Copia los datos desde la tabla o elige <b>Exportar XLS</b> con clic derecho sobre el gráfico.'),
-   ('Visor 3D vinculado', '<b>Visor 3D</b> abre el ráster del gráfico en <b>Ráster de morfología y drenaje</b>. Señala una clase para ver sus celdas en QGIS y en el relieve. Pulsa una clase en el gráfico o la tabla para fijarla y vuelve a pulsarla para recuperar el ráster completo.'),
+   ('Visor 3D vinculado', '<b>Visor 3D</b> abre el ráster del gráfico. En su desplegable, <b>TPI</b>, <b>Dirección flujo D8</b> y <b>Acumulación flujo</b> activan la capa correspondiente. Pulsa una clase para fijarla en las vistas vinculadas y vuelve a pulsarla para liberar la selección.'),
    ('Casillas, de izquierda a derecha', None),
-   ('Malla y divisoria activas', 'Al cambiar la malla, el cierre o el suavizado se recalculan las capas marcadas y la interpretación. Los GeoTIFF de trabajo se guardan en <b>C:\\HidroCAUMAX\\Morfologia_Drenaje</b> en Windows.'),
+   ('Malla y divisoria activas', 'Para el sombreado, elige <b>Fondo → Relieve sombreado multidireccional</b> en el visor. Al cambiar la malla, el cierre o el suavizado se recalculan las capas marcadas y la interpretación. Los GeoTIFF de trabajo se guardan en <b>C:\\HidroCAUMAX\\Morfologia_Drenaje</b> en Windows.'),
  ], [
    ('Pendiente','Descenso hasta la celda receptora D8. El selector cambia entre porcentaje (%) y grados (º). La unidad inicial es porcentaje. Las celdas sin cota receptora quedan como NoData.'),
    ('TRI','Índice de irregularidad del terreno de Riley. Raíz de la suma de las diferencias de cota al cuadrado respecto a las ocho celdas vecinas, en metros.'),
@@ -284,7 +284,6 @@ CHAPTERS = [
    ('Geomorphons','Llanura, cumbre, cresta, hombro, espolón, ladera, vaguada, pie de ladera, valle y depresión. Usa ocho direcciones, un radio de cinco veces el lado menor de la celda y un umbral de planitud de 1°.'),
    ('Dirección flujo D8','Dirección hacia la celda receptora con la codificación Esri-D8.'),
    ('Acumulación Flujo','Celdas aportantes dentro de la divisoria, incluida la propia. Sin umbral.'),
-   ('Sombreado multi-d','Sombreado del MDT con cuatro direcciones de iluminación.'),
  ]),
  ('Hipsometría y curvas de nivel', [
    ('Altimetría', 'En <b>Cuenca delineado</b>, <b>Altitud mínima en cierre</b> aparece junto a <b>Amplitud</b> y empieza marcada. Agrupa las cotas inferiores en la cota del cierre. Desmárcala para usar las cotas originales del MDT. El mínimo elegido se aplica a los parámetros morfométricos, al histograma, a la curva, al visor y al informe PDF. El proyecto guarda la elección.'),
@@ -887,26 +886,26 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
 ]))
 ADDITIONS.append(('Visor 3D', [
-    para('El resaltado parte del <b>85 % de transparencia</b> en Cuenca delineado y del <b>15 %</b> en SNCZI e IC-5.2. Arrastra los bordes o el separador para ampliar el mapa o la gráfica.'),
+    para('En <b>Cuenca delineado</b>, el menú empieza por <b>Pfafstetter · MITECO</b>, <b>Altimetría</b> e <b>Hipsometría</b>. Siguen <b>Pendiente</b>, <b>TRI</b>, <b>TPI</b>, <b>Geomorphons</b>, <b>Dirección flujo D8</b> y <b>Acumulación flujo</b>.'),
     Image(str(FIGURES / 'morfologia-avanzada.png'), width=237, height=237 * 760 / 1060),
     para('<para align="center">Basturs · Perfil longitudinal sobre un MDT de 5 m.<br/>El intervalo automático de las curvas de nivel es de 100 m.</para>', 'small'),
     para('Define las franjas y las curvas de nivel', 'h2'),
-    para('Elige <b>Amplitud</b> o <b>Auto</b> en Altitud, Pendiente D8 y TRI de Riley. En <b>Cuenca delineado</b>, las <b>Curvas de nivel</b> empiezan activadas. El <b>Intervalo</b> inicial se calcula con el desnivel de la cuenca. Activa <b>Etiquetas</b> para rotular las cotas.'),
+    para('Elige <b>Amplitud</b> o <b>Auto</b> para las cotas, la pendiente y el TRI. En <b>Cuenca delineado</b>, las <b>Curvas de nivel</b> empiezan activadas. El <b>Intervalo</b> inicial se calcula con el desnivel de la cuenca. Activa <b>Etiquetas</b> para rotular las cotas.'),
     para('La primera fila reúne <b>Resolución MDT</b>, curvas, <b>Buffer</b> y <b>Resultados</b>. En la segunda están la vista, el fondo, la navegación y <b>Exportar Excel</b>, <b>Guardar imagen</b> e <b>Informe PDF</b>. La rampa vertical se dibuja sobre el fondo blanco del visor.'),
     para('Gira con el botón derecho o activa <b>Girar</b> y arrastra con el izquierdo. En 3D, el arrastre vertical inclina el modelo. Mantén <b>Mayús</b> y arrastra horizontalmente para girarlo sobre el eje de la vista.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),
     para('Abre el visor desde el gráfico y usa <b>Desplazar mapa</b> en QGIS para enlazar el resaltado en 2D y 3D. El clic fija el punto y conserva el encuadre. <b>Esc</b> pausa el enlace.'),
     para('En <b>Geomorphons</b>, compara las diez formas del relieve en ha, m² o porcentaje. El cálculo usa ocho direcciones, un radio de cinco celdas y 1° de planitud.'),
     para('En <b>Pfafstetter · MITECO</b>, <b>Entorno WMS</b> muestra los ríos cercanos. Las geometrías WFS se recortan a la divisoria para medir el tramo interior.'),
-    para('<b>Estadísticos</b> resume media, mediana, extremos, P90 y P25. Altitud e Hipsometría usan el mínimo de <b>Altimetría</b>. Para <b>Interpretación IA</b>, Pollinations recibe un resumen numérico.'),
+    para('<b>Estadísticos</b> resume media, mediana, extremos, P90 y P25. Altimetría e Hipsometría usan la cota mínima elegida en el análisis. Para <b>Interpretación IA</b>, Pollinations recibe un resumen numérico.'),
 ]))
 ADDITIONS.append(('Umbrales y exportaciones de morfología', [
     para('En <b>Cuenca delineado → Visor 3D</b>, <b>Resultados</b> pliega la tabla, los estadísticos y la interpretación IA. Al abrirlo se recuperan el ancho y la selección.'),
     Image(str(FIGURES / 'morfologia-umbrales.png'), width=360, height=360 * 760 / 1060),
     para('<para align="center">Basturs · desde 1100 m se resaltan en amarillo claro 49,008 ha, el 15,76 % de la superficie válida.</para>', 'small'),
     para('1. Consulta una superficie o un elemento', 'h2'),
-    para('Marca <b>Umbral ≥</b> e indica el valor. Al activarlo se limpia la selección de un intervalo. En <b>Altitud</b>, <b>Pendiente D8</b>, <b>TRI de Riley</b> e <b>Hipsometría</b> se comparan las celdas del MDT de análisis. El resumen da hectáreas y porcentaje de superficie válida. La amplitud de clase es independiente.'),
-    para('En <b>Dimensiones</b>, el umbral compara anchuras. En <b>Geomorphons</b>, elige la superficie o el porcentaje válido por forma. En <b>Pfafstetter · MITECO</b>, elige el área de subcuenca o la longitud de cauce dentro de la divisoria.'),
+    para('Marca <b>Umbral ≥</b> e indica el valor. Al activarlo se limpia la selección de un intervalo. Las cotas, la pendiente y el TRI se comparan en las celdas del MDT de análisis. El resumen da hectáreas y porcentaje de superficie válida. La amplitud de clase es independiente.'),
+    para('En IC-5.2 y SNCZI, <b>Dimensiones</b> compara anchuras. En <b>Geomorphons</b>, elige la superficie o el porcentaje válido por forma. En <b>Pfafstetter · MITECO</b>, elige el área de subcuenca o la longitud de cauce dentro de la divisoria.'),
     para('La gráfica marca el umbral y las vistas 2D y 3D resaltan la selección, también en el GeoTIFF vinculado. Desmarca <b>Umbral ≥</b> para retirar el resaltado. QGIS conserva el encuadre.'),
     para('<b>Buffer</b> empieza en 1 km. En <b>Fondo → Sentinel-2</b>, <b>Antes</b> y <b>Después</b> empiezan en 15 y 0 días. <b>Imagen</b> lista las fechas UTC de la zona visible y conserva la selección mientras siga disponible. El límite es de 90 días, incluida la fecha elegida.'),
     para('2. Guarda la vista y los datos', 'h2'),

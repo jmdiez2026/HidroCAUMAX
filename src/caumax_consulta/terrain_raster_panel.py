@@ -235,6 +235,8 @@ class TerrainRasterPanel(QGroupBox):
         self.slope_units.addItem('º', True)
         self.checkboxes = {}
         for key in PANEL_PRODUCTS:
+            if interactive and key == 'hillshade':
+                continue
             check = TerrainCheckBox(PRODUCTS[key], self._row)
             check.toggled.connect(lambda checked, item=key: self._toggle(item, checked))
             self.checkboxes[key] = check
@@ -362,7 +364,7 @@ class TerrainRasterPanel(QGroupBox):
         raster_sizes = sizes if interactive else sizes[:-1]
         drainage_width = sum(raster_sizes) - gap
         for index, (group, size) in enumerate(zip(groups, sizes)):
-            # Prefer keeping the three two-line captions together on the next row.
+            # Prefer keeping the two-line captions together on the next row.
             wrap_drainage = (group[0] is self.checkboxes['direction']
                              and drainage_width > width >= sum(sizes[index:]) - gap)
             if used and (used + size - gap > width or wrap_drainage):
@@ -561,6 +563,26 @@ class TerrainRasterPanel(QGroupBox):
         self._refresh_distribution()
 
     @property
+    def active_raster_key(self):
+        """Selected product, including one still being calculated."""
+        return self._active_key
+
+    def activate_raster(self, key):
+        """Select a product from the viewer using the same workflow as the chart."""
+        if (self._disposed or self._suspended or self._context is None
+                or self.distribution_widget is None or key not in self.checkboxes):
+            return False
+        check = self.checkboxes[key]
+        if not check.isChecked():
+            check.setChecked(True)
+        elif self._active_key != key:
+            index = self.active_raster.findData(key)
+            if index < 0:
+                return False
+            self.active_raster.setCurrentIndex(index)
+        return self._active_key == key
+
+    @property
     def distribution_loading(self):
         return self._task is not None or self._distribution_task is not None
 
@@ -658,6 +680,9 @@ class TerrainRasterPanel(QGroupBox):
             self._reset_distribution(layer_id)
         else:
             self._sync_ramp_choices()
+            if layer is None:
+                # The choice can change between two pending products, or on failure.
+                self.raster_3d_changed.emit()
         if node is not None and node.parent() is self._group:
             group = self._group
             first = next(child for child in group.children()

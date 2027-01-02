@@ -47,6 +47,22 @@ _CHART_PICK_TOOLTIP = 'Con Desplazar mapa, pasa el ratón por QGIS o haz clic pa
 _BACKGROUNDS = (('Relieve de la cuenca', 'basin'), ('Relieve de la zona', 'area'),
                 ('Relieve sombreado multidireccional', 'multidirectional'),
                 ('Sin fondo', 'plain')) + BACKGROUND_OPTIONS
+_TERRAIN_RASTER_MODES = {
+    'tpi': 'TPI',
+    'direction': 'Dirección flujo D8',
+    'accumulation': 'Acumulación flujo',
+}
+_FREE_MODES = {
+    MODE: MODE,
+    'Altitud': 'Altimetría',
+    'Hipsometría': 'Hipsometría',
+    'Pendiente D8': 'Pendiente',
+    'TRI de Riley': 'TRI',
+    'tpi': _TERRAIN_RASTER_MODES['tpi'],
+    GEOMORPHONS: GEOMORPHONS,
+    'direction': _TERRAIN_RASTER_MODES['direction'],
+    'accumulation': _TERRAIN_RASTER_MODES['accumulation'],
+}
 
 
 class _Compute(QgsTask):
@@ -251,7 +267,7 @@ class _Chart(QWidget):
             return
         painter = QPainter(self)
         try:
-            mode = d.mode.currentText()
+            mode = d.mode_key
             rect = QRectF(self.rect())
             self.hit = draw_plot(painter,rect,d.data,d.analysis,mode,d.field,d.active_row,d.relative.isChecked(),
                       d.plot_metric.currentText(),highlight_opacity=d.highlight_opacity,
@@ -264,7 +280,7 @@ class _Chart(QWidget):
         if d.data and self.hit:
             index = self.hit.index(pos)
             if index is not None:
-                return index+(len(d.data.dimensions) if d.mode.currentText()=='Dimensiones' else 0)
+                return index+(len(d.data.dimensions) if d.mode_key=='Dimensiones' else 0)
 
     def mouseMoveEvent(self,event):
         row = self.row_at(event.pos())
@@ -359,7 +375,7 @@ class MorphologyDialog(QDialog):
         if not self._free_basin:
             self.mode.setMinimumWidth(146)
             self.mode.setSizeAdjustPolicy(QComboBox.AdjustToContents)
-        self.mode.currentIndexChanged.connect(self.render_data)
+        self.mode.currentIndexChanged.connect(self._mode_changed)
         if not self._free_basin:
             controls.addWidget(self.mode)
         self.relative = QCheckBox('Adimensional',self)
@@ -696,6 +712,30 @@ class MorphologyDialog(QDialog):
         if self._chart_source is not None:
             self._chart_source.altitude_interval_changed.connect(self._update_chart_link)
             self._chart_source.curve_elevation_changed.connect(self._update_chart_link)
+        if self._free_basin:
+            self._bind_terrain_panel(getattr(parent, 'terrain_raster_panel', None))
+
+    @property
+    def mode_key(self):
+        return self.mode.currentData() or self._initial_mode
+
+    @property
+    def raster_mode(self):
+        return self.mode_key == RASTER_MODE or self.mode_key in _TERRAIN_RASTER_MODES
+
+    def select_mode(self, key):
+        index = self.mode.findData(key)
+        if index != -1:
+            self.mode.setCurrentIndex(index)
+
+    def _mode_changed(self):
+        if self.raster_mode:
+            self._pause_automatic_map_link()
+            if self.mode_key in _TERRAIN_RASTER_MODES and self.terrain_raster_panel is not None:
+                self.terrain_raster_panel.activate_raster(self.mode_key)
+        self.render_data()
+        if not self.raster_mode and self.isVisible() and self._paused_automatic_link is not None:
+            self._start_free_map_link()
 
     @property
     def active_row(self):
@@ -709,7 +749,7 @@ class MorphologyDialog(QDialog):
             return -1
         if self.hovered is None:
             return self.selected
-        if self.mode.currentText()=='Dimensiones':
+        if self.mode_key=='Dimensiones':
             return self.hovered-len(self.data.dimensions)
         return self.hovered
 
@@ -941,7 +981,7 @@ class MorphologyDialog(QDialog):
             self.apply_chart_altitude(self._result_elevation(row), 'results', pin=True)
 
     def preview_row(self,row):
-        if row is not None and (self.mode.currentText() in (PROFILE_MODE, RASTER_MODE) or self.threshold_filter.active
+        if row is not None and (self.mode_key == PROFILE_MODE or self.raster_mode or self.threshold_filter.active
                                 or not 0 <= row < self.table.rowCount()):
             row = None
         if row == self.hovered:
@@ -994,7 +1034,7 @@ class MorphologyDialog(QDialog):
         self.map.cache = None
         if self.link:
             self.link.new_grid()
-        if self.mode.currentText()==MODE:
+        if self.mode_key==MODE:
             self.render_data()
 
     def official_rows(self):
@@ -1099,8 +1139,13 @@ class MorphologyDialog(QDialog):
             self.link = None
             self.status.setText('No se pudo mostrar la capa. '+str(exc))
 
+    def _pause_automatic_map_link(self):
+        if self.link is not None and self.link is self._automatic_link and self.link.visible:
+            self.link.hide()
+            self._paused_automatic_link = self.link
+
     def _start_free_map_link(self):
-        if not self._link_on_show or not is_free_basin_query(self.basin.query):
+        if not self._link_on_show or not self._free_basin or self.raster_mode:
             return
         if self.link is None or self.link is self._paused_automatic_link:
             self._paused_automatic_link = None
@@ -1195,9 +1240,9 @@ class MorphologyDialog(QDialog):
             if self._outlet_changed:
                 self.compute()
                 return
-            if self.mode.currentText()==GEOMORPHONS and self.data and self.data.geomorphons is None and not self.task:
+            if self.mode_key==GEOMORPHONS and self.data and self.data.geomorphons is None and not self.task:
                 self.render_data()
-            if self.mode.currentText()==MODE and not self.official:
+            if self.mode_key==MODE and not self.official:
                 self.load_official()
             return
         self.stop()
@@ -1224,8 +1269,8 @@ class MorphologyDialog(QDialog):
             self.render_data()
         if self._initial_mode in (PROFILE_MODE, RASTER_MODE):
             self._initial_mode = 'Altitud'
-            if self.mode.currentText() in (PROFILE_MODE, RASTER_MODE):
-                self.mode.setCurrentText(self._initial_mode)
+            if self.mode_key in (PROFILE_MODE, RASTER_MODE):
+                self.select_mode(self._initial_mode)
         if self._link_on_show:
             return
         self._link_on_show = True
@@ -1256,7 +1301,7 @@ class MorphologyDialog(QDialog):
 
     @property
     def qgis_chart_mode(self):
-        mode = self.mode.currentText() or self._initial_mode
+        mode = self.mode_key
         return mode if self._chart_source is not None and mode == self._chart_entry else None
 
     def _set_chart_entry(self, mode):
@@ -1339,32 +1384,39 @@ class MorphologyDialog(QDialog):
         if self.course_profile is not profile:
             self.course_profile = profile
             profile.view_3d_changed.connect(self._update_course_profile)
-        if self.mode.count() and self.mode.findText(PROFILE_MODE) == -1:
-            self.mode.addItem(PROFILE_MODE)
+        if self.mode.count() and self.mode.findData(PROFILE_MODE) == -1:
+            raster_index = self.mode.findData(RASTER_MODE)
+            index = self.mode.count() if raster_index == -1 else raster_index
+            self.mode.insertItem(index, PROFILE_MODE, PROFILE_MODE)
         self.threshold_filter.check.setChecked(False)
         self._show_chart_3d(PROFILE_MODE, link_chart=True)
 
     def _update_course_profile(self):
-        if self.mode.currentText() == PROFILE_MODE:
+        if self.mode_key == PROFILE_MODE:
             self.map.update()
 
+    def _bind_terrain_panel(self, panel):
+        if panel is self.terrain_raster_panel:
+            return
+        if self.terrain_raster_panel is not None:
+            self.terrain_raster_panel.raster_3d_changed.disconnect(self._sync_terrain_raster)
+        self.terrain_raster_panel = panel
+        if panel is not None:
+            panel.raster_3d_changed.connect(self._sync_terrain_raster)
+
     def show_terrain_raster(self, raster_panel):
-        if self.terrain_raster_panel is not raster_panel:
-            if self.terrain_raster_panel is not None:
-                self.terrain_raster_panel.raster_3d_changed.disconnect(self._update_terrain_raster)
-            self.terrain_raster_panel = raster_panel
-            raster_panel.raster_3d_changed.connect(self._update_terrain_raster)
-        if self.mode.count() and self.mode.findText(RASTER_MODE) == -1:
-            self.mode.addItem(RASTER_MODE)
+        self._bind_terrain_panel(raster_panel)
+        if self.mode.count() and self.mode.findData(RASTER_MODE) == -1:
+            self.mode.addItem(RASTER_MODE, RASTER_MODE)
         self.threshold_filter.check.setChecked(False)
         self._show_chart_3d(RASTER_MODE, map_only=True)
         self._update_terrain_raster()
 
     def current_terrain_raster(self):
-        if self.mode.currentText() != RASTER_MODE or self.terrain_raster_panel is None:
+        if not self.raster_mode or self.terrain_raster_panel is None:
             return None
         raster = self.terrain_raster_panel.raster_3d_data()
-        if raster is None:
+        if raster is None or (self.mode_key != RASTER_MODE and raster['key'] != self.mode_key):
             return None
         layer = raster['layer']
         if sip.isdeleted(layer) or not layer.isValid() or layer.renderer() is None:
@@ -1388,17 +1440,22 @@ class MorphologyDialog(QDialog):
         unit = raster.get('unit', '')
         return f'{title} · {interval} {unit}'.rstrip()
 
+    def _sync_terrain_raster(self):
+        if (self.mode_key in _TERRAIN_RASTER_MODES and
+                self.terrain_raster_panel.active_raster_key not in (None, self.mode_key)):
+            self.select_mode(RASTER_MODE)
+        else:
+            self._update_terrain_raster()
+
     def _update_terrain_raster(self):
-        if self.mode.currentText() == RASTER_MODE:
-            raster = self.current_terrain_raster()
-            if self._free_basin:
-                if raster is None:
-                    self.mode.setToolTip(RASTER_MODE)
-                else:
-                    title = raster.get('title') or raster['layer'].name()
-                    self.mode.setToolTip(f'{RASTER_MODE} · {title}')
-            self.legend.setText(self._terrain_raster_legend(raster))
-            self.map.update()
+        if not self.raster_mode:
+            return
+        raster = self.current_terrain_raster()
+        if self._free_basin and self.mode_key == RASTER_MODE:
+            title = (raster.get('title') or raster['layer'].name()) if raster else ''
+            self.mode.setToolTip(f'{RASTER_MODE} · {title}' if title else RASTER_MODE)
+        self.legend.setText(self._terrain_raster_legend(raster))
+        self.map.update()
 
     def _set_raster_transparency(self, active):
         slider = self.highlight_transparency
@@ -1414,10 +1471,8 @@ class MorphologyDialog(QDialog):
     def _show_chart_3d(self, mode, *, map_only=False, link_chart=False):
         if self._free_basin:
             self._link_on_show = False
-            if self.link is not None and self.link is self._automatic_link and self.link.visible:
-                self.link.hide()
-                self._paused_automatic_link = self.link
-            elif link_chart and self.link is not None:
+            self._pause_automatic_map_link()
+            if link_chart and self.link is not None and self.link.visible:
                 self.link.stop_picking()
         # The entry point selects the layout, independently of the variable.
         previous = self._map_only
@@ -1426,9 +1481,9 @@ class MorphologyDialog(QDialog):
         self._chart_picking = link_chart
         self._map_only = self._free_basin and map_only
         self._initial_mode = mode
-        current = self.mode.currentText()
-        self.mode.setCurrentText(self._initial_mode)
-        if current == self.mode.currentText() and (previous != self._map_only
+        current = self.mode_key
+        self.select_mode(self._initial_mode)
+        if current == self.mode_key and (previous != self._map_only
                                                    or previous_link != self.qgis_chart_mode):
             self.render_data()
         if self.isVisible():
@@ -1543,17 +1598,22 @@ class MorphologyDialog(QDialog):
         for control in (self.mode,self.reset,self.csv,self.pdf,self.relative):
             if control is not None:
                 control.setEnabled(True)
-        previous=self.mode.currentText()
-        self.mode.blockSignals(True)
-        self.mode.clear()
-        self.mode.addItems(['Dimensiones',*[f.name for f in self.data.distributions],
-                            'Hipsometría',MODE,GEOMORPHONS])
-        if self.course_profile is not None:
-            self.mode.addItem(PROFILE_MODE)
-        if self.terrain_raster_panel is not None:
-            self.mode.addItem(RASTER_MODE)
-        self.mode.setCurrentText(previous or self._initial_mode)
-        self.mode.blockSignals(False)
+        previous = self.mode_key
+        with QSignalBlocker(self.mode):
+            self.mode.clear()
+            if self._free_basin:
+                modes = _FREE_MODES.items()
+            else:
+                names = ('Dimensiones', *(field.name for field in self.data.distributions),
+                         'Hipsometría', MODE, GEOMORPHONS)
+                modes = ((name, name) for name in names)
+            for key, label in modes:
+                self.mode.addItem(label, key)
+            if self.course_profile is not None:
+                self.mode.addItem(PROFILE_MODE, PROFILE_MODE)
+            if self.terrain_raster_panel is not None:
+                self.mode.addItem(RASTER_MODE, RASTER_MODE)
+            self.select_mode(previous)
         self.render_data()
         self.update_contours()
         if self.link is None or self.link is self._paused_automatic_link:
@@ -1650,7 +1710,7 @@ class MorphologyDialog(QDialog):
             self.link.schedule()
 
     def metric_changed(self,*_):
-        self.metrics[self.mode.currentText()] = self.plot_metric.currentText()
+        self.metrics[self.mode_key] = self.plot_metric.currentText()
         self._update_statistics()
         self.interpretation.schedule()
         self.threshold_filter.refresh()
@@ -1658,7 +1718,7 @@ class MorphologyDialog(QDialog):
 
     def _update_statistics(self):
         data = self.data
-        mode = self.mode.currentText()
+        mode = self.mode_key
         values = None
         title = 'Estadísticos'
         if data is not None and mode == 'Dimensiones':
@@ -1704,9 +1764,9 @@ class MorphologyDialog(QDialog):
                 table.setItem(i,j,item)
 
     def render_data(self,*_):
-        mode = self.mode.currentText() or self._initial_mode
+        mode = self.mode_key
         profile_mode = mode == PROFILE_MODE
-        raster_mode = mode == RASTER_MODE
+        raster_mode = self.raster_mode
         linked_chart = profile_mode or raster_mode
         chart_mode = self.linked_chart_mode
         if self._chart_hover is not None and self._chart_hover[0] != chart_mode:
@@ -1714,13 +1774,13 @@ class MorphologyDialog(QDialog):
         if not profile_mode:
             self.map.clear_profile_hover()
         if self._free_basin:
-            self.mode.set_caption(mode)
+            self.mode.set_caption(self.mode.currentText() or _FREE_MODES.get(mode, mode))
             show_results = not self._map_only and not raster_mode
             self.results_toggle.setVisible(show_results)
             self.results_pane.setVisible(show_results and self.results_toggle.isChecked())
             self.chart.setVisible(not self._map_only and not linked_chart)
             self.interpretation.panel.setVisible(not self._map_only and not linked_chart)
-            self.legend.setVisible(not (self._map_only and raster_mode))
+            self.legend.setVisible(not raster_mode)
             for control in (self.qgis, self.threshold_filter):
                 control.setVisible(not linked_chart)
         self._configure_chart_picker()
@@ -1806,8 +1866,7 @@ class MorphologyDialog(QDialog):
         elif raster_mode:
             self._rows(['Indicador','Valor','Unidad'], [])
             self._update_terrain_raster()
-            self.status.setText('' if self._map_only else
-                                'Pasa el ratón sobre el relieve para localizar la clase o el intervalo del ráster.')
+            self.status.clear()
         elif profile_mode:
             profile = self.course_profile
             rows = []
@@ -1880,7 +1939,7 @@ class MorphologyDialog(QDialog):
             self._chart_source.clear_viewer_altitude_selection()
         elif self.linked_chart_mode == 'Hipsometría':
             self._chart_source.clear_point_selection()
-        elif self.mode.currentText() == PROFILE_MODE and self.course_profile is not None:
+        elif self.mode_key == PROFILE_MODE and self.course_profile is not None:
             self.course_profile.clear_selection()
         self.threshold_filter.check.setChecked(False)
         self.render_data()
@@ -1911,7 +1970,7 @@ class MorphologyDialog(QDialog):
             return
         if row >= 0:
             self.threshold_filter.check.setChecked(False)
-        if self.mode.currentText()=='Dimensiones':
+        if self.mode_key=='Dimensiones':
             count = len(self.data.dimensions)
             self.dimension_row = row if row < count else -1
             row = row-count if row>=count else -1
@@ -1920,12 +1979,12 @@ class MorphologyDialog(QDialog):
     def highlight(self,index):
         self.preview_row(None)
         self.selected=index
-        if self.mode.currentText()=='Dimensiones' and index>=0:
+        if self.mode_key=='Dimensiones' and index>=0:
             s,width,*_=self.data.sections[index]
             self.legend.setText(f'Sección a {fmt(s,2)} m del origen del eje. Anchura continua de {fmt(width,2)} m.')
         elif self.dimension_row>=0:
             self.legend.setText(self.data.dimensions[self.dimension_row][3])
-        elif index>=0 and self.mode.currentText()==GEOMORPHONS:
+        elif index>=0 and self.mode_key==GEOMORPHONS:
             f = self.field
             message = LANDFORMS[index]+' · '+fmt(f.area[index],5)+' m²'
             if f.valid_m2:
@@ -1943,10 +2002,10 @@ class MorphologyDialog(QDialog):
             else:
                 self.legend.setText('● '+label+' · '+fmt(f.area[index],2)+' m² · '+
                                     fmt(100*f.area[index]/f.valid_m2,2)+' % válido')
-        elif index>=0 and self.mode.currentText()=='Hipsometría':
+        elif index>=0 and self.mode_key=='Hipsometría':
             self.legend.setText('Terreno ≥ '+self.table.item(index,1).text()+' m · '+
                                 self.table.item(index,0).text()+' % de superficie por encima')
-        elif index>=0 and self.mode.currentText()==MODE:
+        elif index>=0 and self.mode_key==MODE:
             row = self.data.official.rows[index]
             self.legend.setText(row.name+' · '+row.river+' · Subcuenca '+row.code+
                                 ' · '+fmt(row.inside_m2/1e4,5)+' ha y '+fmt(row.length_m,2)+' m de cauce dentro')

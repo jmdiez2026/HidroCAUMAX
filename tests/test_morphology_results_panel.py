@@ -8,6 +8,7 @@ from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QLabel, QPushButton
 
 import test_morphology_link as fixture
+from caumax_consulta.pfafstetter import MODE
 
 
 class MorphologyResultsPanelTests(unittest.TestCase):
@@ -35,6 +36,9 @@ class MorphologyResultsPanelTests(unittest.TestCase):
                 self.assertTrue(dialog.reset.isVisible())
                 self.assertTrue(dialog.pick.isVisible())
                 self.assertEqual(dialog.pdf.text(), 'Informe morfológico (PDF)')
+                self.assertEqual([dialog.mode.itemText(i) for i in range(dialog.mode.count())],
+                                 ['Dimensiones', 'Altitud', 'TRI de Riley', 'Pendiente D8',
+                                  'Hipsometría', MODE, 'Geomorphons'])
                 self.assertTrue(dialog.table.isVisible())
                 dialog.close()
 
@@ -46,6 +50,10 @@ class MorphologyResultsPanelTests(unittest.TestCase):
         d.resize(1060,790)
         f.app.processEvents()
         self.assertEqual(d.width(), 1060)
+        self.assertEqual([d.mode.itemText(i) for i in range(9)],
+                         [MODE, 'Altimetría', 'Hipsometría', 'Pendiente', 'TRI', 'TPI',
+                          'Geomorphons', 'Dirección flujo D8', 'Acumulación flujo'])
+        self.assertEqual(d.mode.findText('Dimensiones'), -1)
 
         def find_visible(widget_type, text):
             return next(widget for widget in d.findChildren(widget_type)
@@ -115,8 +123,8 @@ class MorphologyResultsPanelTests(unittest.TestCase):
         d.show_terrain_raster(panel)
         self.viewer.show_map(d, '2d', 'basin')
         d.resize(1060, 715)
-        d.mode.setCurrentText('Altitud')
-        self.assertEqual(d.mode.toolTip(), 'Altitud')
+        d.select_mode('Altitud')
+        self.assertEqual(d.mode.toolTip(), 'Altimetría')
         d.mode.setCurrentText(RASTER_MODE)
         f.app.processEvents()
         fondo = next(w for w in d.findChildren(QLabel) if w.text() == 'Fondo')
@@ -181,7 +189,7 @@ class MorphologyResultsPanelTests(unittest.TestCase):
         self.assertGreater(manual_width, sizes[1])
         toggle.click()
         dialog.resize(1450, 860)
-        dialog.mode.setCurrentText('Dimensiones')
+        dialog.mode.setCurrentText('Hipsometría')
         f.app.processEvents()
         self.assertFalse(any(w.isVisible() for w in parts))
         toggle.click()

@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.394** reorganiza el selector de **Visor 3D** de Cuenca delineado y abre directamente los rásteres de **TPI**, **Dirección flujo D8** y **Acumulación flujo**. **Altimetría** sustituye a **Altitud** y se retira **Dimensiones** del selector. El sombreado multidireccional se elige desde **Fondo** en el visor.
+
 - La revisión **1.0.393** abre **Visor 3D** desde cada gráfico de distribución en **Ráster de morfología y drenaje**, con la capa del gráfico activo y su leyenda. El comportamiento se aplica al abrir y al reutilizar el visor. **Módulos HidroCAUMAX** ordena **Satélite**, **Hidrograma**, **Método Racional** y **Consulta de máximos** en la primera fila y deja **Hidráulica** debajo.
 
 - La revisión **1.0.392** activa las curvas de nivel de **Visor 3D** en **Cuenca delineado**, con un **Intervalo** compacto ajustado al desnivel y **Etiquetas** desactivada al abrir. El visor usa fondo blanco, rampa vertical transparente y laterales 3D en tonos de tierra. Se compacta la fila **Resolución MDT** y el botón **Resultados** queda al 80 % de su altura anterior. Las tres exportaciones pasan a la segunda fila. Se retiran el botón **Seleccionar en QGIS** y el rótulo de exageración vertical.

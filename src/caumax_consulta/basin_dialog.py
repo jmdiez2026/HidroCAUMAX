@@ -457,7 +457,10 @@ class BasinDialog(QDialog):
         # table directly, without a redundant group frame or title row.
         self._morphology_dialog = self._maximum_dialog = None
         self.morphology_button = QPushButton(MORPHOLOGY_VIEWER_NAME, body)
-        self.morphology_button.setToolTip('Dimensiones, histogramas, hipsometría, TRI, pendientes y clasificación Pfafstetter del MITECO.')
+        self.morphology_button.setToolTip(
+            'Altimetría, hipsometría, rásteres de drenaje y clasificación Pfafstetter del MITECO.'
+            if free_basin else
+            'Dimensiones, histogramas, hipsometría, TRI, pendientes y clasificación Pfafstetter del MITECO.')
         self.morphology_button.setAutoDefault(False)
         self.morphology_button.setEnabled(False)
         self.morphology_button.clicked.connect(self._open_morphology)

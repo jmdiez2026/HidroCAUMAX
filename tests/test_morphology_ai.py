@@ -20,6 +20,12 @@ from caumax_consulta.morphology_ai import MorphologyAI, summary
 from caumax_consulta.pfafstetter import METRICS, MODE, Official
 
 
+class _ViewerFixture(QDialog):
+    @property
+    def mode_key(self):
+        return self.mode.currentData()
+
+
 class MorphologyAITests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -37,10 +43,11 @@ class MorphologyAITests(unittest.TestCase):
         debounce = patch.object(morphology_ai, '_DEBOUNCE_MS', 20)
         debounce.start()
         self.addCleanup(debounce.stop)
-        d = self.d = QDialog()
+        d = self.d = _ViewerFixture()
         self.addCleanup(d.deleteLater)
         d.mode = QComboBox()
-        d.mode.addItems(['Altitud','TRI de Riley','Pendiente D8','Dimensiones','Hipsometría',MODE])
+        for mode in ('Altitud', 'TRI de Riley', 'Pendiente D8', 'Dimensiones', 'Hipsometría', MODE):
+            d.mode.addItem(mode, mode)
         d.relative = QCheckBox()
         d.plot_metric = QComboBox()
         d.plot_metric.addItems(['% válido','Área (ha)','Anchura (m)',*METRICS])

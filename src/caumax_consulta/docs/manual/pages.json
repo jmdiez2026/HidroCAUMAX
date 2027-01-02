@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.393",
+  "revision": "1.0.394",
   "titles": [
     "Portada",
     "Índice",
@@ -2203,9 +2203,9 @@
       }
     ]
   ],
-  "pdf_sha256": "d60b89db1e81179e01fbeafbc70a75a17d986cd9aee4c0c7ae7bb3c3d3d31f91",
+  "pdf_sha256": "6ef9fb07baa88a7990cbba93e18f0e8d3403ec919320cef4c254328f2580cd75",
   "sources_sha256": {
-    "scripts/build_manual.py": "2bdbecf05a89249ca337800c63aee6bd0d0be38a00247296677d46d6a6768a83",
+    "scripts/build_manual.py": "2943c486b3242aa1129e0d0b2def08dfae2716d1c85bf07d82f3aaf66dfa098b",
     "src/caumax_consulta/po_style.py": "da9031ea246c58398643c305a089cfb55881625fec86e6a10bac13490991fd1f",
     "scripts/manual_assets/analisis-manual.png": "758a09fa4b30ea9ba3a83a156f458ec1b4695f0e9124787b7c98006a0835b7b2",
     "scripts/manual_assets/barra-automatica.png": "266e86cd34eda38ee354479288e2b9d8a1087d5c822eec328abad3c4f625ed77",
@@ -2243,7 +2243,7 @@
     "scripts/manual_assets/mdt-07-relieve.png": "ca83d56c2398008a4954f87723fafe6c66941c23199b4788afe4c47e38abd3dd",
     "scripts/manual_assets/mdt-08-capaspord8.png": "5d79c1202b9d69aca4f97457968bd5e14b859e074a90bd77345e60c8d4a128a0",
     "scripts/manual_assets/morfologia-avanzada.png": "1fb1e82e15b008a078165eb7d8d576e579031444ef9fd389ea685f58dfd5df2e",
-    "scripts/manual_assets/morfologia-umbrales.png": "2f594fbc0a1823e5f0853d4cfe47f367d326f7d75c979738ef2a72e3c370a25c",
+    "scripts/manual_assets/morfologia-umbrales.png": "5e49d02f3c7ab0f41340b36f9447f5becb4e9dd38d8e7105381accf574a7b3b5",
     "scripts/manual_assets/po-02-clases.png": "1a0a337bd10e9d9bbf8a36640044604bf3268015e6b53e3ff54862c224c02704",
     "scripts/manual_assets/po-03-interpretacion.png": "c2937df0cfc00c79d4b71839e7e0dc76dfe2fb44643bf6aa8a62a3fdd6cfde79",
     "scripts/manual_assets/po-04-selector.png": "a4ad37c52be4de4e6253ebe91592a7256bbf117d5e9e1c1516a734d4b71dd4dc",
