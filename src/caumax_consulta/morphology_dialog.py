@@ -29,7 +29,7 @@ from .map_canvas import clear_selection_labels
 from .morphology_charts import FREE_BASIN_HIGHLIGHT, HIGHLIGHT, draw_plot, export, fmt, _ramp
 from .morphology_export_data import workbook_dataset
 from .morphology_map import BasinMap, PROFILE_MODE
-from .morphology_raster_view import RASTER_MODE, legend_colors, raster_category_label
+from .morphology_raster_view import RASTER_MODE
 from .morphology_sentinel import SentinelSearchRow
 from .morphology_table import MorphologyResultsTable
 from .morphology_threshold_ui import MorphologyThreshold
@@ -322,7 +322,7 @@ class MorphologyDialog(QDialog):
         self.basin = parent
         self.course_profile = None
         self.terrain_raster_panel = None
-        self._raster_highlight_transparency = 25
+        self._raster_transparency = 0
         self._previous_highlight_transparency = None
         self._free_basin = is_free_basin_query(parent.query)
         self._chart_source = getattr(parent, 'hypsometry_widget', None) if self._free_basin else None
@@ -1450,19 +1450,7 @@ class MorphologyDialog(QDialog):
     def _terrain_raster_legend(self, raster):
         if raster is None:
             return 'Selecciona un ráster en Morfología y Drenaje.'
-        title = raster.get('title', raster['layer'].name())
-        selection = raster.get('selection')
-        if selection is None:
-            return title
-        lower, upper, _ = selection
-        categorical, colors = legend_colors(raster['layer'].renderer())
-        if categorical and lower == upper:
-            label = next((name for value, _, name in colors if value == lower and name), '')
-            if label:
-                return f'{title} · {raster_category_label(lower, label)}'
-        interval = fmt(lower, 5) if lower == upper else f'{fmt(lower, 5)} a {fmt(upper, 5)}'
-        unit = raster.get('unit', '')
-        return f'{title} · {interval} {unit}'.rstrip()
+        return raster.get('title', raster['layer'].name())
 
     def _sync_terrain_raster(self):
         product = self.raster_product
@@ -1486,10 +1474,14 @@ class MorphologyDialog(QDialog):
         previous = self._previous_highlight_transparency
         if active and previous is None:
             self._previous_highlight_transparency = slider.value()
-            slider.setValue(self._raster_highlight_transparency)
+            slider.setAccessibleName('Transparencia del ráster')
+            slider.setToolTip('Ajusta la transparencia del ráster completo entre 0 % y 100 %.')
+            slider.setValue(self._raster_transparency)
         elif not active and previous is not None:
-            self._raster_highlight_transparency = slider.value()
+            self._raster_transparency = slider.value()
             self._previous_highlight_transparency = None
+            slider.setAccessibleName('Transparencia del resaltado')
+            slider.setToolTip('Con 0 % el resaltado es opaco. Con 100 % es invisible.')
             slider.setValue(previous)
 
     def _show_chart_3d(self, mode, *, map_only=False, link_chart=False):
@@ -1818,8 +1810,6 @@ class MorphologyDialog(QDialog):
         self.selected = self.dimension_row = -1
         self.chart.hit = None
         self._set_raster_transparency(raster_mode)
-        if not raster_mode:
-            self.map.clear_raster_hover()
         self.field = None if raster_mode else next((field for field in data.distributions if field.name == mode), None)
         if mode == GEOMORPHONS and not raster_mode:
             self.field = data.geomorphons or Geomorphons.empty(data.distributions[0].image.shape)

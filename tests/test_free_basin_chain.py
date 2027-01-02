@@ -611,7 +611,7 @@ class FreeBasinChain(unittest.TestCase):
                     wait_for(lambda: ready(key))
                 assert_position(offset)
 
-    def test_terrain_distributions_and_raster_view_share_the_active_class(self):
+    def test_terrain_distributions_filter_qgis_and_keep_the_full_raster_in_the_viewer(self):
         from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, Qt
         from qgis.PyQt.QtGui import QMouseEvent
         from qgis.PyQt.QtWidgets import QApplication
@@ -692,20 +692,15 @@ class FreeBasinChain(unittest.TestCase):
             return None
 
         def assert_highlight(result, index, colors):
-            row = result.rows[index]
-            selection = ((row.code, row.code, True) if row.code is not None
-                         else (row.low, row.high, index == len(result.rows) - 1))
             self.assertEqual(widget.active_index, index)
             state = viewer.current_terrain_raster()
-            self.assertEqual(state['selection'], selection)
-            self.assertEqual(state['selection_color'], colors[index])
+            self.assertEqual(state['key'], result.data.key)
             self.assertTrue(viewer.legend.isHidden())
             self.assertTrue(viewer.status.isHidden())
-            if row.code is not None:
-                self.assertIn(row.label.partition(' · ')[2], viewer.legend.text())
             source = state['layer']
             filtered = source.clone()
             QgsMapLayerStyle(canvas.layerStyleOverrides()[source.id()]).writeToLayer(filtered)
+            self.assertEqual(renderer_colors(source.renderer()), colors)
             self.assertEqual(renderer_colors(filtered.renderer()), [colors[index]])
 
         def verify_raster_layout():
@@ -835,9 +830,9 @@ class FreeBasinChain(unittest.TestCase):
 
                 point = next(cell_centres(result, chart_index))
                 projected = canvas.mapSettings().mapToPixel().transform(to_map.transform(point))
-                pixel = QPointF(projected.x(), projected.y()).toPoint()
-                self.assertTrue(canvas.viewport().rect().contains(pixel))
-                move_mouse(canvas.viewport(), pixel)
+                map_pixel = QPointF(projected.x(), projected.y()).toPoint()
+                self.assertTrue(canvas.viewport().rect().contains(map_pixel))
+                move_mouse(canvas.viewport(), map_pixel)
                 wait_for(lambda: panel._selection_source == 'map' and widget.active_index == chart_index)
                 self.assertEqual(panel._pinned_index, table_index)
                 assert_highlight(result, chart_index, colors)
@@ -845,36 +840,32 @@ class FreeBasinChain(unittest.TestCase):
                 assert_highlight(result, table_index, colors)
                 if chart_index == table_index:
                     panel._clear_distribution_selection()
-                QTest.mouseClick(canvas.viewport(), Qt.LeftButton, pos=pixel)
+                QTest.mouseClick(canvas.viewport(), Qt.LeftButton, pos=map_pixel)
                 self.assertEqual(panel._pinned_index, chart_index)
 
-                pinned = chart_index
                 for camera in ('2d', '3d'):
                     viewer.view.setCurrentIndex(viewer.view.findData(camera))
                     self.app.processEvents()
-                    self.assertFalse(viewer.map.grab().isNull())
+                    panel._clear_distribution_selection()
+                    full_raster = viewer.map.grab().toImage()
+                    self.assertFalse(full_raster.isNull())
                     if camera == '3d':
                         self.assertIsNotNone(viewer.map.mesh)
-                    for index in (*[index for index in occupied if index != pinned], pinned):
+                    QTest.mouseClick(canvas.viewport(), Qt.LeftButton, pos=map_pixel)
+                    assert_highlight(result, chart_index, colors)
+                    self.assertEqual(viewer.map.grab().toImage(), full_raster)
+                    for index in (*[index for index in occupied if index != chart_index], chart_index):
                         pixel = relief_pixel(result, index)
                         if pixel is not None:
                             break
                     self.assertIsNotNone(pixel, (key, camera))
-                    if index == pinned:
-                        panel._clear_distribution_selection()
-                        pinned = None
                     move_mouse(viewer.map, pixel)
-                    assert_highlight(result, index, colors)
-                    self.assertEqual(panel._pinned_index, pinned)
-                    QApplication.sendEvent(viewer.map, QEvent(QEvent.Leave))
-                    if pinned is None:
-                        self.assertIsNone(widget.active_index)
-                    else:
-                        assert_highlight(result, pinned, colors)
                     QTest.mouseClick(viewer.map, Qt.LeftButton, pos=pixel)
-                    self.assertEqual(panel._pinned_index, index)
-                    assert_highlight(result, index, colors)
-                    pinned = index
+                    QApplication.sendEvent(viewer.map, QEvent(QEvent.Leave))
+                    self.assertEqual(panel._pinned_index, chart_index)
+                    self.assertIsNone(panel._selection_source)
+                    assert_highlight(result, chart_index, colors)
+                    self.assertEqual(viewer.map.grab().toImage(), full_raster)
 
                 self.assertEqual((canvas.extent(), canvas.scale(), canvas.rotation(),
                                   canvas.mapSettings().destinationCrs()), bounds)

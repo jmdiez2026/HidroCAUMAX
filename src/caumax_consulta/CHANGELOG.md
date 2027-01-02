@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.396** compacta **Amplitud**, **Auto** y **Transp.** en Rásteres de Morfología y Drenaje y refuerza hasta un 50 % el contraste de los extremos de las rampas numéricas. El **Visor 3D** muestra el ráster completo y QGIS aísla la franja seleccionada.
+
 - La revisión **1.0.395** sincroniza la elección de los seis rásteres en **Visor 3D** con la capa activa de QGIS y el gráfico y la tabla de **Análisis de cuenca**. Las tres vistas comparten la capa, la rampa y la selección. La barra del visor usa iconos para voltear y encajar, sitúa **Informe PDF** arriba a la derecha y guarda la imagen desde el menú contextual del dibujo.
 
 - La revisión **1.0.394** reorganiza el selector de **Visor 3D** de Cuenca delineado y abre directamente los rásteres de **TPI**, **Dirección flujo D8** y **Acumulación flujo**. **Altimetría** sustituye a **Altitud** y se retira **Dimensiones** del selector. El sombreado multidireccional se elige desde **Fondo** en el visor.

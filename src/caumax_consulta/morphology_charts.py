@@ -292,7 +292,7 @@ def draw_vertical_ramp(painter, box, colors, minimum, maximum, *, title='', posi
     return area
 
 
-def draw_vertical_classes(painter, box, entries, *, title='', selected=None):
+def draw_vertical_classes(painter, box, entries, *, title=''):
     painter.save()
     painter.setRenderHint(QPainter.Antialiasing)
     labels = len(entries) + bool(title)
@@ -310,13 +310,9 @@ def draw_vertical_classes(painter, box, entries, *, title='', selected=None):
     if title:
         _map_key_text(painter, area.left(), y+metrics.ascent(), title)
         y += row_height
-    for index, (label, color) in enumerate(entries):
+    for label, color in entries:
         swatch = QRectF(area.left()+1., y+(row_height-8.)/2., 9., 8.)
         painter.fillRect(swatch, color)
-        if index == selected:
-            painter.setPen(QPen(QColor(_INK), 1.))
-            painter.setBrush(Qt.NoBrush)
-            painter.drawRect(swatch.adjusted(-.5, -.5, .5, .5))
         _map_key_text(painter, swatch.right()+4., y+metrics.ascent(), label)
         y += row_height
     painter.restore()

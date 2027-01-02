@@ -20,7 +20,7 @@ from qgis.gui import QgsMapCanvas
 
 from caumax_consulta.delineation_cleanup import TERRAIN_RASTER_OWNER
 from caumax_consulta.morphology_raster_view import RasterDrape, draw_raster_legend, legend_colors, raster_style_key
-from caumax_consulta.terrain_distribution import DistributionRow, RasterData
+from caumax_consulta.terrain_distribution import DistributionRow
 from caumax_consulta.terrain_raster_hover import TerrainRasterHover, _selection_renderer
 from caumax_consulta.terrain_raster_style import (apply_raster_style, category_palette, provisional_raster_gradient,
                                                  raster_class_colors, raster_palettes, slope_gradient)
@@ -99,23 +99,20 @@ class TerrainRasterStyleTests(unittest.TestCase):
         self.assertEqual(image.pixelColor(3, 0), color)
         self.assertEqual([image.pixelColor(i, 0).alpha() for i in (2, 4)], [0, 0])
 
-    def test_flat_view_blends_only_the_selected_palette_class_over_the_terrain(self):
-        bounds = (100., 199., 102., 200.)
-        values = np.array([[5., 20.]])
-        data = RasterData('slope', '%', bounds, values, np.ones_like(values, dtype=bool), None, 5., 20., 1.)
-        selected, relief = self.colors[1], QColor('#a5bba6')
-        image = QImage(100, 50, QImage.Format_RGB32)
+    def test_full_raster_view_blends_all_native_classes_over_the_terrain(self):
+        apply_raster_style(self.layer, self.rows, self.colors)
+        bounds = (100., 199., 108., 200.)
+        relief = QColor('#a5bba6')
+        image = QImage(8, 8, QImage.Format_RGB32)
         image.fill(relief)
-        painter = QPainter(image)
-        try:
-            RasterDrape().flat_highlight(painter, QRectF(0, 0, 100, 50), data,
-                                        (5., 20., False), selected, .5)
-        finally:
-            painter.end()
-        accent = image.pixelColor(25, 25)
-        for actual, color, base in zip(accent.getRgb(), selected.getRgb(), relief.getRgb()):
-            self.assertAlmostEqual(actual, (color + base) / 2, delta=1)
-        self.assertEqual(image.pixelColor(75, 25), relief)
+        with QPainter(image) as painter:
+            RasterDrape().paint(painter, QRectF(image.rect()), bounds, self.layer, opacity=.5)
+        for column, color in zip((1, 3, 4), self.colors, strict=True):
+            blended = image.pixelColor(column, 4)
+            for actual, pigment, base in zip(blended.getRgb(), color.getRgb(), relief.getRgb()):
+                self.assertAlmostEqual(actual, (pigment + base) / 2, delta=1)
+        self.assertEqual(image.pixelColor(0, 4), relief)
+        self.assertEqual(image.pixelColor(7, 4), relief)
 
     def test_flat_slope_is_green_and_the_largest_class_is_red_in_either_unit(self):
         flat = (DistributionRow('0', 1., 100., 0., 0.),)
@@ -127,7 +124,41 @@ class TerrainRasterStyleTests(unittest.TestCase):
             self.assertGreater(colors[-1].red(), colors[-1].green())
             self.assertEqual(len(set(color.name() for color in colors)), len(self.rows))
 
-    def test_menu_swatches_match_native_ramps_and_keep_original_defaults(self):
+    def test_numeric_contrast_enhances_extremes_without_clipping_classes_or_changing_opacity(self):
+        from caumax_consulta.terrain_raster_style import _PALETTES
+
+        for key in ('slope', 'tri', 'tpi', 'accumulation'):
+            samples = (np.geomspace(1., 1e6, 33) if key == 'accumulation' else
+                       range(-16, 17) if key == 'tpi' else range(33))
+            rows = tuple(DistributionRow('', 1., 1., v, v) for v in samples)
+            for original, enhanced in zip(_PALETTES[key], raster_palettes(key), strict=True):
+                with self.subTest(key=key, palette=original[0]):
+                    self.assertEqual(original[:2], enhanced[:2])
+                    before, after = original[2], enhanced[2]
+                    self.assertEqual(before[1:-1], after[1:-1])
+                    self.assertNotIn('#ffffff', after)
+                    self.assertNotIn('#000000', after)
+                    a, b = [QColor(stop).getRgb()[:3] for stop in (before[0], before[-1])]
+                    c, d = [QColor(stop).getRgb()[:3] for stop in (after[0], after[-1])]
+                    self.assertGreater(math.dist(c, d), math.dist(a, b))
+                    if all(1.5 * abs(x - y) <= 255 for x, y in zip(a, b)):
+                        self.assertAlmostEqual(math.dist(c, d), 1.5 * math.dist(a, b), delta=1)
+                    colors = raster_class_colors(key, rows, unit='°', palette=original[0])
+                    self.assertEqual(len({color.name() for color in colors}), len(rows))
+                    self.assertTrue(all(color.alpha() == 255 for color in colors))
+
+    def test_noninteractive_accumulation_keeps_its_original_gradient(self):
+        from caumax_consulta.terrain_raster_panel import _style
+
+        _style(self.layer, 'accumulation', 1., 100., 100.)
+        entries = self.layer.renderer().shader().rasterShaderFunction().colorRampItemList()
+        self.assertEqual([entry.color.name() for entry in entries],
+                         ['#edf7ff', '#afd9f1', '#5aace0', '#207db9', '#123a78'])
+        _style(self.layer, 'accumulation', 1., 100., 100., interactive_unit='celdas')
+        entries = self.layer.renderer().shader().rasterShaderFunction().colorRampItemList()
+        self.assertEqual(tuple(entry.color.name() for entry in entries), raster_palettes('accumulation')[0][2])
+
+    def test_menu_swatches_match_native_ramps_and_keep_default_choices(self):
         samples = {
             'slope': (0., 25., 50., 100., 500.),
             'tri': (0., 1., 4., 9., 16.),
@@ -240,7 +271,7 @@ class TerrainRasterStyleTests(unittest.TestCase):
                 self.assertEqual([color.name() for _, color, _ in entries], [palette[code][1] for code in chosen])
                 self.assertEqual([label for _, _, label in entries], [row.label for row in rows])
 
-    def test_selected_category_marks_one_swatch_in_the_same_vertical_legend(self):
+    def test_vertical_legend_keeps_all_categories_during_qgis_selection(self):
         palette = category_palette('direction')
         rows = [DistributionRow(f'{code} · {label}', 1., 10., code, code, code)
                 for code, label, _ in palette]
@@ -259,13 +290,8 @@ class TerrainRasterStyleTests(unittest.TestCase):
         idle, idle_area = capture(None)
         selected, area = capture((4, 4, True))
         self.assertEqual(area, idle_area)
-        self.assertNotEqual(idle, selected)
+        self.assertEqual(idle, selected)
         row_height = area.height()/(len(colors)+1)
-        selected_index = next(index for index, (code, _, _) in enumerate(palette) if code == 4)
-        top = math.floor(area.top()+row_height*(selected_index+1))
-        bottom = math.ceil(top+row_height)
-        self.assertEqual(idle.copy(0, 0, width, top), selected.copy(0, 0, width, top))
-        self.assertEqual(idle.copy(0, bottom, width, height-bottom), selected.copy(0, bottom, width, height-bottom))
         for index, color in enumerate(colors):
             self.assertEqual(selected.pixelColor(round(area.left()+5),
                              round(area.top()+row_height*(index+1.5))), color)

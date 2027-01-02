@@ -81,8 +81,40 @@ _PALETTES = {
 }
 
 
+def _contrast_stops(stops):
+    """Increase endpoint contrast before interpolation so adjacent bins stay distinct."""
+    first, last = (QColor(color).getRgb()[:3] for color in (stops[0], stops[-1]))
+    limited = any(1.5 * abs(a - b) > 255 for a, b in zip(first, last))
+
+    def channel(a, b):
+        if a == b:
+            return a, b
+        if limited:
+            # Use half the remaining gamut in all channels together. Clipping
+            # them independently would bleach light classes and shift dark hues.
+            low, high = round(min(a, b) / 2), round((255 + max(a, b)) / 2)
+        else:
+            # Preserve the midpoint where possible. Shift the pair together
+            # if one end reaches the edge of sRGB before the other.
+            span = round(1.5 * abs(a - b))
+            low = max(0, min(255 - span, round((a + b - span) / 2)))
+            high = low + span
+        return (low, high) if a < b else (high, low)
+
+    left, right = zip(*(channel(a, b) for a, b in zip(first, last)))
+    return (QColor(*left).name(), *stops[1:-1], QColor(*right).name())
+
+
+_INTERACTIVE_RAMPS = {
+    key: tuple((code, title, _contrast_stops(stops)) for code, title, stops in _PALETTES[key])
+    for key in ('slope', 'tri', 'tpi', 'accumulation')
+}
+
+
 def raster_palettes(key):
-    """Return stable identifiers, Spanish menu titles and low-to-high or code-ordered swatches."""
+    """Return the same swatches for the menu, provisional layer and final distribution."""
+    if key in _INTERACTIVE_RAMPS:
+        return _INTERACTIVE_RAMPS[key]
     return _PALETTES.get('tpi' if key in _SIGNED else key, ())
 
 

@@ -271,7 +271,9 @@ class TerrainRasterPanel(QGroupBox):
             from .terrain_distribution_widget import TerrainDistributionWidget
             from .terrain_raster_hover import TerrainRasterHover
 
-            self.transparency_label = QLabel('Transparencia', self._row)
+            self.transparency_label = QLabel(self.tr('Transp.'), self._row)
+            self.transparency_label.setAccessibleName(self.tr('Transparencia'))
+            self.transparency_label.setToolTip(self.tr('Transparencia de los rásteres marcados.'))
             self.transparency_label.setBuddy(self.transparency_slider)
             self.ramp_button = QToolButton(self._row)
             self.ramp_button.setText('Rampa')
@@ -300,7 +302,8 @@ class TerrainRasterPanel(QGroupBox):
             self.distribution_status.setWordWrap(True)
             self.distribution_status.hide()
             diagram.addWidget(self.distribution_status)
-            self.distribution_widget = TerrainDistributionWidget(self._distribution_area, controls_parent=self._row)
+            self.distribution_widget = TerrainDistributionWidget(
+                self._distribution_area, controls_parent=self._row, ramp_button=self.ramp_button)
             self.view_3d_button = self.distribution_widget.view_3d_button
             self.distribution_widget.interval_hovered.connect(
                 lambda index: self._select_distribution(index, 'chart'))
@@ -308,6 +311,7 @@ class TerrainRasterPanel(QGroupBox):
                 lambda index: self._select_distribution(index, 'chart', pin=True))
             self.distribution_widget.amplitude_changed.connect(self._change_amplitude)
             self.distribution_widget.amplitude_visibility_changed.connect(lambda: self.fit_width(self._row.width()))
+            self.distribution_widget.amplitude_controls.installEventFilter(self)
             diagram.addWidget(self.distribution_widget)
             self._distribution_area.hide()
             layout.addWidget(self._distribution_area)
@@ -328,6 +332,9 @@ class TerrainRasterPanel(QGroupBox):
     def eventFilter(self, obj, event):
         if obj is self._row and event.type() in (QEvent.Resize, QEvent.FontChange, QEvent.StyleChange):
             self.fit_width(self._row.width())
+        elif (event.type() == QEvent.LayoutRequest and self.distribution_widget is not None
+              and obj is self.distribution_widget.amplitude_controls):
+            self.fit_width(self._row.width())
         return super().eventFilter(obj, event)
 
     def fit_width(self, width):
@@ -340,8 +347,8 @@ class TerrainRasterPanel(QGroupBox):
             if width < 525 and QFontInfo(font).pixelSize() > limit:
                 font.setPixelSize(limit)
             widget = self.distribution_widget
-            action_row = (self.slope_units, widget.amplitude_controls, self.transparency_label,
-                          self.transparency_slider, self.ramp_button)
+            action_row = (self.slope_units, widget.amplitude_controls,
+                          self.transparency_label, self.transparency_slider)
             for control in (self.slope_units, widget.amplitude_label, widget.amplitude_spin,
                             widget.automatic_check, self.transparency_label, self.ramp_button):
                 control.setFont(font)
@@ -783,9 +790,6 @@ class TerrainRasterPanel(QGroupBox):
         index = result.class_at(point.x(), point.y()) if result is not None and point is not None else -1
         self._select_distribution(index if index >= 0 else None, source, pin=pin)
 
-    def set_raster_3d_hover(self, point, *, pin=False):
-        self._distribution_point(point, 'relief', pin=pin)
-
     def _selection(self):
         result, index = self._distribution, self._selection_index
         if result is None or index is None:
@@ -824,7 +828,6 @@ class TerrainRasterPanel(QGroupBox):
             self._raster_hover.show(self.active_raster_node(), self._selection(),
                                     self._distribution is not None and self._distribution.categorical,
                                     color=self._selection_color())
-            self.raster_3d_changed.emit()
 
     def raster_3d_data(self):
         node = self.active_raster_node()

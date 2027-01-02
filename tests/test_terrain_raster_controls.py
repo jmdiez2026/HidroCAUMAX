@@ -167,16 +167,21 @@ class TerrainRasterControlsTests(unittest.TestCase):
         self.assertIsNone(panel.export_button)
         self.assertFalse(any(button.text().startswith('Exportar ráster')
                              for button in panel.findChildren(QPushButton)))
-        self.assertLess(widget.amplitude_spin.width(), 100)
         self.show_distribution()
 
-        self.assertIs(widget.amplitude_label.buddy(), widget.amplitude_spin)
-        self.assertEqual(panel.transparency_label.text(), 'Transparencia')
+        amplitude = widget.amplitude_spin
+        self.assertIs(widget.amplitude_label.buddy(), amplitude)
+        self.assertEqual(amplitude.accessibleName(), 'Amplitud del intervalo')
+        self.assertEqual(widget.automatic_check.text(), 'Auto')
+        self.assertEqual(widget.automatic_check.accessibleName(), 'Amplitud automática')
+        self.assertEqual(panel.transparency_label.text(), 'Transp.')
+        self.assertEqual(panel.transparency_label.accessibleName(), 'Transparencia')
+        self.assertIs(panel.transparency_label.buddy(), panel.transparency_slider)
         self.assertEqual(panel.ramp_button.text(), 'Rampa')
         self.assertFalse(panel.ramp_button.icon().isNull())
-        controls = (panel.slope_units, widget.amplitude_label, widget.amplitude_spin, widget.automatic_check,
-                    panel.transparency_label, panel.transparency_slider, panel.ramp_button)
-        for width in (320, 380, 420, 690):
+        controls = (panel.slope_units, widget.amplitude_label, amplitude, widget.automatic_check,
+                    panel.transparency_label, panel.transparency_slider)
+        for width in (320, 380, 400, 420, 690):
             with self.subTest(width=width):
                 panel.resize(width, 560)
                 self.app.processEvents()
@@ -189,11 +194,33 @@ class TerrainRasterControlsTests(unittest.TestCase):
                         self.assertLessEqual(abs(left.center().y() - right.center().y()), 2)
                     else:
                         self.assertGreater(right.top(), left.bottom())
-                color_row = [rect.center().y() for rect in rectangles[-3:]]
-                self.assertLessEqual(max(color_row) - min(color_row), 2)
-                if width >= 690:
+                self.assertLessEqual(abs(rectangles[-2].center().y() - rectangles[-1].center().y()), 2)
+                if width >= 400:
                     centers = [rect.center().y() for rect in rectangles]
                     self.assertLessEqual(max(centers) - min(centers), 2)
+
+        panel.resize(400, 560)
+        widget.set_amplitude(.5)
+        QTest.qWait(20)
+        self.assertEqual(amplitude.text(), '0,5 %')
+        compact_width = amplitude.width()
+        self.assertLess(compact_width, 62)
+        self.assertGreaterEqual(amplitude.lineEdit().width(),
+                                amplitude.fontMetrics().horizontalAdvance(amplitude.text()) + 2)
+
+        widget.set_distribution('Acumulación flujo', 'celdas', ((0., 10., None, .3, 100.),),
+                                interval=10., raster_key='accumulation')
+        amplitude.selectAll()
+        QTest.keyClicks(amplitude.lineEdit(), '1234567.875')
+        QTest.keyClick(amplitude.lineEdit(), Qt.Key_Return)
+        QTest.qWait(20)
+        self.assertEqual(amplitude.value(), 1234567.875)
+        self.assertEqual(amplitude.text(), '1234567,875 celdas')
+        self.assertGreater(amplitude.width(), compact_width)
+        self.assertGreaterEqual(amplitude.lineEdit().width(),
+                                amplitude.fontMetrics().horizontalAdvance(amplitude.text()) + 2)
+        for control in controls:
+            self.assertTrue(panel._row.rect().contains(control.rect().translated(control.mapTo(panel._row, QPoint()))))
 
         panel.resize(380, 560)
         widget.set_distribution('Dirección flujo D8', '', ((1., 1., 'Este', .3, 100.),), categorical=True)
@@ -201,6 +228,7 @@ class TerrainRasterControlsTests(unittest.TestCase):
         self.assertFalse(widget.amplitude_controls.isVisible())
         self.assertLessEqual(abs(panel.slope_units.geometry().center().y()
                                  - panel.transparency_slider.geometry().center().y()), 2)
+        widget.set_amplitude(0.)
         self.show_distribution()
         self.app.processEvents()
         self.assertTrue(widget.amplitude_controls.isVisible())
@@ -324,6 +352,7 @@ class TerrainRasterControlsTests(unittest.TestCase):
 
     def test_slope_range_control_and_off_chart_hover_or_pin(self):
         panel, widget = self.panel, self.widget
+        panel.resize(400, 560)
         self.show_distribution()
         rows = ((0., 50., None, .5952, 59.52), (50., 100., None, .35, 35.),
                 (100., 150., None, .05, 5.), (150., 780., None, .0048, .48))
@@ -336,6 +365,11 @@ class TerrainRasterControlsTests(unittest.TestCase):
         self.assertFalse(widget.full_range_check.isChecked())
         self.assertEqual(widget.range_caption.text(), 'Hasta 150 % · 99,52 % del área')
         self.assertLess(widget.full_range_check.mapTo(widget, QPoint()).y(), widget.plot.mapTo(widget, QPoint()).y())
+        ramp = panel.ramp_button
+        self.assertIs(ramp.parentWidget(), widget._range_controls)
+        self.assertTrue(ramp.isVisible())
+        self.assertLess(widget.range_caption.geometry().right(), ramp.geometry().left())
+        self.assertLessEqual(abs(ramp.geometry().center().y() - widget.range_caption.geometry().center().y()), 2)
 
         panel._select_distribution(3, 'qgis')
         self.assertFalse(widget.full_range)
@@ -347,6 +381,7 @@ class TerrainRasterControlsTests(unittest.TestCase):
         widget.full_range_check.click()
         self.assertTrue(widget.full_range)
         self.assertEqual(widget.range_caption.text(), '')
+        self.assertTrue(ramp.isVisible())
         widget.full_range_check.click()
         self.assertFalse(widget.full_range)
         panel._select_distribution(3, 'qgis', pin=True)
@@ -355,9 +390,18 @@ class TerrainRasterControlsTests(unittest.TestCase):
         self.assertEqual(widget.active_index, 3)
         self.assertEqual(widget.range_caption.text(), '')
 
-        widget.set_distribution('TRI', 'm', rows, raster_key='tri')
-        self.assertFalse(widget.full_range_check.isVisible())
-        self.assertFalse(widget.full_range)
+        for key, unit, values, category in (
+                ('tri', 'm', rows, False),
+                ('slope', '%', ((0., 10., None, .3, 100.),), False),
+                ('direction', '', ((1., 1., 'Este', .3, 100.),), True)):
+            with self.subTest(key=key):
+                widget.set_distribution(key, unit, values, raster_key=key, categorical=category)
+                self.app.processEvents()
+                self.assertFalse(widget.full_range_check.isVisible())
+                self.assertFalse(widget.range_caption.isVisible())
+                self.assertFalse(widget.full_range)
+                self.assertTrue(ramp.isVisible())
+                self.assertEqual(ramp.geometry().right(), widget._range_controls.contentsRect().right())
 
     def test_graph_and_table_clicks_emit_pins_separately_from_previews(self):
         panel, widget = self.panel, self.widget

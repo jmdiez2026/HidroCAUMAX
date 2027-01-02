@@ -1,14 +1,14 @@
-"""Drape a native QGIS terrain raster, legend, and highlighted cells."""
+"""Drape the complete native terrain raster and draw its palette."""
 
 import math
 
 import numpy as np
 from qgis.PyQt.QtCore import QRectF
-from qgis.PyQt.QtGui import QColor, QPainter
+from qgis.PyQt.QtGui import QColor
 from qgis.core import (QgsColorRampShader, QgsPalettedRasterRenderer, QgsRectangle,
                        QgsSingleBandGrayRenderer, QgsSingleBandPseudoColorRenderer)
 
-from .morphology_charts import _raster, draw_vertical_classes, draw_vertical_ramp, fmt
+from .morphology_charts import draw_vertical_classes, draw_vertical_ramp, fmt
 from .terrain_raster_style import RASTER_STYLE_REVISION
 
 
@@ -61,10 +61,7 @@ def draw_raster_legend(painter, box, raster):
     categorical, stops = legend_colors(renderer)
     if categorical or not stops:
         entries = tuple((raster_category_label(value, name), color) for value, color, name in stops)
-        selection = raster.get('selection')
-        selected = next((index for index, (value, _, _) in enumerate(stops)
-                         if selection is not None and value == selection[0]), None)
-        return draw_vertical_classes(painter, box, entries, title=title, selected=selected)
+        return draw_vertical_classes(painter, box, entries, title=title)
 
     discrete = (isinstance(renderer, QgsSingleBandPseudoColorRenderer)
                 and renderer.shader().rasterShaderFunction().colorRampType() == QgsColorRampShader.Discrete)
@@ -87,19 +84,6 @@ def draw_raster_legend(painter, box, raster):
                               positions=positions, interpolate=not discrete)
 
 
-def native_values(data, extent, u, v):
-    """Return original cell values at the visible ground samples, without mixing classes."""
-    west, south, east, north = extent
-    left, bottom, right, top = data.extent
-    height, width = data.values.shape
-    x = ((west - left) + u * (east - west)) * (width / (right - left))
-    y = ((top - north) + v * (north - south)) * (height / (top - bottom))
-    inside = (x >= 0) & (x < width) & (y >= 0) & (y < height)
-    cols = x.clip(0, width - 1).astype(np.int32)
-    rows = y.clip(0, height - 1).astype(np.int32)
-    return np.where(inside & data.valid[rows, cols], data.values[rows, cols], np.nan)
-
-
 def selection_mask(values, selection):
     lower, upper, include_upper = selection
     upper_match = values <= upper if include_upper else values < upper
@@ -108,16 +92,15 @@ def selection_mask(values, selection):
 
 class RasterDrape:
     def __init__(self):
-        self._color = self._projected = self._highlight = None
+        self._color = None
 
     def paint(self, painter, target, extent, layer, *, opacity=1.):
-        if target.isEmpty():
+        if target.isEmpty() or opacity <= 0.:
             return
         renderer = layer.renderer()
         if renderer is None:
             return
-        # QGIS determines the actual colors, masks, and transparency, just as
-        # it does for the corresponding layer in the project canvas.
+        # Use the layer's complete palette rather than the map canvas's temporary style override.
         width = min(2048, max(2, round(target.width())))
         height = min(2048, max(2, round(target.height())))
         key = raster_style_key(layer), extent, width, height
@@ -133,32 +116,3 @@ class RasterDrape:
             painter.setOpacity(opacity)
             painter.drawImage(QRectF(target), image)
             painter.restore()
-
-    def projected_highlight(self, mesh, extent, data, selection, color):
-        source = mesh, data
-        if self._projected is None or any(a is not b for a, b in zip(self._projected[0], source)):
-            self._projected = source, native_values(data, extent, *mesh.uv)
-            self._highlight = None
-        key = selection, color
-        if self._highlight is None or self._highlight[0] != key:
-            left, top, width, height = mesh.clip
-            rows, cols = mesh.dest
-            pixels = np.zeros((height, width), np.uint8)
-            pixels[rows - top, cols - left] = selection_mask(self._projected[1], selection)
-            self._highlight = key, _raster(pixels, [QColor(color)])
-        return self._highlight[1]
-
-    def flat_highlight(self, painter, target, data, selection, color, opacity):
-        if target.isEmpty():
-            return
-        width = min(1536, max(2, round(target.width())))
-        height = min(1536, max(2, round(target.height())))
-        u = (np.arange(width)[None, :] + .5) / width
-        v = (np.arange(height)[:, None] + .5) / height
-        values = native_values(data, data.extent, u, v)
-        mask = selection_mask(values, selection).astype(np.uint8)
-        painter.save()
-        painter.setOpacity(opacity)
-        painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
-        painter.drawImage(target, _raster(mask, [QColor(color)]))
-        painter.restore()

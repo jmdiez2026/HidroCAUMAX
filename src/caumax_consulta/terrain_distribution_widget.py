@@ -2,8 +2,9 @@
 
 import math
 
-from qgis.PyQt.QtCore import QEvent, QLocale, QSignalBlocker, Qt, pyqtSignal
-from qgis.PyQt.QtWidgets import QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from qgis.PyQt.QtCore import QEvent, QLocale, QSignalBlocker, QSize, Qt, pyqtSignal
+from qgis.PyQt.QtWidgets import (QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QSizePolicy,
+                               QStyle, QStyleOptionSpinBox, QVBoxLayout, QWidget)
 
 from .basin_distribution_widget import BasinDistributionWidget, interval_label
 from .morphology_viewer import CompactTableToggle, chart_control_font, chart_viewer_button
@@ -22,8 +23,20 @@ class _AmplitudeSpinBox(QDoubleSpinBox):
         self.setDecimals(12)
         self.setRange(1e-12, 1e15)
         self.setKeyboardTracking(False)
-        self.setFixedWidth(62)
-        self.setAccessibleName('Amplitud del intervalo')
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.setAccessibleName(self.tr('Amplitud del intervalo'))
+        self.lineEdit().textChanged.connect(self.updateGeometry)
+
+    def sizeHint(self):
+        option = QStyleOptionSpinBox()
+        self.initStyleOption(option)
+        metrics = self.fontMetrics()
+        text_size = QSize(metrics.horizontalAdvance(self.text()) + 4, metrics.height())
+        width = self.style().sizeFromContents(QStyle.CT_SpinBox, option, text_size, self).width()
+        return QSize(width, super().sizeHint().height())
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
 
     def validate(self, text, position):
         return super().validate(text.replace('.', ','), position)
@@ -46,7 +59,7 @@ class TerrainDistributionWidget(BasinDistributionWidget):
     whole_area_ticks = True
     table_button_type = CompactTableToggle
 
-    def __init__(self, parent=None, *, controls_parent=None):
+    def __init__(self, parent=None, *, controls_parent=None, ramp_button=None):
         super().__init__(parent, chart_title='Distribución del ráster', axis_label='Valor',
                          palette=_BLUES, show_export_button=False)
         for column in (1, 2):
@@ -59,6 +72,7 @@ class TerrainDistributionWidget(BasinDistributionWidget):
         self.plot.installEventFilter(self)
         self.view_3d_button.installEventFilter(self)
         self.table.row_chosen.connect(self.interval_clicked.emit)
+        self._ramp_button = ramp_button
         self._range_controls = QWidget(self)
         self._range_controls.setStyleSheet('font-size: 11px;')
         range_row = QHBoxLayout(self._range_controls)
@@ -72,6 +86,9 @@ class TerrainDistributionWidget(BasinDistributionWidget):
         self.range_caption.setWordWrap(True)
         range_row.addWidget(self.full_range_check)
         range_row.addWidget(self.range_caption, 1)
+        if self._ramp_button is not None:
+            range_row.addStretch()
+            range_row.addWidget(self._ramp_button, alignment=Qt.AlignVCenter)
         self.layout().insertWidget(0, self._range_controls)
         self.range_changed.connect(self._sync_range_controls)
         self._sync_range_controls()
@@ -85,8 +102,9 @@ class TerrainDistributionWidget(BasinDistributionWidget):
         self.amplitude_label = QLabel('Amplitud', self.amplitude_controls)
         self.amplitude_spin = _AmplitudeSpinBox(self.amplitude_controls)
         self.amplitude_label.setBuddy(self.amplitude_spin)
-        self.automatic_check = QCheckBox('Automática', self.amplitude_controls)
-        self.automatic_check.setToolTip('Elegir la amplitud de los intervalos automáticamente.')
+        self.automatic_check = QCheckBox(self.tr('Auto'), self.amplitude_controls)
+        self.automatic_check.setAccessibleName(self.tr('Amplitud automática'))
+        self.automatic_check.setToolTip(self.tr('Elegir la amplitud de los intervalos automáticamente.'))
         controls.addWidget(self.amplitude_label)
         controls.addWidget(self.amplitude_spin)
         controls.addWidget(self.automatic_check)
@@ -113,7 +131,10 @@ class TerrainDistributionWidget(BasinDistributionWidget):
         self.chart_title_right_inset = size.width() + 9
 
     def _sync_range_controls(self):
-        self._range_controls.setVisible(self.has_focused_range)
+        focused = self.has_focused_range
+        self._range_controls.setVisible(focused or self._ramp_button is not None)
+        self.full_range_check.setVisible(focused)
+        self.range_caption.setVisible(focused)
         with QSignalBlocker(self.full_range_check):
             self.full_range_check.setChecked(self.full_range)
         self.range_caption.setText(self.range_note())
@@ -172,6 +193,7 @@ class TerrainDistributionWidget(BasinDistributionWidget):
             self.amplitude_spin.setSingleStep(max(self.amplitude_spin.minimum(),
                                                   10 ** (math.floor(math.log10(width)) - 1)))
             self.amplitude_spin.setEnabled(available and self._manual_amplitude > 0.)
+        self.amplitude_spin.updateGeometry()
 
     def _toggle_automatic(self, enabled):
         width = 0. if enabled else self.amplitude_spin.value()

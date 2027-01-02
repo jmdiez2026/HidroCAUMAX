@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.395'
+REVISION = '1.0.396'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -272,9 +272,9 @@ CHAPTERS = [
    ('Retirar los dibujos del mapa', '<b>Borrar Delineado</b> retira los delineados generados de la sesión y conserva los cálculos disponibles en el diálogo. <b>Nueva selección</b> inicia una consulta sobre otro punto. Guarda o exporta los resultados que necesites antes de iniciar la nueva consulta.'),
  ]),
  ('Rásteres Morfología y Drenaje', [
-   ('Rampa y transparencia', 'Marca un ráster y ajusta <b>Transparencia</b>. <b>Rampa</b> ofrece cinco paletas para la variable y actualiza sus cuatro vistas. El panel conserva su posición cuando cambias de ráster.'),
+   ('Rampa y transparencia', '<b>Auto</b> calcula <b>Amplitud</b>. <b>Transp.</b> queda a su derecha. <b>Rampa</b> aparece junto al porcentaje de área y ofrece cinco paletas por variable. En escalas numéricas, refuerza el contraste entre extremos hasta un 50 %.'),
    ('Distribución de pendientes', 'El eje de <b>Pendiente (D8)</b> es lineal. <b>Rango completo</b> muestra las clases extremas. Copia los datos desde la tabla o elige <b>Exportar XLS</b> con clic derecho sobre el gráfico.'),
-   ('Visor 3D vinculado', '<b>Visor 3D</b> abre el ráster del gráfico. Elige cualquiera de los seis rásteres en su desplegable para activar su capa en QGIS y actualizar el gráfico y la tabla. Pulsa una clase para fijarla y vuelve a pulsarla para liberar la selección.'),
+   ('Visor 3D vinculado', '<b>Visor 3D</b> muestra el ráster completo. Al cambiar de ráster se actualizan QGIS, el gráfico y la tabla. La clase que señales se aísla en QGIS. Pulsa una clase en el gráfico o la tabla para fijarla y vuelve a pulsarla para liberarla.'),
    ('Casillas, de izquierda a derecha', None),
    ('Malla y divisoria activas', 'Para el sombreado, elige <b>Fondo → Relieve sombreado multidireccional</b> en el visor. Al cambiar la malla, el cierre o el suavizado se recalculan las capas marcadas y la interpretación. Los GeoTIFF de trabajo se guardan en <b>C:\\HidroCAUMAX\\Morfologia_Drenaje</b> en Windows.'),
  ], [
@@ -866,7 +866,7 @@ closing_analysis_note_style = ParagraphStyle(
 closing_analysis_notes = [para(text, closing_analysis_note_style) for text in (
     'El análisis se abre a la derecha junto al mapa, con un único marco alrededor de las pestañas. Recorre la tabla con la rueda. <b>Ctrl+C</b> copia la selección y <b>Copiar tabla</b> incluye encabezados.',
     '<b>Automático Pfastetter MITECO</b> suma los tramos D8 desde las cabeceras oficiales, cuenta una vez los comunes y divide por el área. Si falla el ajuste, usa el umbral recomendado. Con <b>Umbral inicio de cauce</b> puedes fijar un área en km² con dos decimales.',
-    'Bajo <b>Tabla perfil longitudinal</b>, marca un ráster para ver su distribución. Su rampa se comparte entre el gráfico, la tabla, QGIS y el <b>Visor 3D</b>. El clic fija la clase en las cuatro vistas.',
+    'Bajo <b>Tabla perfil longitudinal</b>, marca un ráster. QGIS muestra la clase señalada y <b>Visor 3D</b> presenta el ráster completo con la misma rampa.',
     '<b>Nuevo cierre</b> retira el delineado y abre el selector. Conserva exportaciones y capas compartidas. <b>Escena 3D</b> está junto a <b>2x2m</b>.',
     'En la red negra (10–50 km²), <b>Método Racional</b> se habilita con menos de 50 km² delineados. <b>Consulta de máximos</b> abre SNCZI y perfil en la red violeta (>50 km²).',
 )]
