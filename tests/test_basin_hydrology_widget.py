@@ -1035,7 +1035,8 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.addCleanup(panel.close)
         self.assertIsNone(self.widget.hidromet_button)
         button = panel.hidromet_button
-        self.assertEqual(button.text(), 'Abrir HidroMET')
+        self.assertEqual(button.text(), 'Abrir\nHidroMET')
+        self.assertEqual(button.accessibleName(), 'Abrir HidroMET')
         self.assertFalse(button.isEnabled())
         panel.set_analysis(self.analysis)
         existing = {'2': 0., '25': 96.7654321}
@@ -1148,52 +1149,85 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
                 self.assertEqual(len(changes), 1)
                 self.assertFalse(panel.hidromet_button.isEnabled())
 
-    def test_free_basin_import_follows_the_external_column_and_plots_follow_controls(self):
+    def test_free_basin_queries_share_two_rows_with_hidromet_on_the_right(self):
         panel = hydrology.BasinHydrologyWidget(free_basin=True)
         self.addCleanup(panel.deleteLater)
         self.addCleanup(panel.close)
         panel.setFont(QFont(panel.font().family(), 9))
         panel.set_analysis(self.analysis)
-        panel.restore(saved_state())
+        state = saved_state((41., 60., 74., 96.76, 120., 156.), input_period=25., input_precipitation=99.25)
+        state['rainfall_overrides'] = {'2': 31.2, '25': 84.6, '100': 104.5, '500': 182.}
+        panel.restore(state)
         for group in (panel.p0_group, panel.clc2000_widget, panel.igme_hydrogeology_widget):
             group.hide()
         panel.resize(620, 1100)
         panel.show()
         table, button = panel.rainfall_table, panel.hidromet_button
-        header = table.horizontalHeader()
         external = table.columnCount() - 1
         self.assertEqual(table.horizontalHeaderItem(external).text(), 'Pd-Externo (mm)')
+        self.assertTrue(panel._period_label.text().startswith('Consulta '))
+        self.assertTrue(panel._precipitation_label.text().startswith('Consulta '))
+        self.assertTrue(self.widget._period_label.text().startswith('Consultar '))
+        self.assertTrue(self.widget._precipitation_label.text().startswith('Consultar '))
+
+        def bounds(widget):
+            return QRect(widget.mapTo(panel.rainfall_group, QPoint()), widget.size())
 
         def verify_layout():
-            column_start = header.viewport().mapTo(
-                panel, QPoint(header.sectionViewportPosition(external), 0)).x()
-            column_end = column_start + header.sectionSize(external)
-            button_start = button.mapTo(panel, QPoint())
-            table_bottom = table.mapTo(panel, QPoint(0, table.height())).y()
+            first = (panel._period_label, panel.period_spin, panel.forward_label)
+            second = (panel._precipitation_label, panel.precipitation_spin, panel.inverse_label)
+            bands = []
+            for row, values in ((first, ('96,76', '84,60')), (second, ('29', '69'))):
+                boxes = [bounds(widget) for widget in row]
+                self.assertTrue(all(widget.isVisible() for widget in row))
+                self.assertLessEqual(max(rect.top() for rect in boxes), min(rect.bottom() for rect in boxes))
+                self.assertLess(boxes[0].right(), boxes[1].left())
+                self.assertLess(boxes[1].right(), boxes[2].left())
+                bands.append(QRect(boxes[0]).united(boxes[1]).united(boxes[2]))
+                spin = row[1]
+                editor = spin.lineEdit()
+                self.assertGreaterEqual(editor.width(), editor.fontMetrics().horizontalAdvance(spin.text()) + 4)
+                result = row[-1]
+                self.assertGreaterEqual(result.height(), result.heightForWidth(result.width()))
+                self.assertFalse(result.wordWrap())
+                reading = QTextDocument()
+                reading.setDefaultFont(result.font())
+                reading.setDocumentMargin(0)
+                reading.setHtml(result.text())
+                self.assertLessEqual(reading.idealWidth(), result.contentsRect().width() + 1)
+                for value in values:
+                    self.assertIn(value, result.text())
+                self.assertIn('Pd-CEDEX', result.toolTip())
+                self.assertIn('Pd-Externo', result.toolTip())
+            self.assertLess(bands[0].bottom(), bands[1].top())
+
+            button_rect = bounds(button)
             self.assertTrue(button.isVisible())
-            self.assertEqual(button.palette().color(QPalette.Button),
-                             table.horizontalHeaderItem(external).background().color())
+            self.assertEqual(button.palette().color(QPalette.Button), QColor('#fff9e4'))
+            self.assertEqual(table.horizontalHeaderItem(external).background().color(), QColor('#fff9e4'))
             self.assertGreaterEqual(button.width(), button.sizeHint().width())
-            self.assertAlmostEqual(button_start.x() + button.width(), column_end, delta=2)
-            self.assertGreaterEqual(button_start.y(), table_bottom)
+            self.assertGreater(button_rect.left(), max(band.right() for band in bands))
+            self.assertAlmostEqual(button_rect.top(), bands[0].top(), delta=2)
+            self.assertAlmostEqual(button_rect.bottom(), bands[1].bottom(), delta=2)
+            self.assertGreater(button_rect.top(), bounds(table).bottom())
+            self.assertTrue(panel.rainfall_group.rect().contains(button_rect))
             spacing = panel.rainfall_group.layout().spacing()
-            self.assertLessEqual(button_start.y(), table_bottom + spacing + 2)
             note = getattr(panel, 'method_label', None)
             self.assertTrue(note is None or note.isHidden())
             self.assertTrue(panel.precipitation_export.isVisible())
             self.assertEqual(panel.precipitation_export.y() - panel._pd_rows.geometry().bottom() - 1,
                              spacing)
-            return button_start.x()
 
         positions = []
-        for width in (620, 460, 374, 620):
+        for width in (620, 460, 410, 374, 328, 620):
             with self.subTest(width=width):
                 panel.fit_width(width)
                 panel.setFixedWidth(width)
                 QTest.qWait(70)
                 panel.fit_width(width)
                 QTest.qWait(70)
-                positions.append(verify_layout())
+                positions.append(bounds(button).left())
+                verify_layout()
         self.assertGreater(max(positions), min(positions))
         self.assertEqual(positions[0], positions[-1])
 
@@ -1260,11 +1294,15 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         state['rainfall_results']['25']['statistics'] = dict(
             median_mm=95., min_mm=81., max_mm=110., stddev_mm=7.)
         state['rainfall_overrides'] = {'2': 31.2, '25': 84.6, '100': 104.5, '500': 182.}
+        panel.setFixedWidth(620)
+        panel.fit_width(620)
         panel.restore(state)
-        self.assertEqual(result_text(panel.forward_label).splitlines(),
-                         ['Pd-CEDEX · Pd(T25) = 96,76 mm', 'Pd-Externo · Pd(T25) = 84,60 mm'])
-        self.assertEqual(result_text(panel.inverse_label).splitlines(),
-                         ['Pd-CEDEX · T = 29 años', 'Pd-Externo · T = 69 años'])
+        self.assertEqual(result_text(panel.forward_label), 'CEDEX 96,76 · Ext. 84,60 mm')
+        self.assertEqual(result_text(panel.inverse_label), 'CEDEX 29 · Ext. 69 años')
+        self.assertIn('Pd-CEDEX · Pd(T25)', panel.forward_label.toolTip())
+        self.assertIn('Pd-Externo · Pd(T25)', panel.forward_label.toolTip())
+        self.assertIn('Pd-CEDEX · T =', panel.inverse_label.toolTip())
+        self.assertIn('Pd-Externo · T =', panel.inverse_label.toolTip())
 
     def test_free_basin_pd_plot_has_one_axis_and_clickable_right_legend(self):
         panel = hydrology.BasinHydrologyWidget(free_basin=True)

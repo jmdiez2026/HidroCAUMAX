@@ -118,7 +118,7 @@ class RainfallComparisonTests(unittest.TestCase):
 
         def result_line(label, source):
             document = QTextDocument()
-            document.setHtml(label.text())
+            document.setHtml(label.toolTip())
             return next((line for line in document.toPlainText().splitlines()
                          if source.lower() in line.lower()), '')
 

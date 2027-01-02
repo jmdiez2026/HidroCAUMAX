@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.415** compacta las consultas de **Lluvias Máximas (Pd-T)** en dos filas en el análisis de cierre libre. **Abrir HidroMET** ocupa ambas filas a la derecha.
+
 - La revisión **1.0.414** conserva el enlace del **Método racional** cuando la ventana de origen carece de controles de lluvia y Po.
 
 - La revisión **1.0.413** automatiza el cálculo del **Método racional** al confirmar un periodo o las coordenadas y al cambiar los datos de la cuenca vinculada. El pluviograma sintético de **Escorrentía SCS** muestra el Po básico y el aplicado, permite elegir la humedad antecedente y abre con la serie de escorrentía visible. El panel gana anchura y la tabla de detalles se copia con encabezados.

@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.414'
+REVISION = '1.0.415'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -918,8 +918,8 @@ ADDITIONS.append(('Umbrales y exportaciones de morfología', [
 ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('Usa la divisoria activa para comparar la lluvia histórica y los escenarios de cambio climático antes de abrir el Método racional.'),
     para('1. Revisa la precipitación de la cuenca', 'h2'),
-    para('En <b>Lluvias Máximas (Pd-T)</b>, elige T para consultar la media, por ejemplo <b>Pd(T25) = 96,76 mm</b>. Introduce una lluvia para consultar T, por ejemplo <b>T = 29 años</b>. En <b>Pd vs. T</b>, pulsa una entrada de la leyenda a la derecha para mostrar u ocultar su serie. Usa el botón derecho del ratón para <b>Exportar XLS</b>.'),
-    para('Guarda en HidroMET el proyecto <b>.json</b> desde <b>Ajuste F.D. Extremos</b> con los cuantiles calculados. Pulsa <b>Abrir HidroMET</b> debajo de <b>Pd-Externo (mm)</b> y elige el ajuste. Los pares guardados rellenan las celdas vacías de los periodos coincidentes. Las consultas y la gráfica comparan CEDEX y Externo por separado.'),
+    para('En <b>Lluvias Máximas (Pd-T)</b>, usa <b>Consulta T</b> para obtener la media, por ejemplo <b>Pd(T25) = 96,76 mm</b>, y <b>Consulta Pd</b> para estimar el periodo, por ejemplo <b>T = 29 años</b>. En <b>Pd vs. T</b>, pulsa una entrada de la leyenda para mostrar u ocultar su serie. Usa el botón derecho para <b>Exportar XLS</b>.'),
+    para('Guarda el proyecto <b>.json</b> desde <b>Ajuste F.D. Extremos</b> en HidroMET. Pulsa <b>Abrir HidroMET</b> a la derecha de las consultas y elige el ajuste. Los pares rellenan las celdas vacías de <b>Pd-Externo (mm)</b> para los periodos coincidentes. Señala un resultado de consulta para leer el detalle de CEDEX y Externo.'),
     para('2. Compara las alternativas de cambio climático', 'h2'),
     para('Para un periodo de 10 a 500 años, compara los dos escenarios RCP y los tres horizontes Ccc. Comprueba la superficie con dato oficial y la parte estimada. Selecciona una fila y pulsa <b>Aplicar Ccc al Método Racional</b>, junto a <b>Restaurar Ccc</b>. Si cambias de periodo, elige de nuevo el escenario.'),
     para('3. Calcula y contrasta el resultado', 'h2'),

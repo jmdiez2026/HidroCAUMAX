@@ -6,6 +6,7 @@ and the screen/PDF interpolation of its six spatially averaged quantiles.
 """
 import copy
 import hashlib
+from html import escape
 import json
 import math
 from pathlib import Path, PureWindowsPath
@@ -420,6 +421,30 @@ def describe_precipitation_estimates(state, rich_text=False, *, rational_style=F
         return text
 
     inverse_text = describe_inverse(inverse)
+    inline = {}
+    if compact_queries:
+        def period_value(result):
+            if result['status'] in ('multiple', 'interval'):
+                return 'varios'
+            if not result['solutions']:
+                return '—'
+            value = highlight(_years(result['solutions'][0]['period']))
+            return f'≈{value}' if result['extrapolated'] else value
+
+        def rainfall_value(value):
+            if value is None:
+                return '—'
+            text = f'{value:.2f}'.replace('.', ',')
+            return f'<span style="color:#C00000; font-weight:700">{text}</span>' if rich_text else text
+
+        if inverse['status'] in ('multiple', 'interval'):
+            inverse_inline = 'T = varias soluciones'
+        elif inverse['extrapolated'] and inverse['solutions']:
+            inverse_inline = f'T {period_value(inverse)} años'
+        else:
+            inverse_inline = inverse_text if state['input_precipitation'] is not None else 'T pendiente'
+        inline = dict(forward_inline=direct_text if forward['flow'] is not None else 'Pd sin estimación',
+                      inverse_inline=inverse_inline)
     note = ('Promedio espacial de los cuantiles puntuales de precipitación máxima diaria '
             'sobre la parte válida de la cuenca.')
     compare_sources = compact_queries and bool(state.get('rainfall_overrides'))
@@ -459,16 +484,23 @@ def describe_precipitation_estimates(state, rich_text=False, *, rational_style=F
         if any(value is not None for value in means):
             cedex_text = direct_text if forward['flow'] is not None else 'Pd sin estimación'
             direct_text = f'Pd-CEDEX · {cedex_text}\nPd-Externo · {external_text}'
+            inline['forward_inline'] = f"CEDEX {rainfall_value(forward['flow'])} · Ext. {rainfall_value(pd)} mm"
             if state['input_precipitation'] is not None:
                 inverse_text = f'Pd-CEDEX · {inverse_text}\nPd-Externo · {external_period}'
+                inline['inverse_inline'] = f'CEDEX {period_value(inverse)} · Ext. {period_value(external_inverse)} años'
         else:
             direct_text = f'Pd-Externo · {external_text}'
             inverse_text = f'Pd-Externo · {external_period}'
+            inline['forward_inline'] = f'Ext. · {external_text}'
+            if external_inverse['status'] in ('multiple', 'interval'):
+                inline['inverse_inline'] = 'Ext. · T = varias soluciones'
+            else:
+                inline['inverse_inline'] = f'Ext. · {external_period}'
         note += ' Pd-Externo se interpola en ln(T) entre sus propios valores disponibles.'
     if rich_text:
         direct_text = direct_text.replace('\n','<br/>')
         inverse_text = inverse_text.replace('\n','<br/>')
-    return dict(forward_text=direct_text, inverse_text=inverse_text, method_note=note)
+    return dict(forward_text=direct_text, inverse_text=inverse_text, method_note=note, **inline)
 
 
 class PrecipitationPlotInputs(NamedTuple):
@@ -973,6 +1005,9 @@ class BasinHydrologyWidget(QWidget):
         self._po_actions_on_right = False
         p0_layout.addLayout(self._po_source_layout)
         rainfall_layout = QVBoxLayout(self.rainfall_group)
+        if free_basin:
+            rainfall_layout.setContentsMargins(5, 5, 5, 5)
+            rainfall_layout.setSpacing(3)
         layout.addWidget(self.p0_group)
         layout.addWidget(self.clc2000_widget)
         layout.addWidget(self.igme_hydrogeology_widget)
@@ -1058,27 +1093,21 @@ class BasinHydrologyWidget(QWidget):
         self.rainfall_table.horizontalHeader().sectionResized.connect(lambda *_:self._rainfall_rows_timer.start(0))
         self.rainfall_table.resized.connect(self.rainfall_table.fit_columns)
         self.rainfall_table.resized.connect(lambda: self._rainfall_rows_timer.start(0))
+        rainfall_layout.addWidget(self.rainfall_table)
         self.hidromet_button = None
         if free_basin:
             from .hidromet_controller import make_hidromet_button
 
-            table_container = QWidget(self.rainfall_group)
-            table_container.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-            table_layout = QVBoxLayout(table_container)
-            table_layout.setContentsMargins(0, 0, 0, 0)
-            table_layout.setSpacing(rainfall_layout.spacing())
-            table_layout.addWidget(self.rainfall_table)
             self.hidromet_button = make_hidromet_button(
-                table_container, background=FREE_BASIN_EXTERNAL_COLOR)
-            self.hidromet_button.setText('Abrir HidroMET')
-            self.hidromet_button.setAccessibleName(self.hidromet_button.text())
+                self.rainfall_group, background=FREE_BASIN_EXTERNAL_COLOR)
+            self.hidromet_button.setText('Abrir\nHidroMET')
+            self.hidromet_button.setAccessibleName('Abrir HidroMET')
             self.hidromet_button.setObjectName('HidroCAUMAXBasinHidromet')
             self.hidromet_button.setToolTip('Importar los cuantiles de un proyecto .json de HidroMET a las celdas vacías de Pd-Externo.')
+            self.hidromet_button.setIconSize(QSize(14, 14))
+            self.hidromet_button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
             self.hidromet_button.clicked.connect(self._open_hidromet)
-            table_layout.addWidget(self.hidromet_button, 0, Qt.AlignRight)
-            rainfall_layout.addWidget(table_container)
-        else:
-            rainfall_layout.addWidget(self.rainfall_table)
+            self._query_import_icon = self.hidromet_button.icon()
         self.reference_notice = QLabel(self.rainfall_group)
         self.reference_notice.setWordWrap(True)
         self.reference_notice.setStyleSheet(
@@ -1087,7 +1116,7 @@ class BasinHydrologyWidget(QWidget):
         rainfall_layout.addWidget(self.reference_notice)
         controls = QGridLayout()
         controls.setContentsMargins(0, 0, 0, 0)
-        controls.setHorizontalSpacing(4)
+        controls.setHorizontalSpacing(2 if free_basin else 4)
         controls.setVerticalSpacing(2)
         query_spin_type = _RainfallQuerySpinBox if free_basin else QDoubleSpinBox
         self.period_spin = query_spin_type(self)
@@ -1105,24 +1134,29 @@ class BasinHydrologyWidget(QWidget):
             self.period_spin.setFixedWidth(control_width)
             self.precipitation_spin.setFixedWidth(control_width)
         self.forward_label,self.inverse_label = QLabel(self),QLabel(self)
-        self.forward_label.setWordWrap(True)
-        self.inverse_label.setWordWrap(True)
         result_font = QFont(self.font());result_font.setBold(False)
         for label in (self.forward_label,self.inverse_label):
+            label.setWordWrap(not free_basin)
             label.setTextFormat(Qt.RichText)
             label.setFont(result_font)
-        self._period_label = QLabel('Consultar T -> Pd-T',self)
-        self._precipitation_label = QLabel('Consultar Pd-T -> T',self)
+            if free_basin:
+                label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self._period_label = QLabel('Consulta T → Pd-T' if free_basin else 'Consultar T -> Pd-T', self)
+        self._precipitation_label = QLabel('Consulta Pd-T → T' if free_basin else 'Consultar Pd-T -> T', self)
         controls.addWidget(self._period_label,0,0)
         controls.addWidget(self.period_spin,0,1)
         controls.addWidget(self.forward_label,0,2)
         controls.addWidget(self._precipitation_label,1,0)
         controls.addWidget(self.precipitation_spin,1,1)
         controls.addWidget(self.inverse_label,1,2)
+        if self.hidromet_button is not None:
+            controls.addWidget(self.hidromet_button, 0, 3, 2, 1)
         controls.setColumnStretch(2,1)
         rainfall_layout.addLayout(controls)
         self._query_layout = controls
         self._query_compact = False
+        self._query_inline_results = ()
+        self._query_fit_key = None
         # CEDEX tools sit immediately below the inverse query, above the
         # methodological explanation and plots. The selector chooses one of
         # the six actual source rasters; an interpolated T is never invented.
@@ -1895,8 +1929,6 @@ class BasinHydrologyWidget(QWidget):
             group.setToolTip('' if fits else self._rainfall_title)
         metrics=table.fontMetrics()
         table.fit_columns()
-        if self.hidromet_button is not None:
-            self.hidromet_button.parentWidget().setMaximumWidth(table.maximumWidth())
         minimum=max(metrics.height(),metrics.lineSpacing())+2
         table.verticalHeader().setMinimumSectionSize(minimum)
         table.verticalHeader().setDefaultSectionSize(minimum)
@@ -2154,14 +2186,14 @@ class BasinHydrologyWidget(QWidget):
             extra.deleteLater()
 
     def _fit_precipitation_queries(self, width):
+        if self._free_basin:
+            self._fit_free_rainfall_query_results(width)
+            return
         layout = self._query_layout
         rows = ((self._period_label, self.period_spin, self.forward_label),
                 (self._precipitation_label, self.precipitation_spin, self.inverse_label))
         column_widths = [max(self._control_width(first), self._control_width(second))
                          for first, second in zip(*rows)]
-        if self._free_basin and (self._state or {}).get('rainfall_overrides'):
-            metrics = self.forward_label.fontMetrics()
-            column_widths[2] = max(column_widths[2], metrics.horizontalAdvance('Pd-Externo · Pd(T500) = 100,00 mm'))
         needed = sum(column_widths) + 2 * layout.horizontalSpacing()
         compact = width < needed
         if compact == self._query_compact:
@@ -2182,6 +2214,86 @@ class BasinHydrologyWidget(QWidget):
                 layout.addWidget(result, row, 2)
         layout.setColumnStretch(1, int(compact))
         layout.setColumnStretch(2, int(not compact))
+
+    def _fit_free_rainfall_query_results(self, width):
+        full_results = self._query_inline_results
+        if not full_results:
+            return
+        controls = self._query_layout
+        captions = (self._period_label, self._precipitation_label)
+        spins = self.period_spin, self.precipitation_spin
+        font = QFont(self.font())
+        font.setBold(False)
+        fit_key = (width, font.key(), self.style().objectName(), *(spin.text() for spin in spins), full_results)
+        if self._query_fit_key == fit_key:
+            return
+        self._query_fit_key = fit_key
+        button = self.hidromet_button
+        if button.icon().isNull():
+            button.setIcon(self._query_import_icon)
+        long_captions = ('Consulta T → Pd-T', 'Consulta Pd-T → T')
+        short_captions = ('Consulta T', 'Consulta Pd')
+        short_results = tuple(text.replace('CEDEX ', 'C ').replace(' · Ext. ', ' · E ')
+                              if text.startswith('CEDEX ') else text for text in full_results)
+        document = QTextDocument()
+        document.setDocumentMargin(0)
+
+        def result_width(html):
+            document.setHtml(html)
+            document.setTextWidth(-1)
+            return document.idealWidth()
+
+        points = font.pointSizeF() > 0
+        minimum = min(8., font.pointSizeF()) if points else min(11, font.pixelSize())
+        while True:
+            for control in (*captions, *spins, button):
+                if control.font() != font:
+                    control.setFont(font)
+            document.setDefaultFont(font)
+            fields = max(map(self._control_width, spins))
+            available = width - fields - button.sizeHint().width() - 3 * controls.horizontalSpacing() - 3
+            metrics = QFontMetrics(font)
+            long_width = max(map(metrics.horizontalAdvance, long_captions))
+            full_width = max(map(result_width, full_results))
+            if long_width + full_width <= available:
+                caption_texts, results = long_captions, full_results
+                remaining = available - long_width
+                break
+            caption_texts = short_captions
+            remaining = max(1, available - max(map(metrics.horizontalAdvance, short_captions)))
+            results = full_results if full_width <= remaining else short_results
+            size = font.pointSizeF() if points else font.pixelSize()
+            if max(map(result_width, results)) <= remaining:
+                break
+            if size <= minimum:
+                # Keep both values on screen before reserving room for the icon.
+                button_width = button.sizeHint().width()
+                button.setIcon(QIcon())
+                remaining += button_width - button.sizeHint().width()
+                if max(map(result_width, results)) > remaining:
+                    font.setStretch(QFont.SemiCondensed)
+                    document.setDefaultFont(font)
+                if max(map(result_width, results)) > remaining:
+                    results = tuple(text.removeprefix('CEDEX ').replace(' · Ext. ', '/')
+                                    if text.startswith('CEDEX ') else text for text in full_results)
+                break
+            if points:
+                font.setPointSizeF(max(minimum, size - .5))
+            else:
+                font.setPixelSize(max(minimum, size - 1))
+
+        for caption, text, full in zip(captions, caption_texts, long_captions):
+            if caption.text() != text:
+                caption.setText(text)
+            caption.setToolTip(full if text != full else '')
+
+        for label, text in zip((self.forward_label, self.inverse_label), results):
+            if result_width(text) > remaining:
+                text = escape(QFontMetrics(font).elidedText(document.toPlainText(), Qt.ElideRight, remaining))
+            if label.font() != font:
+                label.setFont(font)
+            if label.text() != text:
+                label.setText(text)
 
     def _fit_pd_buttons(self, width):
         bands, band, used = [], [], 0
@@ -2982,23 +3094,38 @@ class BasinHydrologyWidget(QWidget):
                 self.rainfall_table.setItem(row, col, item)
             self.rainfall_table.set_row_source(row, period, record.get('mean_mm'), external.get(str(period)))
         if self._state is None:
-            self.forward_label.setText('Pd(T): no calculada.')
-            self.inverse_label.setText('T(Pd): no calculado.')
+            empty_queries = ('Pd(T): no calculada.', 'T(Pd): no calculado.')
+            if self._free_basin:
+                self._query_inline_results = empty_queries
+                for label in (self.forward_label, self.inverse_label):
+                    label.setToolTip('')
+                    label.setAccessibleDescription('')
+            else:
+                self.forward_label.setText(empty_queries[0])
+                self.inverse_label.setText(empty_queries[1])
             self.method_label.setText('P₀ sin aplicar β. La precipitación se calcula automáticamente para la cuenca activa.')
             self.plots.state = None
         else:
             descriptions = describe_precipitation_estimates(
                 state, rich_text=True, rational_style=self._rational_precipitation_style,
                 compact_queries=self._free_basin)
-            self.forward_label.setText(descriptions['forward_text'])
-            self.inverse_label.setText(descriptions['inverse_text'])
+            if self._free_basin:
+                self._query_inline_results = (descriptions['forward_inline'], descriptions['inverse_inline'])
+                document = QTextDocument()
+                for label, key in ((self.forward_label, 'forward_text'), (self.inverse_label, 'inverse_text')):
+                    label.setToolTip(descriptions[key])
+                    document.setHtml(descriptions[key])
+                    label.setAccessibleDescription(document.toPlainText())
+            else:
+                self.forward_label.setText(descriptions['forward_text'])
+                self.inverse_label.setText(descriptions['inverse_text'])
             self.method_label.setText(descriptions['method_note'])
             self.plots.state = copy.deepcopy(state)
         has_cedex = any(row.get('mean_mm') is not None for row in records.values())
         self.show_rainfall_reference(has_external=bool(external), has_cedex=has_cedex)
         self.precipitation_export.set_available(bool(external) or has_cedex)
         self.plots.updateGeometry();self.plots.update()
-        if self._free_basin and self.rainfall_group.isVisible():
+        if self._free_basin:
             self._fit_precipitation_queries(self._group_inner_width(self.rainfall_group, self.width()))
         self._rainfall_rows_timer.start(0)
         self._statistics_layout_timer.start(0)
