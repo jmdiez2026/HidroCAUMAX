@@ -1,6 +1,7 @@
 """Exercise thresholds on one linked morphology dialog with real Qt and QGIS."""
 from dataclasses import replace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from osgeo import gdal
@@ -11,7 +12,7 @@ from qgis.core import QgsRectangle
 
 import test_morphology_link as fixture
 from caumax_consulta.morphology_export_data import workbook_dataset
-from caumax_consulta.morphology_geomorphons import GEOMORPHONS, Geomorphons
+from caumax_consulta.morphology_geomorphons import GEOMORPHONS
 
 
 class MorphologyThresholdDialogTests(unittest.TestCase):
@@ -206,17 +207,24 @@ class MorphologyThresholdDialogTests(unittest.TestCase):
         self.assertNotIn('≥', layer.name())
         self.assertEqual(f.canvas.extent(), original_extent)
 
-    def test_geomorphons_filter_by_area_percentage(self):
+    def test_switching_to_shared_geomorphons_clears_the_altitude_threshold(self):
         dialog = self.free_viewer()
-        coverage = np.array([[1, 1, 2], [2, 2, 2], [2, 2, 2]], dtype=np.uint8)
-        dialog.data.geomorphons = Geomorphons(np.array([1250., 4375., *([0.] * 8)]), coverage)
-        dialog.mode.setCurrentText(GEOMORPHONS)
-        dialog.plot_metric.setCurrentText('% válido')
-        overlay = self.threshold_at(dialog, 50.)
-        self.assertEqual(overlay.unit, '%')
-        self.assertEqual(overlay.indices, (1,))
-        np.testing.assert_array_equal(overlay.mask, coverage == 2)
-        self.assertIn('77,78 %', dialog.threshold_filter.summary.text())
+        controls = dialog.threshold_filter
+        self.assertTrue(self.threshold_at(dialog, 113.).mask.any())
+        with patch.object(dialog.terrain_raster_panel, 'activate_raster', return_value=True) as activate:
+            dialog.select_mode(GEOMORPHONS)
+        activate.assert_called_once_with('geomorphons')
+        self.assertTrue(dialog.raster_mode)
+        self.assertFalse(controls.active)
+        self.assertFalse(controls.check.isEnabled())
+        self.assertFalse(controls.summary.isVisible())
+        self.assertIsNone(controls.overlay)
+        self.assertIsNone(controls._task)
+        self.assertFalse(controls._timer.isActive())
+        self.assertIsNone(workbook_dataset(dialog))
+        self.assertFalse(dialog.export_excel.isEnabled())
+        self.assertTrue(dialog.save_image.isEnabled())
+        self.assertTrue(dialog.pdf.isEnabled())
 
     def test_threshold_controls_are_hidden_in_other_basin_dialogs(self):
         for basin in self.viewer.dialogs:

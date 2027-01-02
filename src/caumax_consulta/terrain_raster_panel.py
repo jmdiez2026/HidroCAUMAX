@@ -22,7 +22,7 @@ from .terrain_raster_interpretation import interpret_terrain_rasters
 from .terrain_raster_products import PANEL_PRODUCTS, PRODUCTS, write_basin_product
 from .terrain_raster_style import (apply_raster_style, category_palette, provisional_raster_gradient,
                                    raster_class_colors, raster_palettes)
-from .map_canvas import register_layer
+from .map_canvas import preserve_view, register_layer
 
 
 _DIVERGING = {'tpi', 'profile_curvature', 'plan_curvature'}
@@ -197,6 +197,8 @@ class TerrainRasterPanel(QGroupBox):
         self._interpreted_context = None
         self._interpretation_active = False
         self._project = QgsProject.instance()
+        self._iface = iface
+        self._pending_map_key = None
         self._layers = {}
         self._group = None
         self._disposed = False
@@ -399,6 +401,7 @@ class TerrainRasterPanel(QGroupBox):
         if previous is not None and current is not None and previous[0] is analysis and previous[1:] == current[1:]:
             self.suspend(False)
             return
+        self.cancel_map_activation()
         self._context = current
         self._suspended = False
         if self.distribution_widget is not None:
@@ -430,6 +433,7 @@ class TerrainRasterPanel(QGroupBox):
         if on and self._interpretation_task is not None:
             self._interpretation_task.cancel()
         if on and self.distribution_widget is not None:
+            self.cancel_map_activation()
             self._cancel_distribution()
             self._reset_distribution()
             self._raster_hover.cancel_sample()
@@ -447,6 +451,7 @@ class TerrainRasterPanel(QGroupBox):
 
     def dispose(self):
         self._disposed = True
+        self.cancel_map_activation()
         if self._task is not None:
             self._task.cancel()
         if self._export_task is not None:
@@ -568,19 +573,43 @@ class TerrainRasterPanel(QGroupBox):
         return self._active_key
 
     def activate_raster(self, key):
-        """Select a product from the viewer using the same workflow as the chart."""
+        """Select a product from the viewer and focus its QGIS layer once available."""
+        self.cancel_map_activation()
         if (self._disposed or self._suspended or self._context is None
                 or self.distribution_widget is None or key not in self.checkboxes):
             return False
+        self._pending_map_key = key
         check = self.checkboxes[key]
         if not check.isChecked():
             check.setChecked(True)
         elif self._active_key != key:
             index = self.active_raster.findData(key)
             if index < 0:
+                self.cancel_map_activation()
                 return False
             self.active_raster.setCurrentIndex(index)
+        else:
+            self._refresh_distribution()
         return self._active_key == key
+
+    def cancel_map_activation(self):
+        """Forget a viewer request without interrupting the chart or its raster jobs."""
+        self._pending_map_key = None
+
+    def _activate_map_layer(self, node):
+        if self._pending_map_key is None:
+            return
+        if self._pending_map_key != self._active_key:
+            self.cancel_map_activation()
+            return
+        if node is None or node.layer() is None:
+            return
+        self.cancel_map_activation()
+        with preserve_view(self._iface):
+            node.setItemVisibilityCheckedParentRecursive(True)
+            select = getattr(self._iface, 'setActiveLayer', None)
+            if select is not None:
+                select(node.layer())
 
     @property
     def distribution_loading(self):
@@ -691,6 +720,7 @@ class TerrainRasterPanel(QGroupBox):
                 # A checked raster above the active one would obscure its classes.
                 move_root_node_before(group, node, first)
                 ensure_results_above_official(self._project)
+        self._activate_map_layer(node)
         if layer is None:
             self.distribution_status.hide()
             return
@@ -976,7 +1006,12 @@ class TerrainRasterPanel(QGroupBox):
             self._group = create_result_group(self._project, 'HidroCAUMAX · Rásteres Morfología y Drenaje', 25)
             self._group.setCustomProperty(TERRAIN_RASTER_OWNER, 'group')
         register_layer(self._project, layer, False)
-        node = self._group.addLayer(layer) if key == 'hillshade' else self._group.insertLayer(0, layer)
+        # Detaching and reinserting the current node would move QGIS selection
+        # to a different layer when a background product finishes later.
+        active = self.active_raster_node()
+        position = (self._group.children().index(active) + 1
+                    if active is not None and active.parent() is self._group else 0)
+        node = self._group.addLayer(layer) if key == 'hillshade' else self._group.insertLayer(position, layer)
         node.setExpanded(False)
         node.setItemVisibilityChecked(True)
         self._group.setItemVisibilityChecked(True)

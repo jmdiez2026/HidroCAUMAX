@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.394'
+REVISION = '1.0.395'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -274,7 +274,7 @@ CHAPTERS = [
  ('Rásteres Morfología y Drenaje', [
    ('Rampa y transparencia', 'Marca un ráster y ajusta <b>Transparencia</b>. <b>Rampa</b> ofrece cinco paletas para la variable y actualiza sus cuatro vistas. El panel conserva su posición cuando cambias de ráster.'),
    ('Distribución de pendientes', 'El eje de <b>Pendiente (D8)</b> es lineal. <b>Rango completo</b> muestra las clases extremas. Copia los datos desde la tabla o elige <b>Exportar XLS</b> con clic derecho sobre el gráfico.'),
-   ('Visor 3D vinculado', '<b>Visor 3D</b> abre el ráster del gráfico. En su desplegable, <b>TPI</b>, <b>Dirección flujo D8</b> y <b>Acumulación flujo</b> activan la capa correspondiente. Pulsa una clase para fijarla en las vistas vinculadas y vuelve a pulsarla para liberar la selección.'),
+   ('Visor 3D vinculado', '<b>Visor 3D</b> abre el ráster del gráfico. Elige cualquiera de los seis rásteres en su desplegable para activar su capa en QGIS y actualizar el gráfico y la tabla. Pulsa una clase para fijarla y vuelve a pulsarla para liberar la selección.'),
    ('Casillas, de izquierda a derecha', None),
    ('Malla y divisoria activas', 'Para el sombreado, elige <b>Fondo → Relieve sombreado multidireccional</b> en el visor. Al cambiar la malla, el cierre o el suavizado se recalculan las capas marcadas y la interpretación. Los GeoTIFF de trabajo se guardan en <b>C:\\HidroCAUMAX\\Morfologia_Drenaje</b> en Windows.'),
  ], [
@@ -890,9 +890,9 @@ ADDITIONS.append(('Visor 3D', [
     Image(str(FIGURES / 'morfologia-avanzada.png'), width=237, height=237 * 760 / 1060),
     para('<para align="center">Basturs · Perfil longitudinal sobre un MDT de 5 m.<br/>El intervalo automático de las curvas de nivel es de 100 m.</para>', 'small'),
     para('Define las franjas y las curvas de nivel', 'h2'),
-    para('Elige <b>Amplitud</b> o <b>Auto</b> para las cotas, la pendiente y el TRI. En <b>Cuenca delineado</b>, las <b>Curvas de nivel</b> empiezan activadas. El <b>Intervalo</b> inicial se calcula con el desnivel de la cuenca. Activa <b>Etiquetas</b> para rotular las cotas.'),
-    para('La primera fila reúne <b>Resolución MDT</b>, curvas, <b>Buffer</b> y <b>Resultados</b>. En la segunda están la vista, el fondo, la navegación y <b>Exportar Excel</b>, <b>Guardar imagen</b> e <b>Informe PDF</b>. La rampa vertical se dibuja sobre el fondo blanco del visor.'),
-    para('Gira con el botón derecho o activa <b>Girar</b> y arrastra con el izquierdo. En 3D, el arrastre vertical inclina el modelo. Mantén <b>Mayús</b> y arrastra horizontalmente para girarlo sobre el eje de la vista.'),
+    para('Ajusta <b>Amplitud</b> de los rásteres enlazados en <b>Análisis de cuenca</b>. En el visor de <b>Cuenca delineado</b>, las <b>Curvas de nivel</b> empiezan activadas. El <b>Intervalo</b> inicial se calcula con el desnivel. Marca <b>Etiquetas</b> para rotular las cotas.'),
+    para('<b>Informe PDF</b> está arriba a la derecha, en la fila de <b>Resolución MDT</b>. En la segunda fila están la vista, el fondo y los iconos para voltear y encajar. La rampa vertical se dibuja sobre el fondo blanco.'),
+    para('Arrastra con el botón derecho para girar o activa <b>Voltear en 3D</b> y arrastra con el izquierdo. Pulsa <b>Encajar</b> para centrar la cuenca completa. La rueda acerca o aleja el relieve.'),
     para('Explora el mapa, el gráfico y la tabla', 'h2'),
     para('Abre el visor desde el gráfico y usa <b>Desplazar mapa</b> en QGIS para enlazar el resaltado en 2D y 3D. El clic fija el punto y conserva el encuadre. <b>Esc</b> pausa el enlace.'),
     para('En <b>Geomorphons</b>, compara las diez formas del relieve en ha, m² o porcentaje. El cálculo usa ocho direcciones, un radio de cinco celdas y 1° de planitud.'),
@@ -909,7 +909,7 @@ ADDITIONS.append(('Umbrales y exportaciones de morfología', [
     para('La gráfica marca el umbral y las vistas 2D y 3D resaltan la selección, también en el GeoTIFF vinculado. Desmarca <b>Umbral ≥</b> para retirar el resaltado. QGIS conserva el encuadre.'),
     para('<b>Buffer</b> empieza en 1 km. En <b>Fondo → Sentinel-2</b>, <b>Antes</b> y <b>Después</b> empiezan en 15 y 0 días. <b>Imagen</b> lista las fechas UTC de la zona visible y conserva la selección mientras siga disponible. El límite es de 90 días, incluida la fecha elegida.'),
     para('2. Guarda la vista y los datos', 'h2'),
-    para('<b>Exportar Excel</b> reúne datos, gráfica editable y mapa en un archivo <b>.xlsx</b>. <b>Guardar imagen</b> exporta el mapa PNG al triple de resolución. <b>Informe PDF</b> guarda el informe de morfología.'),
+    para('Haz clic derecho sobre el dibujo y pulsa <b>Guardar imagen</b> para exportar el PNG al triple de resolución. <b>Informe PDF</b>, arriba a la derecha, guarda el informe de morfología.'),
     para('Si eliges un <b>MDT de exportación</b> más fino de 25 o 5 m, se recalcula la morfología, tabla, gráfica e imagen a la resolución seleccionada antes de guardar.'),
 ]))
 ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [

@@ -431,14 +431,15 @@ class FreeBasinChain(unittest.TestCase):
             self.app.processEvents()
             for control in (advanced.map, advanced.view, advanced.background, advanced.rotate,
                             advanced.mode, advanced.threshold_filter, advanced.show_contours,
-                            advanced.contour_labels, advanced.show_buffer, advanced.qgis, advanced.save_image):
+                            advanced.contour_labels, advanced.show_buffer, advanced.qgis, advanced.pdf):
                 self.assertTrue(control.isVisible())
             hipsometry = advanced.mode.currentText() == 'Hipsometría'
             self.assertEqual(advanced.relative.isVisible(), hipsometry)
             self.assertEqual(advanced.interval.isVisible(), not hipsometry)
             for panel in (advanced.results_pane, advanced.results_toggle, advanced.table,
                           advanced.statistics_box, advanced.chart, advanced.interpretation.panel,
-                          advanced.plot_metric, advanced.status, advanced.pick):
+                          advanced.plot_metric, advanced.status, advanced.pick,
+                          advanced.save_image, advanced.export_excel):
                 self.assertFalse(panel.isVisible())
             self.assertEqual(advanced.map.width(), advanced.split.width())
             self.assertGreater(advanced.map.height(), .85 * advanced.split.height())
@@ -466,11 +467,8 @@ class FreeBasinChain(unittest.TestCase):
         advanced.view.setCurrentIndex(0)
         self.assertEqual(advanced.view.currentData(), '2d')
         verify_map_only()
-        advanced.select_mode('Pendiente D8')
-        verify_map_only()
         advanced.view.setCurrentIndex(1)
         verify_map_only()
-        advanced.select_mode('Altitud')
         advanced.view.setCurrentIndex(0)
         advanced.hide()
         button.click()
@@ -755,8 +753,8 @@ class FreeBasinChain(unittest.TestCase):
         self.assertEqual(viewer.mode.toolTip(), direction_caption)
         for close in (False, True):
             with self.subTest(reopen=close):
-                viewer.select_mode('Pendiente D8')
-                self.assertEqual(viewer.mode.currentText(), 'Pendiente')
+                viewer.select_mode('Altitud')
+                self.assertEqual(viewer.mode.currentText(), 'Altimetría')
                 viewer.view.setCurrentIndex(viewer.view.findData('2d'))
                 if close:
                     viewer.close()
@@ -894,12 +892,18 @@ class FreeBasinChain(unittest.TestCase):
                           canvas.mapSettings().destinationCrs()), bounds)
 
     def test_free_viewer_direct_terrain_modes_load_and_follow_the_analysis_raster(self):
+        from qgis.gui import QgsLayerTreeMapCanvasBridge
+
         from caumax_consulta import terrain_raster_panel
         from caumax_consulta.morphology_raster_view import RASTER_MODE
 
         plugin, window, _ = self._free_analysis_plugin()
         self.addCleanup(window.close)
         self.addCleanup(plugin._close_dialogs)
+        canvas = plugin.iface.mapCanvas()
+        bridge = QgsLayerTreeMapCanvasBridge(self.project.layerTreeRoot(), canvas, canvas)
+        bridge.setAutoSetupOnFirstLayer(False)
+        plugin.iface.setActiveLayer.side_effect = canvas.setCurrentLayer
         dialog = plugin._free_basin_ready(free_basin_products.build_layers(self.source, self.directory))
         self._wait(dialog)
         panel = dialog.terrain_raster_panel
@@ -923,27 +927,50 @@ class FreeBasinChain(unittest.TestCase):
             raster = viewer.current_terrain_raster()
             return raster is not None and raster['key'] == key and raster['data'] is not None
 
+        layers = {}
         with patch.object(terrain_raster_panel, 'results_directory', return_value=self.directory):
-            for key, label in (('tpi', 'TPI'), ('direction', 'Dirección flujo D8'),
+            panel.slope_units.setCurrentIndex(1)
+            for key, label in (('slope', 'Pendiente'), ('tri', 'TRI'), ('tpi', 'TPI'),
+                               ('geomorphons', 'Geomorphons'), ('direction', 'Dirección flujo D8'),
                                ('accumulation', 'Acumulación flujo')):
                 with self.subTest(key=key):
                     viewer.mode.setCurrentText(label)
-                    self.assertEqual(viewer.mode_key, key)
+                    self.assertEqual(viewer.raster_product, key)
                     self.assertTrue(viewer.raster_mode)
                     self.assertFalse(viewer.link.visible)
                     self.assertTrue(panel.checkboxes[key].isChecked())
                     self.assertEqual(panel.active_raster_key, key)
-                    wait_for(lambda: drawn(key))
-                    self.assertEqual(viewer.current_terrain_raster()['layer'].id(),
-                                     panel.active_raster_node().layerId())
+                    self.assertEqual(panel.active_raster.currentData(), key)
+                    wait_for(lambda: drawn(key) and canvas.currentLayer() is panel.active_raster_node().layer())
+                    raster = viewer.current_terrain_raster()
+                    node = panel.active_raster_node()
+                    layers[key] = node.layer()
+                    self.assertIs(raster['layer'], node.layer())
+                    self.assertTrue(node.isVisible())
+                    self.assertEqual(node.parent().findLayers()[0].layerId(), node.layerId())
+                    plugin.iface.setActiveLayer.assert_called_with(node.layer())
+                    widget = panel.distribution_widget
+                    self.assertEqual(widget.raster_key, key)
+                    self.assertEqual(widget.table.rowCount(), len(panel._distribution.rows))
+                    self.assertGreater(widget.table.rowCount(), 0)
+                    if key == 'slope':
+                        self.assertEqual(raster['unit'], '°')
                     self.assertFalse(viewer.chart.isVisible())
                     self.assertFalse(viewer.results_pane.isVisible())
                     self.assertFalse(viewer.status.isVisible())
+                    self.assertFalse(viewer.legend.isVisible())
                     self.assertFalse(viewer.map.grab().isNull())
 
-            panel.checkboxes['slope'].setChecked(True)
+            slope = self.project.layerTreeRoot().findLayer(layers['slope'].id())
+            slope.setItemVisibilityChecked(False)
+            viewer.mode.setCurrentText('Pendiente')
+            wait_for(lambda: drawn('slope') and canvas.currentLayer() is layers['slope'])
+            self.assertTrue(slope.isVisible())
+            self.assertIs(viewer.current_terrain_raster()['layer'], layers['slope'])
+
+            panel.active_raster.setCurrentIndex(panel.active_raster.findData('direction'))
             self.assertEqual(viewer.mode_key, RASTER_MODE)
-            wait_for(lambda: drawn('slope'))
+            wait_for(lambda: drawn('direction'))
             viewer.mode.setCurrentText('Altimetría')
             self.assertFalse(viewer.raster_mode)
             self.assertTrue(viewer.link.visible)
@@ -1499,9 +1526,9 @@ class FreeBasinChain(unittest.TestCase):
                 self.assertIs(morph.analysis,d.analysis)
                 self.assertEqual(morph.data.area,d.analysis.area_m2)
             wait_for_morphology()
-            morph.select_mode('TRI de Riley')
             morph.table.selectRow(0)
             self.assertEqual(morph.selected,0)
+            morph.select_mode('TRI de Riley')
             from caumax_consulta.morphology_charts import export
             for extension in ('pdf','csv'):
                 path = self.directory/('morph.'+extension)

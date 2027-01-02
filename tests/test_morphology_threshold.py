@@ -9,6 +9,8 @@ import numpy as np
 
 from caumax_consulta import basin_morphology as morph
 from caumax_consulta import morphology_threshold as thresholds
+from caumax_consulta.morphology_geomorphons import GEOMORPHONS, Geomorphons
+from caumax_consulta.morphology_threshold_views import select_view_threshold, view_threshold_unit
 
 
 class MorphologyThresholdTests(unittest.TestCase):
@@ -55,6 +57,15 @@ class MorphologyThresholdTests(unittest.TestCase):
             self.assertEqual(maximum.area_m2,1. if weights else 4.)
             self.assertEqual(morph.threshold_result(data,name,31.).percent,0.)
             self.assertEqual(morph.threshold_result(data,name,-10.).percent,100.)
+
+    def test_geomorphons_filter_by_area_percentage(self):
+        coverage = np.array([[1, 1, 2], [2, 2, 2], [2, 2, 2]], dtype=np.uint8)
+        field = Geomorphons(np.array([1250., 4375., *([0.] * 8)]), coverage)
+        self.assertEqual(view_threshold_unit(GEOMORPHONS, '% válido'), '%')
+        result = select_view_threshold(None, field, GEOMORPHONS, '% válido', 50.)
+        self.assertEqual(result.indices, (1,))
+        np.testing.assert_array_equal(result.mask, coverage == 2)
+        self.assertIn('77,78 %', result.summary)
 
     def test_width_change_reuses_samples_but_changed_surface_invalidates_them(self):
         values = [[-3.,0.,1.],[2.,4.,8.]]

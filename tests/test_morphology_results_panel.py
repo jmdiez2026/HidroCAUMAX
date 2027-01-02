@@ -36,6 +36,11 @@ class MorphologyResultsPanelTests(unittest.TestCase):
                 self.assertTrue(dialog.reset.isVisible())
                 self.assertTrue(dialog.pick.isVisible())
                 self.assertEqual(dialog.pdf.text(), 'Informe morfológico (PDF)')
+                self.assertIsNone(dialog.map.image_menu)
+                self.assertEqual(dialog.rotate.text(), 'Girar')
+                self.assertEqual(dialog.fit_button.text(), 'Encajar')
+                self.assertTrue({'+', '−'} <= {button.text() for button in dialog.findChildren(QPushButton)
+                                                if button.isVisible()})
                 self.assertEqual([dialog.mode.itemText(i) for i in range(dialog.mode.count())],
                                  ['Dimensiones', 'Altitud', 'TRI de Riley', 'Pendiente D8',
                                   'Hipsometría', MODE, 'Geomorphons'])
@@ -71,15 +76,24 @@ class MorphologyResultsPanelTests(unittest.TestCase):
         view = find_visible(QLabel, 'Vista')
         background = find_visible(QLabel, 'Fondo')
         transparency = find_visible(QLabel, 'Transparencia')
-        zoom_in, zoom_out, fit = (find_visible(QPushButton, text) for text in ('+', '−', 'Encajar'))
         verify_row(terrain, *d.terrain_resolution_checks.values(), d.show_contours, intervals,
-                   d.contour_interval, d.contour_labels, d.show_buffer, d.buffer_width, d.results_toggle)
+                   d.contour_interval, d.contour_labels, d.show_buffer, d.buffer_width, d.results_toggle, d.pdf)
         self.assertEqual([box.text() for box in d.terrain_resolution_checks.values()],
                          ['25x25 m', '5x5 m', '2x2 m'])
         self.assertEqual(d.results_toggle.text(), 'Resultados')
         verify_row(view, d.view, d.mode, background, d.background, transparency, d.highlight_transparency,
-                   d.rotate, zoom_in, zoom_out, fit, d.export_excel, d.save_image, d.pdf)
-        self.assertEqual(d.pdf.geometry().right(), d.results_toggle.geometry().right())
+                   d.rotate, d.fit_button)
+        self.assertEqual(d.pdf.geometry().right(), d.rect().right() - d.layout().contentsMargins().right())
+        for button, label in ((d.rotate, 'Voltear en 3D'), (d.fit_button, 'Encajar')):
+            self.assertEqual(button.text(), '')
+            self.assertEqual(button.accessibleName(), label)
+            self.assertIn(label, button.toolTip())
+            self.assertFalse(button.icon().pixmap(button.iconSize()).isNull())
+        d.rotate.click()
+        self.assertTrue(d.map.rotation_mode)
+        d.map.zoom_by(2)
+        d.fit_button.click()
+        self.assertEqual(d.map.zoom, 1.)
         self.assertIs(transparency.buddy(), d.highlight_transparency)
         self.assertLess(d.highlight_transparency.width(),104)
         self.assertLess(terrain.geometry().bottom(), d.view.y())
@@ -96,13 +110,48 @@ class MorphologyResultsPanelTests(unittest.TestCase):
         self.assertFalse(any(label.text() == '75 %' and label.isVisible() for label in d.findChildren(QLabel)))
 
         visible_buttons = {button.text() for button in d.findChildren(QPushButton) if button.isVisible()}
-        self.assertFalse({'Exportar CSV', 'Mostrar todo', 'Cerrar', 'Seleccionar en QGIS'} & visible_buttons)
+        self.assertFalse({'Exportar CSV', 'Mostrar todo', 'Cerrar', 'Seleccionar en QGIS',
+                          '+', '−', 'Exportar Excel', 'Guardar imagen'} & visible_buttons)
         self.assertEqual(d.pdf.text(), 'Informe PDF')
         self.assertTrue(d.qgis.isVisible())
-        actions = d.qgis, d.export_excel, d.save_image, d.pdf, d.results_toggle
+        actions = d.qgis, d.pdf, d.results_toggle
         for action in actions:
             native_height = QPushButton.sizeHint(action).height()
             self.assertEqual(action.height(), round(.8 * native_height), action.text())
+
+    def test_map_right_click_saves_an_image_but_a_right_drag_only_rotates(self):
+        f = self.viewer.fixture
+        f.query = replace(f.query, flow=None, period=None, source_kind='free_basin')
+        d = self.viewer.open_viewer(f.make_dialog())
+        self.addCleanup(d.close)
+        menu = d.map.image_menu
+        self.addCleanup(menu.hide)
+        self.assertEqual([action.text() for action in menu.actions()], ['Guardar imagen'])
+        action, = menu.actions()
+        for view in ('2d', '3d'):
+            with self.subTest(view=view), patch.object(d, '_save_view') as save:
+                self.viewer.show_map(d, view, 'basin')
+                f.app.processEvents()
+                centre = d.map.rect().center()
+                angles = d.map.plan_angle, d.map.angle, d.map.tilt
+                QTest.mousePress(d.map, Qt.RightButton, pos=centre)
+                self.assertFalse(menu.isVisible())
+                QTest.mouseRelease(d.map, Qt.RightButton, pos=centre + QPoint(40, 15))
+                self.assertNotEqual((d.map.plan_angle, d.map.angle, d.map.tilt), angles)
+                self.assertFalse(menu.isVisible())
+                save.assert_not_called()
+                angles = d.map.plan_angle, d.map.angle, d.map.tilt
+                QTest.mouseClick(d.map, Qt.RightButton, pos=centre)
+                self.assertTrue(menu.isVisible())
+                self.assertEqual((d.map.plan_angle, d.map.angle, d.map.tilt), angles)
+                self.assertTrue(action.isEnabled())
+                QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center())
+                save.assert_called_once_with('png')
+                self.assertFalse(menu.isVisible())
+
+        d.save_image.setEnabled(False)
+        QTest.mouseClick(d.map, Qt.RightButton, pos=centre)
+        self.assertFalse(action.isEnabled())
 
     def test_raster_title_and_background_fit_when_switching_directly_from_altitude(self):
         from qgis.PyQt import sip

@@ -1,12 +1,16 @@
 """Verify compact raster controls and the chart's click and hover entry points."""
+from pathlib import Path
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from osgeo import gdal
 from qgis.PyQt.QtCore import QPoint, Qt
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QPushButton, QToolButton, QWidget
-from qgis.core import QgsApplication
+from qgis.core import QgsApplication, QgsLayerTreeModel, QgsProject, QgsRectangle
+from qgis.gui import QgsLayerTreeView, QgsMapCanvas
 
 from caumax_consulta.course_terrain_widget import CourseTerrainWidget
 from caumax_consulta.terrain_distribution import DistributionRow
@@ -81,6 +85,81 @@ class TerrainRasterControlsTests(unittest.TestCase):
             self.assertIsNone(panel.active_raster_key)
             self.assertFalse(panel._checked_keys())
             self.assertEqual([task.key for task in tasks], ['tpi', 'direction', 'accumulation'])
+
+    def test_viewer_activates_only_the_latest_requested_layer_and_restores_visibility(self):
+        self.app.initQgis()
+        panel = self.panel
+        panel._project = QgsProject()
+        model = QgsLayerTreeModel(panel._project.layerTreeRoot())
+        tree = QgsLayerTreeView()
+        tree.setModel(model)
+        self.addCleanup(tree.close)
+        canvas = QgsMapCanvas()
+        self.addCleanup(canvas.close)
+        canvas.setExtent(QgsRectangle(350000, 4620000, 352000, 4621000))
+        canvas.setRotation(12)
+        bounds = canvas.extent(), canvas.scale(), canvas.rotation()
+        focused = []
+
+        def focus(layer):
+            focused.append(layer.id())
+            tree.setCurrentLayer(layer)
+            canvas.setExtent(layer.extent())  # Simulate another active-layer listener.
+
+        panel._iface = SimpleNamespace(mapCanvas=lambda: canvas, setActiveLayer=focus)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = str(Path(folder.name) / 'raster.tif')
+        dataset = gdal.GetDriverByName('GTiff').Create(path, 3, 3, 1, gdal.GDT_Float32)
+        dataset.SetGeoTransform((10, 5, 0, 30, 0, -5))
+        dataset.GetRasterBand(1).Fill(1)
+        dataset = None
+        panel.set_context(SimpleNamespace(cell_width=5, cell_height=5), path, path)
+        self.addCleanup(panel.clear)
+
+        def finish(key):
+            task = panel._task
+            self.assertEqual(task.key, key)
+            task.result = path, 0., 2., 2.
+            task.finished(True)
+
+        manager = SimpleNamespace(addTask=lambda task: 1)
+        with patch.multiple('caumax_consulta.terrain_raster_panel',
+                            results_directory=lambda *args, **kwargs: folder.name,
+                            QgsApplication=SimpleNamespace(taskManager=lambda: manager)):
+            panel.activate_raster('tpi')
+            panel.activate_raster('tri')
+            panel.activate_raster('tpi')
+            finish('tpi')
+            first = panel.active_raster_node()
+            self.assertEqual(focused, [first.layerId()])
+            finish('tri')
+            self.assertIs(tree.currentLayer(), first.layer())
+            self.assertEqual(focused, [first.layerId()])
+
+            second = panel._node('tri')
+            second.setItemVisibilityChecked(False)
+            panel._group.setItemVisibilityChecked(False)
+            panel.activate_raster('tri')
+            self.assertTrue(second.isVisible())
+            self.assertIs(tree.currentLayer(), second.layer())
+            self.assertIs(panel._group.children()[0], second)
+            second.setItemVisibilityChecked(False)
+            panel.activate_raster('tri')
+            self.assertTrue(second.isVisible())
+            self.assertEqual(focused, [first.layerId(), second.layerId(), second.layerId()])
+            self.assertEqual((canvas.extent(), canvas.scale(), canvas.rotation()), bounds)
+
+            panel.activate_raster('direction')
+            panel.cancel_map_activation()
+            finish('direction')
+            self.assertEqual(panel.active_raster_key, 'direction')
+            self.assertTrue(panel.checkboxes['direction'].isChecked())
+            panel.activate_raster('accumulation')
+            panel.active_raster.setCurrentIndex(panel.active_raster.findData('tpi'))
+            panel.active_raster.setCurrentIndex(panel.active_raster.findData('accumulation'))
+            finish('accumulation')
+            self.assertEqual(len(focused), 3)
 
     def test_action_controls_fit_and_read_left_to_right(self):
         panel, widget = self.panel, self.widget

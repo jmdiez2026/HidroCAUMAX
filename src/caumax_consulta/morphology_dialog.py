@@ -4,7 +4,7 @@ from pathlib import Path
 from qgis.core import QgsApplication, QgsTask
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QDate, QEvent, QLocale, QRectF, QSignalBlocker, QSize, Qt
-from qgis.PyQt.QtGui import QColor, QPainter
+from qgis.PyQt.QtGui import QColor, QIcon, QPainter
 from qgis.PyQt.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog,
     QDoubleSpinBox, QFileDialog, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QMessageBox,
     QPushButton, QSizePolicy, QSlider, QSplitter, QStyle, QStyleOptionComboBox, QStyleOptionSpinBox,
@@ -47,10 +47,13 @@ _CHART_PICK_TOOLTIP = 'Con Desplazar mapa, pasa el ratón por QGIS o haz clic pa
 _BACKGROUNDS = (('Relieve de la cuenca', 'basin'), ('Relieve de la zona', 'area'),
                 ('Relieve sombreado multidireccional', 'multidirectional'),
                 ('Sin fondo', 'plain')) + BACKGROUND_OPTIONS
-_TERRAIN_RASTER_MODES = {
-    'tpi': 'TPI',
-    'direction': 'Dirección flujo D8',
-    'accumulation': 'Acumulación flujo',
+_RASTER_PRODUCTS = {
+    'Pendiente D8': 'slope',
+    'TRI de Riley': 'tri',
+    'tpi': 'tpi',
+    GEOMORPHONS: 'geomorphons',
+    'direction': 'direction',
+    'accumulation': 'accumulation',
 }
 _FREE_MODES = {
     MODE: MODE,
@@ -58,10 +61,10 @@ _FREE_MODES = {
     'Hipsometría': 'Hipsometría',
     'Pendiente D8': 'Pendiente',
     'TRI de Riley': 'TRI',
-    'tpi': _TERRAIN_RASTER_MODES['tpi'],
+    'tpi': 'TPI',
     GEOMORPHONS: GEOMORPHONS,
-    'direction': _TERRAIN_RASTER_MODES['direction'],
-    'accumulation': _TERRAIN_RASTER_MODES['accumulation'],
+    'direction': 'Dirección flujo D8',
+    'accumulation': 'Acumulación flujo',
 }
 
 
@@ -533,24 +536,31 @@ class MorphologyDialog(QDialog):
             self.sentinel_date.dateChanged.connect(self.map.refresh)
         self.show_buffer.toggled.connect(self._change_buffer)
         self.buffer_width.valueChanged.connect(self._change_buffer)
-        zoom_out = ('−', 'Alejar', lambda: self.map.zoom_by(-1))
-        zoom_in = ('+', 'Acercar', lambda: self.map.zoom_by(1))
-        zoom_buttons = (zoom_in, zoom_out) if self._free_basin else (zoom_out, zoom_in)
-        for label,help_text,callback in (*zoom_buttons, ('Encajar','Volver a la cuenca completa', self.map.fit)):
-            button = QPushButton(label,self)
-            button.setAccessibleName(help_text)
-            button.setToolTip(help_text)
-            button.setAutoDefault(False)
-            if self._free_basin:
-                button.setStyleSheet('padding: 3px 4px;')
-                if len(label)==1:
-                    button.setFixedWidth(max(30,button.fontMetrics().height()+8))
-            else:
-                button.setFixedWidth(30 if len(label)==1 else button.sizeHint().width())
-            button.clicked.connect(callback)
-            tools.addWidget(button)
+        if not self._free_basin:
+            for label, help_text, steps in (('−', 'Alejar', -1), ('+', 'Acercar', 1)):
+                button = QPushButton(label, self)
+                button.setAccessibleName(help_text)
+                button.setToolTip(help_text)
+                button.setFixedWidth(30)
+                button.clicked.connect(lambda _, delta=steps: self.map.zoom_by(delta))
+                tools.addWidget(button)
+        self.fit_button = QPushButton('Encajar', self)
+        self.fit_button.setAccessibleName('Volver a la cuenca completa')
+        self.fit_button.setToolTip('Volver a la cuenca completa')
+        self.fit_button.clicked.connect(self.map.fit)
+        tools.addWidget(self.fit_button)
         if self._free_basin:
-            for button in (self.apply,self.automatic,self.rotate,self.context,self.requery):
+            for button, name, asset in ((self.rotate, 'Voltear en 3D', 'visor_3d_voltear.svg'),
+                                        (self.fit_button, 'Encajar', 'visor_3d_encajar.svg')):
+                button.setAccessibleName(name)
+                button.setText('')
+                button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / asset)))
+                button.setIconSize(QSize(18, 18))
+                button.setFixedWidth(30)
+            self.rotate.setToolTip('Voltear en 3D. Activa el botón y arrastra con el izquierdo o arrastra '
+                                   'con el derecho. Mantén Mayús para girar sobre el eje de la vista.')
+            self.fit_button.setToolTip('Encajar la cuenca completa. Usa la rueda del ratón para acercar o alejar.')
+            for button in (self.apply,self.automatic,self.rotate,self.fit_button,self.context,self.requery):
                 button.setStyleSheet('padding: 3px 4px;')
             tools.addStretch()
             terrain_row.addWidget(self.show_buffer)
@@ -564,6 +574,7 @@ class MorphologyDialog(QDialog):
             root.addWidget(self._terrain_feedback)
             root.addWidget(self._buffer_feedback)
         else:
+            self.fit_button.setFixedWidth(self.fit_button.sizeHint().width())
             stack.addLayout(tools)
             surroundings = QHBoxLayout()
             for control in (self.show_buffer, self.buffer_width, self._date_label, self.sentinel_date):
@@ -666,7 +677,6 @@ class MorphologyDialog(QDialog):
         else:
             actions.addWidget(self.pick)
         actions.addStretch()
-        export_actions = tools if self._free_basin else actions
         self.export_excel = action_button('Exportar Excel', self)
         self.export_excel.setToolTip('Guarda la tabla, la gráfica vinculada y la vista de la cuenca en una hoja.')
         self.export_excel.clicked.connect(lambda: self._save_view('xlsx'))
@@ -675,9 +685,12 @@ class MorphologyDialog(QDialog):
         self.save_image.clicked.connect(lambda: self._save_view('png'))
         for button in (self.export_excel,self.save_image):
             button.setEnabled(False)
-            button.setVisible(self._free_basin)
-            export_actions.addWidget(button)
-        if not self._free_basin:
+            button.hide()
+        if self._free_basin:
+            menu = self.map.image_menu
+            image_action = menu.addAction(self.save_image.text(), self.save_image.click)
+            menu.aboutToShow.connect(lambda: image_action.setEnabled(self.save_image.isEnabled()))
+        else:
             self.csv = QPushButton('Exportar CSV', self)
             self.csv.clicked.connect(lambda: self.save('csv'))
             actions.addWidget(self.csv)
@@ -685,10 +698,10 @@ class MorphologyDialog(QDialog):
         padding = '5px 2px' if self._free_basin else '5px 10px'
         self.pdf.setStyleSheet(f'background:#086f62;color:white;padding:{padding};border-radius:3px;')
         self.pdf.clicked.connect(lambda: self.save('pdf'))
-        export_actions.addWidget(self.pdf)
+        (terrain_row if self._free_basin else actions).addWidget(self.pdf)
         if self._free_basin:
             actions.setSpacing(2)
-            for button in (self.qgis, self.pick, self.export_excel, self.save_image):
+            for button in (self.qgis, self.pick):
                 button.setStyleSheet('padding: 5px 2px;')
             toolbar_font = self.font()
             if toolbar_font.pointSizeF() > 10:
@@ -720,8 +733,12 @@ class MorphologyDialog(QDialog):
         return self.mode.currentData() or self._initial_mode
 
     @property
+    def raster_product(self):
+        return _RASTER_PRODUCTS.get(self.mode_key) if self._free_basin else None
+
+    @property
     def raster_mode(self):
-        return self.mode_key == RASTER_MODE or self.mode_key in _TERRAIN_RASTER_MODES
+        return self.mode_key == RASTER_MODE or self.raster_product is not None
 
     def select_mode(self, key):
         index = self.mode.findData(key)
@@ -731,8 +748,11 @@ class MorphologyDialog(QDialog):
     def _mode_changed(self):
         if self.raster_mode:
             self._pause_automatic_map_link()
-            if self.mode_key in _TERRAIN_RASTER_MODES and self.terrain_raster_panel is not None:
-                self.terrain_raster_panel.activate_raster(self.mode_key)
+            product = self.raster_product
+            if product is not None and self.terrain_raster_panel is not None:
+                self.terrain_raster_panel.activate_raster(product)
+        elif self.terrain_raster_panel is not None:
+            self.terrain_raster_panel.cancel_map_activation()
         self.render_data()
         if not self.raster_mode and self.isVisible() and self._paused_automatic_link is not None:
             self._start_free_map_link()
@@ -1168,6 +1188,8 @@ class MorphologyDialog(QDialog):
     def hideEvent(self,event):
         self._chart_map.release()
         self.clear_chart_hover()
+        if self.terrain_raster_panel is not None:
+            self.terrain_raster_panel.cancel_map_activation()
         self._cancel_display_terrain()
         self._cancel_buffer()
         if self.sentinel_search is not None:
@@ -1240,7 +1262,8 @@ class MorphologyDialog(QDialog):
             if self._outlet_changed:
                 self.compute()
                 return
-            if self.mode_key==GEOMORPHONS and self.data and self.data.geomorphons is None and not self.task:
+            if (self.mode_key == GEOMORPHONS and not self.raster_mode and self.data
+                    and self.data.geomorphons is None and not self.task):
                 self.render_data()
             if self.mode_key==MODE and not self.official:
                 self.load_official()
@@ -1416,7 +1439,8 @@ class MorphologyDialog(QDialog):
         if not self.raster_mode or self.terrain_raster_panel is None:
             return None
         raster = self.terrain_raster_panel.raster_3d_data()
-        if raster is None or (self.mode_key != RASTER_MODE and raster['key'] != self.mode_key):
+        product = self.raster_product
+        if raster is None or (product is not None and raster['key'] != product):
             return None
         layer = raster['layer']
         if sip.isdeleted(layer) or not layer.isValid() or layer.renderer() is None:
@@ -1441,8 +1465,8 @@ class MorphologyDialog(QDialog):
         return f'{title} · {interval} {unit}'.rstrip()
 
     def _sync_terrain_raster(self):
-        if (self.mode_key in _TERRAIN_RASTER_MODES and
-                self.terrain_raster_panel.active_raster_key not in (None, self.mode_key)):
+        product = self.raster_product
+        if product is not None and self.terrain_raster_panel.active_raster_key not in (None, product):
             self.select_mode(RASTER_MODE)
         else:
             self._update_terrain_raster()
@@ -1796,8 +1820,8 @@ class MorphologyDialog(QDialog):
         self._set_raster_transparency(raster_mode)
         if not raster_mode:
             self.map.clear_raster_hover()
-        self.field=next((f for f in data.distributions if f.name==mode),None)
-        if mode==GEOMORPHONS:
+        self.field = None if raster_mode else next((field for field in data.distributions if field.name == mode), None)
+        if mode == GEOMORPHONS and not raster_mode:
             self.field = data.geomorphons or Geomorphons.empty(data.distributions[0].image.shape)
         else:
             self.forms_error = ''
@@ -1827,7 +1851,11 @@ class MorphologyDialog(QDialog):
         self.table.blockSignals(True)
         self.table.clearSelection()
         self.table.scrollToTop()
-        if mode=='Dimensiones':
+        if raster_mode:
+            self._rows(['Indicador','Valor','Unidad'], [])
+            self._update_terrain_raster()
+            self.status.clear()
+        elif mode=='Dimensiones':
             rows = []
             for name,unit,value,_ in data.dimensions:
                 if unit == 'km²':
@@ -1863,10 +1891,6 @@ class MorphologyDialog(QDialog):
             else:
                 self.legend.setText(self.forms_error or 'Calculando formas del relieve sobre el MDT…')
                 self.status.setText(scale_description(self.analysis))
-        elif raster_mode:
-            self._rows(['Indicador','Valor','Unidad'], [])
-            self._update_terrain_raster()
-            self.status.clear()
         elif profile_mode:
             profile = self.course_profile
             rows = []
@@ -1930,7 +1954,8 @@ class MorphologyDialog(QDialog):
             self.link.schedule()
         if mode==MODE and not self.official:
             self.load_official()
-        if mode==GEOMORPHONS and data.geomorphons is None and not self.task and not self.forms_error:
+        if (mode == GEOMORPHONS and not raster_mode and data.geomorphons is None
+                and not self.task and not self.forms_error):
             self.load_forms()
 
     def clear_highlight(self):

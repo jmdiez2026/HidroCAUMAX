@@ -6,7 +6,7 @@ from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform, Qgs
                        QgsPointXY, QgsProject, QgsRasterLayer)
 from qgis.PyQt.QtCore import QPointF, QRectF, Qt, QTimer
 from qgis.PyQt.QtGui import QColor, QImage, QPainter, QPen, QTransform
-from qgis.PyQt.QtWidgets import QToolTip, QWidget
+from qgis.PyQt.QtWidgets import QMenu, QToolTip, QWidget
 
 from .basin_morphology import hypsometric_curve
 from .map_services import GOOGLE_SERVICE, build_xyz_uri
@@ -57,7 +57,12 @@ class BasinMap(QWidget):
     def __init__(self, dialog):
         super().__init__(dialog)
         self.dialog = dialog
-        self._background_color = QColor('white' if getattr(dialog, '_free_basin', False) else '#edf3f5')
+        free_basin = getattr(dialog, '_free_basin', False)
+        self._background_color = QColor('white' if free_basin else '#edf3f5')
+        self.image_menu = QMenu(self) if free_basin else None
+        if self.image_menu is not None:
+            # Some platforms send a context event on press, before a rotation drag.
+            self.setContextMenuPolicy(Qt.PreventContextMenu)
         self._map_key_areas = ()
         self._raster_drape = RasterDrape()
         self._raster_hover_panel = None
@@ -202,6 +207,8 @@ class BasinMap(QWidget):
                 self.refresh()
             elif button == Qt.LeftButton:
                 self._select_at(event.pos())
+            elif self.image_menu is not None and self.rect().contains(event.pos()):
+                self.image_menu.popup(event.globalPos())
         elif button == Qt.LeftButton and self.drag is not None:
             if self.press is not None and (event.pos()-self.press).manhattanLength() <= 3:
                 self._select_at(event.pos())
