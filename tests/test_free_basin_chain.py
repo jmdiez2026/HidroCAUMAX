@@ -937,6 +937,8 @@ class FreeBasinChain(unittest.TestCase):
         self._wait(dialog)
         panel = dialog.terrain_raster_panel
         self.assertNotIn('hillshade', panel.checkboxes)
+        self.assertNotIn('accumulation', panel.checkboxes)
+        self.assertFalse(panel.activate_raster('accumulation'))
         self.assertTrue(all(not checkbox.isChecked() for checkbox in panel.checkboxes.values()))
 
         def wait_for(ready):
@@ -949,6 +951,8 @@ class FreeBasinChain(unittest.TestCase):
         dialog.morphology_button.click()
         viewer = dialog._morphology_dialog
         wait_for(lambda: viewer.data is not None)
+        self.assertEqual(viewer.mode.findData('accumulation'), -1)
+        viewer.select_mode('accumulation')
         self.assertEqual(viewer.mode.currentText(), 'Altimetría')
         self.assertTrue(viewer.link.visible)
 
@@ -960,8 +964,7 @@ class FreeBasinChain(unittest.TestCase):
         with patch.object(terrain_raster_panel, 'results_directory', return_value=self.directory):
             panel.slope_units.setCurrentIndex(1)
             for key, label in (('slope', 'Pendiente'), ('tri', 'TRI'), ('tpi', 'TPI'),
-                               ('geomorphons', 'Geomorphons'), ('direction', 'Dirección flujo D8'),
-                               ('accumulation', 'Acumulación flujo')):
+                               ('geomorphons', 'Geomorphons'), ('direction', 'Dirección flujo D8')):
                 with self.subTest(key=key):
                     viewer.mode.setCurrentText(label)
                     self.assertEqual(viewer.raster_product, key)
@@ -970,6 +973,7 @@ class FreeBasinChain(unittest.TestCase):
                     self.assertTrue(panel.checkboxes[key].isChecked())
                     self.assertEqual(panel.active_raster_key, key)
                     self.assertEqual(panel.active_raster.currentData(), key)
+                    self.assertEqual(panel.active_raster.findData('accumulation'), -1)
                     wait_for(lambda: drawn(key) and canvas.currentLayer() is panel.active_raster_node().layer())
                     raster = viewer.current_terrain_raster()
                     node = panel.active_raster_node()

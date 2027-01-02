@@ -237,7 +237,7 @@ class TerrainRasterPanel(QGroupBox):
         self.slope_units.addItem('º', True)
         self.checkboxes = {}
         for key in PANEL_PRODUCTS:
-            if interactive and key == 'hillshade':
+            if interactive and key in ('accumulation', 'hillshade'):
                 continue
             check = TerrainCheckBox(PRODUCTS[key], self._row)
             check.toggled.connect(lambda checked, item=key: self._toggle(item, checked))

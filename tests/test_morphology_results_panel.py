@@ -55,9 +55,10 @@ class MorphologyResultsPanelTests(unittest.TestCase):
         d.resize(1060,790)
         f.app.processEvents()
         self.assertEqual(d.width(), 1060)
-        self.assertEqual([d.mode.itemText(i) for i in range(9)],
+        self.assertEqual([d.mode.itemText(i) for i in range(8)],
                          [MODE, 'Altimetría', 'Hipsometría', 'Pendiente', 'TRI', 'TPI',
-                          'Geomorphons', 'Dirección flujo D8', 'Acumulación flujo'])
+                          'Geomorphons', 'Dirección flujo D8'])
+        self.assertEqual(d.mode.findData('accumulation'), -1)
         self.assertEqual(d.mode.findText('Dimensiones'), -1)
 
         def find_visible(widget_type, text):

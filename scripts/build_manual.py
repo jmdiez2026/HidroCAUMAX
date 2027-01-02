@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.404'
+REVISION = '1.0.405'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -276,7 +276,8 @@ CHAPTERS = [
    ('Rampa y transparencia', '<b>Auto</b> calcula <b>Amplitud</b>. <b>Transp.</b> queda a su derecha. <b>Rampa</b> aparece junto al porcentaje de área y ofrece cinco paletas por variable. En escalas numéricas, refuerza el contraste entre extremos hasta un 50 %.'),
    ('Distribución de pendientes', 'El eje de <b>Pendiente (D8)</b> es lineal. <b>Rango completo</b> muestra las clases extremas. Copia los datos desde la tabla o elige <b>Exportar XLS</b> con clic derecho sobre el gráfico.'),
    ('Visor 3D vinculado', '<b>Visor 3D</b> muestra el ráster completo. Al cambiar de ráster se actualizan QGIS, el gráfico y la tabla. La clase que señales se aísla en QGIS. Pulsa una clase en el gráfico o la tabla para fijarla y vuelve a pulsarla para liberarla.'),
-   ('Casillas, de izquierda a derecha', None),
+   ('Casillas de Cuenca delineado, de izquierda a derecha', None),
+   ('Rásteres de IC-5.2 y SNCZI', '<b>Acumulación Flujo</b> cuenta las celdas aportantes dentro de la divisoria e incluye la propia celda. <b>Sombreado multi-d</b> combina varias direcciones de iluminación.'),
    ('Malla y divisoria activas', 'Para ver el terreno, elige <b>Fondo → Relieve de la cuenca</b> en el visor. Al cambiar la malla, el cierre o el suavizado se recalculan las capas marcadas y la interpretación. Los GeoTIFF de trabajo se guardan en <b>C:\\HidroCAUMAX\\Morfologia_Drenaje</b> en Windows.'),
  ], [
    ('Pendiente','Descenso hasta la celda receptora D8. El selector cambia entre porcentaje (%) y grados (º). La unidad inicial es porcentaje. Las celdas sin cota receptora quedan como NoData.'),
@@ -284,7 +285,6 @@ CHAPTERS = [
    ('TPI','Índice de posición topográfica. Cota de la celda menos la media de sus ocho vecinas, en metros.'),
    ('Geomorphons','Llanura, cumbre, cresta, hombro, espolón, ladera, vaguada, pie de ladera, valle y depresión. Usa ocho direcciones, un radio de cinco veces el lado menor de la celda y un umbral de planitud de 1°.'),
    ('Dirección flujo D8','Dirección hacia la celda receptora con la codificación Esri-D8.'),
-   ('Acumulación Flujo','Celdas aportantes dentro de la divisoria, incluida la propia. Sin umbral.'),
  ]),
  ('Hipsometría y curvas de nivel', [
    ('Altimetría', 'En <b>Cuenca delineado</b>, <b>Altitud mínima en cierre</b> aparece junto a <b>Amplitud</b> y empieza marcada. Agrupa las cotas inferiores en la cota del cierre. Desmárcala para usar las cotas originales del MDT. El mínimo elegido se aplica a los parámetros morfométricos, al histograma, a la curva, al visor y al informe PDF. El proyecto guarda la elección.'),
@@ -670,7 +670,7 @@ GUIDES = {
            '<b>Hombro y pie de ladera.</b> En el hombro comienza un tramo más inclinado. Al pie se reduce la pendiente y puede depositarse sedimento.<br/><br/>'
            '<b>Ladera y vaguada.</b> En una ladera uniforme el agua se desplaza pendiente abajo. La concavidad de una vaguada favorece su concentración lateral.<br/><br/>'
            '<b>Valle y depresión.</b> El valle conduce el agua a lo largo del fondo entre vertientes. En una depresión cerrada puede producirse almacenamiento local.')],
-         'Para contrastarlo en el mapa, activa <b>Acumulación de Flujo</b> y localiza los recorridos que atraviesan vaguadas y valles. La clasificación describe la forma del terreno. La acumulación permite seguir el drenaje calculado.'),
+         'Para contrastarlo en el mapa, activa <b>Dirección flujo D8</b> y compara cómo se orienta el flujo en vaguadas y valles.'),
     ],
     'Hipsometría y curvas de nivel': [
         ('Leer la distribución de alturas',
@@ -888,7 +888,7 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
 ]))
 ADDITIONS.append(('Visor 3D', [
-    para('En <b>Cuenca delineado</b>, el menú empieza por <b>Pfafstetter · MITECO</b>, <b>Altimetría</b> e <b>Hipsometría</b>. Siguen <b>Pendiente</b>, <b>TRI</b>, <b>TPI</b>, <b>Geomorphons</b>, <b>Dirección flujo D8</b> y <b>Acumulación flujo</b>.'),
+    para('En <b>Cuenca delineado</b>, el menú empieza por <b>Pfafstetter · MITECO</b>, <b>Altimetría</b> e <b>Hipsometría</b>. Siguen <b>Pendiente</b>, <b>TRI</b>, <b>TPI</b>, <b>Geomorphons</b> y <b>Dirección flujo D8</b>.'),
     Image(str(FIGURES / 'morfologia-avanzada.png'), width=237, height=237 * 760 / 1060),
     para('<para align="center">Basturs · Perfil longitudinal sobre un MDT de 5 m.<br/>El intervalo automático de las curvas de nivel es de 100 m.</para>', 'small'),
     para('Define las franjas y las curvas de nivel', 'h2'),

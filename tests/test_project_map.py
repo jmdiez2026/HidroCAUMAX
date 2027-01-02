@@ -8,6 +8,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from osgeo import gdal, osr
@@ -215,6 +216,40 @@ class ProjectMapTests(unittest.TestCase):
         self.assertTrue(any(g.customProperty(HYPSOMETRIC_GROUP_OWNER) == 'true'
                             for g in self.copy.layerTreeRoot().findGroups()))
         self.assertIs(self.copy.mapLayer(user.id()), user)
+
+    def test_free_basin_archive_skips_the_retired_flow_accumulation_product(self):
+        from caumax_consulta.portable_project import PortableProject
+        from caumax_consulta.terrain_raster_panel import TERRAIN_RASTER_OWNER
+
+        self.raster()
+        source = str(self.folder / 'source.tif')
+        name = 'Acumulación de flujo · 25×25 m'
+        group = self.project.layerTreeRoot().addGroup('HidroCAUMAX · Rásteres Morfología y Drenaje')
+        group.setCustomProperty(TERRAIN_RASTER_OWNER, 'group')
+        for key, title in (('accumulation', name), ('direction', 'Dirección de Flujo D8')):
+            layer = QgsRasterLayer(source, title, 'gdal')
+            self.assertTrue(layer.isValid())
+            layer.setCustomProperty(TERRAIN_RASTER_OWNER, key)
+            self.project.addMapLayer(layer, False)
+            group.addLayer(layer).setItemVisibilityChecked(True)
+        saved = pm.capture_map(self.project, self.folder)
+        bundle = PortableProject(None, self.folder, {}, saved, {}, -1)
+
+        def restore_into_copy(project, data, iface, *, folder):
+            return pm.restore_map(self.copy, data, folder=folder)
+
+        for kind, expected in (('rational', {'accumulation', 'direction'}),
+                               ('free_basin', {'direction'})):
+            with self.subTest(kind=kind):
+                self.copy.clear()
+                user = self.copy.addMapLayer(QgsRasterLayer(source, name, 'gdal'))
+                dialog = SimpleNamespace(query=SimpleNamespace(source_kind=kind))
+                with patch('caumax_consulta.portable_project.restore_map', side_effect=restore_into_copy):
+                    bundle.restore_view(dialog)
+                self.assertEqual({layer.customProperty(TERRAIN_RASTER_OWNER)
+                                  for layer in self.copy.mapLayers().values()
+                                  if layer.customProperty(TERRAIN_RASTER_OWNER)}, expected)
+                self.assertIs(self.copy.mapLayer(user.id()), user)
 
     def test_corrupt_paths_styles_and_files_fail_before_project_change(self):
         self.course(self.project)

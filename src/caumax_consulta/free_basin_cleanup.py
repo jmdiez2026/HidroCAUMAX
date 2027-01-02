@@ -11,7 +11,7 @@ from qgis.core import QgsApplication, QgsProject, QgsTask, QgsVectorLayer, QgsWk
 
 from .boundary_layers import KIND_PROPERTY as BOUNDARY_KIND, OWNER_PROPERTY as BOUNDARY, boundary_key
 from .dem_display import SOURCE_PROPERTY
-from .delineation_cleanup import HYPSOMETRIC_SELECTION_OWNER, refresh_canvas
+from .delineation_cleanup import HYPSOMETRIC_SELECTION_OWNER, TERRAIN_RASTER_OWNER, refresh_canvas
 from .free_basin_files import (FreeBasinFilePlan, plan_free_basin_files, plan_legacy_view_files,
                                remove_free_basin_files)
 from .free_relief_files import RELIEF_FILE_PROPERTY, remove_relief_files, retry_relief_files
@@ -204,7 +204,8 @@ def without_legacy_views(data):
     layers = []
     for info in data['layers']:
         properties = info['properties']
-        if obsolete(info) or properties.get(HYPSOMETRIC_SELECTION_OWNER) == 'true':
+        if (obsolete(info) or properties.get(HYPSOMETRIC_SELECTION_OWNER) == 'true'
+                or properties.get(TERRAIN_RASTER_OWNER) == 'accumulation'):
             continue
         parent, visible = parents[info['group']]
         if (info['kind'] == 'vector' and properties.get(BOUNDARY)

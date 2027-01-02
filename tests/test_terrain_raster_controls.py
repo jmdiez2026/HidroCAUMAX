@@ -38,13 +38,14 @@ class TerrainRasterControlsTests(unittest.TestCase):
         self.panel._distribution_area.show()
         self.widget.show()
 
-    def test_only_the_interactive_panel_omits_the_hillshade_check(self):
+    def test_only_the_interactive_panel_omits_hillshade_and_flow_accumulation(self):
         ordinary = TerrainRasterPanel()
         self.addCleanup(ordinary.close)
         self.addCleanup(ordinary.dispose)
         self.assertIn('hillshade', ordinary.checkboxes)
+        self.assertIn('accumulation', ordinary.checkboxes)
         self.assertEqual(tuple(self.panel.checkboxes),
-                         tuple(key for key in ordinary.checkboxes if key != 'hillshade'))
+                         tuple(key for key in ordinary.checkboxes if key not in ('hillshade', 'accumulation')))
         ordinary.set_context(object(), 'dem.tif', 'd8.tif')
         self.assertFalse(ordinary.activate_raster('tpi'))
         self.assertFalse(ordinary.checkboxes['tpi'].isChecked())
@@ -54,6 +55,7 @@ class TerrainRasterControlsTests(unittest.TestCase):
         self.assertFalse(panel.activate_raster('tpi'))
         panel.set_context(object(), 'dem.tif', 'd8.tif')
         self.assertFalse(panel.activate_raster('hillshade'))
+        self.assertFalse(panel.activate_raster('accumulation'))
         panel.suspend(True)
         self.assertFalse(panel.activate_raster('direction'))
         panel.suspend(False)
@@ -65,7 +67,7 @@ class TerrainRasterControlsTests(unittest.TestCase):
         with patch.multiple('caumax_consulta.terrain_raster_panel',
                             results_directory=lambda *args, **kwargs: '.',
                             QgsApplication=SimpleNamespace(taskManager=lambda: manager)):
-            for key in ('tpi', 'direction', 'accumulation', 'tpi', 'tpi'):
+            for key in ('tpi', 'geomorphons', 'direction', 'tpi', 'tpi'):
                 self.assertTrue(panel.activate_raster(key))
                 self.assertTrue(panel.checkboxes[key].isChecked())
                 self.assertEqual(panel.active_raster.currentData(), key)
@@ -73,18 +75,18 @@ class TerrainRasterControlsTests(unittest.TestCase):
                 self.assertEqual(events[-1], key)
                 self.assertIsNone(panel.raster_3d_data())
             self.assertEqual([task.key for task in tasks], ['tpi'])
-            panel.active_raster.setCurrentIndex(panel.active_raster.findData('direction'))
-            self.assertEqual(events[-1], 'direction')
+            panel.active_raster.setCurrentIndex(panel.active_raster.findData('geomorphons'))
+            self.assertEqual(events[-1], 'geomorphons')
             # A failed previous request leaves the newer choice intact.
             tasks[0].finished(False)
-            self.assertEqual(panel.active_raster_key, 'direction')
+            self.assertEqual(panel.active_raster_key, 'geomorphons')
             tasks[1].finished(False)
-            self.assertEqual(events[-1], 'accumulation')
+            self.assertEqual(events[-1], 'direction')
             tasks[2].finished(False)
             self.assertIsNone(events[-1])
             self.assertIsNone(panel.active_raster_key)
             self.assertFalse(panel._checked_keys())
-            self.assertEqual([task.key for task in tasks], ['tpi', 'direction', 'accumulation'])
+            self.assertEqual([task.key for task in tasks], ['tpi', 'geomorphons', 'direction'])
 
     def test_viewer_activates_only_the_latest_requested_layer_and_restores_visibility(self):
         self.app.initQgis()
@@ -155,10 +157,10 @@ class TerrainRasterControlsTests(unittest.TestCase):
             finish('direction')
             self.assertEqual(panel.active_raster_key, 'direction')
             self.assertTrue(panel.checkboxes['direction'].isChecked())
-            panel.activate_raster('accumulation')
+            panel.activate_raster('geomorphons')
             panel.active_raster.setCurrentIndex(panel.active_raster.findData('tpi'))
-            panel.active_raster.setCurrentIndex(panel.active_raster.findData('accumulation'))
-            finish('accumulation')
+            panel.active_raster.setCurrentIndex(panel.active_raster.findData('geomorphons'))
+            finish('geomorphons')
             self.assertEqual(len(focused), 3)
 
     def test_action_controls_fit_and_read_left_to_right(self):

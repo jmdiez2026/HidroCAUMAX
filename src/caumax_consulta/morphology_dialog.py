@@ -54,7 +54,6 @@ _RASTER_PRODUCTS = {
     'tpi': 'tpi',
     GEOMORPHONS: 'geomorphons',
     'direction': 'direction',
-    'accumulation': 'accumulation',
 }
 _FREE_MODES = {
     MODE: MODE,
@@ -65,7 +64,6 @@ _FREE_MODES = {
     'tpi': 'TPI',
     GEOMORPHONS: GEOMORPHONS,
     'direction': 'Dirección flujo D8',
-    'accumulation': 'Acumulación flujo',
 }
 
 
