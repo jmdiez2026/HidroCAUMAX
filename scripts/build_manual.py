@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.408'
+REVISION = '1.0.409'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -241,7 +241,7 @@ CHAPTERS = [
    ('Pluviograma e hietograma', 'Cuando hay datos de escorrentía, el recuadro azul aparece bajo <b>Pluviograma Sintético</b> y ocupa todo el ancho del gráfico. En la fila siguiente encontrarás <b>Tipo de gráfico</b>, el desplegable y la casilla <b>Acumulada</b>.'),
    ('Mostrar y ocultar las columnas rojas', 'Pulsa <b>Escorrentía (Ei)</b> en la leyenda. El <b>Pluviograma</b> muestra la lluvia y la escorrentía de cada intervalo en mm. En el <b>Hietograma</b> ambas se expresan en mm/h. Para obtener la intensidad de escorrentía se multiplica Ei por 60 y se divide entre los minutos del bloque. La tabla y las curvas acumuladas conservan los valores en mm.'),
    ('Leer escorrentías pequeñas', 'Si las columnas rojas apenas se distinguen, pulsa la serie azul en la leyenda para ocultarla. Los ejes se ajustan a las series visibles. En los intervalos con Ei = 0 no aparece columna roja. El marcador amarillo indica el inicio de la escorrentía y los puntos negros representan Ci.'),
-   ('Usar el eje derecho', 'Marca <b>Acumulada</b> si quieres ver la evolución de los acumulados. Al activar <b>Coeficiente de escorrentía (Ci)</b> desde la leyenda, la escala derecha pasa a mostrar el coeficiente. Estas dos vistas se alternan porque tienen unidades diferentes.'),
+   ('Usar el eje derecho', 'Marca <b>Acumulada</b> para ver los acumulados. En <b>Escorrentía SCS</b>, pulsa <b>Coeficiente Ci</b> para ver el coeficiente en el eje derecho y <b>Umbral Po</b> para mostrar u ocultar el inicio de la escorrentía. La vista del coeficiente alterna con los acumulados.'),
    ('Comprobar un intervalo', 'En <b>Escorrentía SCS</b>, el eje del tiempo muestra minutos enteros. Selecciona una fila de <b>Detalles del cálculo</b> para localizar el intervalo con sus decimales. Al pasar el ratón por las barras del hietograma puedes consultar la escorrentía y su intensidad.'),
    ('Función IDF', 'Debajo de los bloques se representa la intensidad frente a la duración en escala logarítmica. Los marcadores indican <b>Tc</b> y <b>D</b>. Despliega <b>Valores de la curva IDF</b> para consultar las duraciones, intensidades y precipitaciones. Usa la rueda para ampliar, arrastra para desplazarte y haz doble clic para recuperar el encuadre.'),
    ('Exportar XLS', 'Pulsa <b>Exportar XLS</b> junto a <b>Detalles del cálculo</b>. El libro contiene la hoja <b>IDF y Pluviograma</b> con las tablas, dos gráficos y las series visibles. En el libro interactivo, B6 selecciona el punto IDF y O6 el bloque. Usa 0 para quitar el resaltado. Los formatos adicionales dependen del conversor y de Excel. También puedes exportar las figuras en PNG, SVG o PDF.'),

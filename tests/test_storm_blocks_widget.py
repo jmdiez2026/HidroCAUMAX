@@ -604,6 +604,8 @@ class StormBlocksWidgetTests(unittest.TestCase):
         w.accumulated_check.setChecked(True)
         self.assertFalse(w.snapshot()['show_runoff_coefficient'])
         self.assertFalse(plot.show_runoff_coefficient)
+        self.assertIn('Umbral de escorrentía (Po)', [item[3] for item in plot.legend_items()])
+        self.assertIn('Coeficiente de escorrentía (Ci)', [item[3] for item in plot.legend_items()])
         self.assertEqual([item[1] for item in plot.legend_items()],
                          ['precipitation', 'runoff', 'threshold', 'coefficient'])
         for key in ('precipitation', 'threshold'):

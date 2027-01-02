@@ -598,9 +598,11 @@ class StormBlocksPlot(_StormPlot):
         if self.runoff is not None:
             entries += [('runoff', RUNOFF_BAR_COLOR, 'Escorrentía (Ei)', 'bar',
                          self._show_runoff_bars(), True),
-                        ('threshold', THRESHOLD_COLOR, 'Umbral de escorrentía (Po)', 'point',
+                        ('threshold', THRESHOLD_COLOR,
+                         'Umbral Po' if self.compact_axes else 'Umbral de escorrentía (Po)', 'point',
                          self.show_threshold, self.runoff.onset_index is not None),
-                        ('coefficient', '#000000', 'Coeficiente de escorrentía (Ci)', 'point',
+                        ('coefficient', '#000000',
+                         'Coeficiente Ci' if self.compact_axes else 'Coeficiente de escorrentía (Ci)', 'point',
                          self._show_coefficients(), True)]
         metrics = self.fontMetrics()
         height = metrics.height() + 5

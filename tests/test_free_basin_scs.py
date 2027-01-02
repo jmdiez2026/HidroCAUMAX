@@ -103,7 +103,25 @@ class FreeBasinSCSTests(unittest.TestCase):
         self.assertEqual(w.result.config.block_minutes, alternative * 60 / 17)
         self.assertEqual(w.result.tc_point.duration_minutes, whole * 60)
         self.assertEqual(w.result.inputs.concentration_time_h, whole)
-        self.assertEqual(w.block_plot._time_ticks()[-1], (alternative * 60, '67'))
+        plot = w.block_plot
+        legend = {item[1]: item for item in plot.legend_items()}
+        for key, label in (('threshold', 'Umbral Po'), ('coefficient', 'Coeficiente Ci')):
+            with self.subTest(legend=label):
+                box, _key, _color, text, _kind, visible, available = legend[key]
+                self.assertEqual(text, label)
+                self.assertTrue(available)
+                position = box.center().toPoint()
+                event = SimpleNamespace(pos=lambda: position, globalPos=lambda: plot.mapToGlobal(position))
+                with patch('caumax_consulta.storm_blocks_widget.QToolTip.showText') as tooltip:
+                    plot._hover(event)
+                self.assertEqual(tooltip.call_args.args[1].splitlines()[0],
+                                 ('Ocultar ' if visible else 'Mostrar ') + label)
+        QTest.mouseClick(plot, Qt.LeftButton, pos=legend['coefficient'][0].center().toPoint())
+        self.assertTrue(plot.show_runoff_coefficient)
+        ticks = plot._time_ticks()
+        self.assertTrue(all(label.isdigit() for _, label in ticks))
+        self.assertEqual(ticks[-1], (alternative * 60, '67'))
+        self.assertEqual(plot.view, (0., alternative * 60))
         self.assertFalse(w.idf_plot.compact_axes)
 
         state = normalise_storm_state(dialog.get_smoothing_state()['storm_blocks'])
