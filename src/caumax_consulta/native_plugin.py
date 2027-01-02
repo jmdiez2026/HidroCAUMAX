@@ -320,9 +320,10 @@ class NativeCaumaxPlugin(QObject):
             QIcon(str(assets / 'max_shortcut.svg')), self._toolbar,
             basin_entry=(lambda: self._free_menu_entry('maximum')) if hasattr(self, 'free_basin_action') else None)
         self._rational_menu = CaumaxMenuShortcut(
-            self.iface, 'Cuenca ≤ 50 km²', 'Método racional',
+            self.iface, 'Qp · Método Racional', 'Método racional',
             QIcon(str(assets / 'rational_shortcut.svg')), self._toolbar,
-            basin_entry=(lambda: self._free_menu_entry('rational')) if hasattr(self, 'free_basin_action') else None)
+            basin_entry=(lambda: self._free_menu_entry('rational')) if hasattr(self, 'free_basin_action') else None,
+            highlight_basin=True)
         self.max_flow_action = install_toolbar_shortcut(
             self._toolbar, self.clark_action, self._max_flow_menu,
             'HidroCAUMAXMaxFlowMenu',
@@ -577,13 +578,17 @@ class NativeCaumaxPlugin(QObject):
         if (a is None or dialog._resolution_pending or dialog._surface_pending
                 or not dialog._surface_valid):
             return 'Actualizando la cuenca delineada…', 'Espera a que termine el cálculo.', None
-        area = (f'{a.area_m2 / 1e6:.6f}'.rstrip('0').rstrip('.') + ' km²'
-                if a.area_m2 >= 10000 else f'{a.area_m2:g} m²')
-        title = f'Usar cuenca delineada · {area} · MDT {a.cell_width:g} m'.replace('.', ',')
-        tip = ('Método racional con el MDT y el P₀ de la cuenca activa.' if tool == 'rational'
-               else 'Consultar los datos oficiales en el cierre y a lo largo del curso principal.')
-        if tool == 'rational' and a.area_m2 >= 50e6:
-            return title + ' · Fuera del límite IC-5.2', 'Se requiere una cuenca menor de 50 km².', None
+        if tool == 'rational':
+            if not 0 < a.area_m2 <= 50e6:
+                return
+            title = f'Usar cuenca delineada · {a.area_m2 / 1e6:.2f} km² · MDT{a.cell_width:g}m'.replace('.', ',')
+            tip = ('La 5.2-IC exige un área inferior a 50 km² para calcular el caudal.' if a.area_m2 == 50e6
+                   else 'Método racional con el MDT y el P₀ de la cuenca activa.')
+        else:
+            area = (f'{a.area_m2 / 1e6:.6f}'.rstrip('0').rstrip('.') + ' km²'
+                    if a.area_m2 >= 10000 else f'{a.area_m2:g} m²')
+            title = f'Usar cuenca delineada · {area} · MDT {a.cell_width:g} m'.replace('.', ',')
+            tip = 'Consultar los datos oficiales en el cierre y a lo largo del curso principal.'
 
         def use_basin(*_):
             if self._active_free_basin() is dialog and dialog.analysis is a:

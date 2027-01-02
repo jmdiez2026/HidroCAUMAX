@@ -6,7 +6,8 @@ distinct toolbar labels and icons and can link to an existing delineation.
 import unicodedata
 
 from qgis.PyQt.QtCore import Qt
-from qgis.PyQt.QtWidgets import QMenu, QToolButton
+from qgis.PyQt.QtGui import QColor, QPainter, QPalette
+from qgis.PyQt.QtWidgets import QMenu, QStyle, QStyleOptionMenuItem, QToolButton
 
 
 def _normal(text):
@@ -24,7 +25,7 @@ def _submenu(menu, title):
 
 class CaumaxMenuShortcut(QMenu):
     """Refresh shared QActions before each opening, including late plugin load."""
-    def __init__(self, iface, title, source_title, icon, parent=None, *, basin_entry=None):
+    def __init__(self, iface, title, source_title, icon, parent=None, *, basin_entry=None, highlight_basin=False):
         super().__init__(title, parent)
         self.iface = iface
         self.source_title = source_title
@@ -32,11 +33,14 @@ class CaumaxMenuShortcut(QMenu):
         self.setToolTipsVisible(True)
         self._placeholder = None
         self._basin_entry = basin_entry
+        self._highlight_basin = highlight_basin
+        self._highlighted_basin_action = None
         self._local_entries = []
         self.aboutToShow.connect(self.refresh)
         self.refresh()
 
     def _remove_entries(self):
+        self._highlighted_basin_action = None
         for action in self.actions():
             self.removeAction(action)
         for action in self._local_entries:
@@ -57,6 +61,8 @@ class CaumaxMenuShortcut(QMenu):
             action.setEnabled(callback is not None)
             if callback is not None:
                 action.triggered.connect(callback)
+                if self._highlight_basin:
+                    self._highlighted_basin_action = action
             self._local_entries.extend((action, self.addSeparator()))
         try:
             root = _submenu(self.iface.pluginMenu(), 'CAUMAX')
@@ -73,6 +79,33 @@ class CaumaxMenuShortcut(QMenu):
         else:
             self._placeholder = self.addAction('Activa el complemento oficial CAUMAX para usar este menú.')
             self._placeholder.setEnabled(False)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        action = self._highlighted_basin_action
+        if action is None:
+            return
+        rect = self.actionGeometry(action)
+        if not event.region().intersects(rect):
+            return
+
+        # Repaint this row with a green background using the native menu's
+        # icon and text layout. The item keeps normal QAction navigation.
+        option = QStyleOptionMenuItem()
+        self.initStyleOption(option, action)
+        option.rect = rect
+        selected = self.activeAction() is action
+        option.state &= ~QStyle.State_Selected
+        background = QColor('#CEE8C4' if selected else '#E4F3DD')
+        ink = QColor('#183628')
+        for role in (QPalette.Text, QPalette.WindowText, QPalette.ButtonText):
+            option.palette.setColor(role, ink)
+        for role in (QPalette.Button, QPalette.Window, QPalette.Base):
+            option.palette.setColor(role, background)
+        painter = QPainter(self)
+        painter.setClipRect(rect)
+        painter.fillRect(rect, background)
+        self.style().drawControl(QStyle.CE_MenuItem, option, painter, self)
 
     def dispose(self):
         self.aboutToShow.disconnect(self.refresh)

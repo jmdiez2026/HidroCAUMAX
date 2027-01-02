@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch, sentinel
 
-from qgis.PyQt.QtCore import QEvent, QObject, Qt, pyqtSignal
+from qgis.PyQt.QtCore import QEvent, QObject, QPoint, Qt, pyqtSignal
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QLineEdit, QMainWindow, QPushButton, QToolBar, QToolButton
 from qgis.core import QgsApplication, QgsProject, QgsVectorLayer, QgsWkbTypes
@@ -71,9 +71,10 @@ class ToolbarTests(unittest.TestCase):
         plugin = self.plugin
         root = self.iface.pluginMenu().actions()[0].menu()
         dialog = QDialog(self.window)
+        dialog.query = SimpleNamespace(source_kind='free_basin')
         dialog._disposed = dialog._delineation_cleared = dialog._resolution_pending = False
         dialog._surface_valid, dialog._surface_pending = True, False
-        grid = SimpleNamespace(area_m2=766250., cell_width=25.)
+        grid = SimpleNamespace(area_m2=3_110_000., cell_width=25.)
         plugin._dialogs['free_basin'] = dialog
         try:
             for shortcut, tool in [(plugin._rational_menu,'rational'),(plugin._max_flow_menu,'maximum')]:
@@ -82,7 +83,8 @@ class ToolbarTests(unittest.TestCase):
                 action = official.addAction('Consulta original')
                 shortcut.refresh()
                 active, separator, original = shortcut.actions()
-                self.assertEqual(active.text(),'Usar cuenca delineada · 0,76625 km² · MDT 25 m')
+                mdt = 'MDT25m' if tool == 'rational' else 'MDT 25 m'
+                self.assertEqual(active.text(), f'Usar cuenca delineada · 3,11 km² · {mdt}')
                 self.assertTrue(separator.isSeparator())
                 self.assertIs(original,action)
                 self.assertEqual(official.actions(),[action])
@@ -93,11 +95,63 @@ class ToolbarTests(unittest.TestCase):
                     active.trigger()
                     self.assertEqual(launch.call_count,1)
                 shortcut.refresh()
-                self.assertEqual(shortcut.actions()[0].isEnabled(),tool=='maximum')
+                if tool == 'rational':
+                    self.assertEqual(shortcut.actions(), [action])
+                else:
+                    self.assertTrue(shortcut.actions()[0].isEnabled())
         finally:
             plugin._dialogs.pop('free_basin')
         plugin._rational_menu.refresh()
         self.assertEqual(len(plugin._rational_menu.actions()),1)
+
+    def test_rational_shortcut_shows_an_eligible_free_basin_in_green(self):
+        plugin = self.plugin
+        menu = plugin._rational_menu
+        official = self.iface.pluginMenu().actions()[0].menu().addMenu(menu.source_title)
+        original = official.addAction('Consulta original')
+        menu.refresh()
+        self.assertEqual(menu.actions(), [original])
+
+        dialog = QDialog(self.window)
+        dialog.dispose = Mock()
+        dialog.query = SimpleNamespace(source_kind='free_basin')
+        dialog._disposed = dialog._delineation_cleared = dialog._resolution_pending = False
+        dialog._surface_valid, dialog._surface_pending = True, False
+        plugin._dialogs['free_basin'] = dialog
+        dialog.analysis = None
+        menu.refresh()
+        self.assertIs(menu.actions()[-1], original)
+        self.assertIsNone(menu._highlighted_basin_action)
+        self.assertFalse(any(action.text().startswith('Usar cuenca delineada') for action in menu.actions()))
+
+        dialog.analysis = SimpleNamespace(area_m2=50_000_001., cell_width=25.)
+        menu.refresh()
+        self.assertEqual(menu.actions(), [original])
+
+        dialog.analysis = SimpleNamespace(area_m2=50_000_000., cell_width=25.)
+        menu.popup(self.window.mapToGlobal(QPoint(10, 55)))
+        self.app.processEvents()
+        active, separator, native_action = menu.actions()
+        self.assertTrue(active.isEnabled())
+        self.assertEqual(active.text(), 'Usar cuenca delineada · 50,00 km² · MDT25m')
+        self.assertTrue(separator.isSeparator())
+        self.assertIs(native_action, original)
+
+        def action_color(action):
+            rect = menu.actionGeometry(action)
+            point = rect.bottomRight() - QPoint(5, 5)
+            image = menu.grab().toImage()
+            return image.pixelColor(point * image.devicePixelRatio()).name()
+
+        menu.setActiveAction(None)
+        self.assertEqual(action_color(active), '#e4f3dd')
+        self.assertNotEqual(action_color(original), '#e4f3dd')
+        menu.setActiveAction(active)
+        self.assertEqual(action_color(active), '#cee8c4')
+        with patch.object(plugin, '_open_free_tool') as launch:
+            QTest.keyClick(menu, Qt.Key_Return)
+            launch.assert_called_once_with(dialog, 'rational')
+        self.assertEqual(official.actions(), [original])
 
     def test_toolbar_includes_native_shortcuts_and_locality_is_last(self):
         p = self.plugin
@@ -120,7 +174,7 @@ class ToolbarTests(unittest.TestCase):
         self.assertIsNone(watershed.menu())
         for action, caption in (
                 (p.max_flow_action, 'Cuenca > 50 km²'),
-                (p.rational_menu_action, 'Cuenca ≤ 50 km²')):
+                (p.rational_menu_action, 'Qp · Método Racional')):
             self.assertEqual(action.text(), caption)
             self.assertEqual(p._toolbar.widgetForAction(action).text(), caption)
             self.assertFalse(action.icon().isNull())

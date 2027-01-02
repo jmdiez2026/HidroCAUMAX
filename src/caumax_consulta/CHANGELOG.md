@@ -1,5 +1,7 @@
 # HidroCAUMAX 1.0.5 · Guardado de cuencas, caudales y Satélite
 
+- La revisión **1.0.400** cambia el nombre del botón **Cuenca ≤ 50 km²** a **Qp · Método Racional**. Para cuencas delineadas de hasta 50 km², el menú destaca en verde claro la opción **Usar cuenca delineada** con el área a dos decimales y la resolución del MDT, por ejemplo **Usar cuenca delineada · 3,11 km² · MDT25m**. Para calcular el caudal, CAUMAX sigue exigiendo un área inferior a 50 km².
+
 - La revisión **1.0.399** añade **Interpretación IA** bajo la tabla de **Agroclimático** en **Cuenca delineado**. El resumen local aparece al instante y usa solo los valores disponibles de las variables marcadas. La interpretación se actualiza cuando responde Pollinations.
 
 - La revisión **1.0.398** reduce la altura del botón **Ver celdas sin P₀** en **Umbral Po** de **Cuenca delineado**.

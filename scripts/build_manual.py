@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.399'
+REVISION = '1.0.400'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -81,7 +81,7 @@ CHAPTERS = [
    ('Coordenadas y encuadre', 'QGIS conserva el encuadre y el SRC al pulsar una tabla, un gráfico o un resultado. Los cierres se transforman al SRC de cálculo, normalmente <b>EPSG:25830</b>. Para mover el mapa, usa la mano, el zoom, <b>Vista inicial</b> o <b>Buscar localidad</b>.'),
    ('Delimitar desde el terreno', 'Pulsa <b>Cuenca delineado</b> en la barra. Se abre en la esquina superior derecha de QGIS. Localiza en el mapa principal de QGIS el sector de estudio. En el <b>Paso 2</b>, pulsa <b>Con el ratón</b> para marcar la salida. <b>Esc</b> recupera la mano. Al terminar, el selector se oculta y <b>Análisis de cuenca</b> ocupa su posición con el mismo ancho. Se extiende hasta el límite del área útil, por encima de la barra de tareas.'),
    ('Analizar una consulta de caudales máximos', 'Carga la cartografía de CAUMAX. Abre <b>Consulta de capas de caudales máximos</b>, elige un período y sitúa el punto mediante sus coordenadas o sobre el mapa. Pulsa <b>Consultar</b> y abre <b>SNZI-Análisis Cuenca</b>. Allí puedes revisar el cierre, delinear y obtener los productos de cuenca.'),
-   ('Analizar una aplicación IC-5.2', 'Abre <b>Método Racional</b> y elige el periodo. Para una sección de cierre fuera de la red negra, marca <b>Cuenca pequeña · MDT25</b> (pág. 9). Pulsa <b>Seleccionar en mapa</b> y señala el cierre. El programa calcula las variables intermedias, aplica el corrector regional medio de P₀ y obtiene el caudal punta. Comprueba la divisoria en <b>IC-5.2 Análisis Cuenca</b>.'),
+   ('Analizar una aplicación IC-5.2', 'Abre <b>Qp · Método Racional → Método racional</b> y elige el periodo. Fuera de la red negra, marca <b>Cuenca pequeña · MDT25</b> (pág. 9). Pulsa <b>Seleccionar en mapa</b> y señala el cierre. El programa calcula las variables intermedias, aplica el corrector regional medio de P₀ y obtiene el caudal punta. Comprueba la divisoria en <b>IC-5.2 Análisis Cuenca</b>.'),
    ('Trabajar con las ventanas y el mapa', 'Las consultas de Máximos y Método racional se abren a la derecha de QGIS, a la altura del borde superior del mapa. La ventana de <b>Análisis Cuenca</b> se sitúa justo debajo del título de la consulta. Puedes moverla y cambiar su tamaño. Si minimizas una ventana, usa la chincheta para fijar su barra y haz doble clic en el título para restaurarla.'),
    ('Entregar o retomar un trabajo', 'Guarda el proyecto de análisis para conservar el estado y los resultados. Exporta las capas, los libros de Excel, el vídeo D8 o el informe que necesites. Usa <b>Abrir</b> de la barra para recuperar una sesión de CAUMAX desde su archivo.'),
  ]),
@@ -89,14 +89,15 @@ CHAPTERS = [
    ('1. Prepara el perfil', 'En QGIS 3.34 a 3.99 instala y activa <b>CAUMAX 3.0</b> e <b>HidroCAUMAX</b> en el mismo perfil. Si ya tienes CAUMAX, conserva tu copia.'),
    ('2. Instala los complementos', 'Si necesitas CAUMAX, descarga el <link href="https://ceh.cedex.es/caumax/caumax_v30.zip" color="#006F9B"><u>ZIP oficial del CEDEX</u></link>. Para HidroCAUMAX, usa el ZIP de la <link href="https://github.com/jmdiez2026/HidroCAUMAX/releases/latest" color="#006F9B"><u>última publicación</u></link>. En <b>Complementos → Administrar e instalar complementos → Instalar a partir de ZIP</b>, selecciona cada ZIP sin descomprimir. Comprueba la activación en <b>Instalados</b>.'),
    ('3. Carga la cartografía', 'Pulsa <b>HidroCAUMAX v.1.0</b> o <b>Capas</b> para cargar las capas oficiales y completar las referencias. De arriba abajo aparecen <b>HidroCAUMAX · Capas de referencia</b>, <b>CAUMAX_CAPAS</b> y <b>Google Terrain</b>. Las capas nuevas de CAUMAX quedan desmarcadas. Marca las que quieras ver dentro del grupo. Si falla Terrain, se activa <b>Relieve sombreado · Topónimos IGN</b>. QGIS usa <b>EPSG:25830</b> y conserva centro y escala. Sin vista previa, encuadra la Península y Baleares.'),
-   ('Barra principal', 'Para abrir el asistente de un tramo fluvial, ve a <b>Complementos → HidroCAUMAX → 13. Hidráulica…</b>.'),
+   ('Barra principal', 'Para un tramo fluvial abre <b>Complementos → HidroCAUMAX → 13. Hidráulica…</b>.'),
    ('Acciones de la barra', None),
  ], [
-   ('Cuenca delineado', 'Marca el cierre en QGIS. En <b>Módulos HidroCAUMAX</b>, <b>Hidráulica</b> queda en la fila inferior.'),
-   ('Cuenca', 'Abre el mapa de caudales máximos para más de 50 km². El Método Racional de CAUMAX 3.0 requiere un área inferior a 50 km².'),
+   ('Cuenca delineado', 'Marca el cierre en QGIS. En Módulos HidroCAUMAX, Hidráulica aparece abajo.'),
+   ('Cuenca > 50 km²', 'Abre el mapa de caudales máximos.'),
+   ('Qp · Método Racional', 'Hasta 50 km², el menú destaca Usar cuenca delineada en verde claro. El cálculo de CAUMAX exige menos de 50 km².'),
    ('Hidrograma ModClark', 'Abre una cuenca, elige lluvia sintética o manual y guarda el episodio de Clark, ModClark o ambos en el mismo archivo .hidrocuenca.'),
-   ('Satélite', 'Pulsa «Indicar con ratón (500x500m)» o «Abrir proyecto». Puedes trabajar sin abrir Análisis Cuenca.'),
-   ('Abrir', 'Limpia el mapa antes de mostrar las cuencas de ejemplo y <b>Abrir otro archivo…</b>. Los archivos se conservan.'),
+   ('Satélite', 'Usa «Indicar con ratón (500x500m)» o «Abrir proyecto» sin abrir Análisis Cuenca.'),
+   ('Abrir', 'Limpia el mapa sin borrar archivos. Ofrece ejemplos y «Abrir otro archivo…».'),
    ('Limpiar','Conserva los dos grupos de inicio y el fondo activo, sea Google Terrain o el relieve del IGN. Pide confirmación para retirar las demás capas y borrar sus archivos locales.'),
    ('Actualizar','Comprueba si hay una versión compatible y permite instalarla.'),
    ('Ayuda','Abre el manual sin conexión o consulta Acerca de HidroCAUMAX.'),
@@ -883,7 +884,7 @@ ADDITIONS.append(('Del cierre libre al caudal y al hidrograma', [
     para('<b>Resolución MDT</b> recalcula la divisoria y el curso principal. <b>Edición de la Divisoria</b> usa la misma tipografía y adapta sus filas al ancho. <b>Contorno</b> y <b>Malla</b> empiezan marcados. Al 100 %, <b>Transparencia</b> oculta el relleno. El cierre y su EPSG siguen a <b>Suavizado</b>, con <b>Grado</b> debajo. <b>Cancelar delineado</b> recupera el MDT anterior. <b>Visor 3D</b> abre la exploración morfológica de la cuenca.'),
     para('La tabla de <b>Morfología</b> reúne 23 parámetros. Área, perímetro, L y L10-85 tienen cuatro decimales. <b>H</b> es Hmáx menos el Hmín elegido en <b>Altimetría</b>. <b>J</b> es H/L en m/m. <b>J<sub>L</sub></b> y <b>J10-85</b> promedian las pendientes del cauce completo y central. <b>S</b> promedia los máximos descensos D8 en %. Las depresiones aportan cero y solo entran celdas con ocho vecinas válidas. <b>Densidad de Drenaje</b> muestra entre corchetes la fuente oficial o el umbral aplicado.'),
     closing_analysis_view,
-    para('Para practicar con la cuenca pequeña de Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Abre <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
+    para('En Artana, elige T = 25 años en <b>Lluvias Máximas</b> y MITECO en <b>Umbral Po</b>. Pulsa <b>Qp · Método Racional → Usar cuenca delineada</b> en la barra. La prueba dio <b>17,42 m³/s</b> con Pd = 175,64 mm y P₀ = 8,10 mm. Si cambias la lluvia, el período o el P₀, abre de nuevo el cálculo.'),
     para('Para simular el episodio, pulsa <b>Hidrograma</b> y elige lluvia sintética o manual. Para estudiar un incendio, pulsa <b>Satélite</b>. Mientras el análisis esté abierto, ambos accesos de la barra general también utilizan esa cuenca.'),
 ]))
 ADDITIONS.append(('Visor 3D', [
@@ -920,7 +921,7 @@ ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('2. Compara las alternativas de cambio climático', 'h2'),
     para('Para un periodo de 10 a 500 años, compara los dos escenarios RCP y los tres horizontes de la tabla Ccc. Comprueba qué superficie tiene dato oficial y en qué zonas se estima. Selecciona una fila y pulsa <b>Aplicar Ccc al Método Racional</b>. Si cambias de periodo, vuelve a elegir el escenario.'),
     para('3. Calcula y contrasta el resultado', 'h2'),
-    para('Abre <b>Método racional</b> desde el botón que habilita la red negra o elige <b>Usar cuenca delineada</b> en el menú de cuenca pequeña de la barra. Comprueba el porcentaje Ccc, la lluvia corregida y el caudal. Para obtener el resultado histórico, vuelve al análisis, pulsa <b>Restaurar Ccc = 0,00 %</b> y abre otra vez el método.'),
+    para('Pulsa <b>Método Racional</b> si la red negra habilita el botón o elige <b>Qp · Método Racional → Usar cuenca delineada</b> en la barra. Comprueba el porcentaje Ccc, la lluvia corregida y el caudal. Para obtener el resultado histórico, vuelve al análisis, pulsa <b>Restaurar Ccc = 0,00 %</b> y abre otra vez el método.'),
     para('Ejemplo de Artana con MDT25', 'h2'),
     para('Con cierre en X = 734615 m e Y = 4420838 m (ETRS89 / UTM 30N), la divisoria tiene 0,76625 km². Para T = 25 años y P₀ = 8,10 mm, la lluvia de partida es 175,64 mm y el caudal es 17,42 m³/s.'),
     para('Al elegir RCP8.5 para 2071–2100, la tasa de la prueba es +13,16 %. La lluvia corregida alcanza 198,74 mm y el caudal asciende a 20,20 m³/s. Este escenario sirve para practicar la comparación. Elige el que corresponda a tu estudio.'),
@@ -929,7 +930,7 @@ ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
 ADDITIONS.append(('Un proyecto desde la divisoria hasta el hidrograma', [
     para('Con <b>Cuenca delineado</b>, marca un punto de cierre. Espera a que termine el cálculo. En Análisis de cuenca comprueba el área, el MDT, las pendientes, el curso principal y la lluvia. Mantén abierto este análisis mientras trabajas.'),
     para('Accesos desde la barra de QGIS', 'h2'),
-    para('En los menús de cuenca, pulsa <b>Usar cuenca delineada</b>. El área y la resolución te ayudan a reconocer la divisoria. Las opciones originales de CAUMAX siguen disponibles. Para el Método racional se requiere un área inferior a 50 km² y la divisoria de las celdas D8.'),
+    para('Desactiva <b>Suavizada</b> para usar la divisoria D8. En <b>Qp · Método Racional</b>, elige la opción verde claro, por ejemplo <b>Usar cuenca delineada · 3,11 km² · MDT25m</b>. El menú muestra dos decimales y admite hasta 50 km² antes de redondear. El cálculo de CAUMAX exige menos de 50 km². <b>Cuenca &gt; 50 km²</b> abre la consulta de máximos.'),
     para('Lluvia y cálculo del caudal', 'h2'),
     para('Elige el período en <b>Lluvias Máximas</b>. En <b>Método racional</b> puedes usar la lluvia de la cuenca o importar una estación de HidroMET. El proyecto conserva el ajuste y la elección. La edición manual de una lluvia de estación solo afecta a ese período. La tabla del CEDEX se mantiene independiente.'),
     para('En el formulario del Método racional, <b>Guardar</b> guarda el proyecto de origen. <b>Análisis Cuenca</b> cierra el formulario modal y te devuelve a la misma divisoria. En <b>Consulta de máximos</b>, los caudales del SNCZI corresponden a la celda del punto elegido. Se guardan aparte del caudal calculado. Puedes volver a consultar las capas.'),
