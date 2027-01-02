@@ -468,13 +468,13 @@ def _precipitation_plot_inputs(state, hidden=()):
 
 
 def render_precipitation_plots(state,width=1100,height=500,font_family=None,*,fit_height=False,
-                               selected=None,responsive_pair=False,hidden=(),scale=1):
+                               selected=None,responsive_pair=False,hidden=(),scale=1,show_cedex_legend=True):
     """Pd uses the same integer ticks and measured margins as the Qci plots."""
     from .quantile_graphics import render
     prepared,known,forward,inverse=_precipitation_plot_inputs(state, hidden)
     return render(prepared,known,forward,inverse,width,height,font_family,quantity='Pd',unit='mm',
                   fit_height=fit_height,selected=selected,period_bounds=(2.,500.),
-                  responsive_pair=responsive_pair,scale=scale)
+                  responsive_pair=responsive_pair,scale=scale,show_cedex_legend=show_cedex_legend)
 
 
 class _PrecipitationPlots(QWidget):
@@ -483,9 +483,10 @@ class _PrecipitationPlots(QWidget):
     PLOT_WIDTH = 600
     MIN_PLOT_HEIGHT = 148
 
-    def __init__(self,parent):
+    def __init__(self, parent, *, show_cedex_legend=True):
         super().__init__(parent)
         self._state=None
+        self.show_cedex_legend = show_cedex_legend
         self.hidden_series = set()
         self.selected=None
         self.setMouseTracking(True)
@@ -563,7 +564,8 @@ class _PrecipitationPlots(QWidget):
         from .quantile_graphics import geometry
         rain = _rainfall_series(self.state, self.hidden_series)
         return geometry(dict(rainfall_series=rain), (), {}, {}, *self._render_size(), self.font().family(),
-                        fit_height=True, period_bounds=(2., 500.), responsive_pair=True)
+                        fit_height=True, period_bounds=(2., 500.), responsive_pair=True,
+                        show_cedex_legend=self.show_cedex_legend)
 
     def legend_items(self):
         if self.state is None:
@@ -617,7 +619,8 @@ class _PrecipitationPlots(QWidget):
             return image
         png = render_precipitation_plots(self.state, width, height, self.font().family(),
                                          fit_height=True, selected=self.selected, responsive_pair=True,
-                                         hidden=self.hidden_series, scale=scale)
+                                         hidden=self.hidden_series, scale=scale,
+                                         show_cedex_legend=self.show_cedex_legend)
         return QImage.fromData(png)
 
     def paintEvent(self,event):
@@ -773,7 +776,7 @@ class BasinHydrologyWidget(QWidget):
     soil_analysis_changed = pyqtSignal(object)
     soil_group_selected = pyqtSignal(object)
 
-    def __init__(self,parent=None):
+    def __init__(self, parent=None, *, free_basin=False):
         super().__init__(parent)
         self._analysis = None
         self._po_analysis_grid = None
@@ -1055,9 +1058,10 @@ class BasinHydrologyWidget(QWidget):
         self.method_label = QLabel(self)
         self.method_label.setWordWrap(True)
         rainfall_layout.addWidget(self.method_label)
-        self.plots = _PrecipitationPlots(self)
+        self.plots = _PrecipitationPlots(self, show_cedex_legend=not free_basin)
         self.precipitation_export = ChartExport(self.plots, self.plots.export_dataset, 'Cuantiles Pd-T',
-                                                render=lambda: self.plots._render_image(scale=3))
+                                                render=lambda: self.plots._render_image(scale=3),
+                                                show_button=not free_basin)
         rainfall_layout.addWidget(self.precipitation_export)
         rainfall_layout.addWidget(self._build_torrentiality(), 0, Qt.AlignLeft)
         rainfall_layout.addWidget(self._build_erosivity(), 0, Qt.AlignLeft)

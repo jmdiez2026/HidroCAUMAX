@@ -8,10 +8,11 @@ from qgis.PyQt.QtWidgets import QApplication
 _RAIN_LEGEND = (('cedex', 'Pd-CEDEX', '#147EB5'), ('external', 'Pd-Externo', '#B22263'))
 
 
-def _rainfall_legend(state, width, metrics, line):
+def _rainfall_legend(state, width, metrics, line, *, show_cedex_legend):
     """Share the exact measured click targets between the plot and its painter."""
     entries = [(key, name, color, metrics.horizontalAdvance(name) + 32)
-               for key, name, color in _RAIN_LEGEND if state.get(key)]
+               for key, name, color in _RAIN_LEGEND
+               if state.get(key) and (key != 'cedex' or show_cedex_legend)]
     if not entries:
         return ()
     gap = 10
@@ -61,7 +62,7 @@ def integer_log_ticks(low, high, count=12):
 
 
 def geometry(state, known, forward, inverse, width, height, font_family=None, *,
-             fit_height=False, period_bounds=None, responsive_pair=False):
+             fit_height=False, period_bounds=None, responsive_pair=False, show_cedex_legend=True):
     width = max(240 if responsive_pair else 320, int(width))
     font = QFont(font_family or QApplication.font().family())
     font.setPixelSize(max(8 if width < 340 else 9, min(18, round(width / 58))) if responsive_pair else
@@ -69,9 +70,11 @@ def geometry(state, known, forward, inverse, width, height, font_family=None, *,
     metrics = QFontMetricsF(font)
     line = math.ceil(metrics.height())
     rain = state.get('rainfall_series')
-    legend_items = _rainfall_legend(rain, width, metrics, line) if rain else ()
+    legend_items = ()
     if rain:
-        known = [pair for _, key, _, _, shown in legend_items if shown for pair in rain[key]]
+        hidden = rain.get('hidden_series', ())
+        known = [pair for key, _, _ in _RAIN_LEGEND if key not in hidden for pair in rain.get(key, ())]
+        legend_items = _rainfall_legend(rain, width, metrics, line, show_cedex_legend=show_cedex_legend)
     if period_bounds is None:
         # Keep Qci graph behavior unchanged, including user extrapolations.
         periods = [period for period, _ in known] or [2., 500.]
@@ -254,9 +257,10 @@ def _draw_linked_selection(painter, layout, selected, quantity, unit):
 
 def render(state, known, forward, inverse, width, height, font_family=None,
            quantity='Qci', unit='m³/s', *, fit_height=False, selected=None, period_bounds=None,
-           responsive_pair=False, scale=1):
+           responsive_pair=False, scale=1, show_cedex_legend=True):
     layout = geometry(state, known, forward, inverse, width, height, font_family,
-                      fit_height=fit_height, period_bounds=period_bounds, responsive_pair=responsive_pair)
+                      fit_height=fit_height, period_bounds=period_bounds, responsive_pair=responsive_pair,
+                      show_cedex_legend=show_cedex_legend)
     rain = state.get('rainfall_series')
     hidden = rain.get('hidden_series', ()) if rain else ()
     external = ()

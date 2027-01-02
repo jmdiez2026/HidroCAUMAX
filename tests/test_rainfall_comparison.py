@@ -71,6 +71,38 @@ class RainfallComparisonTests(unittest.TestCase):
         self.assertEqual(original, self.plot.state)
         self.assertFalse(self.plot.hidden_series)
 
+    def test_cedex_curve_keeps_its_scale_and_selection_without_a_legend_item(self):
+        plot = hydro._PrecipitationPlots(None, show_cedex_legend=False)
+        self.addCleanup(plot.deleteLater)
+        self.addCleanup(plot.close)
+        plot.setAttribute(Qt.WA_DontShowOnScreen)
+        plot.resize(570, 230)
+        plot.show()
+        means = (32.8, 42.8, 50.6, 61.07, 77.87, 99.67)
+        for overrides in ({}, {'25': 64.33}):
+            with self.subTest(overrides=overrides):
+                plot.state = saved_state(means, rainfall_overrides=overrides,
+                                         input_period=100., input_precipitation=77.87)
+                self.app.processEvents()
+                items = plot.legend_items()
+                self.assertEqual([key for _, key in items], ['external'] if overrides else [])
+                layout = plot.plot_layout()
+                self.assertEqual(layout['legend'] > 0, bool(overrides))
+                self.assertGreaterEqual(layout['qmax'], means[-1])
+                image = plot._render_image(scale=3)
+                for panel in (0, 1):
+                    point = plot_curve_point(layout, 5., means[1], panel)
+                    self.assertEqual(image.pixelColor((point * 3).toPoint()).name(), '#147eb5')
+                    QTest.mouseClick(plot, Qt.LeftButton, pos=point.toPoint())
+                    self.assertIsNotNone(plot.selected)
+                    period, pd = plot.selected
+                    self.assertAlmostEqual(period, 5., delta=.12)
+                    self.assertAlmostEqual(pd, means[1], delta=.15)
+                if overrides:
+                    QTest.mouseClick(plot, Qt.LeftButton, pos=items[0][0].center().toPoint())
+                    self.assertEqual(plot.hidden_series, {'external'})
+                    self.assertEqual(plot.plot_layout()['qmax'], layout['qmax'])
+
     def test_reference_queries_ignore_the_low_external_pd_without_altering_model_inputs(self):
         state = saved_state((32.76, 42.76, 50.52, 61., 77.79, 99.55),
                             input_period=20., input_precipitation=31.57, extrapolate=True)

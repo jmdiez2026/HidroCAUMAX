@@ -32,7 +32,7 @@ MANUAL_BARS = {
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
 PUBLIC_VERSION = '1.0.5'
-REVISION = '1.0.396'
+REVISION = '1.0.397'
 REVIEW_DATE = '02/01/2027'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -865,7 +865,7 @@ closing_analysis_note_style = ParagraphStyle(
     'closing-analysis-note', parent=styles['body'], fontSize=10.4, leading=14, spaceAfter=6)
 closing_analysis_notes = [para(text, closing_analysis_note_style) for text in (
     'El análisis se abre a la derecha junto al mapa, con un único marco alrededor de las pestañas. Recorre la tabla con la rueda. <b>Ctrl+C</b> copia la selección y <b>Copiar tabla</b> incluye encabezados.',
-    '<b>Automático Pfastetter MITECO</b> suma los tramos D8 desde las cabeceras oficiales, cuenta una vez los comunes y divide por el área. Si falla el ajuste, usa el umbral recomendado. Con <b>Umbral inicio de cauce</b> puedes fijar un área en km² con dos decimales.',
+    '<b>Automático Pfastetter MITECO</b> suma los tramos D8 desde las cabeceras oficiales, cuenta una vez los comunes y divide por el área. Si falla el ajuste, usa el umbral recomendado. En <b>Morfología</b>, <b>Umbral inicio de cauce</b> fija el área en km² con dos decimales.',
     'Bajo <b>Tabla perfil longitudinal</b>, marca un ráster. QGIS muestra la clase señalada y <b>Visor 3D</b> presenta el ráster completo con la misma rampa.',
     '<b>Nuevo cierre</b> retira el delineado y abre el selector. Conserva exportaciones y capas compartidas. <b>Escena 3D</b> está junto a <b>2x2m</b>.',
     'En la red negra (10–50 km²), <b>Método Racional</b> se habilita con menos de 50 km² delineados. <b>Consulta de máximos</b> abre SNCZI y perfil en la red violeta (>50 km²).',
@@ -915,7 +915,7 @@ ADDITIONS.append(('Umbrales y exportaciones de morfología', [
 ADDITIONS.append(('Lluvias y cambio climático en cierre libre', [
     para('Usa la divisoria activa para comparar la lluvia histórica y los escenarios de cambio climático antes de abrir el Método racional.'),
     para('1. Revisa la precipitación de la cuenca', 'h2'),
-    para('En <b>Lluvias Máximas (Pd-T)</b> elige el periodo de retorno. Comprueba la superficie cubierta y la precipitación media. Si cambias la resolución o el punto de salida, espera a que se actualice la divisoria. Revisa la torrencialidad, la erosividad y el umbral P₀ de la misma cuenca.'),
+    para('En <b>Lluvias Máximas (Pd-T)</b>, elige el periodo de retorno y revisa la superficie cubierta, la precipitación media, la torrencialidad, la erosividad y el umbral P₀. Haz clic derecho sobre el gráfico para <b>Exportar XLS</b>. Si cambias el MDT o el cierre, espera a que se actualice la divisoria.'),
     para('2. Compara las alternativas de cambio climático', 'h2'),
     para('Para un periodo de 10 a 500 años, compara los dos escenarios RCP y los tres horizontes de la tabla Ccc. Comprueba qué superficie tiene dato oficial y en qué zonas se estima. Selecciona una fila y pulsa <b>Aplicar Ccc al Método Racional</b>. Si cambias de periodo, vuelve a elegir el escenario.'),
     para('3. Calcula y contrasta el resultado', 'h2'),

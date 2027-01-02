@@ -213,12 +213,11 @@ class WorkbookExport(QObject):
 
 class ChartExport(QWidget):
     """Add the export button to the on-screen chart controls."""
-    def __init__(self, plot, dataset, filename, controls=None, *, render=None):
+    def __init__(self, plot, dataset, filename, controls=None, *, render=None, show_button=True):
         super().__init__(plot.parentWidget())
         self.dataset = dataset
         self._available = False
         self.workbook = WorkbookExport(self, self._sheets, filename)
-        self.workbook.busy_changed.connect(self._update_button)
         palette = self.palette()
         palette.setColor(QPalette.Window, QColor('white'))
         self.setPalette(palette)
@@ -229,18 +228,21 @@ class ChartExport(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        if controls is None:
-            controls = QHBoxLayout()
-            controls.setContentsMargins(5, 3, 5, 0)
-            controls.addStretch()
-            layout.addLayout(controls)
-        self.button = QPushButton('Exportar XLS', self)
-        self.button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self.button.setStyleSheet('QPushButton { padding: 0px 5px; min-height: 0px; }')
-        self.button.setToolTip('Guardar los datos y el gráfico vinculado en un libro de Excel.')
-        self.button.setEnabled(False)
-        self.button.clicked.connect(self.workbook.save)
-        controls.addWidget(self.button)
+        self.button = None
+        if show_button:
+            if controls is None:
+                controls = QHBoxLayout()
+                controls.setContentsMargins(5, 3, 5, 0)
+                controls.addStretch()
+                layout.addLayout(controls)
+            self.button = QPushButton('Exportar XLS', self)
+            self.button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+            self.button.setStyleSheet('QPushButton { padding: 0px 5px; min-height: 0px; }')
+            self.button.setToolTip('Guardar los datos y el gráfico vinculado en un libro de Excel.')
+            self.button.setEnabled(False)
+            self.button.clicked.connect(self.workbook.save)
+            self.workbook.busy_changed.connect(self._update_button)
+            controls.addWidget(self.button)
         layout.addWidget(plot)
         self.menu = ChartContextMenu(plot, filename, workbook=self.workbook,
                                      available=lambda: self._available, render=render)
@@ -253,4 +255,5 @@ class ChartExport(QWidget):
         return _dataset_sheets(self.dataset())
 
     def _update_button(self):
-        self.button.setEnabled(self._available and not self.workbook.busy)
+        if self.button is not None:
+            self.button.setEnabled(self._available and not self.workbook.busy)

@@ -614,7 +614,7 @@ class BasinDialog(QDialog):
         layout.addWidget(discharge_widget)
         from .basin_hydrology_widget import BasinHydrologyWidget
         from .basin_vector_table_link import BasinVectorTableLink
-        self.basin_hydrology_widget = BasinHydrologyWidget(body)
+        self.basin_hydrology_widget = BasinHydrologyWidget(body, free_basin=free_basin)
         self.basin_hydrology_widget.set_rational_precipitation_style(self._responsive_rational)
         if is_rational_query(query):
             self._seed_rational_precipitation_queries(query)
@@ -715,7 +715,8 @@ class BasinDialog(QDialog):
             self._snczi_storm_controller = SNCZIStormController(self, self._set_snczi_storm_inputs)
         terrain_sections = (self.morphology_button, self.morphology_group)
         if free_basin:
-            terrain_sections += (self.hypsometry_widget, self.course_terrain_widget,
+            terrain_sections += (self._density_manual, self._density_threshold, density_source,
+                                 self.hypsometry_widget, self.course_terrain_widget,
                                  self.runoff_interpretation, self.terrain_raster_panel)
         else:
             terrain_sections += (self.terrain_raster_panel, self.hypsometry_widget, self.course_terrain_widget)

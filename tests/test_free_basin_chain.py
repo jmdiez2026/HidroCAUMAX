@@ -285,7 +285,17 @@ class FreeBasinChain(unittest.TestCase):
             check.click()
             if manual_area is not None:
                 threshold.setValue(manual_area / 1e6)
+            dialog.analysis_tabs.setCurrentIndex(1)
             wait_density()
+            self.assertFalse(check.isVisible())
+            self.assertFalse(threshold.isVisible())
+            dialog.analysis_tabs.setCurrentIndex(0)
+            self.assertTrue(check.isVisible())
+            self.assertTrue(threshold.isVisible())
+            self.assertEqual(check.isChecked(), manual_area is not None)
+            self.assertEqual(threshold.isEnabled(), manual_area is not None)
+            if manual_area is not None:
+                self.assertAlmostEqual(threshold.value(), manual_area / 1e6)
 
         choose(40000., automatic_before=True)
         manual_density = dialog.analysis.diagnostics['drainage_density']
@@ -968,6 +978,40 @@ class FreeBasinChain(unittest.TestCase):
             self.assertEqual(viewer.mode_key, 'Altitud')
             self.assertTrue(viewer.chart.isVisible())
 
+    def test_free_basin_precipitation_chart_exports_from_the_context_menu(self):
+        from caumax_consulta.basin_hydrology_widget import _fingerprint
+        from test_basin_hydrology_widget import PERIODS, result, saved_state
+
+        plugin, window, _ = self._free_analysis_plugin()
+        self.addCleanup(window.close)
+        self.addCleanup(plugin._close_dialogs)
+        dialog = plugin._free_basin_ready(free_basin_products.build_layers(self.source, self.directory))
+        self._wait(dialog)
+        hydrology = dialog.basin_hydrology_widget
+        means = (32.8, 42.8, 50.6, 61.07, 77.87, 99.67)
+        area = dialog.analysis.area_m2
+        rainfall = {str(period): result(mean, area=area) for period, mean in zip(PERIODS, means)}
+        hydrology.restore(saved_state(basin_fingerprint=_fingerprint(dialog.analysis),
+                                     basin_area_m2=area, p0_result=None, rainfall_results=rainfall))
+        dialog.analysis_tabs.setCurrentIndex(1)
+        self.app.processEvents()
+
+        export = hydrology.precipitation_export
+        self.assertTrue(hydrology.plots.isVisible())
+        self.assertFalse(any(button.text() == 'Exportar XLS' for button in export.findChildren(QPushButton)))
+        self.assertEqual(hydrology.plots.legend_items(), ())
+        self.assertGreaterEqual(hydrology.plots.plot_layout()['qmax'], means[-1])
+        _, values, charts = export.dataset()
+        self.assertEqual([value for _, value in values], list(means))
+        self.assertEqual([chart.title for chart in charts], ['Pd vs. T', 'T vs. Pd'])
+        menu = export.menu.build_menu()
+        self.addCleanup(menu.deleteLater)
+        action = next(item for item in menu.actions() if item.text() == 'Exportar XLS')
+        self.assertTrue(action.isEnabled())
+        with patch('caumax_consulta.chart_export.QFileDialog.getSaveFileName', return_value=('', '')) as chooser:
+            action.trigger()
+        chooser.assert_called_once()
+
     def test_free_scene_opens_the_html_without_loading_morphology_layers(self):
         from caumax_consulta import view3d_controller
 
@@ -1039,6 +1083,8 @@ class FreeBasinChain(unittest.TestCase):
             for index in (0, 1, 2, 3, 0):
                 tabs.setCurrentIndex(index)
                 self.assertEqual(dialog.morphology_group.isVisible(), index == 0)
+                for position in range(controls.count()):
+                    self.assertEqual(controls.itemAt(position).widget().isVisible(), index == 0)
                 self.assertEqual(interpretation.isVisible(), index == 0)
                 self.assertEqual(hypsometry.isVisible(), index == 0)
                 self.assertEqual(hydrology.rainfall_group.isVisible(), index == 1)
